@@ -1,0 +1,79 @@
+"""Receive DaMiao feedback from can-utils candump with kernel receive timestamps."""
+import re
+import shutil
+import subprocess
+import threading
+import time
+from pathlib import Path
+
+from route import ARM, FINGER, LEFT_FINGER
+
+BUS = {'can0': (*ARM['right'], FINGER), 'can1': (*ARM['left'], LEFT_FINGER)}
+FRAME = re.compile(rb'^\(([\d.]+)\) (can[01]) (01[1-8])##[0-9A-F]([0-9A-F]{16})$')
+
+
+def decode(line):
+    match = FRAME.fullmatch(line.strip())
+    if not match:
+        return None
+    stamp, bus, ident, data = match.groups()
+    slot = int(ident, 16) - 0x11
+    raw = bytes.fromhex(data.decode())
+    if raw[0] & 15 != slot + 1:
+        return None
+    q = int.from_bytes(raw[1:3], 'big') * 25. / 65535 - 12.5
+    if slot == 7:
+        q *= .044 / -1.0472
+    return BUS[bus.decode()][slot], (float(stamp), q, raw[0] >> 4)
+
+
+def checked(samples, now, enabled=None):
+    for names in BUS.values():
+        for name in names:
+            if name not in samples or not -.03 <= now - samples[name][0] <= .25:
+                raise RuntimeError('missing current CAN reply for ' + name)
+            status = samples[name][2]
+            if status not in (0, 1) or (enabled is not None and status != int(enabled)):
+                raise RuntimeError(f'{name}: drive state 0x{status:X}, expected {enabled}')
+    return samples
+
+
+class Wire:
+    def __init__(self):
+        binary = shutil.which('candump') or str(Path(__file__).with_name('candump'))
+        self.process = subprocess.Popen(['stdbuf', '-oL', binary, '-L', 'can0,010:7F0', 'can1,010:7F0'],
+                                        stdout=subprocess.PIPE)
+        self.lock = threading.Lock()
+        self.samples = {}
+        self.thread = threading.Thread(target=self.collect, daemon=True)
+        self.thread.start()
+
+    def collect(self):
+        for line in self.process.stdout:
+            reading = decode(line)
+            if reading:
+                with self.lock:
+                    name, state = reading
+                    self.samples[name] = state
+
+    def current(self, enabled=None):
+        if self.process.poll() is not None:
+            raise RuntimeError('candump receive stream stopped')
+        with self.lock:
+            return checked(self.samples.copy(), time.time(), enabled)
+
+    def disabled_after(self, names, since):
+        deadline = time.monotonic() + .7
+        while time.monotonic() < deadline:
+            with self.lock:
+                rows = {n: self.samples[n] for n in names if n in self.samples}
+            if len(rows) == len(names) and all(row[0] >= since and row[2] == 0 for row in rows.values()):
+                return {n: row[1] for n, row in rows.items()}
+            time.sleep(.01)
+        raise RuntimeError('no fresh disable acknowledgement on ' + ', '.join(names))
+
+    def close(self):
+        self.process.terminate()
+        self.process.wait(timeout=3)
+        self.thread.join(timeout=1)
+        self.process.stdout.close()

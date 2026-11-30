@@ -1,0 +1,49 @@
+--- a/src/v10_simple_hardware.cpp
++++ b/src/v10_simple_hardware.cpp
+@@ -370,0 +371,37 @@
++  // The supervised trial starts at a supported rest with the fingers as found.
++  // A separate receive socket checks every motor reply before the first target.
++  openarm::canbus::CANSocket feedback(can_interface_, true);
++  openarm_->refresh_all();
++  const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(250);
++  std::vector<bool> seen(joint_names_.size(), false);
++  while (std::chrono::steady_clock::now() < deadline &&
++         std::find(seen.begin(), seen.end(), false) != seen.end()) {
++    canfd_frame frame{};
++    if (!feedback.is_data_available(1000) || !feedback.read_canfd_frame(frame) ||
++        frame.len != 8 || frame.can_id < 0x11 || frame.can_id > 0x18) continue;
++    const size_t i = frame.can_id - 0x11;
++    if (i >= seen.size() || (frame.data[0] & 15u) != i + 1) continue;
++    const auto motor = i < ARM_DOF ? openarm_->get_arm().get_motor(i)
++                                    : openarm_->get_gripper().get_motors().at(0);
++    const auto state = openarm::damiao_motor::CanPacketDecoder::parse_motor_state_data(
++        motor, {frame.data, frame.data + frame.len});
++    const auto q = i < ARM_DOF ? state.position : motor_radians_to_joint(state.position);
++    const bool hanging = ((i != 0 && i != 1) || std::abs(q) <= 0.20) &&
++                         (i != 3 || std::abs(q) <= 0.28);
++    if (!state.valid || (frame.data[0] >> 4) != 0 || !std::isfinite(q) ||
++        std::abs(state.velocity) > 0.15 || !hanging ||
++        (i == ARM_DOF && (q < -0.002 || q > 0.046))) {
++      RCLCPP_ERROR(rclcpp::get_logger("OpenArm_v10HW"),
++                   "%s motor %zu rejected at handover: status=%u position=%.4f velocity=%.4f",
++                   can_interface_.c_str(), i + 1, frame.data[0] >> 4, q, state.velocity);
++      return CallbackReturn::ERROR;
++    }
++    pos_states_[i] = pos_commands_[i] = q;
++    seen[i] = true;
++  }
++  if (std::find(seen.begin(), seen.end(), false) != seen.end()) {
++    RCLCPP_ERROR(rclcpp::get_logger("OpenArm_v10HW"), "%s incomplete encoder replies",
++                 can_interface_.c_str());
++    return CallbackReturn::ERROR;
++  }
++  openarm_->recv_all();
+@@ -372,5 +409,3 @@
+-  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+-  openarm_->recv_all();
+-
+-  // Return to zero position
+-  return_to_zero();
++  write(rclcpp::Time(0), rclcpp::Duration::from_seconds(0));
++  RCLCPP_INFO(rclcpp::get_logger("OpenArm_v10HW"),
++              "%s holding initial measured joint and gripper positions", can_interface_.c_str());

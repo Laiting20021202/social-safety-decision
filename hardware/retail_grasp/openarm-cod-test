@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+main() {
+    here=$(cd -- "$(dirname -- "$0")" && pwd)
+    root=$(cd "$here/../.." && pwd)
+    mode=${1:-check}
+    case "$mode" in
+        rviz) [[ $# == 1 ]] || exit 2; exec "$here/rviz.sh" ;;
+        check|rehearse) (( $# <= 1 )) || exit 2 ;;
+        run)
+            if [[ $# == 1 ]]; then
+                echo '請確認雙臂自然垂下且有支撐、路線淨空、人在急停旁。輸入 READY 啟動一次空夾。'
+                read -r answer; [[ $answer == READY ]] || exit 2
+            else [[ ${2:-} == --site-ready && ( $# == 2 || ( $# == 3 && $3 == --verify-led ) ) ]] || exit 2
+            fi ;;
+        *) echo "Usage: $0 {check|run [--site-ready [--verify-led]]|rehearse|rviz}" >&2; exit 2 ;;
+    esac
+    if [[ ${3:-} == --verify-led && ! -t 0 ]]; then
+        echo '燈號核對需要互動終端。' >&2
+        exit 2
+    fi
+    if [[ $mode != rehearse ]]; then "$here/rviz.sh"; fi
+    remote=(ssh -T -x -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=1 -o ServerAliveCountMax=3 tidybot_openarm)
+    data=${XDG_STATE_HOME:-$HOME/.local/state}/openarm-cod-grasp
+    mkdir -p "$data"
+    run=$(mktemp -d "$data/$(date +%Y%m%d-%H%M%S)-XXXXXXXX")
+    echo "本次紀錄 $run"
+    files=(host.py native.py wire.py route.py trajectory_profile.py motion.py cycle.py gateway_idle.py measured-start.patch build-native.sh native.launch.py rehearse.sh viewer.py test_cycle.py)
+    dir=$(tar cz -C "$here" "${files[@]}" -C "$root/.agents/skills/openarm-can-diagnostics/scripts" can_preflight.py |
+        "${remote[@]}" 'set -eu; d=$(mktemp -d /tmp/cod-trial-XXXXXXXX); tar xz --no-same-owner -C "$d"; echo "$d"')
+    [[ $dir =~ ^/tmp/cod-trial-[[:alnum:]]{8}$ ]] || exit 1
+    if [[ $mode == rehearse ]]; then
+        "${remote[@]}" "bash $dir/rehearse.sh" 2>&1 | tee -a "$run/events.log"
+        exit
+    fi
+    verify=0
+    if [[ ${3:-} == --verify-led ]]; then verify=1; fi
+    heartbeat() {
+        if (( verify )); then
+            while true; do
+                if IFS= read -r -t .35 key; then
+                    case "$key" in GREEN|RED) printf '%s\n' "$key" ;; esac
+                elif [[ ! -t 0 ]]; then return; fi
+                printf '.\n' || return
+            done
+        else
+            while printf '.\n'; do sleep .35; done
+        fi
+    }
+    set +e
+    heartbeat | "${remote[@]}" "OPENARM_VERIFY_LED=$verify python3 -u $dir/host.py $mode" 2>&1 | tee -a "$run/events.log"
+    result=( "${PIPESTATUS[@]}" )
+    set -e
+    "${remote[@]}" "cd $dir; find . -maxdepth 1 \( -name '*.json' -o -name 'launch.log' \) -print0 | tar czf - --null -T -" | tar xz --no-same-owner -C "$run"
+    (( result[1] == 0 && result[2] == 0 ))
+}
+
+main "$@"
