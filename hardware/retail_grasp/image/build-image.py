@@ -67,7 +67,8 @@ def main():
                             '--stdin','origin'],input='\n'.join(wanted)+'\n',text=True,check=True)
             subprocess.run([*git,'checkout',LOCK['commit'],'--',*LOCK['files']],check=True)
         stage(src,context/'source')
-        shutil.copyfile(HERE/'Dockerfile',context/'Dockerfile')
+        for filename in ('Dockerfile','native-entrypoint.sh'):
+            shutil.copy2(HERE/filename,context/filename)
         subprocess.run(['docker','build','--build-arg','BASE_IMAGE='+args.base,'-t',args.tag,str(context)],check=True)
 
 

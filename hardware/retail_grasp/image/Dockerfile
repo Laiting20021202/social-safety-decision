@@ -14,5 +14,8 @@ RUN source /opt/ros/humble/setup.bash && \
     source /root/openarm/environment.sh 0 && ros2 pkg prefix openarm_hardware && \
     python3 -c 'import ctypes; from ament_index_python.packages import get_package_prefix; ctypes.CDLL(get_package_prefix("openarm_hardware") + "/lib/libopenarm_hardware.so")' && \
     chmod o+x /root && chmod -R a+rX /root/openarm
+COPY native-entrypoint.sh /usr/local/bin/openarm-native-env
+ENV ROS_DOMAIN_ID=0 ROS_LOCALHOST_ONLY=0 RMW_IMPLEMENTATION=rmw_fastrtps_cpp FASTRTPS_DEFAULT_PROFILES_FILE=""
+ENTRYPOINT ["/bin/bash", "/usr/local/bin/openarm-native-env"]
 LABEL org.laiting.openarm.role="native-test" org.laiting.openarm.source="3eaa3361d84866394ff5fa9865514aed80af4833"
 CMD ["sleep", "infinity"]
