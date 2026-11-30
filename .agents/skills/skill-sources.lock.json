@@ -1,0 +1,98 @@
+{
+  "schema": 1,
+  "reviewed_date": "2026-11-30",
+  "skills": [
+    {
+      "name": "openarm-hardware",
+      "repository": "https://github.com/Sazabi06/Openarm_Skills",
+      "commit": "dd77f5319ab7b3f0867cc56be59fdec315372bb9",
+      "path": "openarm-hardware",
+      "upstream_files_sha256": {
+        "SKILL.md": "c9bef01cd91489130045e4dd5893228a7648989583b57d01244470b705b368ec"
+      },
+      "local_adaptation": true,
+      "adaptation_notes": "Replaced unrelated robot calibration/bringup with project V10 conventions; name-based joint matching; passive CAN diagnostic routing and explicit actuation boundary.",
+      "local_files_sha256": {
+        "LICENSE": "0659d68403fb357d2c398d3ddc4a25addca3677d0bbbe197fd8e08ab1a62e9fa",
+        "SKILL.md": "73d7aac14f62d8540de48305dd91703556e12ca3505c2a8834fb4b374e6145d7",
+        "agents/openai.yaml": "b0e012bdb6eba1db332eacbf1d8e6f463120a8e2da193850cd75eda2f29cbb85"
+      }
+    },
+    {
+      "name": "git-advanced-workflows",
+      "repository": "https://github.com/wshobson/agents",
+      "commit": "c96b5f6552dba32e4492307493ee613581430715",
+      "path": "plugins/developer-essentials/skills/git-advanced-workflows",
+      "upstream_files_sha256": {
+        "SKILL.md": "8b912fe7d2ff010fd4f8947a61ecdb8058628dc8e4a7ff20b7675cde11c4e7dd",
+        "references/details.md": "66ef1df71f2fb9cb6a86bb24e33175a3b2a2889afa245c7e6fa9bea8ac10cd44"
+      },
+      "local_adaptation": true,
+      "adaptation_notes": "Added project checkpoint and authorized-history-operation precedence; retained upstream examples as reference only.",
+      "local_files_sha256": {
+        "LICENSE": "8ceaab71b527eb5db43810b74afc618ee36556197d2d51c45fd00aac483988c1",
+        "SKILL.md": "82a47a2b8b48adb8e914dc810657fb52eab269f704cbf87a4cd418099f48b586",
+        "agents/openai.yaml": "b81a4a9ff843527c142fecc4c11307f8b41675941b2282c4f909fcb4a82e5e65",
+        "references/details.md": "66ef1df71f2fb9cb6a86bb24e33175a3b2a2889afa245c7e6fa9bea8ac10cd44"
+      }
+    },
+    {
+      "name": "gh-fix-ci",
+      "repository": "https://github.com/openai/skills",
+      "commit": "49f948faa9258a0c61caceaf225e179651397431",
+      "path": "skills/.curated/gh-fix-ci",
+      "upstream_files_sha256": {
+        "LICENSE.txt": "4dd13869245e356246a5b770723247bbb80a8f07a181d1d3d873a1734297cdb9",
+        "SKILL.md": "7b326b4a2f0f5f85122144628ec02077e48841e0e0e82efce88b3415bcfb7c26",
+        "scripts/inspect_pr_checks.py": "9459e5b03f86785d184a83e5cd8d621b832e918ec04158a2962d867785812c6c",
+        "agents/openai.yaml": "36f73b9450504983d1647c960689596f59bf9147c14b1b43162912ed7ada9af6",
+        "assets/github.png": "d55a9baa41798d8b5108e3058df3a5bda09914ea9fd73b49929cc38a8832424f",
+        "assets/github-small.svg": "ee05e92d373d4d84f4612af3c1090ef67698d421bbe30896a4ed5a00cb86a069"
+      },
+      "local_adaptation": true,
+      "adaptation_notes": "Prefer connected GitHub tools; honor existing repair authorization and environment permissions; preserve CLI helper.",
+      "local_files_sha256": {
+        "LICENSE.txt": "4dd13869245e356246a5b770723247bbb80a8f07a181d1d3d873a1734297cdb9",
+        "SKILL.md": "7b0d59dc65a3633de34ed9c8d758825cfc6588c6b7dd592f336b3444ab6550d2",
+        "agents/openai.yaml": "64020b09ba17e755abbcceb2a616e87b84666d7e20163ead71019aa55f3d547a",
+        "assets/github-small.svg": "ee05e92d373d4d84f4612af3c1090ef67698d421bbe30896a4ed5a00cb86a069",
+        "assets/github.png": "d55a9baa41798d8b5108e3058df3a5bda09914ea9fd73b49929cc38a8832424f",
+        "scripts/inspect_pr_checks.py": "9459e5b03f86785d184a83e5cd8d621b832e918ec04158a2962d867785812c6c"
+      }
+    },
+    {
+      "name": "gh-address-comments",
+      "repository": "https://github.com/openai/skills",
+      "commit": "49f948faa9258a0c61caceaf225e179651397431",
+      "path": "skills/.curated/gh-address-comments",
+      "upstream_files_sha256": {
+        "LICENSE.txt": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd",
+        "SKILL.md": "77389eefd3fb6584210668ca8e43f4b8de87e7722ddd953474bc9e24cdfaaedd",
+        "scripts/fetch_comments.py": "d7bc64f6b26f7482f9ca9dd7c923a5b8b20e1ef13491ae2d9052cd208a7c1ad1",
+        "agents/openai.yaml": "12cf845a78254dde85e60eefb45a60e6ce2129d321f3e1d691d4ebca9a140861",
+        "assets/github.png": "d55a9baa41798d8b5108e3058df3a5bda09914ea9fd73b49929cc38a8832424f",
+        "assets/github-small.svg": "ee05e92d373d4d84f4612af3c1090ef67698d421bbe30896a4ed5a00cb86a069"
+      },
+      "local_adaptation": true,
+      "adaptation_notes": "Prefer connected GitHub tools; reuse existing scope authorization; do not post unsolicited review messages.",
+      "local_files_sha256": {
+        "LICENSE.txt": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd",
+        "SKILL.md": "ee4833e7f21886e8ced658293792eb36e2f881e975b91d324e3b327b185d042d",
+        "agents/openai.yaml": "2364de2d0edf4718c3bae0a38ca028310ae99fa35e91339243d123442bb59891",
+        "assets/github-small.svg": "ee05e92d373d4d84f4612af3c1090ef67698d421bbe30896a4ed5a00cb86a069",
+        "assets/github.png": "d55a9baa41798d8b5108e3058df3a5bda09914ea9fd73b49929cc38a8832424f",
+        "scripts/fetch_comments.py": "d7bc64f6b26f7482f9ca9dd7c923a5b8b20e1ef13491ae2d9052cd208a7c1ad1"
+      }
+    }
+  ],
+  "local_skills": [
+    "git-safe-sync",
+    "openarm-can-diagnostics"
+  ],
+  "not_installed": [
+    {
+      "source": "https://github.com/nebius/nebius-physical-ai/tree/main/skills/tools/openarm",
+      "reason": "Requires NPA workbench/cloud qualification; does not diagnose the current physical CAN stack."
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+interface:
+  display_name: "OpenArm Hardware"
+  short_description: "Project-specific OpenArm V10 hardware conventions"
+  default_prompt: "Use $openarm-hardware for this project's OpenArm hardware task and CAN preflight."
+policy:
+  allow_implicit_invocation: true

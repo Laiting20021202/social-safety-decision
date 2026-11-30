@@ -1,0 +1,6 @@
+interface:
+  display_name: "Git Safe Sync"
+  short_description: "Verified recovery, scoped commits and GitHub sync"
+  default_prompt: "Use $git-safe-sync to checkpoint, validate and publish this project's scoped changes."
+policy:
+  allow_implicit_invocation: true
