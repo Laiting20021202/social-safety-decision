@@ -2,6 +2,7 @@
 """Run one cod-snack trial against the installed OpenArm V10 dual-arm controllers."""
 import argparse
 from contextlib import ExitStack
+from pathlib import Path
 import os
 import sys
 
@@ -14,6 +15,7 @@ from route import cycle
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('mode', choices=('run', 'rehearse', 'check'))
+    parser.add_argument('--payload', choices=('package', 'empty'), default='package')
     opts = parser.parse_args()
     mock = opts.mode == 'rehearse'
     if mock and (os.getenv('ROS_DOMAIN_ID'), os.getenv('ROS_LOCALHOST_ONLY')) != ('189', '1'):
@@ -35,11 +37,16 @@ def main():
             report('motor_readback', positions={n:v[1] for n,v in raw.items()},
                    status={n:v[2] for n,v in raw.items()})
             return
+        trace = os.environ.get('OPENARM_TRACKING_FILE') if mock else Path(__file__).with_name('tracking.jsonl')
+        if trace:
+            stream = resources.enter_context(Path(trace).open('x'))
+            node.record_tracking(stream)
         rest = node.prepare()
         stages = cycle(rest[:7], rest[7:14], rest[-1])
         node.validate_route(stages)
         from motion import execute
-        execute(node, rest, stages)
+        report('trial_mode', payload=opts.payload, contact_fixture=mock and opts.payload == 'package')
+        execute(node, rest, stages, opts.payload)
         report('finished', mode=opts.mode)
 
 

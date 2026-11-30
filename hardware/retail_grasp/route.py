@@ -1,5 +1,7 @@
 """Named joint-space path from the Isaac Sim 4.5 cod_snack GPU episode, seed 7303."""
 from dataclasses import dataclass
+import json
+from pathlib import Path
 
 SIDES = ('left', 'right')
 ARM = {s: tuple(f'openarm_{s}_joint{i}' for i in range(1, 8)) for s in SIDES}
@@ -8,7 +10,8 @@ LEFT_FINGER = 'openarm_left_finger_joint1'
 JOINTS = ARM['left'] + ARM['right'] + (FINGER,)
 CONTROLLER = {'left': 'left_joint_trajectory_controller', 'right': 'right_joint_trajectory_controller'}
 GRIPPER = 'right_gripper_controller'
-MOTION = (*CONTROLLER.values(), GRIPPER)
+SHELF = json.loads(Path(__file__).with_name('shelf-route.json').read_text())
+RECORDED = {name: tuple(tuple(row['q']) for row in knots) for name, knots in SHELF['segments'].items()}
 
 # Reset, first inspect_hold, and approach from the named DOFs in geometry-trace.npz.
 # The gripper command during the simulated pinch was 0.0002 m per finger.
@@ -48,9 +51,15 @@ def cycle(left_rest, right_rest, finger_rest):
         Stage('isaac_start', (pose(LEFT_START, RIGHT_START, OPEN),)),
         Stage('left_alternate_view', (pose(LEFT_VIEW, RIGHT_START, OPEN),)),
         Stage('right_approach', tuple(pose(LEFT_VIEW, q, OPEN) for q in APPROACH)),
-        Stage('empty_pinch', (pose(LEFT_VIEW, APPROACH[-1], PINCH),)),
-        Stage('reopen', (pose(LEFT_VIEW, APPROACH[-1], OPEN),)),
-        Stage('withdraw', tuple(pose(LEFT_VIEW, q, OPEN) for q in (*reversed(APPROACH[:-1]), RIGHT_START))),
+        Stage('grasp', (pose(LEFT_VIEW, APPROACH[-1], PINCH),)),
+        Stage('lift', tuple(pose(LEFT_VIEW, q, PINCH) for q in RECORDED['lift'][1:])),
+        Stage('carry_to_shelf', tuple(pose(LEFT_VIEW, q, PINCH) for q in RECORDED['carry'][1:])),
+        Stage('seat_on_shelf', tuple(pose(LEFT_VIEW, q, PINCH) for q in RECORDED['place'][1:])),
+        Stage('release_on_shelf', (pose(LEFT_VIEW, RECORDED['place'][-1], OPEN),)),
+        Stage('withdraw_from_shelf', tuple(pose(LEFT_VIEW, q, OPEN) for q in RECORDED['withdraw'][1:])),
+        # Clear the deposited package before crossing back over the high transfer corridor.
+        Stage('return_over_tray', tuple(pose(LEFT_VIEW, q, OPEN) for q in
+                                        (*reversed(RECORDED['carry'][:-1]), RIGHT_START))),
         Stage('restore_view', (pose(LEFT_START, RIGHT_START, OPEN),)),
         Stage('fold_for_return', (pose(left_bent, right_bent, OPEN),)),
         Stage('lower_arms', (pose(left_turn, right_turn, OPEN),)),

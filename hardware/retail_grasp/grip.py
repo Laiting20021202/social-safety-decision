@@ -1,0 +1,45 @@
+"""Contact evidence from the right DM4310 shaft and single-finger displacement."""
+import math
+from statistics import median
+
+# Widths are per finger. The simulated pouch measured about 25–28 mm at grasp.
+MIN_WIDTH, MAX_WIDTH = .008, .038
+PRELOAD = .0025
+CONTACT_TORQUE = .12  # Nm above open baseline, in the positive (closing) shaft direction
+
+
+class Grip:
+    def __init__(self, baseline):
+        self.baseline = median(baseline)
+        self.since = self.anchor = self.width = self.hold = self.lost = None
+        self.last_stamp = -math.inf
+
+    def acquire(self, sample, command):
+        stamp, width, torque = sample
+        if stamp <= self.last_stamp:
+            return False
+        self.last_stamp = stamp
+        loaded = (MIN_WIDTH <= width <= MAX_WIDTH and width - command >= .0015
+                  and torque - self.baseline >= CONTACT_TORQUE)
+        if not loaded:
+            self.since = self.anchor = None
+            return False
+        if self.anchor is None or abs(width - self.anchor) > .00045:
+            self.since, self.anchor = stamp, width
+        if stamp - self.since < .40:
+            return False
+        self.width, self.hold = width, command
+        return True
+
+    def check(self, sample):
+        stamp, width, torque = sample
+        if stamp <= self.last_stamp:
+            return
+        self.last_stamp = stamp
+        if (abs(width - self.width) <= .003 and width - self.hold >= .0006
+                and torque - self.baseline >= .055):
+            self.lost = None
+        elif self.lost is None:
+            self.lost = stamp
+        elif stamp - self.lost >= .22:
+            raise RuntimeError('package contact lost during transport; holding the last short target')

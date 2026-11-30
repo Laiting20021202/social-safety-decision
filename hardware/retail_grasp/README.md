@@ -1,30 +1,59 @@
-# OpenArm 鱈魚香絲空夾測試
+# OpenArm 鱈魚香絲取放測試
 
-工作站上的啟動器會打開實機 RViz，透過 SSH 到 `tidybot_openarm`，使用 NUC 現有 `openarm-dev` 容器的 ROS 2 Humble 雙臂驅動。右臂接 `can0`，左臂接 `can1`。這個回合使用 domain 0、原生雙臂軌跡控制器及右夾爪，依事先錄下的關節路徑執行。包裝、相機、點雲與 MoveIt 都可以離線。[實驗室原生驅動](https://github.com/hrc-pme/openarm_dev)
+從支撐上的自然垂姿出發，雙臂進入 Isaac 初始姿勢，左手抬起觀察，右手從收貨盤夾起一包鱈魚香絲，搬到貨架、放開、撤手，再回原來的垂姿。每次執行一個循環。這是已知位置的預定路徑，使用關節與夾爪回授。現場要按同一個機器人 `world` 座標系擺放包裝和貨架。
 
-## 執行
-
-在工作站的專案根目錄執行。測試時雙臂從有穩定支撐的自然垂姿出發，操作員在急停旁，兩臂的進場和回程都需要淨空。
+## 工作站離線演練
 
 ```bash
-hardware/retail_grasp/openarm-cod-test check
-hardware/retail_grasp/openarm-cod-test run
+bash hardware/right_curl/build.sh test
+hardware/retail_grasp/openarm-cod-test rehearse --payload package
+hardware/retail_grasp/openarm-cod-test rehearse --payload empty
 ```
 
-`check` 開啟 RViz 並讀取 NUC 的 CAN-FD 狀態與控制端。當匯流排閒置時，會顯示尚待馬達回授。`run` 在終端確認 `READY` 後執行一次，已取得當次現場確認的呼叫可用 `run --site-ready`。若要核對燈號，使用 `run --site-ready --verify-led`，等終端顯示 `awaiting_lamp`，看見實機關節亮綠燈後輸入 `GREEN`。輸入 `RED` 或等候逾時，程式會在支撐位置解除使能。這項核對需要互動終端。
+建置輸出為 `laiting-openarm-test:humble`。已建好映像時直接執行後兩行即可。建置預設從固定的公開 Git 提交取得原始碼並重建現場差異。若手上已有完整的實驗室 workspace，也可用 `build-image --source /path/to/openarm_dev`，該目錄包含 `environment.sh` 和 `ros2_ws/src`。預設基底為 ROS Humble Jammy；`--base IMAGE` 可選另一個本機 Humble 基底。
 
-`rehearse` 在 NUC 另開一個沒有網路和 CAN 裝置的容器，載入同一套實驗室 launch、控制器 YAML 與 GenericSystem 完整演練。`rviz` 可單獨開啟實機顯示視窗。RViz 的模型只在試驗程序持續收到兩條 CAN 上全部 16 個馬達的有效回覆時顯示。畫面使用 NUC 現場 URDF 與 CAN 核心收包時間，回授過期後隱藏模型。試驗結束解除使能、離開程式後，視窗會顯示等候資料。
+`rehearse` 只在工作站啟動獨立容器，使用 Docker `--network none`、ROS loopback、domain 189、原生雙臂 JTC 和 `mock_components/GenericSystem`。包裝演練在右爪模型加入單指 27 mm 厚度止擋與馬達反作用力。空夾演練跑同一條貨架路徑，夾爪閉到底。若特別指定 `rehearse --backend lab`，工作站本機需要已有學弟的容器及其 workspace。接觸模型驗證控制流程；真實摩擦、包裝重量及落架穩定性需要現場確認。
 
-## 動作與控制
+## 實機測試
 
-1. 檢查 NUC 控制程序、實際 CAN-FD 位元率、封包與錯誤計數。若舊的專案 gateway 仍在執行，只有在它已無控制權占用、16 個馬達均回報解除使能、雙臂角度符合垂姿時，才自動停止它。若舊 gateway 的兩個硬體元件都尚未配置、命令介面均不可用，程式會確認兩條匯流排靜默後清除該 gateway 的殘留狀態。已有其他控制端或承重中的手臂會保留並列出原因。
-2. 從容器內已安裝的 `openarm_bringup/openarm.bimanual.launch.py` 產生原生啟動配置，選擇 V10、`use_fake_hardware:=false`、實驗室的重力前饋比例 0.6，以及該安裝的預設前饋限幅。兩組七軸 JTC 的名稱為 `left_joint_trajectory_controller` 與 `right_joint_trajectory_controller`。左右夾爪控制器由實驗室原本的 spawner 啟動。
-3. 上游啟動函式會送七軸零位。本測試將現場版本的原始檔核對 SHA-256 後，在本次專屬的暫存目錄編譯 `measured-start.patch`。它先讀取各馬達回覆，在確認馬達未使能、靜止且支撐姿勢符合條件後，以讀到的手臂角度與夾爪開度接手。原生工作區和原安裝套件可供其他人照常使用。
-4. 紀錄實際垂姿，分段抬臂到 Isaac 初始位置。左臂先到另一個觀察角度，右臂沿記錄的接近路徑前進，右指由 44 mm 合向 0.2 mm 一次並重新張開。依反向路點撤回，在原垂姿確認靜止，再解除兩臂控制器與馬達使能。接收兩條 CAN 各八個解除使能回覆後，關閉本次的原生 launch。
-5. 雙臂共用時間軸，每 0.10 秒更新涵蓋後續 0.40 秒的五次樣條，包含位置、速度和加速度。中間路點保持連續，緩停尾段最長 0.24 秒。若更新或心跳中斷，手臂走完已收到的短尾段後保持。設定七軸峰值每秒 0.045 rad、單指每秒 8 mm。每階段核對實測關節誤差、夾爪開度與穩定時間，左手換視角停穩 1.35 秒，右爪閉合停穩 1.20 秒。健康回授下可沿已走過的路點撤回，高處失去可信回授會保留支撐力。每個實機回合的識別目錄只能啟動一次。
+從工作站擇一執行。預設選專案容器及有包裝模式。`check` 是 NUC 現況讀取，`run` 會開 RViz 並在操作員終端等待 `READY`。使用 `--verify-led` 時，等 `awaiting_lamp` 後親眼核對雙臂並輸入 `GREEN` 或 `RED`。雙臂起點和終點須有穩定支撐、進出路線淨空，人在急停旁。
 
-路點取自 Isaac Sim 4.5 的 `cod_snack-persistent-moveit-sYnWm8m8` 成功回合（seed 7303），依關節名稱對應。右臂使用 `approach`，左臂使用第一次 `inspect_hold`。進出支撐位置的銜接路點針對實機增加。原始 `geometry-trace.npz` 的 SHA-256 是 `9985d8c95e53aa98e87321491dd65e5139221befb901ea3098bbd82d02b693af`。
+```bash
+test_arm=hardware/retail_grasp/openarm-cod-test
+"$test_arm" check
+"$test_arm" run --backend project --payload package --verify-led
+```
 
-## 回合紀錄
+使用學弟容器時，最後一行改成 `"$test_arm" run --backend lab --payload package --verify-led`。實機全路徑空演練用 `--payload empty`。`--site-ready` 代表該次已完成上述現場交接。兩個後端共用同一套程式、路點與驗收。容器內只允許一個 CAN 控制者。
 
-工作站每次啟動會印出 `~/.local/state/openarm-cod-grasp/` 下的本次目錄。`events.log` 保留每階段的到位角度、夾爪行程與回程結果。同一目錄的 JSON 是 NUC 控制端切換前後的 CAN 預檢。成功結束會出現 `cycle_complete`、`empty_pinches=1` 與 `after_native`。失敗時記錄會印出 NUC 容器內該次 `launch.log` 的路徑。韌體的運作由每顆馬達的狀態位元與編碼器回覆核對，程式不會改寫馬達零點或韌體。
+| 設定 | 專案後端 `project` | 學弟後端 `lab` |
+| --- | --- | --- |
+| NUC 容器 | `laiting-openarm-test`，從工作站已驗證的映像 ID 建立 | 既有的 `openarm-dev` 與其現場 workspace |
+| 首次準備 | `run` 自動傳輸缺少的映像。單獨執行 `install-image` 只傳映像 | 讀取該容器內已安裝環境 |
+| 啟動前核對 | 180 個鎖定原始檔、63 個已安裝設定與模型、可載入的硬體外掛、FIFO 排程優先權 50 | 相同 |
+| 控制 | ROS 2 Humble domain 0、100 Hz、左右七軸 JTC、左右原生夾爪控制器；右臂 `can0`、左臂 `can1`、CAN-FD 1/5 Mbit/s | 相同 |
+
+模擬收貨盤面高度為 **0.130 m**，盤上包裝中心約為 **(0.245, −0.285, 0.214) m**，貨架槽位支撐面中心為 **(0.407, −0.035, 0.205) m**。右指尖中點在取物時約為 **(0.246, −0.279, 0.241) m**，夾持抬升至 z 約 **0.437 m**，放置時為 **(0.401, −0.032, 0.319) m**。包裝須以與模擬相符的方向直立，貨架須在上述位置承托包裝。專案舊實驗手冊記錄的實體桌面比底座高約 0.20 m。若沿用該高度，與模擬盤面相差約 7 cm，需先重新對位才適用這條路徑。此模式沒有相機定位。
+
+## 先前未動、紅燈和舊 RViz 姿勢的原因
+
+11 月 30 日早期記錄顯示舊 gateway 仍列出軌跡控制器，兩個硬體元件卻是 `unconfigured`，命令介面不可用，當時兩條 CAN 都沒有新增回覆。舊 gateway 的左臂使用 `left_calibration_controller`、ROS domain 88，另有相機與工作區核對。RViz 能顯示上次或規劃的姿勢；這項顯示無法證明馬達已使能。部分更早的嘗試也曾停在視覺 HOLD 或追蹤誤差門檻。這些是不同階段的紀錄，無法把所有失敗歸於同一個參數。
+
+學弟的容器 `4e12ec358174` 使用 V10 原生硬體外掛、兩組軌跡控制器與現場重力補償。該 workspace 的 13 個相關檔案和公開提交有差異，涵蓋關節增益、URDF、控制器及驅動。兩次實機都取得左右各八顆馬達的回覆，現場確認綠燈。第一輪空夾、回垂姿與解除使能完成。第二輪夾爪已閉合再張開，回垂姿時兩條 CAN 同時回報 `ERROR-PASSIVE`、各新增一次錯誤狀態計數。該輪沒有最後解除使能的確認，紀錄也無法判定接線、供電或其他根因。[實驗室原生驅動固定版本](https://github.com/hrc-pme/openarm_dev/tree/3eaa3361d84866394ff5fa9865514aed80af4833)
+
+現在，啟動器從鎖定的現場來源編譯單次 overlay，讓原生驅動在支撐位置直接以讀到的關節和指位接手。兩側各八個新鮮 CAN 回覆、正確的控制器與命令介面、實際 CAN-FD 位元率與錯誤計數都會再核對。只有已辨識且不承重的舊專案 gateway 能自動交接。若上次故障留下仍出力的控制者，啟動器會列出擁有者；需先現場支撐並完成交接。每個實機回合只能使能一次。RViz 只顯示當次 CAN 編碼器，回授過期會隱藏手臂並提示等待。
+
+## 夾持及平順控制
+
+先前空夾程式在閉爪後的下一步直接張開，原軌跡也只有進場和撤回。這次使用 Isaac Sim 4.5 成功回合 `cod_snack-persistent-moveit-sYnWm8m8` 的取物、抬升、搬運、落架和離架關節軌跡。該模擬回合量到包裝抬高約 19 cm，最後有貨架接觸。路點依關節名稱提取，來源 SHA-256 與樣本索引保存在 [shelf-route.json](shelf-route.json)。
+
+- 有包裝模式以單指速度上限 3.5 mm/s 閉爪，以開爪時實測軸扭矩為基線。只在單指開度 8–38 mm、出現閉合受阻與正向扭矩增加至少 0.12 Nm，並穩定 0.40 秒後開始搬運。指位命令最多向內預壓 2.5 mm。載入模式保持辨認到的命令，持續核對寬度及扭矩。這些數值是待真包裝驗收的起始值，軸扭矩不是夾持力感測器。
+- 取物和放置都用實測關節與原生 URDF 做正向運動學。取物的平移／姿態容許值為 7 mm／3°。放置要在指尖平移誤差 4 mm、姿態誤差 2° 內停穩 1.20 秒。張爪時繼續監視姿態，確認已張開後才撤手。若夾空、接觸消失、姿態超差或 CAN 故障，當次循環停止並記錄所在階段。抬高時保留支撐命令。
+- 雙臂共用一條五次曲線與絕對時鐘，路點間速度及加速度連續。逐軸限制正常運動速度 **0.035 rad/s**、加速度 **0.014 rad/s²**、加速度變化率 **0.025 rad/s³**，包含終點的小幅修正。每階段最多一次平滑修正。原生重力補償維持 0.6，兩臂的重力前饋限幅各為 ±2 Nm。原生控制器每 0.10 秒取得 0.32 秒的軌跡，更新中斷時使用最長 0.36 秒的緩停尾段。故障煞停有獨立的減速曲線。[ROS 2 Humble 軌跡插值](https://control.ros.org/humble/doc/ros2_controllers/joint_trajectory_controller/doc/trajectory.html)
+- 早上第二輪有 49,284 筆雙臂控制器參考／量測紀錄。故障前最大參考速度為 0.045 rad/s，峰值加速度約 0.024 rad/s²，加速度變化率約 0.092 rad/s³。量到的最大參考位置誤差約 0.064 rad。新版的限制降低命令激振，機構、負載與 CAN 對實際振動的影響仍需用實機量測。以早上支撐姿勢估算，名義路徑約 15 分鐘，另加停穩、取物確認和啟動時間。
+
+## 紀錄與驗收
+
+工作站會印出該次 `~/.local/state/openarm-cod-grasp/` 目錄。`events.log` 記錄各階段到位、接觸開度／扭矩、放置時指尖位置和回程結果。`tracking.jsonl` 約以每側 25 Hz 記錄 JTC 參考位置、速度、加速度、編碼器回授、右夾爪狀態與階段。成功實機回合須同時看到 `package_contact`（有包裝模式）、一次 `release_at_shelf`、兩側各八個 `motor_disable_acknowledged` 回覆、`cycle_complete`、`returned_to_rest=true` 及最終 CAN 預檢。`cycle_complete` 驗證機器人的動作與回程；實品是否直立留在架上由現場觀察。
+
+11 月 30 日晚間的驗證全在工作站進行。以既有成功的 Isaac 接觸紀錄重建路徑，在 3,367 個路徑姿勢檢查自碰及 36 個固定場景物件；已放置包裝的網格亦用於撤手及回程抽樣。在該模型中，離架時手臂與包裝最近約 6 mm，離架後跨回收貨盤最近約 26 mm。這是模擬場景的名義間隙，對位偏差會改變實機間隙。

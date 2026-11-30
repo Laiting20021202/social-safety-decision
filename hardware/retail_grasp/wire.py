@@ -24,7 +24,9 @@ def decode(line):
     q = int.from_bytes(raw[1:3], 'big') * 25. / 65535 - 12.5
     if slot == 7:
         q *= .044 / -1.0472
-    return BUS[bus.decode()][slot], (float(stamp), q, raw[0] >> 4)
+    # Only slot 8 is the DM4310 gripper with the ±10 Nm MIT encoding.
+    torque = (((raw[4] & 15) << 8 | raw[5]) * 20. / 4095 - 10.) if slot == 7 else None
+    return BUS[bus.decode()][slot], (float(stamp), q, raw[0] >> 4, torque)
 
 
 def checked(samples, now, enabled=None):

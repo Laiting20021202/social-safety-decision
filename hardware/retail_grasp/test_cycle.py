@@ -5,33 +5,42 @@ from types import SimpleNamespace as NS
 from unittest.mock import Mock, patch
 
 from host import claim_run, require_heartbeat
-from motion import ARM_SPEED, FINGER_SPEED, Heartbeat
-from trajectory_profile import Profile
+from motion import Heartbeat, Player, TrackingLag, execute
+from grip import Grip
+from trajectory_profile import Profile, ARM_SPEED, ARM_ACCEL, ARM_JERK, FINGER_SPEED, FINGER_ACCEL, FINGER_JERK, HORIZON, BRAKE
 import numpy as np
-from route import APPROACH, JOINTS, LEFT_FINGER, LEFT_START, LEFT_VIEW, OPEN, PINCH, RIGHT_START, cycle
+from route import APPROACH, JOINTS, LEFT_FINGER, LEFT_START, LEFT_VIEW, OPEN, PINCH, RIGHT_START, RECORDED, CONTROLLER, GRIPPER, cycle
 from viewer import LiveView, marker, Marker
 from wire import BUS, checked, decode
 
 
 class TrialTests(unittest.TestCase):
-    def test_one_pinch_and_retraced_approach(self):
+    def test_one_pick_place_release_and_supported_return(self):
         rest = (0.,) * 7
         stages = cycle(rest, rest, .025)
         route = {s.name: s.targets for s in stages}
         self.assertEqual(route['isaac_start'], (LEFT_START + RIGHT_START + (OPEN,),))
         self.assertEqual(route['left_alternate_view'], (LEFT_VIEW + RIGHT_START + (OPEN,),))
         self.assertEqual(tuple(p[7:14] for p in route['right_approach']), APPROACH)
-        self.assertEqual(tuple(p[7:14] for p in route['withdraw']), (*reversed(APPROACH[:-1]), RIGHT_START))
-        widths = [q[-1] for s in stages for q in s.targets]
-        self.assertEqual(widths.count(PINCH), 1)
-        self.assertEqual(sum(a>b for a,b in zip(widths,widths[1:])), 1)
+        names = list(route)
+        self.assertEqual(names[names.index('grasp'):names.index('withdraw_from_shelf') + 1],
+                         ['grasp','lift','carry_to_shelf','seat_on_shelf','release_on_shelf','withdraw_from_shelf'])
+        for name in ('grasp','lift','carry_to_shelf','seat_on_shelf'):
+            self.assertTrue(all(q[-1] == PINCH for q in route[name]))
+        self.assertEqual(route['release_on_shelf'][0][7:14], RECORDED['place'][-1])
+        self.assertEqual(route['release_on_shelf'][0][:-1], route['seat_on_shelf'][-1][:-1])
+        self.assertTrue(all(q[-1] == OPEN for name in names[names.index('release_on_shelf'):] for q in route[name]))
         self.assertEqual(stages[-1].targets, (rest + rest + (OPEN,),))
         start = rest + rest + (.025,)
         for stage in stages:
             path = Profile(start, stage.targets, ARM_SPEED, FINGER_SPEED)
-            speed = np.abs(path.velocity(np.linspace(0., path.duration, 501)))
-            self.assertLessEqual(speed[:,:-1].max(), ARM_SPEED + 1e-10)
-            self.assertLessEqual(speed[:,-1].max(), FINGER_SPEED + 1e-10)
+            for order, arm, gripper in [(1,ARM_SPEED,FINGER_SPEED),(2,ARM_ACCEL,FINGER_ACCEL),
+                                         (3,ARM_JERK,FINGER_JERK)]:
+                # Include both one-sided limits at every internal knot.
+                times = np.clip(np.r_[np.linspace(0., path.duration, 500), path.knots-1e-9, path.knots], 0., path.duration)
+                values = abs(path.curve.derivative(order)(times))
+                self.assertLessEqual(values[:,:-1].max(), arm + 1e-9)
+                self.assertLessEqual(values[:,-1].max(), gripper + 1e-9)
             for knot, q in zip(path.knots, (start, *stage.targets)):
                 np.testing.assert_allclose(path.sample(knot)[0], q, atol=1e-10)
             np.testing.assert_allclose(path.sample(0)[1:], 0., atol=1e-9)
@@ -52,7 +61,7 @@ class TrialTests(unittest.TestCase):
             reconstructed = BPoly.from_derivatives(t, [list(v[1:]) for v in window])
             phases = np.linspace(now, covered, 31)
             np.testing.assert_allclose(reconstructed(phases), path.curve(phases), atol=1e-9)
-            self.assertLessEqual(t[-1]-now, .641)
+            self.assertLessEqual(t[-1]-now, HORIZON + BRAKE + 1e-9)
             np.testing.assert_allclose(window[-1][2:], 0., atol=1e-9)
 
     def test_physical_session_is_single_use_even_after_completion(self):
@@ -68,12 +77,90 @@ class TrialTests(unittest.TestCase):
                 require_heartbeat()
 
     def test_motor_reply_with_kernel_timestamp_and_motor_identity(self):
-        name, (t, q, state) = decode(b'(1796011036.832519) can0 014##5148F887FF9091F1F')
+        name, (t, q, state, _) = decode(b'(1796011036.832519) can0 014##5148F887FF9091F1F')
         self.assertEqual(name, 'openarm_right_joint4')
         self.assertEqual((t, state), (1796011036.832519, 1))
         self.assertAlmostEqual(q, 1.5168, places=2)
         self.assertIsNone(decode(b'(1796011036.832519) can0 014##5138F887FF9091F1F'))
         self.assertIsNone(decode(b'(1796011036.832519) can0 004##5148F887FF9091F1F'))
+
+    def test_dm4310_shaft_effort_sign_and_scale(self):
+        _, (_, _, state, torque) = decode(b'(1.1) can0 018##518800080083F0000')
+        self.assertEqual(state, 1)
+        self.assertAlmostEqual(torque, .310, places=2)
+
+    def test_contact_requires_width_positive_load_deflection_and_distinct_frames(self):
+        for width, shaft, command in [(.002,.4,.0002),(.027,-.3,.025),(.027,.02,.025),(.027,.4,.027)]:
+            grip = Grip([.01, .0, -.01])
+            self.assertFalse(any(grip.acquire((i*.05,width,shaft),command) for i in range(20)))
+        grip = Grip([0.])
+        self.assertFalse(any(grip.acquire((1.,.027,.23),.025) for _ in range(20)))
+        self.assertTrue(any(grip.acquire((1+i*.05,.027,.23),.025) for i in range(1,15)))
+        self.assertEqual(grip.hold,.025)
+        for t in (2.,2.1,2.5):
+            grip.check((t,.027,.22))
+        grip.check((2.6,.02502,.005))
+        with self.assertRaisesRegex(RuntimeError,'contact lost'):
+            grip.check((2.85,.02502,.005))
+
+    def test_real_acquisition_loop_with_an_unobstructed_finger_withholds_lift(self):
+        player = Player.__new__(Player)
+        player.command = (0.,)*14 + (OPEN,)
+        player.node = Mock(mock=True)
+        player.finger = Mock()
+        clock = [1.]
+        player.node.pump.side_effect = lambda dt: clock.__setitem__(0, clock[0] + dt)
+        def monitor():
+            player.node.finger_sample = clock[0], player.command[-1], .01
+            return player.command, (0.,)*15
+        player.monitor = monitor
+        with patch('motion.time.monotonic', side_effect=lambda: clock[0]):
+            with self.assertRaisesRegex(TrackingLag, 'no sustained package contact'):
+                player.acquire_package()
+        self.assertIsNone(player.grip.hold)
+        sent = [c.args[0].data[0] for c in player.finger.publish.call_args_list]
+        self.assertTrue(all(a >= b for a,b in zip(sent, sent[1:])))
+        self.assertLess(sent[-1], .004)
+
+    def test_no_blind_return_or_open_on_failure(self):
+        rest = (0.,)*14 + (OPEN,)
+        for fail_at in ('grasp','seat_on_shelf','release_on_shelf'):
+            node = Mock(mock=True)
+            names = list(CONTROLLER.values()) + [GRIPPER]
+            node.get_subscriptions_info_by_topic.side_effect = [[NS(node_name=n,node_namespace='/')] for n in names]
+            stages = cycle(rest[:7], rest[7:14], rest[-1])
+            player = Mock()
+            player.grip = None
+            player.monitor.return_value = rest, rest
+            player.settled.side_effect = lambda target, **kw: target
+            def acquired():
+                player.grip = NS(hold=.025, width=.027, lost=None)
+                return .025
+            player.acquire_package.side_effect = acquired
+            if fail_at == 'grasp':
+                player.acquire_package.side_effect = TrackingLag('missing package')
+            elif fail_at == 'seat_on_shelf':
+                def settle(target, **kw):
+                    if kw.get('precision') == 'seat':
+                        raise TrackingLag('seat outside tolerance')
+                    return target
+                player.settled.side_effect = settle
+            else:
+                player.check_seat.side_effect = TrackingLag('shelf moved')
+            with patch('motion.Player', return_value=player), patch('motion.report') as events, \
+                 patch('motion.release_at_rest') as release:
+                with self.assertRaises(TrackingLag):
+                    execute(node, rest, stages, 'package')
+            logged = [args.kwargs['name'] for args in events.call_args_list if args.args[0] == 'stage']
+            self.assertEqual(logged[-1], fail_at)
+            self.assertFalse(any(args.args[0] == 'release_at_shelf' for args in events.call_args_list))
+            release.assert_not_called()
+
+    def test_release_requires_measured_tip_translation_and_orientation(self):
+        for errors, accepted in [((.0039,.034),True),((.0042,.0),False),((.001,.035),False)]:
+            obj = Mock()
+            obj.node.tip_error.return_value = errors
+            self.assertEqual(Player.at_pose(obj, (), 'seat'), accepted)
 
     def test_all_sixteen_must_be_fresh_and_enabled(self):
         rows = {n: (4., 0., 1) for names in BUS.values() for n in names}

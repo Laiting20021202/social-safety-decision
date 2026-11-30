@@ -7,7 +7,12 @@ models=${XDG_STATE_HOME:-$HOME/.local/state}/openarm-cod-grasp/rviz-models
 mkdir -p "$models"
 urdf=$(mktemp "$models/native-XXXXXXXX")
 trap 'rm -f -- "$urdf"' EXIT
-ssh -T -x -o BatchMode=yes -o ConnectTimeout=5 tidybot_openarm 'docker exec -i openarm-dev bash -se' > "$urdf" <<'MODEL'
+if [[ ${OPENARM_BACKEND:-project} == project ]]; then
+    render=(docker run --rm -i --network none --cap-drop ALL --entrypoint bash "${OPENARM_TEST_IMAGE:-laiting-openarm-test:humble}" -se)
+else
+    render=(ssh -T -x -o BatchMode=yes -o ConnectTimeout=5 tidybot_openarm 'docker exec -i openarm-dev bash -se')
+fi
+"${render[@]}" > "$urdf" <<'MODEL'
 source /root/openarm/environment.sh 0 >/dev/null
 file=$(ros2 pkg prefix --share openarm_description)/urdf/robot/v10.urdf.xacro
 exec xacro "$file" arm_type:=v10 bimanual:=true ros2_control:=true use_fake_hardware:=false right_can_interface:=can0 left_can_interface:=can1 gravity_compensation_scale:=0.6
@@ -22,7 +27,7 @@ assert all(root.find(f"./joint[@name='openarm_{s}_joint{i}']") is not None
 PYCHK
 model="$models/$(sha256sum "$urdf" | cut -d' ' -f1).urdf"
 if [[ ! -e $model ]]; then mv "$urdf" "$model"; fi
-version=$(cd "$here" && sha256sum viewer.py live-encoders.rviz route.py "$model" | sha256sum | cut -d' ' -f1)
+version=$(cd "$here" && sha256sum viewer.py kinematics.py live-encoders.rviz route.py shelf-route.json "$model" | sha256sum | cut -d' ' -f1)
 if docker container inspect "$name" >/dev/null 2>&1; then
     role=$(docker inspect -f '{{index .Config.Labels "org.openarm.trial.role"}}' "$name")
     [[ $role == cod-grasp-viewer ]] || { echo "$name is owned by another application" >&2; exit 1; }
@@ -34,14 +39,22 @@ fi
 auth=${XAUTHORITY:-/run/user/$(id -u)/gdm/Xauthority}
 [[ -r "$auth" ]] || auth="$HOME/.Xauthority"
 [[ -n ${DISPLAY:-} && -r "$auth" ]] || { echo 'RViz requires the workstation X11 display and its cookie' >&2; exit 1; }
+viewer_image=${OPENARM_TEST_IMAGE:-laiting-openarm-test:humble}
+viewer_prefix=()
+viewer_env=native
+if [[ ${OPENARM_BACKEND:-project} == lab ]] && ! docker image inspect "$viewer_image" >/dev/null 2>&1; then
+    viewer_image=${OPENARM_RVIZ_IMAGE:-laiting-openarm-safety:humble}
+    viewer_prefix=(/opt/right-curl/app/env.sh bash)
+    viewer_env=gateway
+fi
 docker run --rm -d --init --name "$name" --label org.openarm.trial.role=cod-grasp-viewer \
     --label "org.openarm.trial.version=$version" --network host --cap-drop ALL --security-opt no-new-privileges \
     --user "$(id -u):$(id -g)" -e HOME=/tmp -e ROS_HOME=/tmp/ros -e PYTHONDONTWRITEBYTECODE=1 \
     -e OPENARM_RVIZ_MODEL=/trial-native.urdf -v "$model:/trial-native.urdf:ro" -e ROS_DOMAIN_ID=0 -e ROS_LOCALHOST_ONLY=0 -e DISPLAY -e XAUTHORITY=/tmp/display.xauth \
     -e LIBGL_ALWAYS_SOFTWARE=1 -e QT_X11_NO_MITSHM=1 \
     -v "$auth:/tmp/display.xauth:ro" -v /tmp/.X11-unix:/tmp/.X11-unix:ro -v "$here:/trial:ro" \
-    --entrypoint bash "${OPENARM_RVIZ_IMAGE:-laiting-openarm-safety:humble}" \
-    /opt/right-curl/app/env.sh bash -c '
+    -e VIEWER_ENV="$viewer_env" --entrypoint bash "$viewer_image" "${viewer_prefix[@]}" -ec '
+        if [[ $VIEWER_ENV == native ]]; then source /root/openarm/environment.sh 0 >/dev/null; fi
         python3 /trial/viewer.py & viewer=$!
         rviz2 -d /trial/live-encoders.rviz --ros-args -r __node:=cod_grasp_rviz & window=$!
         wait -n "$viewer" "$window"

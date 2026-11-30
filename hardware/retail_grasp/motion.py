@@ -9,12 +9,12 @@ from std_msgs.msg import Float64MultiArray
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from native import TOPICS, report
-from trajectory_profile import Profile
+from trajectory_profile import Profile, ARM_SPEED, FINGER_SPEED
+from grip import Grip, PRELOAD
+from route import PINCH
 from route import ARM, CONTROLLER, GRIPPER, SIDES
 
 PERIOD = .10          # seconds between overlapping arm messages
-ARM_SPEED = .045      # peak rad/s
-FINGER_SPEED = .008   # peak single-finger m/s
 ARM_TOL = .030
 MAX_LEAD = .105
 FINGER_TOL = .0017
@@ -56,7 +56,8 @@ class Player:
     def __init__(self, node, rest):
         self.node = node
         self.command = rest
-        self.nominal = rest
+        self.grip = None
+        self.seated = False
         self.finger_command = None
         self.trim = [0.] * len(rest)
         self.lease = Heartbeat(node.mock)
@@ -82,6 +83,10 @@ class Player:
         a, g = errors(actual, self.command)
         if a > MAX_LEAD + .020 or g > .007:
             raise RuntimeError(f'tracking fault: arm={a:.4f}rad finger={g:.4f}m')
+        if self.grip is not None and self.grip.hold is not None:
+            self.grip.check(self.node.finger_sample)
+        if self.seated:
+            self.check_seat(actual)
         return actual, velocity
 
     def wait(self, seconds):
@@ -109,13 +114,13 @@ class Player:
         return tuple(min(hi, max(lo, q + correction))
                      for q, correction, (lo, hi) in zip(target, self.trim, self.node.limits))
 
-    def follow(self, targets, speed, finger_speed, history=None):
-        path = Profile(self.command, [self.trimmed(q) for q in targets], speed, finger_speed)
+    def follow(self, targets, speed=ARM_SPEED, finger_speed=FINGER_SPEED):
+        path = Profile(self.command, [self.trimmed(q) for q in targets], speed, finger_speed,
+                       rate=4. if self.node.mock else 1.)
         origin = self.node.get_clock().now().nanoseconds
         next_send = 0.
         covered = None
         smallest_overlap = None
-        passed = 0
         while True:
             elapsed = (self.node.get_clock().now().nanoseconds - origin)*1e-9
             if elapsed < 0.:
@@ -135,45 +140,90 @@ class Player:
                 self.finger.publish(Float64MultiArray(data=[reference[-1]]))
                 self.finger_command = reference[-1]
             self.command = reference
-            while passed < len(targets) and t >= path.knots[passed+1]:
-                self.nominal = targets[passed]
-                if history is not None:
-                    history.append(self.nominal)
-                passed += 1
             if t >= path.duration:
                 break
             self.node.pump(.018)
         return smallest_overlap
 
-    def settled(self, target, dwell=.65):
-        deadline = time.monotonic() + 9.
-        next_trim = time.monotonic() + .65
-        since = None
-        first = None
+    def settled(self, target, dwell=.80, precision=None):
+        # Apply at most one smooth bias adjustment per stage, after a measured dwell.
+        # Persist the bias through subsequent stages. Never trim gripper force or width.
+        deadline = time.monotonic() + 14.
+        since = first = quiet_since = None
+        corrected = False
         while time.monotonic() < deadline:
             actual, velocity = self.monitor()
+            now = time.monotonic()
             arm, finger = errors(actual, target)
-            slow = max(map(abs, velocity[:-1])) <= .075
-            if slow and arm <= ARM_TOL and finger <= FINGER_TOL:
-                if first is None or errors(actual, first)[0] > .009 or errors(actual, first)[1] > .00065:
-                    since, first = time.monotonic(), actual
-                if time.monotonic() - since >= dwell:
+            stable = max(map(abs, velocity[:-1])) <= .075
+            if self.grip is not None and self.grip.hold is not None:
+                finger = abs(actual[-1] - self.grip.width)
+            pose_ok = not precision or self.at_pose(actual, precision)
+            if stable and arm <= ARM_TOL and finger <= FINGER_TOL and pose_ok:
+                if first is None or errors(actual, first)[0] > .007 or errors(actual, first)[1] > .00065:
+                    since, first = now, actual
+                if now - since >= dwell:
                     return actual
             else:
                 since = first = None
-                if slow and arm > ARM_TOL and time.monotonic() >= next_trim:
-                    before = self.trimmed(target)
-                    for i, (wanted, measured) in enumerate(zip(target[:-1], actual)):
-                        error = wanted - measured
-                        if abs(error) > .020:
-                            addition = max(-.024, min(.024, error*.70))
-                            self.trim[i] = max(-.055, min(.055, self.trim[i]+addition))
-                    if errors(before, self.trimmed(target))[0] > .0005:
-                        self.follow([target], .018, .004)
-                    next_trim = time.monotonic() + .7
+            if not stable or (arm <= ARM_TOL and pose_ok):
+                quiet_since = None
+            elif quiet_since is None:
+                quiet_since = now
+            elif not corrected and now - quiet_since >= .95:
+                for i, (wanted, measured) in enumerate(zip(target[:-1], actual)):
+                    error = wanted - measured
+                    if abs(error) > (.007 if precision and i >= 7 else .016):
+                        cap = .036 if precision and i >= 7 else .030
+                        delta = max(-cap, min(cap, .85 * error))
+                        self.trim[i] = max(-.055, min(.055, self.trim[i] + delta))
+                corrected = True
+                self.follow([target], .014, FINGER_SPEED)
+                report('endpoint_trim', offsets=self.trim[:-1])
             self.node.pump(.025)
         raise TrackingLag(f'endpoint did not settle: arm={arm:.4f}rad finger={finger:.4f}m')
 
+    def at_pose(self, actual, target):
+        distance, angle = self.node.tip_error(actual, target)
+        if target == 'seat':
+            return distance <= .004 and angle <= .03491
+        return distance <= .007 and angle <= .05236
+
+    def check_seat(self, actual):
+        if not self.at_pose(actual, 'seat'):
+            raise TrackingLag(f"left recorded release pose: position/orientation error {self.node.tip_error(actual, 'seat')}")
+
+    def acquire_package(self):
+        baseline = {}
+        end = time.monotonic() + .4
+        while time.monotonic() < end:
+            self.monitor()
+            stamp, _, torque = self.node.finger_sample
+            baseline[stamp] = torque
+            self.node.pump(.022)
+        if len(baseline) < 3:
+            raise RuntimeError('not enough independent open-gripper effort samples')
+        self.grip = Grip(baseline.values())
+        start = self.command
+        path = Profile(start, [(*start[:-1], PINCH)], finger_speed=.0035,
+                       rate=2. if self.node.mock else 1.)
+        began = time.monotonic()
+        while time.monotonic() - began < path.duration + 2.:
+            actual, _ = self.monitor()
+            nominal = path.sample(time.monotonic() - began)[0][-1]
+            # Stop closing at a bounded deflection even on a blocked or damaged finger.
+            width = max(PINCH, min(self.command[-1], max(nominal, actual[-1] - PRELOAD)))
+            if self.grip.acquire(self.node.finger_sample, self.command[-1]):
+                report('package_contact', width_m=self.grip.width, hold_m=self.grip.hold,
+                       shaft_nm=self.node.finger_sample[2], open_baseline_nm=self.grip.baseline)
+                return self.grip.hold
+            self.finger.publish(Float64MultiArray(data=[width]))
+            self.finger_command = width
+            self.command = (*start[:-1], width)
+            if actual[-1] < .004 and width < .003:
+                break
+            self.node.pump(.022)
+        raise TrackingLag('no sustained package contact at pickup; lift withheld')
 
 
 def release_at_rest(node, rest):
@@ -190,7 +240,7 @@ def release_at_rest(node, rest):
     return actual, a
 
 
-def execute(node, rest, stages):
+def execute(node, rest, stages, payload):
     # The operator confirms this stationary hanging position. Elbow/shoulder bounds
     # prevent a raised pose or a prior hold from being saved as natural rest.
     for offset in (0, 7):
@@ -203,7 +253,9 @@ def execute(node, rest, stages):
         if not any((s.node_name, s.node_namespace) == (controller, '/') for s in subscribers):
             raise RuntimeError('command subscriber missing: ' + controller)
     node.ready()
-    history = [rest]
+    completed = []
+    hold = PINCH
+    stage_name = None
     motion_started = False
     try:
         player.lease.check()
@@ -225,42 +277,54 @@ def execute(node, rest, stages):
             report('operator_observed_green')
         motion_started = True
         for stage in stages:
+            stage_name = node.stage = stage.name
             report('stage', name=stage.name)
-            speed, finger_speed = (.12, .014) if node.mock else (ARM_SPEED, FINGER_SPEED)
-            overlap = player.follow(stage.targets, speed, finger_speed, history)
-            dwell = {'left_alternate_view': 1.35, 'empty_pinch': 1.20, 'reopen': .85}.get(stage.name, .65)
-            actual = player.settled(stage.targets[-1], dwell=dwell)
-            report('reached', name=stage.name, positions=actual, errors=errors(actual, stage.targets[-1]),
+            if stage.name in ('lift','carry_to_shelf','seat_on_shelf','release_on_shelf'):
+                if 'grasp' not in completed or (payload == 'package' and
+                        (player.grip is None or player.grip.hold is None)):
+                    raise TrackingLag('transport requires a verified pickup')
+            if stage.name == 'release_on_shelf':
+                if not completed or completed[-1] != 'seat_on_shelf':
+                    raise RuntimeError('release requires a settled shelf pose')
+                actual, _ = player.monitor()
+                player.check_seat(actual)
+                if player.grip is not None and player.grip.lost is not None:
+                    raise TrackingLag('package contact unconfirmed at shelf')
+                player.seated = True
+                report('release_at_shelf', tip_xyz=node.tip(actual)[:3, 3].tolist(),
+                       pose_error=node.tip_error(actual, 'seat'), payload=payload)
+                player.grip = None
+            if stage.name == 'grasp' and payload == 'package':
+                if node.mock:
+                    node.fixture_width = .027  # declared offline contact fixture only
+                hold = player.acquire_package()
+                overlap = None
+            else:
+                targets = [(*q[:-1], hold if q[-1] == PINCH else q[-1]) for q in stage.targets]
+                overlap = player.follow(targets)
+            target = stage.targets[-1]
+            target = (*target[:-1], hold if target[-1] == PINCH else target[-1])
+            dwell = {'left_alternate_view': 1.35, 'grasp': 1.20,
+                     'seat_on_shelf': 1.20, 'release_on_shelf': 1.00}.get(stage.name, .80)
+            precision = {'right_approach': 'pickup', 'seat_on_shelf': 'seat'}.get(stage.name)
+            actual = player.settled(target, dwell=dwell, precision=precision)
+            expected_width = player.grip.width if player.grip is not None else target[-1]
+            if stage.name == 'release_on_shelf':
+                player.seated = False
+                node.fixture_width = None
+            completed.append(stage.name)
+            report('reached', name=stage.name, positions=actual, errors=errors(actual, (*target[:-1], expected_width)),
                    stationary_seconds=dwell, min_reference_overlap_s=overlap)
         actual, a = release_at_rest(node, rest)
-        report('cycle_complete', empty_pinches=1, max_rest_error_rad=a, positions=actual)
-    except TrackingLag as cause:
-        # Reverse only this run's already traversed waypoints while feedback,
-        # exclusive ownership and the operator heartbeat are still healthy.
-        node.ready(True)
-        node.evidence('tracking stop before return', SIDES)
-        player.lease.check()
-        _, actual, _ = node.state()
-        if max(abs(a-b) for a, b in zip(player.command[:-1], actual[:-1])) >= MAX_LEAD + .015:
-            raise RuntimeError('tracking stop outside controlled-return envelope; support retained') from cause
-        report('return_after_tracking_stop', reason=str(cause), measured=actual, command=player.command)
-        if len(history) > 1 and max(errors(player.nominal, history[-1])) < 1e-8:
-            history.pop()  # The last commanded endpoint itself failed to settle.
-        player.nominal = player.command = actual
-        player.trim = [0.] * len(rest)
-        player.next_check = time.monotonic() + .5
-        for knot in reversed(history):
-            player.follow([(*knot[:-1], actual[-1])], .038, .006)
-        player.settled((*rest[:-1], actual[-1]))
-        returned, err = release_at_rest(node, rest)
-        report('trial_incomplete_at_rest', positions=returned, max_rest_error_rad=err)
-        raise
+        report('cycle_complete', payload=payload, grasps=1, package_grasps=int(payload == 'package'),
+               empty_pinches=int(payload == 'empty'), shelf_releases=1, returned_to_rest=True,
+               max_rest_error_rad=a, positions=actual)
     except BaseException:
         if not motion_started and not node.mock and not Path(__file__).with_name("released-at-rest").exists():
             try:
                 release_at_rest(node, rest)
             except RuntimeError as release_error:
                 report('release_unconfirmed', reason=str(release_error))
-        report('interrupted', last_command=player.command,
+        report('interrupted', stage=stage_name, completed=completed, last_command=player.command,
                handover='Short segments stopped. Check live drive state and support before releasing.')
         raise

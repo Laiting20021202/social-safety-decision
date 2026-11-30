@@ -7,6 +7,7 @@ from xml.etree import ElementTree
 
 import rclpy
 from action_msgs.msg import GoalStatus, GoalStatusArray
+from control_msgs.msg import JointTrajectoryControllerState
 from controller_manager_msgs.srv import ListControllers, ListHardwareComponents, SetHardwareComponentState, SwitchController
 from builtin_interfaces.msg import Duration
 from lifecycle_msgs.msg import State
@@ -18,6 +19,8 @@ from std_msgs.msg import String
 from can_preflight import classify, read_text, snapshot
 from route import ARM, CONTROLLER, FINGER, GRIPPER, JOINTS, LEFT_FINGER, SIDES
 from wire import Wire
+from kinematics import Model, tip_error
+from route import SHELF, LEFT_VIEW, RECORDED, APPROACH
 
 BUS = {'left': 'can1', 'right': 'can0'}
 LEFT_GRIPPER = 'left_gripper_controller'
@@ -78,6 +81,9 @@ class Native(Node):
         self.mock = mock
         self.bus = BusCheck(mock)
         self.wire = None if mock else Wire()
+        self.stage = 'startup'
+        self.finger_sample = None
+        self.fixture_width = None
         self.measured = self.create_publisher(JointState, '/cod_grasp/encoders', 1)
         self.create_timer(.1, self.publish_encoders)
         self.manager_clients = {}
@@ -90,6 +96,22 @@ class Native(Node):
         for c in CONTROLLER.values():
             self.create_subscription(GoalStatusArray, '/' + c + '/follow_joint_trajectory/_action/status',
                                      lambda msg, c=c: self.goals.update({c: msg}), qos_profile_action_status_default)
+
+    def record_tracking(self, stream):
+        last = {}
+        def record(side, msg):
+            stamp = msg.header.stamp.sec + msg.header.stamp.nanosec*1e-9
+            if stamp - last.get(side, 0.) < .039:
+                return
+            last[side] = stamp
+            ref, actual = msg.reference, msg.feedback
+            row = {'stage': self.stage, 'side': side, 't': stamp, 'names': list(msg.joint_names),
+                   'q_ref': list(ref.positions), 'v_ref': list(ref.velocities), 'a_ref': list(ref.accelerations),
+                   'q': list(actual.positions), 'v': list(actual.velocities), 'right_finger': self.finger_sample}
+            stream.write(json.dumps(row, separators=(',',':')) + '\n')
+        for side in SIDES:
+            self.create_subscription(JointTrajectoryControllerState, '/' + CONTROLLER[side] + '/controller_state',
+                                     lambda msg, s=side: record(s, msg), qos_profile_sensor_data)
 
     def _model(self, msg):
         self.xml = msg.data
@@ -192,6 +214,16 @@ class Native(Node):
                 if abs(pos[n] - raw[n][1]) > tolerance:
                     raise RuntimeError(f'{n}: ROS {pos[n]:.4f} disagrees with CAN {raw[n][1]:.4f}')
             pos = {n: v[1] for n, v in raw.items()}
+            self.finger_sample = raw[FINGER][0], raw[FINGER][1], raw[FINGER][3]
+        else:
+            # GenericSystem follows position exactly. Only the explicitly selected
+            # offline fixture models a compliant stop and shaft effort on the finger.
+            width = pos[FINGER]
+            torque = 0.
+            if self.fixture_width is not None:
+                pos[FINGER] = max(width, self.fixture_width)
+                torque = (pos[FINGER] - width) * 5. * 1.0472 / .044
+            self.finger_sample = stamp * 1e-9, pos[FINGER], torque
         return stamp, tuple(pos[n] for n in JOINTS), tuple(vel[n] for n in JOINTS)
 
 
@@ -280,3 +312,19 @@ class Native(Node):
                     if not math.isfinite(value) or not lo <= value <= hi:
                         raise RuntimeError(f'{stage.name}: {name} target {value} outside [{lo}, {hi}]')
         self.limits = tuple(limits[n] for n in JOINTS)
+        self.model = Model(self.xml)
+        self.precision_frames = {}
+        for label, q in [('pickup',APPROACH[-1]), ('seat',RECORDED['place'][-1])]:
+            frame = self.tip(LEFT_VIEW + q + (0.,))
+            separation = math.dist(frame[:3, 3], SHELF['tip_xyz'][label])
+            if separation > .001:
+                raise RuntimeError(f'native fingertip differs from recorded {label} by {separation:.4f} m')
+            self.precision_frames[label] = frame
+
+    def tip(self, positions):
+        joints = dict(zip(JOINTS, positions))
+        joints[LEFT_FINGER] = 0.  # independent of the right fingertip frame
+        return self.model.frames(joints)[SHELF['tip_link']]
+
+    def tip_error(self, positions, target):
+        return tip_error(self.tip(positions), self.precision_frames[target])

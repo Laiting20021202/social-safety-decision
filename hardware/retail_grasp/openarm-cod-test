@@ -2,41 +2,71 @@
 set -euo pipefail
 umask 077
 
+usage() {
+    cat <<'HELP'
+openarm-cod-test build-image [--source DIRECTORY] [--base IMAGE]
+openarm-cod-test rehearse [--backend project|lab] [--payload package|empty]
+openarm-cod-test install-image
+openarm-cod-test check|rviz [--backend project|lab]
+openarm-cod-test run [--backend project|lab] [--payload package|empty] [--site-ready] [--verify-led]
+HELP
+}
+
 main() {
     here=$(cd -- "$(dirname -- "$0")" && pwd)
     root=$(cd "$here/../.." && pwd)
     mode=${1:-check}
+    if (( $# )); then shift; fi
     case "$mode" in
-        rviz) [[ $# == 1 ]] || exit 2; exec "$here/rviz.sh" ;;
-        check|rehearse) (( $# <= 1 )) || exit 2 ;;
-        run)
-            if [[ $# == 1 ]]; then
-                echo '請確認雙臂自然垂下且有支撐、路線淨空、人在急停旁。輸入 READY 啟動一次空夾。'
-                read -r answer; [[ $answer == READY ]] || exit 2
-            else [[ ${2:-} == --site-ready && ( $# == 2 || ( $# == 3 && $3 == --verify-led ) ) ]] || exit 2
-            fi ;;
-        *) echo "Usage: $0 {check|run [--site-ready [--verify-led]]|rehearse|rviz}" >&2; exit 2 ;;
+        -h|--help|help) usage; return ;;
+        build-image) exec python3 "$here/image/build-image.py" "$@" ;;
+        rehearse|install-image|check|rviz|run) ;;
+        *) usage >&2; exit 2 ;;
     esac
-    if [[ ${3:-} == --verify-led && ! -t 0 ]]; then
-        echo '燈號核對需要互動終端。' >&2
-        exit 2
+    backend=project; payload=package; ready=0; verify=0
+    while (( $# )); do
+        case "$1" in
+            --backend) [[ ${2:-} == project || ${2:-} == lab ]] || exit 2; backend=$2; shift 2 ;;
+            --payload) [[ $mode == run || $mode == rehearse ]] && [[ ${2:-} == package || ${2:-} == empty ]] || exit 2
+                       payload=$2; shift 2 ;;
+            --site-ready) [[ $mode == run ]] || exit 2; ready=1; shift ;;
+            --verify-led) [[ $mode == run ]] || exit 2; verify=1; shift ;;
+            *) usage >&2; exit 2 ;;
+        esac
+    done
+    export OPENARM_BACKEND=$backend
+    if [[ $mode == rehearse ]]; then exec "$here/rehearse.sh" "$payload"; fi
+    if [[ $mode == rviz ]]; then exec "$here/rviz.sh"; fi
+    if (( verify )) && [[ ! -t 0 ]]; then echo '燈號核對需要互動終端。' >&2; exit 2; fi
+    if [[ $mode == run ]] && (( ! ready )); then
+        echo "本回合 $backend / $payload。請核對雙臂垂下有支撐、路線淨空、人在急停旁。"
+        echo '以 world 為準，收貨盤面 z=0.130 m，包裝中心 (0.245,-0.285,0.214) m，貨架支撐面 (0.407,-0.035,0.205) m。'
+        echo '確認取物盤與貨架已對齊後，輸入 READY 執行一次。'
+        read -r answer; [[ $answer == READY ]] || exit 2
     fi
-    if [[ $mode != rehearse ]]; then "$here/rviz.sh"; fi
     remote=(ssh -T -x -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=1 -o ServerAliveCountMax=3 tidybot_openarm)
+    project_id=''
+    if [[ $mode == install-image || ( $mode == run && $backend == project ) ]]; then
+        image=${OPENARM_TEST_IMAGE:-laiting-openarm-test:humble}
+        project_id=$(docker image inspect -f '{{.Id}}' "$image")
+        [[ $project_id =~ ^sha256:[a-f0-9]{64}$ ]] || exit 1
+        if ! "${remote[@]}" "docker image inspect '$project_id' >/dev/null 2>&1"; then
+            docker image save "$image" | gzip -1 | "${remote[@]}" 'docker image load'
+        fi
+        "${remote[@]}" "test \"\$(docker image inspect -f '{{.Id}}' '$project_id')\" = '$project_id'"
+        if [[ $mode == install-image ]]; then echo "NUC image $project_id"; return; fi
+    fi
+    "$here/rviz.sh"
     data=${XDG_STATE_HOME:-$HOME/.local/state}/openarm-cod-grasp
     mkdir -p "$data"
     run=$(mktemp -d "$data/$(date +%Y%m%d-%H%M%S)-XXXXXXXX")
     echo "本次紀錄 $run"
-    files=(host.py native.py wire.py route.py trajectory_profile.py motion.py cycle.py gateway_idle.py measured-start.patch build-native.sh native.launch.py rehearse.sh viewer.py test_cycle.py)
+    files=(host.py native.py wire.py route.py shelf-route.json kinematics.py grip.py trajectory_profile.py
+           motion.py cycle.py gateway_idle.py measured-start.patch build-native.sh native.launch.py
+           image/verify_runtime.py image/native-lock.json)
     dir=$(tar cz -C "$here" "${files[@]}" -C "$root/.agents/skills/openarm-can-diagnostics/scripts" can_preflight.py |
         "${remote[@]}" 'set -eu; d=$(mktemp -d /tmp/cod-trial-XXXXXXXX); tar xz --no-same-owner -C "$d"; echo "$d"')
     [[ $dir =~ ^/tmp/cod-trial-[[:alnum:]]{8}$ ]] || exit 1
-    if [[ $mode == rehearse ]]; then
-        "${remote[@]}" "bash $dir/rehearse.sh" 2>&1 | tee -a "$run/events.log"
-        exit
-    fi
-    verify=0
-    if [[ ${3:-} == --verify-led ]]; then verify=1; fi
     heartbeat() {
         if (( verify )); then
             while true; do
@@ -50,10 +80,10 @@ main() {
         fi
     }
     set +e
-    heartbeat | "${remote[@]}" "OPENARM_VERIFY_LED=$verify python3 -u $dir/host.py $mode" 2>&1 | tee -a "$run/events.log"
+    heartbeat | "${remote[@]}" "OPENARM_VERIFY_LED=$verify OPENARM_BACKEND=$backend OPENARM_PROJECT_ID=$project_id OPENARM_PAYLOAD=$payload python3 -u $dir/host.py $mode" 2>&1 | tee -a "$run/events.log"
     result=( "${PIPESTATUS[@]}" )
     set -e
-    "${remote[@]}" "cd $dir; find . -maxdepth 1 \( -name '*.json' -o -name 'launch.log' \) -print0 | tar czf - --null -T -" | tar xz --no-same-owner -C "$run"
+    "${remote[@]}" "cd $dir; find . -maxdepth 1 \( -name '*.json' -o -name 'tracking.jsonl' -o -name 'launch.log' \) -print0 | tar czf - --null -T -" | tar xz --no-same-owner -C "$run"
     (( result[1] == 0 && result[2] == 0 ))
 }
 

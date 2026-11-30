@@ -11,4 +11,5 @@ mkdir -p "$here/overlay"
 cd "$here/overlay"
 cp -rL "$pkg" src
 patch --batch --fuzz=0 -p1 -d src < "$here/measured-start.patch"
-colcon build --base-paths src --merge-install --packages-select openarm_hardware   --cmake-args -DCMAKE_BUILD_TYPE=Release
+colcon build --base-paths src --merge-install --packages-select openarm_hardware \
+    --cmake-args -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release
