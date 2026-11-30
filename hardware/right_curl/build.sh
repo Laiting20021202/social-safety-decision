@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
-role=${1:?Use robot on the NUC or viewer on the RViz workstation}
+here=$(cd -- "$(dirname -- "$0")" && pwd)
+role=${1:?Use test for native pick/place, robot for the gateway, or viewer for RViz}
 case "$role" in
+  test) shift; exec "$here/../retail_grasp/openarm-cod-test" build-image "$@" ;;
   robot) default_base=openarm-dev:latest ;;
   viewer) default_base=osrf/ros:humble-desktop ;;
-  *) echo "Expected robot or viewer" >&2; exit 2 ;;
+  *) echo "Expected test, robot, or viewer" >&2; exit 2 ;;
 esac
-here=$(cd -- "$(dirname -- "$0")" && pwd)
 lab_src=${OPENARM_LAB_SRC:-$HOME/jeff/openarm_dev/ros2_ws/src}
 description=${OPENARM_DESCRIPTION_DIR:-$lab_src/openarm_description}
 stage=$(mktemp -d)

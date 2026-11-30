@@ -1,0 +1,2 @@
+# The checksum-locked vendor YAML includes an indented blank line.
+lab-site.patch whitespace=-blank-at-eol

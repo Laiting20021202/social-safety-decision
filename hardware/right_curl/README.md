@@ -1,5 +1,7 @@
 # OpenArm 實機接入與首測
 
+鱈魚香絲的雙臂取放使用專案的原生測試映像。執行 `bash hardware/right_curl/build.sh test` 可建置，完整演練與實機入口見[鱈魚香絲取放測試](../retail_grasp/README.md)。
+
 本手冊供現場交接後使用。本次人手侵入與高抬臂的量測來自 Isaac Sim。移轉時，NUC 的 D415 與 CAN 硬體介面接手模擬資料源，Thor 的 MASt3R 和本機的 MediaPipe、RViz、MoveIt、短軌跡閘控使用相同的程式。[三台主機系統圖](../../docs/figures/chest-curl-architecture.svg)
 
 ## 在三台主機建置

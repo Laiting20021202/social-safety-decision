@@ -1,0 +1,330 @@
+"""ROS 2 control and independent wire readback for the lab OpenArm V10."""
+import json
+import math
+import time
+from pathlib import Path
+from xml.etree import ElementTree
+
+import rclpy
+from action_msgs.msg import GoalStatus, GoalStatusArray
+from control_msgs.msg import JointTrajectoryControllerState
+from controller_manager_msgs.srv import ListControllers, ListHardwareComponents, SetHardwareComponentState, SwitchController
+from builtin_interfaces.msg import Duration
+from lifecycle_msgs.msg import State
+from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_action_status_default, qos_profile_sensor_data
+from sensor_msgs.msg import JointState
+from std_msgs.msg import String
+
+from can_preflight import classify, read_text, snapshot
+from route import ARM, CONTROLLER, FINGER, GRIPPER, JOINTS, LEFT_FINGER, SIDES
+from wire import Wire
+from kinematics import Model, tip_error
+from route import SHELF, LEFT_VIEW, RECORDED, APPROACH
+
+BUS = {'left': 'can1', 'right': 'can0'}
+LEFT_GRIPPER = 'left_gripper_controller'
+GROUP = {'left': (CONTROLLER['left'], LEFT_GRIPPER), 'right': (CONTROLLER['right'], GRIPPER)}
+CLAIMS = {CONTROLLER[s]: {n + '/position' for n in ARM[s]} for s in SIDES}
+CLAIMS[GRIPPER] = {FINGER + '/position'}
+CLAIMS[LEFT_GRIPPER] = {LEFT_FINGER + '/position'}
+BROADCAST = 'joint_state_broadcaster'
+TYPE = {c: 'joint_trajectory_controller/JointTrajectoryController' for c in CONTROLLER.values()}
+TYPE[LEFT_GRIPPER] = 'forward_command_controller/ForwardCommandController'
+TYPE.update({GRIPPER: 'forward_command_controller/ForwardCommandController',
+             BROADCAST: 'joint_state_broadcaster/JointStateBroadcaster'})
+TOPICS = {s: '/' + CONTROLLER[s] + '/joint_trajectory' for s in SIDES}
+TOPICS['gripper'] = '/' + GRIPPER + '/commands'
+
+
+def report(event, **detail):
+    print(json.dumps({'time': round(time.time(), 3), 'event': event, **detail}, allow_nan=False), flush=True)
+
+
+class BusCheck:
+    def __init__(self, mock):
+        self.mock = mock
+        self.previous = None if mock else snapshot(BUS.values())
+
+    def sample(self, require=(), inventory=False):
+        if self.mock:
+            return {}
+        after = snapshot(BUS.values())
+        subscriptions = {}
+        if inventory:
+            subscriptions = {str(p): read_text(p) for p in Path('/proc/net/can').glob('rcvlist_*')}
+            if not subscriptions:
+                raise RuntimeError('CAN subscriptions unavailable in control namespace')
+        assessment = classify(self.previous, after, subscriptions)
+        self.previous = after
+        traffic = {}
+        issues = []
+        for f in assessment['findings']:
+            if f['code'] in ('TRAFFIC_OBSERVED', 'NO_RX_EVIDENCE'):
+                traffic[f['interface']] = f['evidence']['delta']
+            if f['level'] != 'info' and f['code'] != 'NO_RX_EVIDENCE':
+                issues.append(f)
+        if inventory:
+            report('can_preflight', findings=assessment['findings'])
+        if issues:
+            raise RuntimeError('CAN-FD check: ' + str(issues))
+        for side in require:
+            delta = traffic.get(BUS[side], {})
+            if min(delta.get('rx_packets', 0), delta.get('tx_packets', 0)) <= 0:
+                raise RuntimeError(f'{side} {BUS[side]}: missing current CAN request/reply traffic')
+        return traffic
+
+
+class Native(Node):
+    def __init__(self, mock):
+        super().__init__('cod_snack_native_trial')
+        self.mock = mock
+        self.bus = BusCheck(mock)
+        self.wire = None if mock else Wire()
+        self.stage = 'startup'
+        self.finger_sample = None
+        self.fixture_width = None
+        self.measured = self.create_publisher(JointState, '/cod_grasp/encoders', 1)
+        self.create_timer(.1, self.publish_encoders)
+        self.manager_clients = {}
+        self.last = None
+        self.goals = {}
+        self.xml = None
+        self.create_subscription(JointState, '/joint_states', self._joints, qos_profile_sensor_data)
+        self.create_subscription(String, '/robot_description', self._model,
+                                 QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+        for c in CONTROLLER.values():
+            self.create_subscription(GoalStatusArray, '/' + c + '/follow_joint_trajectory/_action/status',
+                                     lambda msg, c=c: self.goals.update({c: msg}), qos_profile_action_status_default)
+
+    def record_tracking(self, stream):
+        last = {}
+        def record(side, msg):
+            stamp = msg.header.stamp.sec + msg.header.stamp.nanosec*1e-9
+            if stamp - last.get(side, 0.) < .039:
+                return
+            last[side] = stamp
+            ref, actual = msg.reference, msg.feedback
+            row = {'stage': self.stage, 'side': side, 't': stamp, 'names': list(msg.joint_names),
+                   'q_ref': list(ref.positions), 'v_ref': list(ref.velocities), 'a_ref': list(ref.accelerations),
+                   'q': list(actual.positions), 'v': list(actual.velocities), 'right_finger': self.finger_sample}
+            stream.write(json.dumps(row, separators=(',',':')) + '\n')
+        for side in SIDES:
+            self.create_subscription(JointTrajectoryControllerState, '/' + CONTROLLER[side] + '/controller_state',
+                                     lambda msg, s=side: record(s, msg), qos_profile_sensor_data)
+
+    def _model(self, msg):
+        self.xml = msg.data
+
+    def _joints(self, msg):
+        self.last = (time.monotonic(), msg)
+
+    def pump(self, seconds):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            rclpy.spin_once(self, timeout_sec=min(.015, max(0., end - time.monotonic())))
+
+    def call(self, kind, service, **values):
+        if service not in self.manager_clients:
+            self.manager_clients[service] = self.create_client(kind, '/controller_manager/' + service)
+        client = self.manager_clients[service]
+        if not client.wait_for_service(timeout_sec=3):
+            raise RuntimeError(service + ' unavailable')
+        future = client.call_async(kind.Request(**values))
+        rclpy.spin_until_future_complete(self, future, timeout_sec=5)
+        if not future.done() or future.result() is None:
+            raise RuntimeError(service + ' response missing; inspect current state before retry')
+        return future.result()
+
+    def owners(self):
+        if self.get_node_names_and_namespaces().count(('controller_manager', '/')) != 1:
+            raise RuntimeError('expected exactly one /controller_manager')
+        for topic in (*TOPICS.values(), '/' + LEFT_GRIPPER + '/commands'):
+            others = [p.node_name for p in self.get_publishers_info_by_topic(topic)
+                      if (p.node_name, p.node_namespace) != (self.get_name(), '/')]
+            if others:
+                raise RuntimeError(f'{topic} already has command publishers {others}')
+        for c, msg in self.goals.items():
+            if any(s.status in (GoalStatus.STATUS_ACCEPTED, GoalStatus.STATUS_EXECUTING,
+                                GoalStatus.STATUS_CANCELING) for s in msg.status_list):
+                raise RuntimeError('existing trajectory action on ' + c)
+
+    def publish_encoders(self):
+        if self.wire is None:
+            return
+        try:
+            raw = self.wire.current()
+        except RuntimeError:
+            return
+        names = (*JOINTS, LEFT_FINGER)
+        msg = JointState(name=list(names), position=[raw[n][1] for n in names])
+        ns = int(min(r[0] for r in raw.values()) * 1e9)
+        msg.header.stamp.sec, msg.header.stamp.nanosec = divmod(ns, 10**9)
+        self.measured.publish(msg)
+
+    def inventory(self):
+        self.owners()
+        ctrl = {c.name: c for c in self.call(ListControllers, 'list_controllers').controller}
+        components = {h.name: h for h in self.call(ListHardwareComponents, 'list_hardware_components').component}
+        hw = {}
+        plugin = 'mock_components/GenericSystem' if self.mock else 'openarm_hardware/OpenArm_v10HW'
+        for side in SIDES:
+            h = components.get(f'openarm_{side}_hardware_interface')
+            if h is None or h.class_type != plugin:
+                raise RuntimeError(f'{side}: expected native hardware plugin {plugin}')
+            hw[side] = h
+        return ctrl, hw
+
+    def evidence(self, stage, require=()):
+        self.pump(.35)
+        traffic = self.bus.sample(require, inventory=True)
+        ctrl, hw = self.inventory()
+        report('inventory', stage=stage, hardware={s: h.state.label for s, h in hw.items()},
+               controllers={n: c.state for n, c in ctrl.items()})
+        return ctrl, hw, traffic
+
+    def switch(self, activate=(), deactivate=()):
+        self.owners()
+        reply = self.call(SwitchController, 'switch_controller', activate_controllers=list(activate),
+                          deactivate_controllers=list(deactivate), strictness=SwitchController.Request.STRICT,
+                          timeout=Duration(sec=3))
+        if not reply.ok:
+            raise RuntimeError(f'controller switch rejected: activate={activate} deactivate={deactivate}')
+
+    def state(self):
+        if self.last is None:
+            raise RuntimeError('no joint feedback')
+        arrived, msg = self.last
+        stamp = msg.header.stamp.sec * 10**9 + msg.header.stamp.nanosec
+        age = (self.get_clock().now().nanoseconds - stamp) * 1e-9
+        if not -.025 <= age <= .25 or time.monotonic() - arrived > .25:
+            raise RuntimeError(f'stale joint feedback ({age:.3f} s)')
+        if len(msg.name) != len(set(msg.name)):
+            raise RuntimeError('duplicate joint names')
+        pos = dict(zip(msg.name, msg.position))
+        vel = dict(zip(msg.name, msg.velocity))
+        if not all(math.isfinite(pos.get(n, math.nan)) for n in (*JOINTS, LEFT_FINGER)):
+            raise RuntimeError('missing/nonfinite position for one of 16 encoders')
+        if not all(math.isfinite(vel.get(n, math.nan)) for n in JOINTS):
+            raise RuntimeError('missing/nonfinite velocity from driver')
+        if self.wire:
+            raw = self.wire.current(enabled=True)
+            for n in (*JOINTS, LEFT_FINGER):
+                tolerance = .002 if 'finger' in n else .025
+                if abs(pos[n] - raw[n][1]) > tolerance:
+                    raise RuntimeError(f'{n}: ROS {pos[n]:.4f} disagrees with CAN {raw[n][1]:.4f}')
+            pos = {n: v[1] for n, v in raw.items()}
+            self.finger_sample = raw[FINGER][0], raw[FINGER][1], raw[FINGER][3]
+        else:
+            # GenericSystem follows position exactly. Only the explicitly selected
+            # offline fixture models a compliant stop and shaft effort on the finger.
+            width = pos[FINGER]
+            torque = 0.
+            if self.fixture_width is not None:
+                pos[FINGER] = max(width, self.fixture_width)
+                torque = (pos[FINGER] - width) * 5. * 1.0472 / .044
+            self.finger_sample = stamp * 1e-9, pos[FINGER], torque
+        return stamp, tuple(pos[n] for n in JOINTS), tuple(vel[n] for n in JOINTS)
+
+
+    def ready(self, held=True):
+        ctrl, hw = self.inventory()
+        if ctrl.get(BROADCAST) is None or ctrl[BROADCAST].state != 'active':
+            raise RuntimeError('joint state broadcaster is inactive')
+        for side, h in hw.items():
+            if h.state.label != 'active':
+                raise RuntimeError(f'{side}: hardware is {h.state.label}')
+            expected = set()
+            for name in GROUP[side]:
+                c = ctrl.get(name)
+                if c is None or c.type != TYPE[name] or c.state != ('active' if held else 'inactive'):
+                    raise RuntimeError(f'{name}: unexpected controller state or type')
+                claims = CLAIMS[name] if held else set()
+                if set(c.claimed_interfaces) != claims:
+                    raise RuntimeError(f'{name}: wrong command interfaces')
+                expected.update(claims)
+            if {i.name for i in h.command_interfaces if i.is_claimed} != expected:
+                raise RuntimeError(f'{side}: competing controller claims')
+            if not all(i.is_available for i in h.command_interfaces if i.name in expected):
+                raise RuntimeError(f'{side}: unavailable command interface')
+        pubs = self.get_publishers_info_by_topic('/joint_states')
+        if [(p.node_name, p.node_namespace) for p in pubs] != [(BROADCAST, '/')]:
+            raise RuntimeError('ambiguous joint state source')
+
+    def prepare(self):
+        end = time.monotonic() + 22
+        while True:
+            self.pump(.25)
+            try:
+                self.ready()
+                first = self.state()[0]
+                self.pump(.2)
+                stamp, pose, velocity = self.state()
+                if stamp <= first or self.xml is None:
+                    raise RuntimeError('waiting for current joint samples and model')
+                break
+            except RuntimeError:
+                if time.monotonic() >= end:
+                    raise
+        if max(map(abs, velocity[:-1])) > .12:
+            raise RuntimeError('arm moving at handover')
+        self.evidence('native controllers and measured motors ready', SIDES)
+        report('feedback_ready', positions=dict(zip(JOINTS, pose)))
+        return pose
+
+    def power_down_at_rest(self):
+        self.ready()
+        self.switch(deactivate=[name for group in GROUP.values() for name in group])
+        self.evidence('trajectory and gripper controllers stopped')
+        self.ready(False)
+        released = {}
+        for side in SIDES:
+            since = time.time()
+            component = f'openarm_{side}_hardware_interface'
+            reply = self.call(SetHardwareComponentState, 'set_hardware_component_state', name=component,
+                              target_state=State(id=State.PRIMARY_STATE_INACTIVE, label='inactive'))
+            if not reply.ok or reply.state.label != 'inactive':
+                raise RuntimeError('motor release failed: ' + component)
+            if self.wire:
+                names = (*ARM[side], LEFT_FINGER if side == 'left' else FINGER)
+                acknowledged = self.wire.disabled_after(names, since)
+                released.update(acknowledged)
+                report('motor_disable_acknowledged', side=side, positions=acknowledged)
+            self.evidence('released ' + side)
+        self.pump(.35)
+        if self.wire:
+            return tuple(released[n] for n in JOINTS)
+        return self.state()[1]
+    def validate_route(self, stages):
+        if not self.xml:
+            raise RuntimeError('native robot description unavailable')
+        root = ElementTree.fromstring(self.xml)
+        limits = {}
+        for name in JOINTS:
+            limit = root.find(f"./joint[@name='{name}']/limit")
+            if limit is None:
+                raise RuntimeError('missing physical joint limits for ' + name)
+            limits[name] = (float(limit.get('lower')), float(limit.get('upper')))
+        for stage in stages:
+            for p in stage.targets:
+                for name, value in zip(JOINTS, p):
+                    lo, hi = limits[name]
+                    if not math.isfinite(value) or not lo <= value <= hi:
+                        raise RuntimeError(f'{stage.name}: {name} target {value} outside [{lo}, {hi}]')
+        self.limits = tuple(limits[n] for n in JOINTS)
+        self.model = Model(self.xml)
+        self.precision_frames = {}
+        for label, q in [('pickup',APPROACH[-1]), ('seat',RECORDED['place'][-1])]:
+            frame = self.tip(LEFT_VIEW + q + (0.,))
+            separation = math.dist(frame[:3, 3], SHELF['tip_xyz'][label])
+            if separation > .001:
+                raise RuntimeError(f'native fingertip differs from recorded {label} by {separation:.4f} m')
+            self.precision_frames[label] = frame
+
+    def tip(self, positions):
+        joints = dict(zip(JOINTS, positions))
+        joints[LEFT_FINGER] = 0.  # independent of the right fingertip frame
+        return self.model.frames(joints)[SHELF['tip_link']]
+
+    def tip_error(self, positions, target):
+        return tip_error(self.tip(positions), self.precision_frames[target])

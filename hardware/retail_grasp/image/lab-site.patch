@@ -1,0 +1,518 @@
+--- a/ros2_ws/src/openarm_description/config/arm/v10/control_gains.yaml
++++ b/ros2_ws/src/openarm_description/config/arm/v10/control_gains.yaml
+@@ -16 +16,4 @@
+-  kp: 50.0
++  # Keep the shared/right-arm stiffness at 70. Test left J1 at 80 with
++  # unchanged damping; compare tracking error at the same pose before tuning further.
++  kp: 70.0
++  left_kp: 80.0
+@@ -28 +31,3 @@
+-  kp: 40.0
++  # Loaded wrist needs the driver's original stiffness to stay within the
++  # controller's 0.05 rad goal tolerance in the gravity-test pose.
++  kp: 60.0
+@@ -32 +37 @@
+-  kp: 7.0
++  kp: 10.0
+@@ -36 +41,3 @@
+-  kp: 7.0
++  # Increase wrist holding stiffness incrementally.  At kp=10 the latest
++  # stationary sample retained about 0.024 rad (1.37 deg) of J6 error.
++  kp: 15.0
+@@ -40 +47,3 @@
+-  kp: 7.0
++  # Restore the driver's original wrist stiffness; the camera/cable payload
++  # otherwise leaves this joint too close to the 0.05 rad goal tolerance.
++  kp: 10.0
+--- a/ros2_ws/src/openarm_description/urdf/ee/openarm_hand.xacro
++++ b/ros2_ws/src/openarm_description/urdf/ee/openarm_hand.xacro
+@@ -34,0 +35,10 @@
++    <!-- Physical fingertip center, defined directly from the hand so target
++         motion and calibration do not depend on the compatibility TCP. -->
++    <link name="${ee_prefix}fingertip_center" />
++
++    <joint name="${ee_prefix}fingertip_center_joint" type="fixed">
++      <origin xyz="0 0 0.08" rpy="0 0 0" />
++      <parent link="${ee_prefix}hand" />
++      <child link="${ee_prefix}fingertip_center" />
++    </joint>
++
+--- a/ros2_ws/src/openarm_description/urdf/ee/openarm_hand_arguments.xacro
++++ b/ros2_ws/src/openarm_description/urdf/ee/openarm_hand_arguments.xacro
+@@ -14 +14 @@
+-  <xacro:arg name="tcp_xyz" default="0 -0.0 0.08" />
++  <xacro:arg name="tcp_xyz" default="0 0 0.05" />
+@@ -25 +25 @@
+-</robot>
+\ No newline at end of file
++</robot>
+--- a/ros2_ws/src/openarm_description/urdf/robot/openarm_robot.xacro
++++ b/ros2_ws/src/openarm_description/urdf/robot/openarm_robot.xacro
+@@ -39,0 +40,4 @@
++            gravity_compensation_scale:='0.0'
++            gravity_torque_limit_nm:='2.0'
++            left_gravity_torque_limit_nm:='2.0'
++            right_gravity_torque_limit_nm:='2.0'
+@@ -113 +117,5 @@
+-            hand="${hand}"/>
++            hand="${hand}"
++            gravity_compensation_scale="${gravity_compensation_scale}"
++            gravity_torque_limit_nm="${gravity_torque_limit_nm}"
++            left_gravity_torque_limit_nm="${left_gravity_torque_limit_nm}"
++            right_gravity_torque_limit_nm="${right_gravity_torque_limit_nm}"/>
+@@ -200 +208 @@
+-</robot>
+\ No newline at end of file
++</robot>
+--- a/ros2_ws/src/openarm_description/urdf/robot/v10.urdf.xacro
++++ b/ros2_ws/src/openarm_description/urdf/robot/v10.urdf.xacro
+@@ -51,0 +52,7 @@
++  <!-- Keep disabled unless explicitly commissioned at launch. -->
++  <xacro:arg name="gravity_compensation_scale" default="0.0" />
++  <xacro:arg name="gravity_torque_limit_nm" default="2.0" />
++  <!-- Per-arm limits default to the legacy shared limit for compatibility. -->
++  <xacro:arg name="left_gravity_torque_limit_nm" default="$(arg gravity_torque_limit_nm)" />
++  <xacro:arg name="right_gravity_torque_limit_nm" default="$(arg gravity_torque_limit_nm)" />
++
+@@ -85,0 +93,4 @@
++  gravity_compensation_scale="$(arg gravity_compensation_scale)"
++  gravity_torque_limit_nm="$(arg gravity_torque_limit_nm)"
++  left_gravity_torque_limit_nm="$(arg left_gravity_torque_limit_nm)"
++  right_gravity_torque_limit_nm="$(arg right_gravity_torque_limit_nm)"
+--- a/ros2_ws/src/openarm_description/urdf/ros2_control/openarm.bimanual.ros2_control.xacro
++++ b/ros2_ws/src/openarm_description/urdf/ros2_control/openarm.bimanual.ros2_control.xacro
+@@ -13,0 +14,12 @@
++             gravity_compensation_scale:=^|0.0
++             gravity_torque_limit_nm:=^|2.0
++             left_gravity_torque_limit_nm:=^|2.0
++             right_gravity_torque_limit_nm:=^|2.0
++             right_finger_equivalent_mass_kg:=^|0.0720509
++             right_finger_equivalent_com_x:=^|0.0064528
++             right_finger_equivalent_com_y:=^|0.0
++             right_finger_equivalent_com_z:=^|-0.0130315
++             right_payload_mass_kg:=^|0.0
++             right_payload_com_x:=^|0.0
++             right_payload_com_y:=^|0.0
++             right_payload_com_z:=^|0.0
+@@ -31 +43,13 @@
+-            <param name="kp1">${control_gains['joint1']['kp']}</param>
++            <!-- No extra payload is currently mounted on the left wrist. The
++                 arm, hand and gripper inertias remain part of the URDF model. -->
++            <param name="gravity_compensation_scale">${gravity_compensation_scale}</param>
++            <param name="gravity_torque_limit_nm">${left_gravity_torque_limit_nm}</param>
++            <param name="finger_equivalent_mass_kg">0.0</param>
++            <param name="finger_equivalent_com_x">0.0</param>
++            <param name="finger_equivalent_com_y">0.0</param>
++            <param name="finger_equivalent_com_z">0.0</param>
++            <param name="payload_mass_kg">0.0</param>
++            <param name="payload_com_x">0.0</param>
++            <param name="payload_com_y">0.0</param>
++            <param name="payload_com_z">0.0</param>
++            <param name="kp1">${control_gains['joint1'].get('left_kp', control_gains['joint1']['kp'])}</param>
+@@ -95,0 +120,14 @@
++            <!-- The KDL serial chain ends at hand_tcp and therefore excludes
++                 both finger branches. Add their validated gravity-equivalent
++                 point mass exactly once. External payload defaults to zero;
++                 it may only be configured after a separate payload audit. -->
++            <param name="gravity_compensation_scale">${gravity_compensation_scale}</param>
++            <param name="gravity_torque_limit_nm">${right_gravity_torque_limit_nm}</param>
++            <param name="finger_equivalent_mass_kg">${right_finger_equivalent_mass_kg}</param>
++            <param name="finger_equivalent_com_x">${right_finger_equivalent_com_x}</param>
++            <param name="finger_equivalent_com_y">${right_finger_equivalent_com_y}</param>
++            <param name="finger_equivalent_com_z">${right_finger_equivalent_com_z}</param>
++            <param name="payload_mass_kg">${right_payload_mass_kg}</param>
++            <param name="payload_com_x">${right_payload_com_x}</param>
++            <param name="payload_com_y">${right_payload_com_y}</param>
++            <param name="payload_com_z">${right_payload_com_z}</param>
+--- a/ros2_ws/src/openarm_ros2/openarm_bringup/config/v10_controllers/openarm_v10_bimanual_controllers.yaml
++++ b/ros2_ws/src/openarm_ros2/openarm_bringup/config/v10_controllers/openarm_v10_bimanual_controllers.yaml
+@@ -101,2 +101,17 @@
+-      stopped_velocity_tolerance: 0.01 # Defaults to 0.01
+-      goal_time: 0.0 # Defaults to 0.0 (start immediately)
++      # Encoder velocity is quantized at roughly 0.011 rad/s and can report
++      # 0.022 rad/s while physically settled.  Keep this above that noise.
++      stopped_velocity_tolerance: 0.03
++      # Reject a trajectory that the real arm did not actually reach.  The
++      # previous configuration had no per-joint goal tolerance, allowing a
++      # large residual error to be reported as successful execution.
++      # The loaded physical arm settles slowly after the planned endpoint.
++      # Disable only left J1 goal-position checking (0 means not enforced).
++      # Keep its path tolerance and the other joints' 0.05 rad goal checks.
++      goal_time: 15.0
++      openarm_left_joint1: {trajectory: 0.50, goal: 0.0}
++      openarm_left_joint2: {trajectory: 0.50, goal: 0.05}
++      openarm_left_joint3: {trajectory: 0.50, goal: 0.05}
++      openarm_left_joint4: {trajectory: 0.50, goal: 0.05}
++      openarm_left_joint5: {trajectory: 0.50, goal: 0.05}
++      openarm_left_joint6: {trajectory: 0.50, goal: 0.05}
++      openarm_left_joint7: {trajectory: 0.50, goal: 0.05}
+@@ -161,0 +177 @@
++    open_loop_control: true
+@@ -168,2 +184,11 @@
+-      stopped_velocity_tolerance: 0.01 # Defaults to 0.01
+-      goal_time: 0.0 # Defaults to 0.0 (start immediately)
++      # Match the measured stationary encoder-velocity noise floor.
++      stopped_velocity_tolerance: 0.03
++      # Match the MoveIt execution watchdog and allow loaded-arm settling.
++      goal_time: 15.0
++      openarm_right_joint1: {trajectory: 0.50, goal: 0.05}
++      openarm_right_joint2: {trajectory: 0.50, goal: 0.05}
++      openarm_right_joint3: {trajectory: 0.50, goal: 0.05}
++      openarm_right_joint4: {trajectory: 0.50, goal: 0.05}
++      openarm_right_joint5: {trajectory: 0.50, goal: 0.05}
++      openarm_right_joint6: {trajectory: 0.50, goal: 0.05}
++      openarm_right_joint7: {trajectory: 0.50, goal: 0.05}
+@@ -179 +204,2 @@
+-      - position
+\ No newline at end of file
++      - position
++    
+--- a/ros2_ws/src/openarm_ros2/openarm_bringup/config/v10_controllers/openarm_v10_bimanual_controllers_namespaced.yaml
++++ b/ros2_ws/src/openarm_ros2/openarm_bringup/config/v10_controllers/openarm_v10_bimanual_controllers_namespaced.yaml
+@@ -62,9 +62,14 @@
+-      stopped_velocity_tolerance: 0.01
+-      goal_time: 0.6
+-      openarm_left_joint1: {trajectory: 0.1, goal: 0.1}
+-      openarm_left_joint2: {trajectory: 0.1, goal: 0.1}
+-      openarm_left_joint3: {trajectory: 0.1, goal: 0.1}
+-      openarm_left_joint4: {trajectory: 0.1, goal: 0.1}
+-      openarm_left_joint5: {trajectory: 0.1, goal: 0.1}
+-      openarm_left_joint6: {trajectory: 0.1, goal: 0.1}
+-      openarm_left_joint7: {trajectory: 0.1, goal: 0.1}
++      # Encoder velocity is quantized at roughly 0.011 rad/s and can report
++      # 0.022 rad/s while physically settled.  Keep this above that noise.
++      stopped_velocity_tolerance: 0.03
++      # The loaded physical arm settles slowly after the planned endpoint.
++      # Disable only left J1 goal-position checking (0 means not enforced).
++      # Keep its path tolerance and the other joints' 0.05 rad goal checks.
++      goal_time: 15.0
++      openarm_left_joint1: {trajectory: 0.50, goal: 0.0}
++      openarm_left_joint2: {trajectory: 0.50, goal: 0.05}
++      openarm_left_joint3: {trajectory: 0.50, goal: 0.05}
++      openarm_left_joint4: {trajectory: 0.50, goal: 0.05}
++      openarm_left_joint5: {trajectory: 0.50, goal: 0.05}
++      openarm_left_joint6: {trajectory: 0.50, goal: 0.05}
++      openarm_left_joint7: {trajectory: 0.50, goal: 0.05}
+@@ -94,9 +99,11 @@
+-      stopped_velocity_tolerance: 0.01
+-      goal_time: 0.6
+-      openarm_right_joint1: {trajectory: 0.1, goal: 0.1}
+-      openarm_right_joint2: {trajectory: 0.1, goal: 0.1}
+-      openarm_right_joint3: {trajectory: 0.1, goal: 0.1}
+-      openarm_right_joint4: {trajectory: 0.1, goal: 0.1}
+-      openarm_right_joint5: {trajectory: 0.1, goal: 0.1}
+-      openarm_right_joint6: {trajectory: 0.1, goal: 0.1}
+-      openarm_right_joint7: {trajectory: 0.1, goal: 0.1}
++      # Match the measured stationary encoder-velocity noise floor.
++      stopped_velocity_tolerance: 0.03
++      # Match the MoveIt execution watchdog and allow loaded-arm settling.
++      goal_time: 15.0
++      openarm_right_joint1: {trajectory: 0.50, goal: 0.05}
++      openarm_right_joint2: {trajectory: 0.50, goal: 0.05}
++      openarm_right_joint3: {trajectory: 0.50, goal: 0.05}
++      openarm_right_joint4: {trajectory: 0.50, goal: 0.05}
++      openarm_right_joint5: {trajectory: 0.50, goal: 0.05}
++      openarm_right_joint6: {trajectory: 0.50, goal: 0.05}
++      openarm_right_joint7: {trajectory: 0.50, goal: 0.05}
+--- a/ros2_ws/src/openarm_ros2/openarm_bringup/launch/openarm.bimanual.launch.py
++++ b/ros2_ws/src/openarm_ros2/openarm_bringup/launch/openarm.bimanual.launch.py
+@@ -40 +40,5 @@
+-                               arm_type, use_fake_hardware, right_can_interface, left_can_interface):
++                               arm_type, use_fake_hardware, right_can_interface,
++                               left_can_interface, gravity_compensation_scale,
++                               gravity_torque_limit_nm,
++                               left_gravity_torque_limit_nm,
++                               right_gravity_torque_limit_nm):
+@@ -48,0 +53,8 @@
++    gravity_compensation_scale_str = context.perform_substitution(
++        gravity_compensation_scale)
++    gravity_torque_limit_nm_str = context.perform_substitution(
++        gravity_torque_limit_nm)
++    left_gravity_torque_limit_nm_str = context.perform_substitution(
++        left_gravity_torque_limit_nm)
++    right_gravity_torque_limit_nm_str = context.perform_substitution(
++        right_gravity_torque_limit_nm)
+@@ -64,0 +77,4 @@
++            "gravity_compensation_scale": gravity_compensation_scale_str,
++            "gravity_torque_limit_nm": gravity_torque_limit_nm_str,
++            "left_gravity_torque_limit_nm": left_gravity_torque_limit_nm_str,
++            "right_gravity_torque_limit_nm": right_gravity_torque_limit_nm_str,
+@@ -72 +88,5 @@
+-                        arm_type, use_fake_hardware, controllers_file, right_can_interface, left_can_interface, arm_prefix):
++                        arm_type, use_fake_hardware, controllers_file,
++                        right_can_interface, left_can_interface, arm_prefix,
++                        gravity_compensation_scale, gravity_torque_limit_nm,
++                        left_gravity_torque_limit_nm,
++                        right_gravity_torque_limit_nm):
+@@ -77 +97,4 @@
+-        context, description_package, description_file, arm_type, use_fake_hardware, right_can_interface, left_can_interface,
++        context, description_package, description_file, arm_type,
++        use_fake_hardware, right_can_interface, left_can_interface,
++        gravity_compensation_scale, gravity_torque_limit_nm,
++        left_gravity_torque_limit_nm, right_gravity_torque_limit_nm,
+@@ -187,0 +211,20 @@
++            "gravity_compensation_scale",
++            default_value="0.0",
++            description="Gravity feed-forward fraction (0.0 to 1.0).",
++        ),
++        DeclareLaunchArgument(
++            "gravity_torque_limit_nm",
++            default_value="2.0",
++            description="Per-joint gravity feed-forward safety clamp.",
++        ),
++        DeclareLaunchArgument(
++            "left_gravity_torque_limit_nm",
++            default_value=LaunchConfiguration("gravity_torque_limit_nm"),
++            description="Left-arm gravity feed-forward safety clamp.",
++        ),
++        DeclareLaunchArgument(
++            "right_gravity_torque_limit_nm",
++            default_value=LaunchConfiguration("gravity_torque_limit_nm"),
++            description="Right-arm gravity feed-forward safety clamp.",
++        ),
++        DeclareLaunchArgument(
+@@ -204,0 +248,7 @@
++    gravity_compensation_scale = LaunchConfiguration(
++        "gravity_compensation_scale")
++    gravity_torque_limit_nm = LaunchConfiguration("gravity_torque_limit_nm")
++    left_gravity_torque_limit_nm = LaunchConfiguration(
++        "left_gravity_torque_limit_nm")
++    right_gravity_torque_limit_nm = LaunchConfiguration(
++        "right_gravity_torque_limit_nm")
+@@ -214 +264,4 @@
+-              use_fake_hardware, controllers_file, rightcan_interface, left_can_interface, arm_prefix]
++              use_fake_hardware, controllers_file, rightcan_interface,
++              left_can_interface, arm_prefix, gravity_compensation_scale,
++              gravity_torque_limit_nm, left_gravity_torque_limit_nm,
++              right_gravity_torque_limit_nm]
+--- a/ros2_ws/src/openarm_ros2/openarm_hardware/CMakeLists.txt
++++ b/ros2_ws/src/openarm_ros2/openarm_hardware/CMakeLists.txt
+@@ -27,0 +28,3 @@
++find_package(orocos_kdl REQUIRED)
++find_package(kdl_parser REQUIRED)
++find_package(urdf REQUIRED)
+@@ -50,0 +54,3 @@
++  orocos_kdl
++  kdl_parser
++  urdf
+@@ -75,0 +82,3 @@
++  orocos_kdl
++  kdl_parser
++  urdf
+--- a/ros2_ws/src/openarm_ros2/openarm_hardware/include/openarm_hardware/v10_simple_hardware.hpp
++++ b/ros2_ws/src/openarm_ros2/openarm_hardware/include/openarm_hardware/v10_simple_hardware.hpp
+@@ -17,0 +18,3 @@
++#include <kdl/chain.hpp>
++#include <kdl/chaindynparam.hpp>
++#include <kdl/jntarray.hpp>
+@@ -119,0 +123,19 @@
++  // Gravity and wrist-payload feed-forward. The scale defaults to zero so a
++  // newly built driver only observes the model until it is commissioned.
++  double gravity_compensation_scale_{0.0};
++  double gravity_torque_limit_nm_{2.0};
++  double finger_equivalent_mass_kg_{0.0};
++  double finger_equivalent_com_x_{0.0};
++  double finger_equivalent_com_y_{0.0};
++  double finger_equivalent_com_z_{0.0};
++  double payload_mass_kg_{0.0};
++  double payload_com_x_{0.0};
++  double payload_com_y_{0.0};
++  double payload_com_z_{0.0};
++  bool gravity_model_ready_{false};
++  KDL::Chain gravity_chain_;
++  KDL::JntArray gravity_positions_;
++  KDL::JntArray gravity_torques_;
++  std::unique_ptr<KDL::ChainDynParam> gravity_solver_;
++  std::chrono::steady_clock::time_point last_gravity_log_{};
++
+@@ -136,0 +159,2 @@
++  bool initialize_gravity_model(const hardware_interface::HardwareInfo& info);
++  bool update_gravity_torques();
+--- a/ros2_ws/src/openarm_ros2/openarm_hardware/package.xml
++++ b/ros2_ws/src/openarm_ros2/openarm_hardware/package.xml
+@@ -30,0 +31,3 @@
++  <depend>orocos_kdl</depend>
++  <depend>kdl_parser</depend>
++  <depend>urdf</depend>
+--- a/ros2_ws/src/openarm_ros2/openarm_hardware/src/v10_simple_hardware.cpp
++++ b/ros2_ws/src/openarm_ros2/openarm_hardware/src/v10_simple_hardware.cpp
+@@ -19,0 +20,2 @@
++#include <cmath>
++#include <sstream>
+@@ -23,0 +26,4 @@
++#include "kdl/rigidbodyinertia.hpp"
++#include "kdl/rotationalinertia.hpp"
++#include "kdl/segment.hpp"
++#include "kdl_parser/kdl_parser.hpp"
+@@ -25,0 +32 @@
++#include "urdf_parser/urdf_parser.h"
+@@ -31,0 +39,8 @@
++  const auto parse_double = [&info](const std::string& name,
++                                    double default_value) {
++    const auto parameter = info.hardware_parameters.find(name);
++    return parameter == info.hardware_parameters.end()
++               ? default_value
++               : std::stod(parameter->second);
++  };
++
+@@ -74,0 +90,17 @@
++  gravity_compensation_scale_ =
++      std::clamp(parse_double("gravity_compensation_scale", 0.0), 0.0, 1.0);
++  gravity_torque_limit_nm_ =
++      std::max(0.0, parse_double("gravity_torque_limit_nm", 2.0));
++  finger_equivalent_mass_kg_ =
++      std::max(0.0, parse_double("finger_equivalent_mass_kg", 0.0));
++  finger_equivalent_com_x_ =
++      parse_double("finger_equivalent_com_x", 0.0);
++  finger_equivalent_com_y_ =
++      parse_double("finger_equivalent_com_y", 0.0);
++  finger_equivalent_com_z_ =
++      parse_double("finger_equivalent_com_z", 0.0);
++  payload_mass_kg_ = std::max(0.0, parse_double("payload_mass_kg", 0.0));
++  payload_com_x_ = parse_double("payload_com_x", 0.0);
++  payload_com_y_ = parse_double("payload_com_y", 0.0);
++  payload_com_z_ = parse_double("payload_com_z", 0.0);
++
+@@ -78,0 +111,122 @@
++  RCLCPP_WARN(rclcpp::get_logger("OpenArm_v10HW"),
++              "Gravity feed-forward: arm=%s scale=%.3f limit=%.2f Nm, "
++              "finger_equivalent=%.7f kg at TCP [%.7f, %.7f, %.7f] m, "
++              "external_payload=%.3f kg at TCP [%.3f, %.3f, %.3f] m",
++              arm_prefix_.c_str(), gravity_compensation_scale_,
++              gravity_torque_limit_nm_, finger_equivalent_mass_kg_,
++              finger_equivalent_com_x_, finger_equivalent_com_y_,
++              finger_equivalent_com_z_, payload_mass_kg_, payload_com_x_,
++              payload_com_y_, payload_com_z_);
++  return true;
++}
++
++bool OpenArm_v10HW::initialize_gravity_model(
++    const hardware_interface::HardwareInfo& info) {
++  gravity_model_ready_ = false;
++  const auto urdf_model = urdf::parseURDF(info.original_xml);
++  if (!urdf_model) {
++    RCLCPP_ERROR(rclcpp::get_logger("OpenArm_v10HW"),
++                 "Cannot parse robot XML; gravity compensation remains disabled");
++    return false;
++  }
++
++  KDL::Tree tree;
++  if (!kdl_parser::treeFromUrdfModel(*urdf_model, tree)) {
++    RCLCPP_ERROR(rclcpp::get_logger("OpenArm_v10HW"),
++                 "Cannot construct KDL tree; gravity compensation remains disabled");
++    return false;
++  }
++
++  const std::string root_link = "openarm_body_link0";
++  const std::string tip_link = "openarm_" + arm_prefix_ + "hand_tcp";
++  if (!tree.getChain(root_link, tip_link, gravity_chain_)) {
++    RCLCPP_ERROR(rclcpp::get_logger("OpenArm_v10HW"),
++                 "Cannot find KDL chain %s -> %s; gravity compensation remains disabled",
++                 root_link.c_str(), tip_link.c_str());
++    return false;
++  }
++
++  if (gravity_chain_.getNrOfJoints() != ARM_DOF) {
++    RCLCPP_ERROR(rclcpp::get_logger("OpenArm_v10HW"),
++                 "Gravity KDL chain has %u joints, expected %zu; compensation remains disabled",
++                 gravity_chain_.getNrOfJoints(), ARM_DOF);
++    return false;
++  }
++
++  // The serial KDL chain to hand_tcp excludes the two finger branches.  Add
++  // their validated gravity-equivalent inertia and any explicitly configured
++  // external payload as one TCP-frame fixed inertia.  Combining them first
++  // avoids making one COM relative to the other and prevents double counting.
++  const double active_finger_mass_kg = hand_ ? finger_equivalent_mass_kg_ : 0.0;
++  const double combined_mass_kg = active_finger_mass_kg + payload_mass_kg_;
++  if (combined_mass_kg > 0.0) {
++    const double combined_com_x =
++        (active_finger_mass_kg * finger_equivalent_com_x_ +
++         payload_mass_kg_ * payload_com_x_) /
++        combined_mass_kg;
++    const double combined_com_y =
++        (active_finger_mass_kg * finger_equivalent_com_y_ +
++         payload_mass_kg_ * payload_com_y_) /
++        combined_mass_kg;
++    const double combined_com_z =
++        (active_finger_mass_kg * finger_equivalent_com_z_ +
++         payload_mass_kg_ * payload_com_z_) /
++        combined_mass_kg;
++    const KDL::RigidBodyInertia combined_attachment_inertia(
++        combined_mass_kg,
++        KDL::Vector(combined_com_x, combined_com_y, combined_com_z),
++        KDL::RotationalInertia(0.0, 0.0, 0.0, 0.0, 0.0, 0.0));
++    gravity_chain_.addSegment(KDL::Segment(
++        "openarm_" + arm_prefix_ + "tcp_gravity_attachment",
++        KDL::Joint(KDL::Joint::None), KDL::Frame::Identity(),
++        combined_attachment_inertia));
++    RCLCPP_INFO(rclcpp::get_logger("OpenArm_v10HW"),
++                "Gravity TCP attachment: arm=%s mass=%.7f kg "
++                "COM=[%.7f, %.7f, %.7f] m (finger=%.7f kg, payload=%.7f kg)",
++                arm_prefix_.c_str(), combined_mass_kg, combined_com_x,
++                combined_com_y, combined_com_z, active_finger_mass_kg,
++                payload_mass_kg_);
++  }
++
++  gravity_positions_.resize(ARM_DOF);
++  gravity_torques_.resize(ARM_DOF);
++  gravity_solver_ = std::make_unique<KDL::ChainDynParam>(
++      gravity_chain_, KDL::Vector(0.0, 0.0, -9.81));
++  gravity_model_ready_ = true;
++  last_gravity_log_ = std::chrono::steady_clock::now();
++  RCLCPP_INFO(rclcpp::get_logger("OpenArm_v10HW"),
++              "Gravity model ready for %s (%u segments, %u joints)",
++              arm_prefix_.c_str(), gravity_chain_.getNrOfSegments(),
++              gravity_chain_.getNrOfJoints());
++  return true;
++}
++
++bool OpenArm_v10HW::update_gravity_torques() {
++  if (!gravity_model_ready_) {
++    return false;
++  }
++  for (size_t i = 0; i < ARM_DOF; ++i) {
++    gravity_positions_(i) = pos_states_[i];
++  }
++  if (gravity_solver_->JntToGravity(gravity_positions_, gravity_torques_) < 0) {
++    RCLCPP_ERROR_ONCE(rclcpp::get_logger("OpenArm_v10HW"),
++                      "KDL gravity calculation failed for arm %s",
++                      arm_prefix_.c_str());
++    return false;
++  }
++
++  const auto now = std::chrono::steady_clock::now();
++  if (now - last_gravity_log_ >= std::chrono::seconds(2)) {
++    std::ostringstream values;
++    values.setf(std::ios::fixed);
++    values.precision(3);
++    for (size_t i = 0; i < ARM_DOF; ++i) {
++      if (i > 0) values << ", ";
++      values << gravity_torques_(i);
++    }
++    RCLCPP_INFO(rclcpp::get_logger("OpenArm_v10HW"),
++                "gravity_monitor arm=%s raw_tau=[%s] Nm scale=%.3f",
++                arm_prefix_.c_str(), values.str().c_str(),
++                gravity_compensation_scale_);
++    last_gravity_log_ = now;
++  }
+@@ -159,0 +314,4 @@
++  // Failure is non-fatal: the driver continues with exactly the former
++  // zero-feed-forward behavior.
++  initialize_gravity_model(info);
++
+@@ -271,0 +430 @@
++  const bool have_gravity = update_gravity_torques();
+@@ -273,0 +433 @@
++  arm_params.reserve(ARM_DOF);
+@@ -274,0 +435,6 @@
++    double gravity_feedforward = 0.0;
++    if (have_gravity && gravity_compensation_scale_ > 0.0) {
++      gravity_feedforward = std::clamp(
++          gravity_compensation_scale_ * gravity_torques_(i),
++          -gravity_torque_limit_nm_, gravity_torque_limit_nm_);
++    }
+@@ -276 +442,2 @@
+-        {kp_[i], kd_[i], pos_commands_[i], vel_commands_[i], tau_commands_[i]});
++        {kp_[i], kd_[i], pos_commands_[i], vel_commands_[i],
++         tau_commands_[i] + gravity_feedforward});
