@@ -1,0 +1,6 @@
+interface:
+  display_name: "Git Advanced Workflows"
+  short_description: "Worktrees, history investigation and Git recovery"
+  default_prompt: "Use $git-advanced-workflows with the project's recovery safeguards for this Git task."
+policy:
+  allow_implicit_invocation: true

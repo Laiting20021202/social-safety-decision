@@ -1,0 +1,6 @@
+interface:
+  display_name: "Git Safe Sync"
+  short_description: "Verified recovery, GitHub sync and checked main merges"
+  default_prompt: "Use $git-safe-sync to checkpoint, validate, publish and merge this project's verified task into main."
+policy:
+  allow_implicit_invocation: true

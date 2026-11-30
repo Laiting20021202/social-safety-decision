@@ -1,0 +1,8 @@
+interface:
+  display_name: "GitHub Address Comments"
+  short_description: "Address comments in a GitHub PR review"
+  icon_small: "./assets/github-small.svg"
+  icon_large: "./assets/github.png"
+  default_prompt: "Use $gh-address-comments to address the authorized review comments on this task's PR."
+policy:
+  allow_implicit_invocation: true
