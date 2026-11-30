@@ -74,10 +74,10 @@
         "assets/github-small.svg": "ee05e92d373d4d84f4612af3c1090ef67698d421bbe30896a4ed5a00cb86a069"
       },
       "local_adaptation": true,
-      "adaptation_notes": "Prefer connected GitHub tools; reuse existing scope authorization; do not post unsolicited review messages.",
+      "adaptation_notes": "Prefer connected GitHub tools; reuse existing scope authorization; do not post unsolicited review messages. Delegate verified merges to git-safe-sync under the user standing authorization.",
       "local_files_sha256": {
         "LICENSE.txt": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd",
-        "SKILL.md": "ee4833e7f21886e8ced658293792eb36e2f881e975b91d324e3b327b185d042d",
+        "SKILL.md": "78d0c7c852728bd338af647d5cd0c6c59bd52effc2ad9e069a51929805c29eee",
         "agents/openai.yaml": "2364de2d0edf4718c3bae0a38ca028310ae99fa35e91339243d123442bb59891",
         "assets/github-small.svg": "ee05e92d373d4d84f4612af3c1090ef67698d421bbe30896a4ed5a00cb86a069",
         "assets/github.png": "d55a9baa41798d8b5108e3058df3a5bda09914ea9fd73b49929cc38a8832424f",

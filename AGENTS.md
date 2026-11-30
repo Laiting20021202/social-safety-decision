@@ -40,11 +40,15 @@
 
 ## Git 與 GitHub 自動收尾
 
-使用者已授權本專案每次完成程式或設定變更後，自動檢查、整理本次提交、推送 `origin` 的工作分支，並建立或更新對應的草稿 PR。不必為這些例行步驟重複確認。以現有 remote 為準，新增分支用 `codex/` 前綴。
+使用者已授權本專案每次完成程式或設定變更後，自動檢查、整理本次提交、推送 `origin` 的工作分支，建立或更新 PR，並在下述驗證通過後直接合併到 `main`。不必為這些例行步驟重複確認。以現有 remote 為準，新增分支用 `codex/` 前綴；未完成時可保留草稿。
 
 先保留 dirty worktree 與 staging 狀態，建立並實際驗證可還原的 checkpoint。只提交本次負責的檔案／差異，不能使用 `git add .` 把既有研究資料或他人修改混入。若工作區混有既有變更，優先用獨立 worktree 整理交付。GitHub 連接工具優先，`gh` 可用時作備援；本機沒有 `gh` 不代表 GitHub 連接失效。
 
-檢查通過後做原子提交、正常 push、核對遠端 commit，PR 說明記錄行為、測試與復原方式。檢查失敗時保留 checkpoint，修復本次範圍內的問題；若缺憑證、網路、必要授權或外部依賴，保留本機成果並具體報告未同步項目。不得把「已寫完」當成「已推送」。自動收尾不包含合併到主分支、刪除遠端分支、force push、改寫共享歷史或部署到實機。
+檢查通過後做原子提交、正常 push、核對遠端 commit，PR 說明記錄行為、測試與復原方式。合併前再次核對本次 diff、測試對應的最新 head SHA、base 為 `main`、可合併狀態及審查結果。必要檢查與必要審查必須完成且通過；有失敗、待完成檢查、未解決的阻擋意見或衝突時先處理。若確實未設定 CI，記錄此事並以相關本機測試、差異檢查與已驗證復原點作為依據，不把沒有 CI 說成 CI 通過。
+
+條件滿足時將草稿轉 ready，透過一般 PR merge API 合併，預設採 squash 並綁定已驗證的 expected head SHA；若 head 改變就重新檢查。不得略過分支保護或審查要求。合併後驗證 GitHub 的 merged 狀態、merge commit 與遠端 `main`，保留可 revert 的 commit。檢查失敗時保留 checkpoint，修復本次範圍內的問題；若缺憑證、網路、必要授權或外部依賴，保留本機成果並具體報告未完成項目。自動合併不包含刪除遠端分支、force push、改寫共享歷史或部署到實機，也不覆蓋其他 worktree 的未提交修改。
+
+GitHub 帳號為 `laiting20021202`。本機 token 存在作業系統 Secret Service 鑰匙圈，透過僅限此 repository 的 Git credential helper 取用；專案只記錄帳號、取得方式與權限規則。不得將 token、密碼或含憑證 URL 寫入專案、Git 歷史、PR 或輸出紀錄。維護方式見 `.agents/skills/git-safe-sync/references/github-auth.md`。
 
 復原用隔離目錄驗證的 bundle、staged/unstaged patch 與未追蹤檔案備份；已分享提交用 revert。不得以 reset --hard、clean -fd 或覆蓋現有目錄作例行清理。忽略檔、獨立巢狀倉庫、外部資料及硬體狀態不會因 Git checkpoint 自動受保護，須在 manifest 與交付中記錄範圍，不能承諾不存在的備份。
 

@@ -23,4 +23,5 @@ present the assessment first.
 Use `git-safe-sync` for recovery, tests and publication. Update the existing PR
 description to reflect final behavior. Posting replies, requesting reviews,
 tagging people or resolving threads requires authorization covering that action;
-code repairs do not require these messages. Do not merge as a side effect.
+code repairs do not require these messages. After repairs, follow `git-safe-sync`
+for the user's authorized merge into main; all of its validation gates apply.
