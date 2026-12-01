@@ -41,10 +41,44 @@ class InputWindow:
                     disabled_motors=16)
 
 
+# Shared optical-Z scale for the two D415s. Sensor archives keep their original uint16 mm.
+DEPTH_NEAR_MM, DEPTH_FAR_MM = 160, 1500
+
+
+def rgbd_preview(views):
+    colors, depths = [], []
+    for name in VIEWS:
+        bgr, z, _ = views[name]
+        y, x = z.shape[0] // 2, z.shape[1] // 2
+        sample = z[max(0, y-3):y+4, max(0, x-3):x+4]
+        valid = sample[sample > 0]
+        reading = f"{np.median(valid) / 1000:.3f} m" if valid.size else "no depth"
+        index = np.clip((z.astype(np.float32) - DEPTH_NEAR_MM) * 255 / (DEPTH_FAR_MM - DEPTH_NEAR_MM),
+                        0, 255).astype(np.uint8)
+        depth = cv2.applyColorMap(index, cv2.COLORMAP_VIRIDIS)
+        depth[z == 0] = 0
+        rgb = bgr.copy()
+        for image in (rgb, depth):
+            cv2.drawMarker(image, (x, y), (255, 255, 255), cv2.MARKER_CROSS, 13, 1, cv2.LINE_AA)
+        colors.append(tile(rgb, name + " RGB", 480, 291))
+        depths.append(tile(depth, f"{name} aligned depth  |  center Z {reading}", 480, 291))
+    legend = np.full((30, 960, 3), 22, np.uint8)
+    gradient = np.linspace(0, 255, 200).astype(np.uint8)[None, :]
+    legend[8:22, 66:266] = cv2.applyColorMap(gradient, cv2.COLORMAP_VIRIDIS)
+    for text, x in (("0.16 m", 7), ("1.50 m", 274), ("Black: no depth   |   Center: median of 7 x 7 pixels", 405)):
+        cv2.putText(legend, text, (x, 21), cv2.FONT_HERSHEY_SIMPLEX, .47, (238, 238, 238), 1, cv2.LINE_AA)
+    return np.vstack([np.hstack(colors), np.hstack(depths), legend])
+
+
 def preview_status(image, session, supported):
     if not supported:
         text = "PREVIEW ONLY | In the terminal: type SUPPORTED and press Enter"
         color = (95, 205, 255)
+    elif session.continuous:
+        frames = session.meta['frames']
+        text = (f"REC | One continuous three-bag run | {frames} frames saved | Enter after final withdrawal"
+                if frames else "STARTING | Waiting for the first synchronized frame")
+        color = (135, 238, 150)
     elif session.stream is None:
         text = "READY | 0 frames saved | Press Enter in the terminal before moving"
         color = (95, 205, 255)
@@ -62,7 +96,8 @@ def preview_status(image, session, supported):
 def run(args, folder, watch, show_preview=None):
     cameras = dict(chest=args.chest_camera, left=args.left_camera)
     serials = dict(chest=args.chest_serial, left=args.left_serial)
-    session = Session(folder, cameras, serials) if args.mode == "record" else None
+    session = (Session(folder, cameras, serials, continuous=not args.per_bag_marks)
+               if args.mode == "record" else None)
     ready = supported = False
     last_image = displayed_image = None
     last_preview_at = 0.
@@ -84,17 +119,19 @@ def run(args, folder, watch, show_preview=None):
             check.add(stamps)
         if last_image is None or (args.preview and now - last_preview_at >= .17):
             last_preview_at = now
-            last_image = np.hstack([tile(views[v][0], v, 480, 340) for v in VIEWS])
+            last_image = rgbd_preview(views)
         if ready and supported:
             bag = session.meta["completed_bags"] + 1
             mark = session.capture(stamps, motion, views)
-            if mark == "done":
+            if mark == "start" and session.continuous:
+                print("REC 已開始寫入雙鏡與關節。請連續完成三包，最後一包放穩並退手後按一次 Enter。", flush=True)
+            elif mark == "done":
                 attempt = session.meta["attempts"][-1]
                 result = "已收錄" if attempt["status"] == "accepted" else "需要重錄 " + attempt["reason"]
                 print(f"第 {bag} 包{result}", flush=True)
-            if mark == "done" and session.meta["completed_bags"] == 3:
+            if mark in ("done", "finish") and session.meta["completed_bags"] == 3:
                 final_mark = time.monotonic(), max(stamps.values())
-            elif mark:
+            elif mark and not session.continuous:
                 print(f"已記 {mark}。第 {session.meta['completed_bags'] + 1} 包下一個標記 "
                       f"{NEXT[session.phase]}（Enter）", flush=True)
 
@@ -166,8 +203,10 @@ def run(args, folder, watch, show_preview=None):
                     continue
                 session.close()
                 review(folder)
-                print(f"三包示範已完成 {folder}", flush=True)
+                print("三包示範已完成", getattr(args, "local_folder", folder), flush=True)
                 return
+            if session.continuous and session.pending and session.pending[0] == "finish":
+                continue
             if not select.select([sys.stdin], [], [], 0)[0]:
                 continue
             line = sys.stdin.readline()
@@ -180,10 +219,14 @@ def run(args, folder, watch, show_preview=None):
                 if supported:
                     session.meta["onsite_support_confirmed_ns"] = time.time_ns()
                     session.save()
-                    print("第 1 包。每包依序按 Enter 四次：開始接近、已夾住、已放開、已退手。"
-                          "可輸入 redo 重錄本包，quit 結束。", flush=True)
+                    if session.continuous:
+                        session.command("start", session.meta["onsite_support_confirmed_ns"])
+                        print("正在開始整段錄製，請等終端顯示 REC 再帶動第一包。", flush=True)
+                    else:
+                        print("第 1 包。每包依序按 Enter 四次：開始接近、已夾住、已放開、已退手。"
+                              "可輸入 redo 重錄本包，quit 結束。", flush=True)
                 continue
-            if cmd.lower() == "redo":
+            if cmd.lower() == "redo" and not session.continuous:
                 session.reject("operator requested another attempt")
                 print(f"重新擺好第 {session.meta['completed_bags'] + 1} 包後按 Enter。", flush=True)
                 continue
@@ -226,6 +269,7 @@ def main():
     parser.add_argument("--can-host", default="tidybot_openarm", help="SSH alias of the CAN NUC, or local on the NUC")
     parser.add_argument("--output", type=Path, default=Path.home() / "openarm-demos")
     parser.add_argument("--preview", action="store_true", help="Show both live views during recording on a graphical desktop")
+    parser.add_argument("--per-bag-marks", action="store_true", help="Use the legacy four operator marks per bag")
     parser.add_argument("--check-seconds", type=int, default=2, help="Seconds of continuous input for check")
     args = parser.parse_args()
     if args.check_seconds < 1:
