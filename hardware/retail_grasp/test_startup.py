@@ -1,7 +1,12 @@
+import json
+import os
 import socket
+import subprocess
+import tempfile
 import time
 import unittest
 from contextlib import ExitStack
+from pathlib import Path
 from unittest.mock import patch
 
 import host
@@ -29,6 +34,9 @@ class StartupTests(unittest.TestCase):
                     self.assertEqual((ident, size, flags, data[:size]),
                                      (0x7FF, 8, 1, bytes((number, 0, 0xCC, 0, 0, 0, 0, 0))))
         require_supported_feedback(replies)
+        finger = BUS['can0'][-1]
+        with self.assertRaisesRegex(RuntimeError, '46.30 mm'):
+            require_supported_feedback(dict(replies, **{finger: (time.time(), .046298, 0, 0.)}))
         del replies[BUS['can1'][-1]]
         with self.assertRaisesRegex(RuntimeError, 'can1 缺少 0x18'):
             require_supported_feedback(replies)
@@ -54,22 +62,86 @@ class StartupTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'EXISTING_SUBSCRIPTIONS'):
             host.check_snapshot(report, 'before', idle=True, allow_repair=True)
 
+    def test_feedback_cli_skips_project_image_for_default_and_old_commands(self):
+        launcher = Path(__file__).resolve().with_name('openarm-cod-test')
+        with tempfile.TemporaryDirectory() as tmp:
+            ssh = Path(tmp) / 'ssh'
+            ssh.write_text('#!/bin/sh\ncat >/dev/null\necho reached-trial-staging >&2\nexit 31\n')
+            ssh.chmod(0o700)
+            docker = Path(tmp) / 'docker'
+            docker.write_text('#!/bin/sh\necho unexpected-docker-call >&2\nexit 1\n')
+            docker.chmod(0o700)
+            env = dict(os.environ, PATH=tmp + ':' + os.environ['PATH'], XDG_STATE_HOME=tmp, OPENARM_BACKEND='project')
+            for args in ([], ['--backend', 'project'], ['--backend', 'lab'], ['--backend', 'openarm-dev']):
+                with self.subTest(args=args):
+                    result = subprocess.run([str(launcher), 'feedback', *args], input='READY\n', text=True,
+                                            capture_output=True, env=env, timeout=5)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn('openarm-dev', result.stdout)
+                    self.assertIn('reached-trial-staging', result.stderr)
+                    self.assertNotIn('unexpected-docker-call', result.stderr)
+
+    def test_selects_only_the_running_lab_container_even_with_legacy_environment(self):
+        installation = {'Name': '/openarm-dev', 'Id': 'lab-instance', 'Image': 'lab-image',
+                        'State': {'Running': True}, 'HostConfig': {'NetworkMode': 'host'}}
+        with tempfile.TemporaryDirectory() as tmp, patch('host.HERE', Path(tmp)), \
+                patch.dict('os.environ', OPENARM_BACKEND='project', OPENARM_PROJECT_ID='other-image'), \
+                patch('host.info', return_value=installation) as inspect:
+            self.assertEqual(host.select_container(), 'lab-instance')
+            inspect.assert_called_once_with('openarm-dev')
+            record = json.loads((Path(tmp) / 'native_container.json').read_text())
+            self.assertEqual((record['Image'], record['ros_domain_id']), ('lab-image', 4))
+            for running, network in ((False, 'host'), (True, 'bridge')):
+                installation['State']['Running'] = running
+                installation['HostConfig']['NetworkMode'] = network
+                with self.assertRaisesRegex(RuntimeError, 'host'):
+                    host.select_container()
+            inspect.side_effect = subprocess.CalledProcessError(1, ['docker', 'inspect'])
+            with self.assertRaisesRegex(RuntimeError, 'openarm-dev'):
+                host.select_container()
+
     def test_feedback_returns_before_native_startup(self):
-        with patch('host.claim_run'), patch('host.require_heartbeat'), patch('host.preflight', return_value=[]), \
+        with patch('host.claim_run'), patch('host.require_heartbeat'), patch('host.snapshot'), \
+                patch('host.select_container', return_value='lab-id'), patch('host.check_snapshot', return_value=[]), \
                 patch('host.owners', return_value=[]), patch('host.verify_startup_feedback') as probe, \
-                patch('host.ensure_container') as start:
+                patch('host.stage_files', return_value='/trial') as stage, patch('host.inside') as driver:
             self.assertEqual(host.run('feedback'), 0)
-            probe.assert_called_once()
-            start.assert_not_called()
+            stage.assert_called_once_with('lab-id', driver=False)
+            probe.assert_called_once_with('lab-id', '/trial')
+            driver.assert_not_called()
+
+    def test_lab_probe_preserves_evidence_on_failure(self):
+        reply = subprocess.CompletedProcess([], 1, stdout='{}', stderr='can1 缺少 0x18')
+        report = {'after': {bus: {'link': {}} for bus in BUS}}
+        with tempfile.TemporaryDirectory() as tmp, patch('host.HERE', Path(tmp)), \
+                patch('host.snapshot', return_value=report) as snapshots, patch('host.check_snapshot'), \
+                patch('host.require_heartbeat'), patch('host.owners', return_value=[]), \
+                patch('host.subprocess.run', return_value=reply) as docker:
+            with self.assertRaisesRegex(RuntimeError, 'can1 缺少 0x18'):
+                host.verify_startup_feedback('lab-id', '/trial')
+            self.assertEqual(docker.call_args.args[0], ['docker', 'exec', '-w', '/trial', 'lab-id',
+                                                        'python3', 'startup_feedback.py'])
+            self.assertEqual(json.loads((Path(tmp) / 'startup_feedback.json').read_text()), {})
+            self.assertEqual([c.args[0] for c in snapshots.call_args_list], ['before_feedback', 'after_feedback'])
+
+    def test_run_cannot_launch_a_driver_after_failed_lab_probe(self):
+        with patch('host.claim_run'), patch('host.require_heartbeat'), patch('host.snapshot'), \
+                patch('host.select_container', return_value='lab-id'), patch('host.check_snapshot', return_value=[]), \
+                patch('host.owners', return_value=[]), patch('host.stage_files', return_value='/trial'), \
+                patch('host.inside') as commands, patch('host.verify_startup_feedback', side_effect=RuntimeError('0/8')):
+            with self.assertRaisesRegex(RuntimeError, '0/8'):
+                host.run('run')
+            self.assertTrue(all(c.args[:2] == ('lab-id', '/trial') for c in commands.call_args_list))
+            self.assertFalse(any('ros2 launch' in c.args[2] for c in commands.call_args_list))
 
     def test_recovery_leaves_existing_owners_alone(self):
         with patch('host.snapshot'), patch('host.check_snapshot', return_value=['can0']), \
                 patch('host.owners', return_value=['openarm-dev']), \
                 patch('host.subprocess.run') as command, self.assertRaisesRegex(RuntimeError, 'openarm-dev'):
-            host.recover_idle_links()
+            host.recover_idle_links('lab-id')
         command.assert_not_called()
 
-    def test_down_and_warning_links_recover_once_with_their_own_configuration(self):
+    def test_faulty_links_reapply_both_rates_even_when_the_cached_timing_matches(self):
         def report(states):
             findings = []
             links = {}
@@ -90,10 +162,13 @@ class StartupTests(unittest.TestCase):
         before = report(('STOPPED', 'ERROR-PASSIVE'))
         after = report(('ERROR-ACTIVE', 'ERROR-ACTIVE'))
         with patch('host.snapshot', side_effect=[before, after]), patch('host.owners', return_value=[]), \
-                patch('host.require_heartbeat'), patch.dict('os.environ', OPENARM_PROJECT_ID='local-image'), \
-                patch('host.CONTAINER', 'laiting-openarm-test'), patch('host.subprocess.run') as command:
-            host.recover_idle_links()
+                patch('host.require_heartbeat'), patch('host.subprocess.run') as command:
+            host.recover_idle_links('lab-id')
         right, left = [call.args[0] for call in command.call_args_list]
+        self.assertEqual(right[:4], ['docker', 'exec', 'lab-id', '/bin/sh'])
+        self.assertEqual(left[:4], right[:4])
         self.assertEqual((right[-1], left[-1]), ('can0', 'can1'))
         self.assertIn('dbitrate 5000000', right[-3])
-        self.assertNotIn('dbitrate', left[-3])
+        self.assertEqual(right[-3], left[-3])
+        self.assertLess(left[-3].index('down'), left[-3].index('bitrate 1000000'))
+        self.assertLess(left[-3].index('fd on'), left[-3].index(' up'))

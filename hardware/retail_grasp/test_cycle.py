@@ -1,9 +1,12 @@
+from contextlib import redirect_stderr
+import io
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest.mock import Mock, patch
 
+import cycle as trial
 from host import claim_run, require_heartbeat
 from motion import Heartbeat, Player, TrackingLag, execute
 from grip import Grip
@@ -63,6 +66,16 @@ class TrialTests(unittest.TestCase):
             np.testing.assert_allclose(reconstructed(phases), path.curve(phases), atol=1e-9)
             self.assertLessEqual(t[-1]-now, HORIZON + BRAKE + 1e-9)
             np.testing.assert_allclose(window[-1][2:], 0., atol=1e-9)
+
+    def test_physical_trial_requires_the_lab_domain_before_handover(self):
+        for domain, reason in [('0', 'ROS domain 4'), ('88', 'ROS domain 4'), ('4', 'supported site handover')]:
+            with self.subTest(domain=domain), patch.dict('os.environ', ROS_DOMAIN_ID=domain, OPENARM_SITE_READY='0'), \
+                    patch('sys.argv', ['cycle.py', 'run']), patch('cycle.Native') as native:
+                message = io.StringIO()
+                with redirect_stderr(message), self.assertRaises(SystemExit):
+                    trial.main()
+                self.assertIn(reason, message.getvalue())
+                native.assert_not_called()
 
     def test_physical_session_is_single_use_even_after_completion(self):
         with tempfile.TemporaryDirectory() as temp:

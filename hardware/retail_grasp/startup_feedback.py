@@ -1,8 +1,10 @@
 """Read both arms' DaMiao encoders before either hardware interface activates."""
 from contextlib import ExitStack
+import json
 import select
 import socket
 import struct
+import sys
 import time
 
 from wire import BUS, checked, decode_payload
@@ -63,5 +65,16 @@ def require_supported_feedback(samples):
         for slot, limit in ((0, .20), (1, .20), (3, .28)):
             if abs(samples[names[slot]][1]) > limit:
                 raise RuntimeError(f'{bus} {names[slot]} 偏離有支撐的垂下起點')
-        if not -.002 <= samples[names[-1]][1] <= .046:
-            raise RuntimeError(f'{bus} {names[-1]} 夾爪位置超出原生驅動的啟動範圍')
+        finger_position = samples[names[-1]][1]
+        if not -.002 <= finger_position <= .046:
+            raise RuntimeError(f'{bus} {names[-1]} 實測單指位置 {finger_position * 1000:.2f} mm，'
+                               '超出取放測試啟動範圍 −2.00 至 46.00 mm。')
+
+
+if __name__ == '__main__':
+    samples = probe_encoders()
+    print(json.dumps(samples))
+    try:
+        require_supported_feedback(samples)
+    except RuntimeError as exc:
+        sys.exit(str(exc))

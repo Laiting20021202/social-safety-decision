@@ -54,7 +54,7 @@ GitHub 帳號為 `laiting20021202`。本機 token 存在作業系統 Secret Serv
 
 ## 實機 CAN 與故障定位
 
-唯讀檢查可隨已授權的硬體診斷自動執行，先確認真正連接 CAN 的主機及 namespace；不能在沒有 CAN 的工作站檢查後推論 NUC 故障。實機基線：右臂 `can0`、左臂 `can1`，CAN-FD 1 Mbit/s 仲裁、5 Mbit/s 資料，ROS 2 Humble、domain 88。以當次程式、設定與現場回報核對，不能套用別台 OpenArm 的零點、夾爪行程或增益。
+唯讀檢查可隨已授權的硬體診斷自動執行，先確認真正連接 CAN 的主機及 namespace；不能在沒有 CAN 的工作站檢查後推論 NUC 故障。實機基線：右臂 `can0`、左臂 `can1`，CAN-FD 1 Mbit/s 仲裁、5 Mbit/s 資料，ROS 2 Humble。NUC 常駐 `openarm-dev` 的原生雙臂與貨架取放使用 `ROS_DOMAIN_ID=4`，工作站 RViz 同為 4，詳見[實機啟動筆記](hardware/retail_grasp/NOTES.md)。舊 detour gateway 與其流程使用 domain 88。以當次程式、設定與現場回報核對，不能套用別台 OpenArm 的零點、夾爪行程或增益。
 
 每次先保存介面狀態、錯誤計數的前後差、既有 CAN 訂閱者、控制程序及 gateway/ROS 狀態。診斷依「主機／USB → CAN link → 馬達 ID 與回授 → ros2_control → 軌跡／MoveIt／安全條件 → 負載與增益」逐層定位，列出確定證據、候選原因與下一個區分測試。無流量不等於馬達壞掉；已有 gateway 的 CAN 訂閱者不等於重複控制器；`inactive` 軌跡控制器可能是預設安全狀態。
 
