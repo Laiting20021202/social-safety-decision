@@ -36,7 +36,7 @@ rsync -rt --partial --exclude='/.*' "tidybot_openarm:.local/state/openarm-teach/
 `check` 預設要求連續兩秒雙機與編碼器同步。`hardware/hand_guided/teach check --check-seconds 60` 可量測較長時間，`readiness.json` 會列出完整組數、最大影格間隔及七個時間戳的最大時間差。示教使用標準 UDP 傳送 ROS 影像。現場舊的 1,400 位元組 DDS 設定會讓訂閱端只能收到內參。
 
 1. `check` 在真正的 CAN 主機執行唯讀預檢，在工作站列印報告目錄並寫入 `preview.jpg`。開啟這張並排預覽，分別核對 chest 與 left 的視角、右爪、三包和目標位置。若擺錯機位或同一視角出現兩次，先修正相機前綴與來源。
-2. `record` 重新檢查現況。操作員確認支撐與手動操作條件後在終端輸入 `SUPPORTED`。可請助手按 Enter，或使用設定成 Enter 的腳踏鍵，讓帶手臂的人雙手保持支撐。
+2. `record` 重新檢查現況。預覽頂端的 `PREVIEW ONLY` 表示正在等現場確認，`READY` 表示正在等第一次 Enter。第一個 `start` 寫入後，頂端顯示 `REC` 及持續增加的已存影格數。所有按鍵都在執行指令的終端輸入。操作員確認支撐與手動操作條件後在終端輸入 `SUPPORTED`。可請助手按 Enter，或使用設定成 Enter 的腳踏鍵，讓帶手臂的人雙手保持支撐。
 3. 每包按 **四次 Enter**，每次聽助手確認終端已記下該標記再進入下一段。
 
    | 次序 | 按鍵時機 | 接下來的動作 |

@@ -41,6 +41,24 @@ class InputWindow:
                     disabled_motors=16)
 
 
+def preview_status(image, session, supported):
+    if not supported:
+        text = "PREVIEW ONLY | In the terminal: type SUPPORTED and press Enter"
+        color = (95, 205, 255)
+    elif session.stream is None:
+        text = "READY | 0 frames saved | Press Enter in the terminal before moving"
+        color = (95, 205, 255)
+    else:
+        bag = min(session.meta["completed_bags"] + 1, 3)
+        next_action = {"start": "start approach", "grasp": "grasp secured",
+                       "place": "placed and released", "done": "arm withdrawn"}[NEXT[session.phase]]
+        text = f"REC | Bag {bag}/3 | {session.meta['frames']} frames saved | Next Enter: {next_action}"
+        color = (135, 238, 150)
+    output = cv2.copyMakeBorder(image, 31, 0, 0, 0, cv2.BORDER_CONSTANT, value=(24, 27, 30))
+    cv2.putText(output, text, (8, 22), cv2.FONT_HERSHEY_SIMPLEX, .55, color, 1, cv2.LINE_AA)
+    return output
+
+
 def run(args, folder, watch, show_preview=None):
     cameras = dict(chest=args.chest_camera, left=args.left_camera)
     serials = dict(chest=args.chest_serial, left=args.left_serial)
@@ -133,11 +151,12 @@ def run(args, folder, watch, show_preview=None):
                 print("請確認胸口和固定左側是兩個正確機位，能看到右爪、三包和擺放位置。現場支撐已承重、"
                       "已確認可手帶與操作夾爪、有人可及實體急停時，輸入 SUPPORTED。", flush=True)
             if args.preview and displayed_image is not last_image:
+                annotated = preview_status(last_image, session, supported)
                 if show_preview is None:
-                    cv2.imshow("OpenArm - chest and fixed left", last_image)
+                    cv2.imshow("OpenArm - chest and fixed left", annotated)
                     cv2.waitKey(1)
                 else:
-                    show_preview(last_image)
+                    show_preview(annotated)
                 displayed_image = last_image
             if final_mark is not None:
                 requested, last_frame = final_mark

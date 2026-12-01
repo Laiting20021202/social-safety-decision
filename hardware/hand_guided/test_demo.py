@@ -28,7 +28,7 @@ from dataset import BASE, JOINTS, TIP, VIEWS, Session, accepted_bags, review_vid
 import motor_watch
 from motor_watch import decode_reply
 from observe import Model, MotorWatch, Observer, arm_poses, images, measured_positions, verify_inventory
-from record import run
+from record import preview_status, run
 
 
 def model_xml():
@@ -85,6 +85,20 @@ def inventory():
 
 
 class Signals(unittest.TestCase):
+    def test_preview_distinguishes_waiting_from_saved_frames(self):
+        image = np.zeros((34, 300, 3), np.uint8)
+        session = SimpleNamespace(stream=None, phase="carry", meta={"completed_bags": 0, "frames": 17})
+        with patch("record.cv2.putText") as label:
+            out = preview_status(image, session, False)
+            self.assertIn("PREVIEW ONLY", label.call_args.args[1])
+            self.assertGreater(out.shape[0], image.shape[0])
+            preview_status(image, session, True)
+            self.assertIn("0 frames saved", label.call_args.args[1])
+            session.stream = object()
+            preview_status(image, session, True)
+            self.assertIn("17 frames saved", label.call_args.args[1])
+            self.assertIn("placed and released", label.call_args.args[1])
+
     def test_motor_frames_and_deadline(self):
         packet = bytearray(72)
         struct.pack_into("=IB", packet, 0, 0x17, 8)
