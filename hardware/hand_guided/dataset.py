@@ -33,9 +33,10 @@ def new_directory(root):
 
 
 class Session:
-    def __init__(self, folder, cameras, serials):
+    def __init__(self, folder, cameras, serials, *, continuous=False):
         self.folder = folder
-        self.meta = dict(version=2, task="pick and arrange three cod snack bags", status="incomplete",
+        self.continuous = continuous
+        self.meta = dict(version=3 if continuous else 2, task="pick and arrange three cod snack bags", status="incomplete",
                          camera_mounts={"chest": "chest", "left": "fixed_left"}, camera_topic_roots=cameras,
                          camera_serials_operator=serials, base_from_camera={v: None for v in VIEWS},
                          pose_reference=BASE, pose_format=["x_m", "y_m", "z_m", "qx", "qy", "qz", "qw"],
@@ -44,6 +45,9 @@ class Session:
                          joint_names=JOINTS, joint_units=(["rad"] * 7 + ["m"]) * 2,
                          depth_metres_per_unit=.001, attempts=[], completed_bags=0, frames=0,
                          max_frame_skew_ns=0, max_frame_gap_ns=0)
+        if continuous:
+            self.meta.update(recording_layout="continuous_three_bags", target_bags=3,
+                             bag_count_source="operator_confirmation_at_finish")
         self.phase = "waiting"
         self.pending = None
         self.stream = None
@@ -73,9 +77,16 @@ class Session:
     def command(self, cmd, stamp_ns):
         if self.pending:
             raise ValueError("A mark is already waiting for a synchronized frame")
-        expected = NEXT[self.phase]
+        if self.continuous:
+            expected = "start" if self.stream is None else "finish"
+            if expected == "finish":
+                q = np.asarray(self.positions)
+                if len(q) < 3 or np.ptp(q[:, :7], axis=0).max() < .01 or np.ptp(q[:, 7]) < .001:
+                    raise ValueError("錄製中，尚未量到足夠的右臂與夾爪活動。請在三包放好退手後結束。")
+        else:
+            expected = NEXT[self.phase]
         if cmd and cmd != expected:
-            raise ValueError(f"Expected {expected} (or Enter), redo, or quit")
+            raise ValueError(f"Expected {expected} (or Enter)")
         self.pending = (expected, stamp_ns)
 
     def begin(self):
@@ -84,7 +95,8 @@ class Session:
                 for channel in ("rgb", "depth"):
                     (self.folder / view / channel).mkdir(parents=True)
             self.stream = (self.folder / "frames.jsonl").open("x", buffering=1)
-        self.active = dict(id=len(self.meta["attempts"]) + 1, bag=self.meta["completed_bags"] + 1,
+        bag = None if self.continuous else self.meta["completed_bags"] + 1
+        self.active = dict(id=len(self.meta["attempts"]) + 1, bag=bag,
                            status="incomplete", start_frame=self.meta["frames"], events=[], frames=0)
         self.meta["attempts"].append(self.active)
         self.start_tips = None
@@ -113,7 +125,7 @@ class Session:
             self.meta["max_frame_gap_ns"] = max(self.meta["max_frame_gap_ns"], stamp - self.previous_stamps["left_rgb_ns"])
         index = self.meta["frames"]
         if event:
-            self.phase = PHASES.get(event[0], self.phase)
+            self.phase = "continuous" if self.continuous else PHASES.get(event[0], self.phase)
         tips = np.array([motion["links_in_base"][TIP[side]][:3] for side in ("right", "left")])
         if self.active and self.start_tips is None:
             self.start_tips = tips
@@ -145,7 +157,15 @@ class Session:
         key, requested = event
         self.active["events"].append(dict(mark=key, operator_ns=requested, frame=index, image_ns=stamp, joint_ns=stamps["joint_ns"]))
         self.pending = None
-        if key == "done":
+        if key == "finish" and self.continuous:
+            q = np.asarray(self.positions)
+            self.active.update(status="recorded", end_frame=index, observed=dict(
+                    arm_span_rad=float(np.ptp(q[:, :7], axis=0).max()),
+                    finger_span_m=float(np.ptp(q[:, 7]))))
+            self.meta["completed_bags"] = self.meta["target_bags"]
+            self.active = None
+            self.save()
+        elif key == "done":
             self.finish()
         else:
             self.save()
@@ -227,9 +247,37 @@ def accepted_bags(folder):
             yield attempt, folder, rows
 
 
+def continuous_episode(folder, meta):
+    """Read an operator-delimited whole episode, including the travel between packages."""
+    if (meta.get("version") != 3 or meta.get("recording_layout") != "continuous_three_bags"
+            or meta["status"] != "complete" or meta["joint_names"] != JOINTS or meta["completed_bags"] != 3
+            or len(meta["attempts"]) != 1):
+        raise ValueError("A complete continuous three-bag recording is required")
+    episode, = meta["attempts"]
+    with (folder / "frames.jsonl").open() as stream:
+        rows = [json.loads(line) for line in stream]
+    if (len(rows) < 3 or len(rows) != meta["frames"] or len(rows) != episode["frames"]
+            or episode["status"] != "recorded" or episode["start_frame"] != 0
+            or episode["end_frame"] != len(rows) - 1
+            or [(e["mark"], e["frame"]) for e in episode["events"]] != [("start", 0), ("finish", len(rows)-1)]
+            or any(r["frame"] != i or r["phase"] != "continuous" or r["bag"] is not None
+                   or r["attempt"] != episode["id"] for i, r in enumerate(rows))):
+        raise ValueError("Incomplete or inconsistent continuous timeline")
+    return episode, folder, rows
+
+
 def training_pairs(folder):
     """Yield synchronized two-view observations and next measured right-arm/gripper targets."""
-    for attempt, path, rows in accepted_bags(folder):
+    meta = json.loads((folder / "session.json").read_text())
+    if meta.get("version") == 3:
+        sequence = continuous_episode(folder, meta)
+        observed = sequence[0]["observed"]
+        if observed["arm_span_rad"] < .01 or observed["finger_span_m"] < .001:
+            raise ValueError("Insufficient measured right-arm or gripper activity for training")
+        episodes = [sequence]
+    else:
+        episodes = accepted_bags(folder)
+    for attempt, path, rows in episodes:
         for row, nxt in zip(rows, rows[1:]):
             dt = nxt["stamps"]["joint_ns"] - row["stamps"]["joint_ns"]
             if not 0 < dt <= MAX_GAP_NS:
@@ -254,18 +302,29 @@ def tile(image, label, width=320, height=220):
 
 def review(folder):
     strips = []
-    for attempt, path, rows in accepted_bags(folder):
+    meta = json.loads((folder / "session.json").read_text())
+    continuous = meta.get("version") == 3
+    episodes = [continuous_episode(folder, meta)] if continuous else accepted_bags(folder)
+    for attempt, path, rows in episodes:
+        if continuous:
+            start = rows[0]["stamps"]["joint_ns"]
+            snapshots = [(i, f"{(rows[i]['stamps']['joint_ns'] - start) * 1e-9:.1f} s")
+                         for i in np.linspace(0, len(rows)-1, 4, dtype=int)]
+        else:
+            snapshots = [(e["frame"] - attempt["start_frame"], f"Bag {attempt['bag']}  {e['mark']}")
+                         for e in attempt["events"]]
         for view in VIEWS:
             tiles = []
-            for event in attempt["events"]:
-                row = rows[event["frame"] - attempt["start_frame"]]
+            for index, caption in snapshots:
+                row = rows[index]
                 rgb = path / row["views"][view]["rgb"]
                 image = cv2.imread(str(rgb))
                 if image is None:
                     raise ValueError(f"Missing RGB: {rgb}")
-                tiles.append(tile(image, f"Bag {attempt['bag']}  {view}  {event['mark']}"))
+                tiles.append(tile(image, f"{view}  {caption}"))
             strips.append(np.hstack(tiles))
-        print(f"Bag {attempt['bag']}: {len(rows)} paired views, {attempt['observed']}")
+        title = "Three-bag episode" if continuous else f"Bag {attempt['bag']}"
+        print(f"{title}, {len(rows)} paired views, {attempt['observed']}")
     out = folder / "review.jpg"
     if not cv2.imwrite(str(out), np.vstack(strips)):
         raise OSError(f"Failed to write {out}")

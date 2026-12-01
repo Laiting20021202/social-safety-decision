@@ -1,0 +1,83 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+Visualization Manager:
+  Global Options:
+    Fixed Frame: openarm_body_link0
+    Background Color: 38; 42; 48
+    Frame Rate: 30
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Ground (10 cm)
+      Enabled: true
+      Cell Size: 0.1
+      Plane Cell Count: 16
+      Color: 82; 91; 100
+    - Class: rviz_default_plugins/RobotModel
+      Name: OpenArm (live encoders)
+      Enabled: true
+      Description Source: Topic
+      Description Topic:
+        Value: /robot_description
+        Durability Policy: Transient Local
+        Reliability Policy: Reliable
+        History Policy: Keep Last
+        Depth: 1
+      Visual Enabled: true
+      Collision Enabled: false
+    - Class: rviz_default_plugins/PointCloud2
+      Name: D415 measured surface (RGB)
+      Enabled: true
+      Topic:
+        Value: /openarm_demo/temporal/surface
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+        Depth: 1
+      Color Transformer: RGB8
+      Position Transformer: XYZ
+      Style: Flat Squares
+      Size (m): 0.005
+      Decay Time: 0.8
+    - Class: rviz_default_plugins/PointCloud2
+      Name: MASt3R fixtures (blue)
+      Enabled: true
+      Topic:
+        Value: /openarm_demo/temporal/fixtures
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+        Depth: 1
+      Color Transformer: FlatColor
+      Color: 111; 174; 216
+      Alpha: 0.42
+      Position Transformer: XYZ
+      Style: Flat Squares
+      Size (m): 0.008
+      Decay Time: 0.5
+    - Class: rviz_default_plugins/PointCloud2
+      Name: MASt3R pouch candidates (orange)
+      Enabled: true
+      Topic:
+        Value: /openarm_demo/temporal/pouches
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+        Depth: 1
+      Color Transformer: FlatColor
+      Color: 255; 144; 51
+      Alpha: 0.88
+      Position Transformer: XYZ
+      Style: Flat Squares
+      Size (m): 0.009
+      Decay Time: 0.5
+  Tools:
+    - Class: rviz_default_plugins/Interact
+    - Class: rviz_default_plugins/MoveCamera
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 2.10
+      Focal Point: {X: 0.20, Y: -0.025, Z: 0.32}
+      Pitch: 0.34
+      Yaw: 3.96
+Window Geometry:
+  Width: 1260
+  Height: 820

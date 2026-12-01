@@ -34,7 +34,9 @@ def watch():
         for bus in BUSES:
             sock = stack.enter_context(socket.socket(socket.AF_CAN, socket.SOCK_RAW, socket.CAN_RAW))
             sock.setsockopt(socket.SOL_CAN_RAW, socket.CAN_RAW_FD_FRAMES, 1)
-            filters = b"".join(struct.pack("=II", i, 0xE00007FF) for i in IDS)
+            # CAN_ERR_FLAG in a filter mask selects the kernel's error-frame list.
+            mask = socket.CAN_EFF_FLAG | socket.CAN_RTR_FLAG | socket.CAN_SFF_MASK
+            filters = b"".join(struct.pack("=II", i, mask) for i in IDS)
             sock.setsockopt(socket.SOL_CAN_RAW, socket.CAN_RAW_FILTER, filters)
             sock.setsockopt(socket.SOL_SOCKET, TIMESTAMPNS, 1)
             sock.setsockopt(socket.SOL_SOCKET, RXQ_OVFL, 1)

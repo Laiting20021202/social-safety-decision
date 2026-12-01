@@ -5,9 +5,15 @@ if [[ ${1:-} == review ]]; then
   shift
   exec /usr/bin/python3 "$here/dataset.py" "$@"
 fi
+export LC_ALL=C.UTF-8
 source /opt/ros/humble/setup.bash
 export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
 export ROS_LOCALHOST_ONLY=0
-export FASTRTPS_DEFAULT_PROFILES_FILE="${FASTRTPS_DEFAULT_PROFILES_FILE:-$here/../right_curl/fastdds.xml}"
+# The native D415 publishers use the stock DDS fragment size for RGB and depth.
+unset FASTRTPS_DEFAULT_PROFILES_FILE FASTDDS_DEFAULT_PROFILES_FILE
 export ROS_DOMAIN_ID=88
+if [[ ${1:-} == rviz ]]; then
+  shift
+  exec /usr/bin/python3 "$here/view_start.py" "$@"
+fi
 exec /usr/bin/python3 "$here/record.py" "$@"

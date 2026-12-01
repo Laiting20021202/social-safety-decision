@@ -27,8 +27,8 @@ from xml.etree import ElementTree as ET
 from dataset import BASE, JOINTS, TIP, VIEWS, Session, accepted_bags, review_video, training_pairs
 import motor_watch
 from motor_watch import decode_reply
-from observe import Model, MotorWatch, arm_poses, images, measured_positions, verify_inventory
-from record import run
+from observe import Model, MotorWatch, Observer, arm_poses, images, measured_positions, verify_inventory
+from record import preview_status, rgbd_preview, run
 
 
 def model_xml():
@@ -85,6 +85,34 @@ def inventory():
 
 
 class Signals(unittest.TestCase):
+    def test_depth_assist_preserves_raw_images_and_handles_missing_depth(self):
+        color = np.zeros((40, 60, 3), np.uint8)
+        chest = np.zeros((40, 60), np.uint16)
+        left = np.full_like(chest, 487)
+        with patch("record.tile", wraps=__import__("dataset").tile) as draw:
+            output = rgbd_preview({"chest": (color, chest, {}), "left": (color, left, {})})
+            labels = [call.args[1] for call in draw.call_args_list]
+            self.assertTrue(any("no depth" in name for name in labels))
+            self.assertTrue(any("0.487 m" in name for name in labels))
+            self.assertGreater(output.shape[0], 500)
+        self.assertFalse(color.any())
+        self.assertFalse(chest.any())
+        self.assertTrue((left == 487).all())
+
+    def test_preview_distinguishes_waiting_from_saved_frames(self):
+        image = np.zeros((34, 300, 3), np.uint8)
+        session = SimpleNamespace(continuous=False, stream=None, phase="carry", meta={"completed_bags": 0, "frames": 17})
+        with patch("record.cv2.putText") as label:
+            out = preview_status(image, session, False)
+            self.assertIn("PREVIEW ONLY", label.call_args.args[1])
+            self.assertGreater(out.shape[0], image.shape[0])
+            preview_status(image, session, True)
+            self.assertIn("0 frames saved", label.call_args.args[1])
+            session.stream = object()
+            preview_status(image, session, True)
+            self.assertIn("17 frames saved", label.call_args.args[1])
+            self.assertIn("placed and released", label.call_args.args[1])
+
     def test_motor_frames_and_deadline(self):
         packet = bytearray(72)
         struct.pack_into("=IB", packet, 0, 0x17, 8)
@@ -124,8 +152,27 @@ class Signals(unittest.TestCase):
                 motor_watch.watch()
         self.assertTrue("oldest_motor_stamp_ns" in json.loads(emitted.call_args.args[0]))
         for sock in buses:
+            expected_filters = b"".join(struct.pack("=II", i, 0xC00007FF) for i in range(0x11, 0x19))
+            sock.setsockopt.assert_any_call(motor_watch.socket.SOL_CAN_RAW,
+                                            motor_watch.socket.CAN_RAW_FILTER, expected_filters)
             sock.send.assert_not_called()
             sock.sendto.assert_not_called()
+
+    def test_controller_discovery_timeout_only_retries_before_first_inventory(self):
+        clients, futures = [MagicMock(), MagicMock()], [MagicMock(), MagicMock()]
+        for future in futures:
+            future.done.return_value = False
+        sent = time.monotonic() - 1.2
+        node = SimpleNamespace(pending=(sent, futures), last_inventory=None, started=sent,
+                               inventory_clients=clients)
+        Observer.inspect(node)
+        self.assertIsNone(node.pending)
+        for client, future in zip(clients, futures):
+            client.remove_pending_request.assert_called_once_with(future)
+            future.cancel.assert_called_once_with()
+        node.pending, node.last_inventory = (sent, futures), sent
+        with self.assertRaisesRegex(RuntimeError, "inventory service timed out"):
+            Observer.inspect(node)
 
     def test_spatial_frames_and_raw_rgbd(self):
         model = Model(model_xml())
@@ -258,7 +305,7 @@ class DemoGraph(unittest.TestCase):
         for node in (*self.cameras.values(), self.encoders, self.manager, self.robot_model):
             node.destroy_node()
 
-    def record_with_operator(self, folder, scenario):
+    def record_with_operator(self, folder, scenario, before_support=None, per_bag_marks=True):
         reader, writer = os.pipe()
         failures = []
 
@@ -273,6 +320,8 @@ class DemoGraph(unittest.TestCase):
             try:
                 with os.fdopen(writer, "w", buffering=1) as pipe:
                     await_condition(lambda: (folder / "preview.jpg").is_file())
+                    if before_support:
+                        before_support(lambda cmd: print(cmd, file=pipe))
                     print("SUPPORTED", file=pipe)
                     await_condition(lambda: "onsite_support_confirmed_ns" in json.loads((folder / "session.json").read_text()))
                     scenario(lambda cmd: print(cmd, file=pipe), await_condition)
@@ -283,7 +332,7 @@ class DemoGraph(unittest.TestCase):
         script.start()
         args = SimpleNamespace(mode="record", chest_camera="/camera/chest", left_camera="/camera/left",
                                left_serial="left fixture", chest_serial="chest fixture", preview=False,
-                               transport="compressed", can_host="offline-fixture")
+                               transport="compressed", can_host="offline-fixture", per_bag_marks=per_bag_marks)
         try:
             with os.fdopen(reader) as input_stream, patch("record.sys.stdin", input_stream):
                 run(args, folder, SimpleNamespace(ready=lambda: True, confirmed_after=lambda stamp: True))
@@ -291,6 +340,43 @@ class DemoGraph(unittest.TestCase):
             script.join(9)
             if failures:
                 raise failures[0]
+
+    def test_waiting_operator_can_resume_after_preview_gap(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            def gap(mark):
+                self.drop_view = "chest"
+                time.sleep(.75)
+                mark("SUPPORTED")
+                time.sleep(.12)
+                self.assertNotIn("onsite_support_confirmed_ns", json.loads((folder / "session.json").read_text()))
+                self.drop_view = None
+                time.sleep(.25)
+            with self.assertRaisesRegex(RuntimeError, "operator ended"):
+                self.record_with_operator(folder, lambda mark, wait: mark("quit"), before_support=gap)
+
+    def test_single_continuous_three_bag_episode(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            def scenario(mark, wait):
+                path = folder / "frames.jsonl"
+                wait(lambda: path.is_file() and len(path.read_text().splitlines()) >= 3)
+                for index in range(3):
+                    self.finger, self.angle = .01, .2 + index * .05
+                    wait(lambda: json.loads(path.read_text().splitlines()[-1])["q"][7] == .01)
+                    self.finger = .04
+                    wait(lambda: json.loads(path.read_text().splitlines()[-1])["q"][7] == .04)
+                mark("")
+            self.record_with_operator(folder, scenario, per_bag_marks=False)
+            manifest = json.loads((folder / "session.json").read_text())
+            self.assertEqual((manifest["version"], manifest["status"], manifest["completed_bags"]), (3, "complete", 3))
+            self.assertEqual([e["mark"] for e in manifest["attempts"][0]["events"]], ["start", "finish"])
+            pairs = list(training_pairs(folder))
+            self.assertEqual(len(pairs), manifest["frames"] - 1)
+            self.assertTrue(all(p["bag"] is None and p["phase"] == "continuous" for p in pairs))
+            self.assertTrue((folder / "review.jpg").is_file())
+            review_video(folder)
+            self.assertTrue((folder / "review.mp4").is_file())
 
     def test_three_bags_and_retry(self):
         with tempfile.TemporaryDirectory() as tmp:
