@@ -1,0 +1,120 @@
+from pathlib import Path
+import json
+import hashlib
+
+import numpy as np
+import pytest
+from scipy.spatial.transform import Rotation
+
+from assessment import placement, posture, receiving_clear
+from rollout import targets
+from qualify import summarize
+
+CONFIG = Path(__file__).with_name("qualification.json")
+
+
+def test_one_feeder_and_square_depth_lane():
+    f = dict(board_x_m=0.368, deck_z_m=0.127, pickup_center_m=[0.048, -0.243, 0.096])
+    feed, shelf = targets(f, np.zeros((3, 3)))
+    for item, slot in zip(feed, shelf):
+        np.testing.assert_allclose(item.centre, feed[0].centre)
+        assert abs(item.rotation[2, 2]) < 0.01
+        assert item.rotation[0, 0] > 0.98
+        assert slot.centre[1] == shelf[0].centre[1]
+        assert abs(slot.rotation[1, 0]) < 1e-9
+    assert np.all(np.diff([s.centre[0] for s in shelf]) < 0)
+    assert not receiving_clear(shelf[0].centre, feed[0].centre, [feed[0].centre])
+    assert not receiving_clear(feed[0].centre, feed[0].centre, [shelf[0].centre])
+    assert receiving_clear(shelf[0].centre, feed[0].centre, [shelf[0].centre])
+
+
+def test_alignment_load_and_released_stability_are_independent():
+    lim = json.loads(CONFIG.read_text())["success"]
+    tilt = Rotation.from_euler("y", 22, degrees=True).as_matrix()
+    pts = np.linspace(-0.072, 0.072, 7)[:, None] * tilt[:, 2]
+    pose = posture(pts, np.repeat(tilt[None], 7, axis=0))
+    assert abs(pose["face_yaw_deg"]) < 1e-8
+    assert pose["backward_lean_deg"] == pytest.approx(22)
+    args = (
+        lim,
+        np.array([0.33, -0.135, 0.205]),
+        pose,
+        0.127,
+        0.127,
+        -0.135,
+        0.12,
+        18,
+        0.0001,
+    )
+    assert all(
+        placement(
+            *args, {"deck": 10, "rear": 10}, {"deck": 0.46, "rear": 0.09}
+        ).values()
+    )
+    assert not placement(*args, {"deck": 10, "rear": 9}, {"deck": 0.46, "rear": 0.09})[
+        "rear_load"
+    ]
+    assert not placement(*args, {"deck": 10, "rear": 10}, {"deck": 0.46, "rear": 0.0})[
+        "rear_load"
+    ]
+    yaw = Rotation.from_euler("z", 24, degrees=True).as_matrix() @ tilt
+    facing = posture(pts, np.repeat(yaw[None], 7, axis=0))
+    assert not placement(
+        *(args[:2] + (facing,) + args[3:]),
+        {"deck": 10, "rear": 10},
+        {"deck": 0.46, "rear": 0.09},
+    )["facing"]
+
+
+def test_qualification_reports_failures_and_rejects_missing_scenes(tmp_path):
+    conf = tmp_path / "protocol.json"
+    conf.write_text(json.dumps(dict(development_seeds=[1], qualification_seeds=[2, 3])))
+    digest = hashlib.sha256(conf.read_bytes()).hexdigest()
+    inputs = dict(
+        policy_sha256=digest, release_calibration_sha256=digest, limits_sha256=digest
+    )
+    (tmp_path / "seed-2.json").write_text(
+        json.dumps(
+            dict(
+                inputs=inputs,
+                seed=2,
+                passed=False,
+                bag_results=[],
+                failure_reason="out of reach",
+            )
+        )
+    )
+    with pytest.raises(ValueError, match="seed 3"):
+        summarize(conf, [tmp_path], conf, conf)
+    (tmp_path / "seed-3.json").write_text(
+        json.dumps(
+            dict(
+                inputs=inputs,
+                seed=3,
+                passed=False,
+                bag_results=[],
+                failure_reason="empty grip",
+            )
+        )
+    )
+    report = summarize(conf, [tmp_path], conf, conf)
+    assert report["episodes_passed"] == 0 and report["packets_requested"] == 6
+
+
+def test_saved_release_calibration_matches_training_data():
+    from release_calibration import fit
+
+    root = Path(__file__).resolve().parents[2] / "results/three_bag_imitation"
+    weights = json.loads((root / "release-calibration.json").read_text())
+    observations = json.loads((root / "release-samples.json").read_text())["transfers"]
+    rows = [
+        (r["seed"], np.array(r["hover_features"]), r["row_drift_mm"])
+        for r in observations
+    ]
+    trained = fit(rows)
+    for key, value in trained.items():
+        np.testing.assert_allclose(value, weights[key], rtol=1e-9, atol=1e-9)
+    assert not (
+        set(weights["simulation_training_seeds"])
+        & set(json.loads(CONFIG.read_text())["qualification_seeds"])
+    )

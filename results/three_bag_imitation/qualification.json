@@ -1,0 +1,2962 @@
+{
+  "runtime": "Isaac Sim 4.5.0 / PhysX / 120 Hz",
+  "geometry": "7 spring-linked filled bands, one packet on long edge at a time",
+  "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+  "release_calibration_sha256": "81aec4f735423256dfdeb26242f8bd5bb0360a60e3c340337649d404e433db3c",
+  "limits_sha256": "1a21effecdecea288f57dfd41ae5b3fb3ec87efef091663cc1a98baeb007909d",
+  "qualification": {
+    "development_seeds": [
+      21,
+      22,
+      23,
+      437,
+      871,
+      1327,
+      2029,
+      3019,
+      4261,
+      5779,
+      6883,
+      7919,
+      9001,
+      10427,
+      12473,
+      14983,
+      16033,
+      157,
+      661,
+      1453,
+      2767,
+      3719,
+      4591,
+      5531,
+      7523,
+      8831,
+      11657,
+      13649,
+      17393,
+      281,
+      839,
+      1873,
+      2591,
+      3541,
+      4909,
+      5897,
+      7351,
+      8191,
+      10567,
+      12379,
+      16787,
+      103,
+      613,
+      1289,
+      2273,
+      3329,
+      4621,
+      5417,
+      6701,
+      7867,
+      9739,
+      11833,
+      15473
+    ],
+    "qualification_seeds": [
+      419,
+      977,
+      1721,
+      2417,
+      3469,
+      4327,
+      5879,
+      6277,
+      7489,
+      9221,
+      11003,
+      13913
+    ],
+    "physics_hz": 120,
+    "success": {
+      "minimum_lift_m": 0.045,
+      "minimum_bilateral_contact_ticks": 8,
+      "maximum_face_yaw_error_deg": 6.0,
+      "maximum_row_y_error_m": 0.02,
+      "maximum_row_y_spread_m": 0.02,
+      "minimum_backward_lean_deg": -1.0,
+      "maximum_backward_lean_deg": 32.0,
+      "maximum_side_tilt_deg": 8.0,
+      "maximum_bottom_deck_gap_m": 0.003,
+      "minimum_depth_spacing_m": 0.008,
+      "maximum_final_one_second_drift_m": 0.003,
+      "maximum_return_joint_error_rad": 0.03,
+      "arm_fixture_or_self_contacts": 0,
+      "arm_contacts_with_another_packet": 0,
+      "support_windows_in_final_second": 10,
+      "minimum_reported_deck_impulse_ns": 0.02,
+      "minimum_reported_rear_impulse_ns": 0.002
+    },
+    "task": "Supply one free seven-band printed pouch at a time, long edge on white tabletop and broad face supported by a passive edge. Stand all three in a single square facing against the backing and one another.",
+    "support_measurement": "One second of reported PhysX contact impulses. Each of ten 100 ms windows must have a positive projected impulse. Thresholds chosen below the independently verified material balance experiment (deck 0.046\u20130.062 N s, rear 0.010\u20130.019 N s). Contact reports measure a subset of solver impulses."
+  },
+  "episodes_passed": 12,
+  "episodes_tested": 12,
+  "packets_passing_individual_checks": 36,
+  "packets_requested": 36,
+  "episodes": [
+    {
+      "seed": 419,
+      "supply_events": [
+        {
+          "bag": 1,
+          "tick": 0,
+          "source": "first packet presented",
+          "settled_center_m": [
+            0.04929080605506897,
+            -0.30074331164360046,
+            0.09964104741811752
+          ],
+          "settled_long_axis": [
+            0.004563303293528116,
+            0.9999803548303453,
+            -0.00429723357848949
+          ],
+          "settled_face_normal": [
+            0.992025315892908,
+            -0.005068191946895756,
+            -0.12593683360306357
+          ],
+          "long_edge_on_table": true
+        },
+        {
+          "bag": 2,
+          "tick": 3582,
+          "source": "operator refill after prior packet and tool cleared receiving table",
+          "clearance_m": 0.2519772102951428,
+          "settled_center_m": [
+            0.0515226386487484,
+            -0.3039875626564026,
+            0.09992080181837082
+          ],
+          "settled_long_axis": [
+            0.009532059251935197,
+            0.9999471835841174,
+            -0.0038431612780658875
+          ],
+          "settled_face_normal": [
+            0.9962186223306704,
+            -0.009828291713595463,
+            -0.08632416349767816
+          ],
+          "long_edge_on_table": true
+        },
+        {
+          "bag": 3,
+          "tick": 7158,
+          "source": "operator refill after prior packet and tool cleared receiving table",
+          "clearance_m": 0.24987437004297947,
+          "settled_center_m": [
+            0.05053389444947243,
+            -0.3058902323246002,
+            0.0997452661395073
+          ],
+          "settled_long_axis": [
+            0.022646909294690917,
+            0.9997350797331226,
+            -0.004109482985190205
+          ],
+          "settled_face_normal": [
+            0.9935663031041129,
+            -0.02296302895321372,
+            -0.11089950693001453
+          ],
+          "long_edge_on_table": true
+        }
+      ],
+      "bag_results": [
+        {
+          "bag": 1,
+          "center_m": [
+            0.35694238543510437,
+            -0.1331491619348526,
+            0.2104889154434204
+          ],
+          "lift_m": 0.11649999916553497,
+          "bottom_m": 0.1266678075020491,
+          "rest_drift_m": 0.0,
+          "bilateral_ticks": 1502,
+          "support_ticks": {
+            "deck": 120,
+            "rear": 120
+          },
+          "support_windows": {
+            "deck": 10,
+            "rear": 10
+          },
+          "reported_support_impulse_ns": {
+            "deck": 0.07382230483926833,
+            "rear": 0.009410060760274064
+          },
+          "face_yaw_deg": -0.23214592993028002,
+          "backward_lean_deg": 3.7422895431518555,
+          "side_tilt_deg": -0.020428596064448357,
+          "observed_fold_max_deg": 7.805457939982234,
+          "checks": {
+            "lift": true,
+            "pinch": true,
+            "facing": true,
+            "row_y": true,
+            "lean": true,
+            "side_tilt": true,
+            "bottom": true,
+            "deck_load": true,
+            "rear_load": true,
+            "stable": true
+          },
+          "passed": true
+        },
+        {
+          "bag": 2,
+          "center_m": [
+            0.34093838930130005,
+            -0.13352856040000916,
+            0.21021459996700287
+          ],
+          "lift_m": 0.11539999544620513,
+          "bottom_m": 0.12666883355605604,
+          "rest_drift_m": 0.0,
+          "bilateral_ticks": 1455,
+          "support_ticks": {
+            "deck": 120,
+            "rear": 120
+          },
+          "support_windows": {
+            "deck": 10,
+            "rear": 10
+          },
+          "reported_support_impulse_ns": {
+            "deck": 0.05374044620839413,
+            "rear": 0.010426890126836952
+          },
+          "face_yaw_deg": 0.16201354052855202,
+          "backward_lean_deg": 5.980958461761475,
+          "side_tilt_deg": 0.007308436091989279,
+          "observed_fold_max_deg": 14.918076787400462,
+          "checks": {
+            "lift": true,
+            "pinch": true,
+            "facing": true,
+            "row_y": true,
+            "lean": true,
+            "side_tilt": true,
+            "bottom": true,
+            "deck_load": true,
+            "rear_load": true,
+            "stable": true
+          },
+          "passed": true
+        },
+        {
+          "bag": 3,
+          "center_m": [
+            0.32640713453292847,
+            -0.13464920222759247,
+            0.21033215522766113
+          ],
+          "lift_m": 0.1085999995470047,
+          "bottom_m": 0.12666432284980936,
+          "rest_drift_m": 0.0,
+          "bilateral_ticks": 1489,
+          "support_ticks": {
+            "deck": 120,
+            "rear": 120
+          },
+          "support_windows": {
+            "deck": 10,
+            "rear": 10
+          },
+          "reported_support_impulse_ns": {
+            "deck": 0.07247712346725166,
+            "rear": 0.005844098901434336
+          },
+          "face_yaw_deg": 0.45110140668345267,
+          "backward_lean_deg": 5.155766487121582,
+          "side_tilt_deg": 0.03930710256099701,
+          "observed_fold_max_deg": 11.74226801799055,
+          "checks": {
+            "lift": true,
+            "pinch": true,
+            "facing": true,
+            "row_y": true,
+            "lean": true,
+            "side_tilt": true,
+            "bottom": true,
+            "deck_load": true,
+            "rear_load": true,
+            "stable": true
+          },
+          "passed": true
+        }
+      ],
+      "row_order_and_spread_passed": true,
+      "row_y_spread_m": 0.0015000402927398682,
+      "failure_reason": null,
+      "passed": true,
+      "return_joint_max_error_rad": 2.2579405429823396e-05,
+      "unexpected_packet_contacts": [],
+      "arm_fixture_or_self_contacts": [],
+      "materials": [
+        {
+          "seed": 4190,
+          "mass_kg": 0.05850753329896241,
+          "fill_modulus_pa": 27221.75889131944,
+          "insert_rigidity_Nm": 0.03190803502155071,
+          "insert_width_m": 0.088,
+          "insert_length_m": 0.132,
+          "friction": 0.6376137379395002,
+          "fill_poisson": 0.32,
+          "filled_thickness_m": 0.015619535411842068
+        },
+        {
+          "seed": 4191,
+          "mass_kg": 0.050735973310744704,
+          "fill_modulus_pa": 44877.09958418384,
+          "insert_rigidity_Nm": 0.033952319208057295,
+          "insert_width_m": 0.088,
+          "insert_length_m": 0.132,
+          "friction": 0.6391648056605415,
+          "fill_poisson": 0.32,
+          "filled_thickness_m": 0.012503799102706582
+        },
+        {
+          "seed": 4192,
+          "mass_kg": 0.05757359820888764,
+          "fill_modulus_pa": 31627.33793520106,
+          "insert_rigidity_Nm": 0.037969903816966695,
+          "insert_width_m": 0.088,
+          "insert_length_m": 0.132,
+          "friction": 0.4951912817816723,
+          "fill_poisson": 0.32,
+          "filled_thickness_m": 0.013758018075673464
+        }
+      ],
+      "raw_report_sha256": "9c71e37ed7dfb0742f028f16820cffff47071b08400d9286e7c7f1ca5c07ec5f"
+    },
+    {
+      "seed": 977,
+      "supply_events": [
+        {
+          "bag": 1,
+          "tick": 0,
+          "source": "first packet presented",
+          "settled_center_m": [
+            0.051027197390794754,
+            -0.30082935094833374,
+            0.09976530820131302
+          ],
+          "settled_long_axis": [
+            0.008354889024494147,
+            0.999955957508409,
+            -0.0042753798462148995
+          ],
+          "settled_face_normal": [
+            0.9940904743242066,
+            -0.008768497924622691,
+            -0.10820001063779977
+          ],
+          "long_edge_on_table": true
+        },
+        {
+          "bag": 2,
+          "tick": 3582,
+          "source": "operator refill after prior packet and tool cleared receiving table",
+          "clearance_m": 0.25169011405785746,
+          "settled_center_m": [
+            0.04983308166265488,
+            -0.29894357919692993,
+            0.0997082069516182
+          ],
+          "settled_long_axis": [
+            0.00118184825501403,
+            0.9999895270145356,
+            -0.004421435959954478
+          ],
+          "settled_face_normal": [
+            0.9931016928971972,
+            -0.0016921002282437314,
+            -0.11724403763748023
+          ],
+          "long_edge_on_table": true
+        },
+        {
+          "bag": 3,
+          "tick": 7158,
+          "source": "operator refill after prior packet and tool cleared receiving table",
+          "clearance_m": 0.2579269522694397,
+          "settled_center_m": [
+            0.05067402869462967,
+            -0.3079156279563904,
+            0.09963363409042358
+          ],
+          "settled_long_axis": [
+            0.0021627638928984755,
+            0.9999878334735433,
+            -0.004433436278227509
+          ],
+          "settled_face_normal": [
+            0.9919336133369575,
+            -0.0027071985066750293,
+            -0.1267295459178051
+          ],
+          "long_edge_on_table": true
+        }
+      ],
+      "bag_results": [
+        {
+          "bag": 1,
+          "center_m": [
+            0.3568611741065979,
+            -0.12295214831829071,
+            0.21034380793571472
+          ],
+          "lift_m": 0.11549999713897705,
+          "bottom_m": 0.12666203004346258,
+          "rest_drift_m": 0.0,
+          "bilateral_ticks": 1451,
+          "support_ticks": {
+            "deck": 120,
+            "rear": 120
+          },
+          "support_windows": {
+            "deck": 10,
+            "rear": 10
+          },
+          "reported_support_impulse_ns": {
+            "deck": 0.06786022041342221,
+            "rear": 0.01007719209883362
+          },
+          "face_yaw_deg": -0.25095079547291177,
+          "backward_lean_deg": 4.88669490814209,
+          "side_tilt_deg": -0.029542021453380585,
+          "observed_fold_max_deg": 17.149485355343383,
+          "checks": {
+            "lift": true,
+            "pinch": true,
+            "facing": true,
+            "row_y": true,
+            "lean": true,
+            "side_tilt": true,
+            "bottom": true,
+            "deck_load": true,
+            "rear_load": true,
+            "stable": true
+          },
+          "passed": true
+        },
+        {
+          "bag": 2,
+          "center_m": [
+            0.3413768410682678,
+            -0.12673033773899078,
+            0.2101118415594101
+          ],
+          "lift_m": 0.11709999442100524,
+          "bottom_m": 0.1266628110874558,
+          "rest_drift_m": 0.0,
+          "bilateral_ticks": 1423,
+          "support_ticks": {
+            "deck": 120,
+            "rear": 120
+          },
+          "support_windows": {
+            "deck": 10,
+            "rear": 10
+          },
+          "reported_support_impulse_ns": {
+            "deck": 0.05706884313985938,
+            "rear": 0.011466163436125498
+          },
+          "face_yaw_deg": -0.5683688258453111,
+          "backward_lean_deg": 6.614010334014893,
+          "side_tilt_deg": -0.06167256832122803,
+          "observed_fold_max_deg": 12.449061240328932,
+          "checks": {
+            "lift": true,
+            "pinch": true,
+            "facing": true,
+            "row_y": true,
+            "lean": true,
+            "side_tilt": true,
+            "bottom": true,
+            "deck_load": true,
+            "rear_load": true,
+            "stable": true
+          },
+          "passed": true
+        },
+        {
+          "bag": 3,
+          "center_m": [
+            0.3268282115459442,
+            -0.14249864220619202,
+            0.2101888805627823
+          ],
+          "lift_m": 0.11649999916553497,
+          "bottom_m": 0.12666155340086233,
+          "rest_drift_m": 0.0,
+          "bilateral_ticks": 1376,
+          "support_ticks": {
+            "deck": 120,
+            "rear": 120
+          },
+          "support_windows": {
+            "deck": 10,
+            "rear": 10
+          },
+          "reported_support_impulse_ns": {
+            "deck": 0.06281922783819027,
+            "rear": 0.005890155505767325
+          },
+          "face_yaw_deg": -0.38634554438605045,
+          "backward_lean_deg": 6.127455234527588,
+          "side_tilt_deg": -0.045712824910879135,
+          "observed_fold_max_deg": 11.521719853077796,
+          "checks": {
+            "lift": true,
+            "pinch": true,
+            "facing": true,
+            "row_y": true,
+            "lean": true,
+            "side_tilt": true,
+            "bottom": true,
+            "deck_load": true,
+            "rear_load": true,
+            "stable": true
+          },
+          "passed": true
+        }
+      ],
+      "row_order_and_spread_passed": true,
+      "row_y_spread_m": 0.019546493887901306,
+      "failure_reason": null,
+      "passed": true,
+      "return_joint_max_error_rad": 2.2579405429823396e-05,
+      "unexpected_packet_contacts": [],
+      "arm_fixture_or_self_contacts": [],
+      "materials": [
+        {
+          "seed": 9770,
+          "mass_kg": 0.04970270560544733,
+          "fill_modulus_pa": 39823.4166801177,
+          "insert_rigidity_Nm": 0.03503136645868529,
+          "insert_width_m": 0.088,
+          "insert_length_m": 0.132,
+          "friction": 0.4272518636984074,
+          "fill_poisson": 0.32,
+          "filled_thickness_m": 0.012915474611063106
+        },
+        {
+          "seed": 9771,
+          "mass_kg": 0.05106593572522753,
+          "fill_modulus_pa": 33291.94043755144,
+          "insert_rigidity_Nm": 0.025473139309220363,
+          "insert_width_m": 0.088,
+          "insert_length_m": 0.132,
+          "friction": 0.49239386805893026,
+          "fill_poisson": 0.32,
+          "filled_thickness_m": 0.014176373696710069
+        },
+        {
+          "seed": 9772,
+          "mass_kg": 0.050402218144008644,
+          "fill_modulus_pa": 43502.17467251104,
+          "insert_rigidity_Nm": 0.02346997011250382,
+          "insert_width_m": 0.088,
+          "insert_length_m": 0.132,
+          "friction": 0.6017701786887821,
+          "fill_poisson": 0.32,
+          "filled_thickness_m": 0.01236598906275985
+        }
+      ],
+      "raw_report_sha256": "ba3821e7922dd7c5015a9cedcb2a93cdde212030b6a93ffc0b03eab1004c0cde"
+    },
+    {
+      "seed": 1721,
+      "supply_events": [
+        {
+          "bag": 1,
+          "tick": 0,
+          "source": "first packet presented",
+          "settled_center_m": [
+            0.05174582451581955,
+            -0.29915985465049744,
+            0.09982691705226898
+          ],
+          "settled_long_axis": [
+            0.021867538476665276,
+            0.9997518028316158,
+            -0.004259518271558016
+          ],
+          "settled_face_normal": [
+            0.9948871888307105,
+            -0.02218091492316157,
+            -0.09852658785169574
+          ],
+          "long_edge_on_table": true
+        },
+        {
+          "bag": 2,
+          "tick": 3582,
+          "source": "operator refill after prior packet and tool cleared receiving table",
+          "clearance_m": 0.2542274594661729,
+          "settled_center_m": [
+            0.050670325756073,
+            -0.3082028031349182,
+            0.09988359361886978
+          ],
+          "settled_long_axis": [
+            0.03770939680476365,
+            0.9992796772413014,
+            -0.00425770421015309
+          ],
+          "settled_face_normal": [
+            0.9952900299864338,
+            -0.037938944005559846,
+            -0.08920982421990689
+          ],
+          "long_edge_on_table": true
+        },
+        {
+          "bag": 3,
+          "tick": 7158,
+          "source": "operator refill after prior packet and tool cleared receiving table",
+          "clearance_m": 0.2458709931798778,
+          "settled_center_m": [
+            0.0496024489402771,
+            -0.30375194549560547,
+            0.09983134269714355
+          ],
+          "settled_long_axis": [
+            0.01366462892971123,
+            0.9998997027867421,
+            -0.003723208723429905
+          ],
+          "settled_face_normal": [
+            0.9944989808648431,
+            -0.013977365835675347,
+            -0.10380949042878662
+          ],
+          "long_edge_on_table": true
+        }
+      ],
+      "bag_results": [
+        {
+          "bag": 1,
+          "center_m": [
+            0.3561301827430725,
+            -0.12841057777404785,
+            0.21025095880031586
+          ],
+          "lift_m": 0.11459999680519103,
+          "bottom_m": 0.12667094962678535,
+          "rest_drift_m": 0.0,
+          "bilateral_ticks": 1493,
+          "support_ticks": {
+            "deck": 120,
+            "rear": 120
+          },
+          "support_windows": {
+            "deck": 10,
+            "rear": 10
+          },
+          "reported_support_impulse_ns": {
+            "deck": 0.06946892615815159,
+            "rear": 0.013311767812410835
+          },
+          "face_yaw_deg": -0.0798912038269526,
+          "backward_lean_deg": 5.631247520446777,
+          "side_tilt_deg": -0.03138258308172226,
+          "observed_fold_max_deg": 15.089831837318362,
+          "checks": {
+            "lift": true,
+            "pinch": true,
+            "facing": true,
+            "row_y": true,
+            "lean": true,
+            "side_tilt": true,
+            "bottom": true,
+            "deck_load": true,
+            "rear_load": true,
+            "stable": true
+          },
+          "passed": true
+        },
+        {
+          "bag": 2,
+          "center_m": [
+            0.3404601514339447,
+            -0.13982072472572327,
+            0.21003712713718414
+          ],
+          "lift_m": 0.10990000665187835,
+          "bottom_m": 0.12666260367152388,
+          "rest_drift_m": 0.0,
+          "bilateral_ticks": 1479,
+          "support_ticks": {
+            "deck": 120,
+            "rear": 120
+          },
+          "support_windows": {
+            "deck": 10,
+            "rear": 10
+          },
+          "reported_support_impulse_ns": {
+            "deck": 0.07328043880988844,
+            "rear": 0.013883020539651625
+          },
+          "face_yaw_deg": -1.0326641311969549,
+          "backward_lean_deg": 7.015343189239502,
+          "side_tilt_deg": -0.13714638352394104,
+          "observed_fold_max_deg": 9.507404919761203,
+          "checks": {
+            "lift": true,
+            "pinch": true,
+            "facing": true,
+            "row_y": true,
+            "lean": true,
+            "side_tilt": true,
+            "bottom": true,
+            "deck_load": true,
+            "rear_load": true,
+            "stable": true
+          },
+          "passed": true
+        },
+        {
+          "bag": 3,
+          "center_m": [
+            0.32487961649894714,
+            -0.12351926416158676,
+            0.21015752851963043
+          ],
+          "lift_m": 0.12220000624656677,
+          "bottom_m": 0.1266609908903233,
+          "rest_drift_m": 0.0,
+          "bilateral_ticks": 1491,
+          "support_ticks": {
+            "deck": 120,
+            "rear": 120
+          },
+          "support_windows": {
+            "deck": 10,
+            "rear": 10
+          },
+          "reported_support_impulse_ns": {
+            "deck": 0.057966743130236864,
+            "rear": 0.00644721639355339
+          },
+          "face_yaw_deg": -1.6986815409919698,
+          "backward_lean_deg": 6.375087261199951,
+          "side_tilt_deg": -0.1845005750656128,
+          "observed_fold_max_deg": 29.736748414231762,
+          "checks": {
+            "lift": true,
+            "pinch": true,
+            "facing": true,
+            "row_y": true,
+            "lean": true,
+            "side_tilt": true,
+            "bottom": true,
+            "deck_load": true,
+            "rear_load": true,
+            "stable": true
+          },
+          "passed": true
+        }
+      ],
+      "row_order_and_spread_passed": true,
+      "row_y_spread_m": 0.016301460564136505,
+      "failure_reason": null,
+      "passed": true,
+      "return_joint_max_error_rad": 2.2579405429823396e-05,
+      "unexpected_packet_contacts": [],
+      "arm_fixture_or_self_contacts": [],
+      "materials": [
+        {
+          "seed": 17210,
+          "mass_kg": 0.04999911365700851,
+          "fill_modulus_pa": 38952.062617628246,
+          "insert_rigidity_Nm": 0.039863188541915194,
+          "insert_width_m": 0.088,
+          "insert_length_m": 0.132,
+          "friction": 0.5625627913123056,
+          "fill_poisson": 0.32,
+          "filled_thickness_m": 0.012525241016984965
+        },
+        {
+          "seed": 17211,
+          "mass_kg": 0.059950426953850756,
+          "fill_modulus_pa": 24061.635672980552,
+          "insert_rigidity_Nm": 0.030201573974954654,
+          "insert_width_m": 0.088,
+          "insert_length_m": 0.132,
+          "friction": 0.5158914646736544,
+          "fill_poisson": 0.32,
+          "filled_thickness_m": 0.014785577001495758
+        },
+        {
+          "seed": 17212,
+          "mass_kg": 0.04601184163899503,
+          "fill_modulus_pa": 24267.220462179906,
+          "insert_rigidity_Nm": 0.013021262989210157,
+          "insert_width_m": 0.088,
+          "insert_length_m": 0.132,
+          "friction": 0.6476648374990128,
+          "fill_poisson": 0.32,
+          "filled_thickness_m": 0.015853078125967732
+        }
+      ],
+      "raw_report_sha256": "f50a8150ab3ca22ba0ccae79fdfa0018751ec8bf674cd3ca1b0822a55930b516"
+    },
+    {
+      "seed": 2417,
+      "supply_events": [
+        {
+          "bag": 1,
+          "tick": 0,
+          "source": "first packet presented",
+          "settled_center_m": [
+            0.04923776909708977,
+            -0.3002013862133026,
+            0.09983672946691513
+          ],
+          "settled_long_axis": [
+            -0.03318422598039188,
+            0.9994402596723442,
+            -0.004239633493518968
+          ],
+          "settled_face_normal": [
+            0.9948412282305477,
+            0.032624058290444485,
+            -0.09605519992898275
+          ],
+          "long_edge_on_table": true
+        },
+        {
+          "bag": 2,
+          "tick": 3582,
+          "source": "operator refill after prior packet and tool cleared receiving table",
+          "clearance_m": 0.25823672204409787,
+          "settled_center_m": [
+            0.05074064061045647,
+            -0.30006536841392517,
+            0.09985926002264023
+          ],
+          "settled_long_axis": [
+            -0.006507401849910499,
+            0.9999750701555111,
+            -0.0027409466694058304
+          ],
+          "settled_face_normal": [
+            0.9953792217954167,
+            0.0062148484688495514,
+            -0.09582056395398676
+          ],
+          "long_edge_on_table": true
+        },
+        {
+          "bag": 3,
+          "tick": 7158,
+          "source": "operator refill after prior packet and tool cleared receiving table",
+          "clearance_m": 0.2498520677943165,
+          "settled_center_m": [
+            0.05163434147834778,
+            -0.30458375811576843,
+            0.09980796277523041
+          ],
+          "settled_long_axis": [
+            0.03789232920115505,
+            0.9992754244607122,
+            -0.0035773532919122775
+          ],
+          "settled_face_normal": [
+            0.9941694544246293,
+            -0.03805988823107682,
+            -0.10088875456101672
+          ],
+          "long_edge_on_table": true
+        }
+      ],
+      "bag_results": [
+        {
+          "bag": 1,
+          "center_m": [
+            0.3561351001262665,
+            -0.12676604092121124,
+            0.210251122713089
+          ],
+          "lift_m": 0.12390000522136688,
+          "bottom_m": 0.12666229834623127,
+          "rest_drift_m": 0.0,
+          "bilateral_ticks": 1443,
+          "support_ticks": {
+            "deck": 120,
+            "rear": 120
+          },
+          "support_windows": {
+            "deck": 10,
+            "rear": 10
+          },
+          "reported_support_impulse_ns": {
+            "deck": 0.06593765615252778,
+            "rear": 0.016014231456210837
+          },
+          "face_yaw_deg": -0.32335762770482046,
+          "backward_lean_deg": 5.613649368286133,
+          "side_tilt_deg": -0.04007336124777794,
+          "observed_fold_max_deg": 21.12118919957227,
+          "checks": {
+            "lift": true,
+            "pinch": true,
+            "facing": true,
+            "row_y": true,
+            "lean": true,
+            "side_tilt": true,
+            "bottom": true,
+            "deck_load": true,
+            "rear_load": true,
+            "stable": true
+          },
+          "passed": true
+        },
+        {
+          "bag": 2,
+          "center_m": [
+            0.3412012457847595,
+            -0.13391320407390594,
+            0.20974551141262054
+          ],
+          "lift_m": 0.11789999306201934,
+          "bottom_m": 0.12666796632976987,
+          "rest_drift_m": 0.0,
+          "bilateral_ticks": 1438,
+          "support_ticks": {
+            "deck": 120,
+            "rear": 120
+          },
+          "support_windows": {
+            "deck": 10,
+            "rear": 10
+          },
+          "reported_support_impulse_ns": {
+            "deck": 0.0746651477238629,
+            "rear": 0.014836314389867766
+          },
+          "face_yaw_deg": 0.054212902304918494,
+          "backward_lean_deg": 8.422051429748535,
+          "side_tilt_deg": 0.0076123489998281,
+          "observed_fold_max_deg": 21.758333807690686,
+          "checks": {
+            "lift": true,
+            "pinch": true,
+            "facing": true,
+            "row_y": true,
+            "lean": true,
+            "side_tilt": true,
+            "bottom": true,
+            "deck_load": true,
+            "rear_load": true,
+            "stable": true
+          },
+          "passed": true
+        },
+        {
+          "bag": 3,
+          "center_m": [
+            0.3269338607788086,
+            -0.13911719620227814,
+            0.20964407920837402
+          ],
+          "lift_m": 0.11750000119209289,
+          "bottom_m": 0.12667291133048278,
+          "rest_drift_m": 0.0,
+          "bilateral_ticks": 1453,
+          "support_ticks": {
+            "deck": 120,
+            "rear": 120
+          },
+          "support_windows": {
+            "deck": 10,
+            "rear": 10
+          },
+          "reported_support_impulse_ns": {
+            "deck": 0.062252900082967244,
+            "rear": 0.008077464961388614
+          },
+          "face_yaw_deg": 0.4461021477767001,
+          "backward_lean_deg": 9.017721176147461,
+          "side_tilt_deg": 0.08079543709754944,
+          "observed_fold_max_deg": 20.666894429164323,
+          "checks": {
+            "lift": true,
+            "pinch": true,
+            "facing": true,
+            "row_y": true,
+            "lean": true,
+            "side_tilt": true,
+            "bottom": true,
+            "deck_load": true,
+            "rear_load": true,
+            "stable": true
+          },
+          "passed": true
+        }
+      ],
+      "row_order_and_spread_passed": true,
+      "row_y_spread_m": 0.012351155281066895,
+      "failure_reason": null,
+      "passed": true,
+      "return_joint_max_error_rad": 2.2579405429823396e-05,
+      "unexpected_packet_contacts": [],
+      "arm_fixture_or_self_contacts": [],
+      "materials": [
+        {
+          "seed": 24170,
+          "mass_kg": 0.0487209928389517,
+          "fill_modulus_pa": 34486.66560135473,
+          "insert_rigidity_Nm": 0.03542719362022872,
+          "insert_width_m": 0.088,
+          "insert_length_m": 0.132,
+          "friction": 0.5771208400624914,
+          "fill_poisson": 0.32,
+          "filled_thickness_m": 0.012431572875530024
+        },
+        {
+          "seed": 24171,
+          "mass_kg": 0.058805841908094784,
+          "fill_modulus_pa": 44390.25617813792,
+          "insert_rigidity_Nm": 0.02844109584620859,
+          "insert_width_m": 0.088,
+          "insert_length_m": 0.132,
+          "friction": 0.5391498224011325,
+          "fill_poisson": 0.32,
+          "filled_thickness_m": 0.012613028817013575
+        },
+        {
+          "seed": 24172,
+          "mass_kg": 0.04888742970923235,
+          "fill_modulus_pa": 34848.63988088261,
+          "insert_rigidity_Nm": 0.02773834623667821,
+          "insert_width_m": 0.088,
+          "insert_length_m": 0.132,
+          "friction": 0.6113735054096177,
+          "fill_poisson": 0.32,
+          "filled_thickness_m": 0.012189953467949642
+        }
+      ],
+      "raw_report_sha256": "84e72edc0766b3641154d10e6d34622cc3cf429a253ddf559cc798997a00b155"
+    },
+    {
+      "seed": 3469,
+      "supply_events": [
+        {
+          "bag": 1,
+          "tick": 0,
+          "source": "first packet presented",
+          "settled_center_m": [
+            0.04887423664331436,
+            -0.29947003722190857,
+            0.09990115463733673
+          ],
+          "settled_long_axis": [
+            -0.018669159400319442,
+            0.9998165892327117,
+            -0.0042720466233967525
+          ],
+          "settled_face_normal": [
+            0.9962952362131738,
+            0.01824431224143218,
+            -0.08404134321733123
+          ],
+          "long_edge_on_table": true
+        },
+        {
+          "bag": 2,
+          "tick": 3582,
+          "source": "operator refill after prior packet and tool cleared receiving table",
+          "clearance_m": 0.25770929050700736,
+          "settled_center_m": [
+            0.05063612014055252,
+            -0.3042352795600891,
+            0.0997205376625061
+          ],
+          "settled_long_axis": [
+            0.03237073678629136,
+            0.999467579251064,
+            -0.004085758917364513
+          ],
+          "settled_face_normal": [
+            0.9927185537076177,
+            -0.032626163288118355,
+            -0.11595432977578989
+          ],
+          "long_edge_on_table": true
+        },
+        {
+          "bag": 3,
+          "tick": 7158,
+          "source": "operator refill after prior packet and tool cleared receiving table",
+          "clearance_m": 0.2572979215057048,
+          "settled_center_m": [
+            0.05068076401948929,
+            -0.3048512637615204,
+            0.09967228025197983
+          ],
+          "settled_long_axis": [
+            0.028664147847701847,
+            0.9995797597029551,
+            -0.004320951324326527
+          ],
+          "settled_face_normal": [
+            0.9920646989126822,
+            -0.028977507121554946,
+            -0.12234352149709052
+          ],
+          "long_edge_on_table": true
+        }
+      ],
+      "bag_results": [
+        {
+          "bag": 1,
+          "center_m": [
+            0.35742658376693726,
+            -0.12323196977376938,
+            0.2105124294757843
+          ],
+          "lift_m": 0.11619999408721923,
+          "bottom_m": 0.1266621580230396,
+          "rest_drift_m": 0.0,
+          "bilateral_ticks": 1420,
+          "support_ticks": {
+            "deck": 120,
+            "rear": 120
+          },
+          "support_windows": {
+            "deck": 10,
+            "rear": 10
+          },
+          "reported_support_impulse_ns": {
+            "deck": 0.059056482205051,
+            "rear": 0.008021452624234371
+          },
+          "face_yaw_deg": -0.19455340051831402,
+          "backward_lean_deg": 3.335836887359619,
+          "side_tilt_deg": -0.016162147745490074,
+          "observed_fold_max_deg": 22.869644662399512,
+          "checks": {
+            "lift": true,
+            "pinch": true,
+            "facing": true,
+            "row_y": true,
+            "lean": true,
+            "side_tilt": true,
+            "bottom": true,
+            "deck_load": true,
+            "rear_load": true,
+            "stable": true
+          },
+          "passed": true
+        },
+        {
+          "bag": 2,
+          "center_m": [
+            0.34077903628349304,
+            -0.12648198008537292,
+            0.21029627323150635
+          ],
+          "lift_m": 0.1207999974489212,
+          "bottom_m": 0.1266609401212415,
+          "rest_drift_m": 0.0,
+          "bilateral_ticks": 1413,
+          "support_ticks": {
+            "deck": 120,
+            "rear": 120
+          },
+          "support_windows": {
+            "deck": 10,
+            "rear": 10
+          },
+          "reported_support_impulse_ns": {
+            "deck": 0.06345962937848526,
+            "rear": 0.00965200050995918
+          },
+          "face_yaw_deg": 0.07835611967299302,
+          "backward_lean_deg": 5.4134674072265625,
+          "side_tilt_deg": 0.007051164284348488,
+          "observed_fold_max_deg": 26.192716439048983,
+          "checks": {
+            "lift": true,
+            "pinch": true,
+            "facing": true,
+            "row_y": true,
+            "lean": true,
+            "side_tilt": true,
+            "bottom": true,
+            "deck_load": true,
+            "rear_load": true,
+            "stable": true
+          },
+          "passed": true
+        },
+        {
+          "bag": 3,
+          "center_m": [
+            0.3256935775279999,
+            -0.13512296974658966,
+            0.21041736006736755
+          ],
+          "lift_m": 0.1184000015258789,
+          "bottom_m": 0.1266603503037846,
+          "rest_drift_m": 0.0,
+          "bilateral_ticks": 1380,
+          "support_ticks": {
+            "deck": 120,
+            "rear": 120
+          },
+          "support_windows": {
+            "deck": 10,
+            "rear": 10
+          },
+          "reported_support_impulse_ns": {
+            "deck": 0.06400147013482638,
+            "rear": 0.004281975965568563
+          },
+          "face_yaw_deg": -0.862485332658188,
+          "backward_lean_deg": 4.402790069580078,
+          "side_tilt_deg": -0.06764634698629379,
+          "observed_fold_max_deg": 19.867175395816783,
+          "checks": {
+            "lift": true,
+            "pinch": true,
+            "facing": true,
+            "row_y": true,
+            "lean": true,
+            "side_tilt": true,
+            "bottom": true,
+            "deck_load": true,
+            "rear_load": true,
+            "stable": true
+          },
+          "passed": true
+        }
+      ],
+      "row_order_and_spread_passed": true,
+      "row_y_spread_m": 0.011890999972820282,
+      "failure_reason": null,
+      "passed": true,
+      "return_joint_max_error_rad": 2.2579405429823396e-05,
+      "unexpected_packet_contacts": [],
+      "arm_fixture_or_self_contacts": [],
+      "materials": [
+        {
+          "seed": 34690,
+          "mass_kg": 0.048296603526642556,
+          "fill_modulus_pa": 31671.65910729771,
+          "insert_rigidity_Nm": 0.021407554481233708,
+          "insert_width_m": 0.088,
+          "insert_length_m": 0.132,
+          "friction": 0.45405882608233555,
+          "fill_poisson": 0.32,
+          "filled_thickness_m": 0.015546228182184457
+        },
+        {
+          "seed": 34691,
+          "mass_kg": 0.05597298137708277,
+          "fill_modulus_pa": 31264.546685856047,
+          "insert_rigidity_Nm": 0.020118712669036677,
+          "insert_width_m": 0.088,
+          "insert_length_m": 0.132,
+          "friction": 0.5592064224351578,
+          "fill_poisson": 0.32,
+          "filled_thickness_m": 0.013856662235970997
+        },
+        {
+          "seed": 34692,
+          "mass_kg": 0.05138547093160674,
+          "fill_modulus_pa": 38673.17552782725,
+          "insert_rigidity_Nm": 0.02722918462154658,
+          "insert_width_m": 0.088,
+          "insert_length_m": 0.132,
+          "friction": 0.5720791660410891,
+          "fill_poisson": 0.32,
+          "filled_thickness_m": 0.013307785096372256
+        }
+      ],
+      "raw_report_sha256": "c0569063afc108f0d1ae9377066c3e0629c294a2632bb705707efdedc7dcf935"
+    },
+    {
+      "seed": 4327,
+      "supply_events": [
+        {
+          "bag": 1,
+          "tick": 0,
+          "source": "first packet presented",
+          "settled_center_m": [
+            0.05066101625561714,
+            -0.30116337537765503,
+            0.09983794391155243
+          ],
+          "settled_long_axis": [
+            0.032063937724512485,
+            0.9994767982758171,
+            -0.00424659933595023
+          ],
+          "settled_face_normal": [
+            0.9947802329145039,
+            -0.03232449252134797,
+            -0.09678540895094981
+          ],
+          "long_edge_on_table": true
+        },
+        {
+          "bag": 2,
+          "tick": 4224,
+          "source": "operator refill after prior packet and tool cleared receiving table",
+          "clearance_m": 0.25741823749887993,
+          "settled_center_m": [
+            0.04926455020904541,
+            -0.3049888014793396,
+            0.09975481033325195
+          ],
+          "settled_long_axis": [
+            -0.011894364056269785,
+            0.9999207245150814,
+            -0.004131439087225408
+          ],
+          "settled_face_normal": [
+            0.9934837540698368,
+            0.011349221638088922,
+            -0.11340734353432955
+          ],
+          "long_edge_on_table": true
+        },
+        {
+          "bag": 3,
+          "tick": 7800,
+          "source": "operator refill after prior packet and tool cleared receiving table",
+          "clearance_m": 0.24860476934928802,
+          "settled_center_m": [
+            0.05021953582763672,
+            -0.3002212345600128,
+            0.09966474026441574
+          ],
+          "settled_long_axis": [
+            0.037342212504274705,
+            0.9992920629881381,
+            -0.0045751518222630905
+          ],
+          "settled_face_normal": [
+            0.9917906907868705,
+            -0.03762143230184688,
+            -0.12221232957463808
+          ],
+          "long_edge_on_table": true
+        }
+      ],
+      "bag_results": [
+        {
+          "bag": 1,
+          "center_m": [
+            0.3566570281982422,
+            -0.12003384530544281,
+            0.21042895317077637
+          ],
+          "lift_m": 0.12120000422000884,
+          "bottom_m": 0.12666198430324122,
+          "rest_drift_m": 0.0,
+          "bilateral_ticks": 1386,
+          "support_ticks": {
+            "deck": 120,
+            "rear": 120
+          },
+          "support_windows": {
+            "deck": 10,
+            "rear": 10
+          },
+          "reported_support_impulse_ns": {
+            "deck": 0.05092757393140346,
+            "rear": 0.008933694902225398
+          },
+          "face_yaw_deg": -0.22776607090964024,
+          "backward_lean_deg": 4.165218830108643,
+          "side_tilt_deg": -0.024988466873764992,
+          "observed_fold_max_deg": 34.660994976524876,
+          "checks": {
+            "lift": true,
+            "pinch": true,
+            "facing": true,
+            "row_y": true,
+            "lean": true,
+            "side_tilt": true,
+            "bottom": true,
+            "deck_load": true,
+            "rear_load": true,
+            "stable": true
+          },
+          "passed": true
+        },
+        {
+          "bag": 2,
+          "center_m": [
+            0.3403494656085968,
+            -0.1380314975976944,
+            0.21026185154914856
+          ],
+          "lift_m": 0.11699999272823333,
+          "bottom_m": 0.12666199365237432,
+          "rest_drift_m": 0.0,
+          "bilateral_ticks": 1482,
+          "support_ticks": {
+            "deck": 120,
+            "rear": 120
+          },
+          "support_windows": {
+            "deck": 10,
+            "rear": 10
+          },
+          "reported_support_impulse_ns": {
+            "deck": 0.06286304182140157,
+            "rear": 0.009113665313634556
+          },
+          "face_yaw_deg": 0.37237479326625267,
+          "backward_lean_deg": 5.616180896759033,
+          "side_tilt_deg": 0.033611517399549484,
+          "observed_fold_max_deg": 24.941359239511247,
+          "checks": {
+            "lift": true,
+            "pinch": true,
+            "facing": true,
+            "row_y": true,
+            "lean": true,
+            "side_tilt": true,
+            "bottom": true,
+            "deck_load": true,
+            "rear_load": true,
+            "stable": true
+          },
+          "passed": true
+        },
+        {
+          "bag": 3,
+          "center_m": [
+            0.32466670870780945,
+            -0.12732282280921936,
+            0.21025244891643524
+          ],
+          "lift_m": 0.12509999573230743,
+          "bottom_m": 0.1266648879754965,
+          "rest_drift_m": 0.0,
+          "bilateral_ticks": 1465,
+          "support_ticks": {
+            "deck": 120,
+            "rear": 120
+          },
+          "support_windows": {
+            "deck": 10,
+            "rear": 10
+          },
+          "reported_support_impulse_ns": {
+            "deck": 0.06049031810835004,
+            "rear": 0.005301033465229921
+          },
+          "face_yaw_deg": -0.7617474423439342,
+          "backward_lean_deg": 5.771581172943115,
+          "side_tilt_deg": -0.07913070917129517,
+          "observed_fold_max_deg": 34.41242225855909,
+          "checks": {
+            "lift": true,
+            "pinch": true,
+            "facing": true,
+            "row_y": true,
+            "lean": true,
+            "side_tilt": true,
+            "bottom": true,
+            "deck_load": true,
+            "rear_load": true,
+            "stable": true
+          },
+          "passed": true
+        }
+      ],
+      "row_order_and_spread_passed": true,
+      "row_y_spread_m": 0.017997652292251587,
+      "failure_reason": null,
+      "passed": true,
+      "return_joint_max_error_rad": 2.2579405429823396e-05,
+      "unexpected_packet_contacts": [],
+      "arm_fixture_or_self_contacts": [],
+      "materials": [
+        {
+          "seed": 43270,
+          "mass_kg": 0.04602912004341218,
+          "fill_modulus_pa": 30686.056119209854,
+          "insert_rigidity_Nm": 0.018277998895621747,
+          "insert_width_m": 0.088,
+          "insert_length_m": 0.132,
+          "friction": 0.35517734817568647,
+          "fill_poisson": 0.32,
+          "filled_thickness_m": 0.015181556454839942
+        },
+        {
+          "seed": 43271,
+          "mass_kg": 0.048104699770857545,
+          "fill_modulus_pa": 42068.12097668974,
+          "insert_rigidity_Nm": 0.02733050176019642,
+          "insert_width_m": 0.088,
+          "insert_length_m": 0.132,
+          "friction": 0.40058372329850817,
+          "fill_poisson": 0.32,
+          "filled_thickness_m": 0.014386343015430845
+        },
+        {
+          "seed": 43272,
+          "mass_kg": 0.05132287421995896,
+          "fill_modulus_pa": 30934.53361834227,
+          "insert_rigidity_Nm": 0.013079608946508173,
+          "insert_width_m": 0.088,
+          "insert_length_m": 0.132,
+          "friction": 0.47175615253027375,
+          "fill_poisson": 0.32,
+          "filled_thickness_m": 0.015197328706997658
+        }
+      ],
+      "raw_report_sha256": "9a0eebe76f67f0ca1382340a8a680f1422369fe9b3797b904f6652d089e54ef6"
+    },
+    {
+      "seed": 5879,
+      "supply_events": [
+        {
+          "bag": 1,
+          "tick": 0,
+          "source": "first packet presented",
+          "settled_center_m": [
+            0.05109696835279465,
+            -0.3035089075565338,
+            0.09986430406570435
+          ],
+          "settled_long_axis": [
+            0.03050788437645555,
+            0.9995256246671554,
+            -0.004218367528582678
+          ],
+          "settled_face_normal": [
+            0.9952075688543134,
+            -0.030767814628610526,
+            -0.0928182981855786
+          ],
+          "long_edge_on_table": true
+        },
+        {
+          "bag": 2,
+          "tick": 3582,
+          "source": "operator refill after prior packet and tool cleared receiving table",
+          "clearance_m": 0.24855858909070405,
+          "settled_center_m": [
+            0.05042221024632454,
+            -0.30150678753852844,
+            0.09989117830991745
+          ],
+          "settled_long_axis": [
+            0.009604315501680366,
+            0.9999445626272503,
+            -0.004316108888873071
+          ],
+          "settled_face_normal": [
+            0.9961270974331818,
+            -0.009944728927688093,
+            -0.08736079284151464
+          ],
+          "long_edge_on_table": true
+        },
+        {
+          "bag": 3,
+          "tick": 7158,
+          "source": "operator refill after prior packet and tool cleared receiving table",
+          "clearance_m": 0.2509427168955291,
+          "settled_center_m": [
+            0.05080924183130264,
+            -0.30285459756851196,
+            0.09976577758789062
+          ],
+          "settled_long_axis": [
+            -0.0034655768987359586,
+            0.9999847095358689,
+            -0.004309346960177318
+          ],
+          "settled_face_normal": [
+            0.9940934955106755,
+            0.0029776483026168407,
+            -0.10848620093796581
+          ],
+          "long_edge_on_table": true
+        }
+      ],
+      "bag_results": [
+        {
+          "bag": 1,
+          "center_m": [
+            0.3566284775733948,
+            -0.13571812212467194,
+            0.21038411557674408
+          ],
+          "lift_m": 0.11410000324249267,
+          "bottom_m": 0.12666290119184984,
+          "rest_drift_m": 0.0,
+          "bilateral_ticks": 1557,
+          "support_ticks": {
+            "deck": 120,
+            "rear": 60
+          },
+          "support_windows": {
+            "deck": 10,
+            "rear": 10
+          },
+          "reported_support_impulse_ns": {
+            "deck": 0.061782331846188754,
+            "rear": 0.00728363332018489
+          },
+          "face_yaw_deg": -0.15004882288791735,
+          "backward_lean_deg": 4.645809650421143,
+          "side_tilt_deg": -0.0191001296043396,
+          "observed_fold_max_deg": 18.404770002981326,
+          "checks": {
+            "lift": true,
+            "pinch": true,
+            "facing": true,
+            "row_y": true,
+            "lean": true,
+            "side_tilt": true,
+            "bottom": true,
+            "deck_load": true,
+            "rear_load": true,
+            "stable": true
+          },
+          "passed": true
+        },
+        {
+          "bag": 2,
+          "center_m": [
+            0.3409506380558014,
+            -0.13248534500598907,
+            0.21045638620853424
+          ],
+          "lift_m": 0.11690000593662261,
+          "bottom_m": 0.12666793839369334,
+          "rest_drift_m": 0.0,
+          "bilateral_ticks": 1441,
+          "support_ticks": {
+            "deck": 120,
+            "rear": 120
+          },
+          "support_windows": {
+            "deck": 10,
+            "rear": 10
+          },
+          "reported_support_impulse_ns": {
+            "deck": 0.07773548818659037,
+            "rear": 0.006901818505866686
+          },
+          "face_yaw_deg": -0.7752670723654964,
+          "backward_lean_deg": 4.176837921142578,
+          "side_tilt_deg": -0.06276602298021317,
+          "observed_fold_max_deg": 7.705450473066617,
+          "checks": {
+            "lift": true,
+            "pinch": true,
+            "facing": true,
+            "row_y": true,
+            "lean": true,
+            "side_tilt": true,
+            "bottom": true,
+            "deck_load": true,
+            "rear_load": true,
+            "stable": true
+          },
+          "passed": true
+        },
+        {
+          "bag": 3,
+          "center_m": [
+            0.32618948817253113,
+            -0.13153168559074402,
+            0.21057119965553284
+          ],
+          "lift_m": 0.11539999544620513,
+          "bottom_m": 0.12666158650154732,
+          "rest_drift_m": 0.0,
+          "bilateral_ticks": 1382,
+          "support_ticks": {
+            "deck": 120,
+            "rear": 120
+          },
+          "support_windows": {
+            "deck": 10,
+            "rear": 10
+          },
+          "reported_support_impulse_ns": {
+            "deck": 0.05704254149168264,
+            "rear": 0.006392641596903559
+          },
+          "face_yaw_deg": -1.4838723652705008,
+          "backward_lean_deg": 2.738591432571411,
+          "side_tilt_deg": -0.07303155213594437,
+          "observed_fold_max_deg": 23.225503988359524,
+          "checks": {
+            "lift": true,
+            "pinch": true,
+            "facing": true,
+            "row_y": true,
+            "lean": true,
+            "side_tilt": true,
+            "bottom": true,
+            "deck_load": true,
+            "rear_load": true,
+            "stable": true
+          },
+          "passed": true
+        }
+      ],
+      "row_order_and_spread_passed": true,
+      "row_y_spread_m": 0.0041864365339279175,
+      "failure_reason": null,
+      "passed": true,
+      "return_joint_max_error_rad": 2.2579405429823396e-05,
+      "unexpected_packet_contacts": [],
+      "arm_fixture_or_self_contacts": [],
+      "materials": [
+        {
+          "seed": 58790,
+          "mass_kg": 0.053479370376861214,
+          "fill_modulus_pa": 27122.539802095296,
+          "insert_rigidity_Nm": 0.03303551949159593,
+          "insert_width_m": 0.088,
+          "insert_length_m": 0.132,
+          "friction": 0.636400661864048,
+          "fill_poisson": 0.32,
+          "filled_thickness_m": 0.01434524435494036
+        },
+        {
+          "seed": 58791,
+          "mass_kg": 0.05806080690315653,
+          "fill_modulus_pa": 33445.00792458631,
+          "insert_rigidity_Nm": 0.024391826998692044,
+          "insert_width_m": 0.088,
+          "insert_length_m": 0.132,
+          "friction": 0.6542480596068334,
+          "fill_poisson": 0.32,
+          "filled_thickness_m": 0.015199834702793576
+        },
+        {
+          "seed": 58792,
+          "mass_kg": 0.04924162913883406,
+          "fill_modulus_pa": 36728.453596113155,
+          "insert_rigidity_Nm": 0.03307623814864188,
+          "insert_width_m": 0.088,
+          "insert_length_m": 0.132,
+          "friction": 0.5507983412303199,
+          "fill_poisson": 0.32,
+          "filled_thickness_m": 0.012204456855073063
+        }
+      ],
+      "raw_report_sha256": "e87c702606918d87c78212cb3b1a6c632894262ca19cc4701770ad372e96838d"
+    },
+    {
+      "seed": 6277,
+      "supply_events": [
+        {
+          "bag": 1,
+          "tick": 0,
+          "source": "first packet presented",
+          "settled_center_m": [
+            0.05022189021110535,
+            -0.30261752009391785,
+            0.09969789534807205
+          ],
+          "settled_long_axis": [
+            0.026857821255730066,
+            0.9996301131212437,
+            -0.004277192841678823
+          ],
+          "settled_face_normal": [
+            0.9925836326331895,
+            -0.027175478406315387,
+            -0.11848723814018793
+          ],
+          "long_edge_on_table": true
+        },
+        {
+          "bag": 2,
+          "tick": 4122,
+          "source": "operator refill after prior packet and tool cleared receiving table",
+          "clearance_m": 0.2546540596085807,
+          "settled_center_m": [
+            0.04841682314872742,
+            -0.30046170949935913,
+            0.09984451532363892
+          ],
+          "settled_long_axis": [
+            -0.027760789213560698,
+            0.9996052073937207,
+            -0.004332197317345521
+          ],
+          "settled_face_normal": [
+            0.9950641772852843,
+            0.027221105381898654,
+            -0.09542690661101633
+          ],
+          "long_edge_on_table": true
+        },
+        {
+          "bag": 3,
+          "tick": 7698,
+          "source": "operator refill after prior packet and tool cleared receiving table",
+          "clearance_m": 0.25522824963143864,
+          "settled_center_m": [
+            0.051117267459630966,
+            -0.30743512511253357,
+            0.0999508872628212
+          ],
+          "settled_long_axis": [
+            0.02007646668185679,
+            0.9997915087171005,
+            -0.003724860098895666
+          ],
+          "settled_face_normal": [
+            0.9964336337280857,
+            -0.020314162066999875,
+            -0.08189840288405346
+          ],
+          "long_edge_on_table": true
+        }
+      ],
+      "bag_results": [
+        {
+          "bag": 1,
+          "center_m": [
+            0.3585922420024872,
+            -0.13219323754310608,
+            0.21059608459472656
+          ],
+          "lift_m": 0.11960000693798065,
+          "bottom_m": 0.126660992286508,
+          "rest_drift_m": 0.0,
+          "bilateral_ticks": 1385,
+          "support_ticks": {
+            "deck": 120,
+            "rear": 120
+          },
+          "support_windows": {
+            "deck": 10,
+            "rear": 10
+          },
+          "reported_support_impulse_ns": {
+            "deck": 0.06625056042685173,
+            "rear": 0.007286468153324677
+          },
+          "face_yaw_deg": -0.548489943568939,
+          "backward_lean_deg": 2.0889313220977783,
+          "side_tilt_deg": -0.03189552575349808,
+          "observed_fold_max_deg": 8.500424824375363,
+          "checks": {
+            "lift": true,
+            "pinch": true,
+            "facing": true,
+            "row_y": true,
+            "lean": true,
+            "side_tilt": true,
+            "bottom": true,
+            "deck_load": true,
+            "rear_load": true,
+            "stable": true
+          },
+          "passed": true
+        },
+        {
+          "bag": 2,
+          "center_m": [
+            0.34173670411109924,
+            -0.12989580631256104,
+            0.21039025485515594
+          ],
+          "lift_m": 0.11960000693798065,
+          "bottom_m": 0.12666494378247337,
+          "rest_drift_m": 0.0,
+          "bilateral_ticks": 1476,
+          "support_ticks": {
+            "deck": 120,
+            "rear": 120
+          },
+          "support_windows": {
+            "deck": 10,
+            "rear": 10
+          },
+          "reported_support_impulse_ns": {
+            "deck": 0.06784525932744145,
+            "rear": 0.007270567020896124
+          },
+          "face_yaw_deg": -0.5912048838625737,
+          "backward_lean_deg": 4.46978759765625,
+          "side_tilt_deg": -0.043860990554094315,
+          "observed_fold_max_deg": 8.01706256763043,
+          "checks": {
+            "lift": true,
+            "pinch": true,
+            "facing": true,
+            "row_y": true,
+            "lean": true,
+            "side_tilt": true,
+            "bottom": true,
+            "deck_load": true,
+            "rear_load": true,
+            "stable": true
+          },
+          "passed": true
+        },
+        {
+          "bag": 3,
+          "center_m": [
+            0.32609137892723083,
+            -0.13415907323360443,
+            0.21050633490085602
+          ],
+          "lift_m": 0.12010000050067901,
+          "bottom_m": 0.12666221141976186,
+          "rest_drift_m": 0.0,
+          "bilateral_ticks": 1447,
+          "support_ticks": {
+            "deck": 120,
+            "rear": 120
+          },
+          "support_windows": {
+            "deck": 10,
+            "rear": 10
+          },
+          "reported_support_impulse_ns": {
+            "deck": 0.07289687267621048,
+            "rear": 0.004144823567912681
+          },
+          "face_yaw_deg": 0.3393115329089919,
+          "backward_lean_deg": 3.5232884883880615,
+          "side_tilt_deg": 0.020594220608472824,
+          "observed_fold_max_deg": 17.1589119152702,
+          "checks": {
+            "lift": true,
+            "pinch": true,
+            "facing": true,
+            "row_y": true,
+            "lean": true,
+            "side_tilt": true,
+            "bottom": true,
+            "deck_load": true,
+            "rear_load": true,
+            "stable": true
+          },
+          "passed": true
+        }
+      ],
+      "row_order_and_spread_passed": true,
+      "row_y_spread_m": 0.004263266921043396,
+      "failure_reason": null,
+      "passed": true,
+      "return_joint_max_error_rad": 2.2579405429823396e-05,
+      "unexpected_packet_contacts": [],
+      "arm_fixture_or_self_contacts": [],
+      "materials": [
+        {
+          "seed": 62770,
+          "mass_kg": 0.054016344659659085,
+          "fill_modulus_pa": 34843.67270415327,
+          "insert_rigidity_Nm": 0.013003988419490554,
+          "insert_width_m": 0.088,
+          "insert_length_m": 0.132,
+          "friction": 0.5406548860808651,
+          "fill_poisson": 0.32,
+          "filled_thickness_m": 0.01506125077220747
+        },
+        {
+          "seed": 62771,
+          "mass_kg": 0.05950781520512022,
+          "fill_modulus_pa": 40144.48533413762,
+          "insert_rigidity_Nm": 0.017372242698271548,
+          "insert_width_m": 0.088,
+          "insert_length_m": 0.132,
+          "friction": 0.6465461610468377,
+          "fill_poisson": 0.32,
+          "filled_thickness_m": 0.014738549706276406
+        },
+        {
+          "seed": 62772,
+          "mass_kg": 0.05810802700972348,
+          "fill_modulus_pa": 34443.83513101877,
+          "insert_rigidity_Nm": 0.020530199591809416,
+          "insert_width_m": 0.088,
+          "insert_length_m": 0.132,
+          "friction": 0.5319672215020431,
+          "fill_poisson": 0.32,
+          "filled_thickness_m": 0.013542465882431453
+        }
+      ],
+      "raw_report_sha256": "db0199c614623adc602f2666e3a86cf73280a205e649edf0b096c52cdb396ee1"
+    },
+    {
+      "seed": 7489,
+      "supply_events": [
+        {
+          "bag": 1,
+          "tick": 0,
+          "source": "first packet presented",
+          "settled_center_m": [
+            0.05040556564927101,
+            -0.3024651110172272,
+            0.09983401745557785
+          ],
+          "settled_long_axis": [
+            0.03025063901472471,
+            0.9995332584753508,
+            -0.004261929240212015
+          ],
+          "settled_face_normal": [
+            0.9947833826291768,
+            -0.030521920999454902,
+            -0.09733670419403062
+          ],
+          "long_edge_on_table": true
+        },
+        {
+          "bag": 2,
+          "tick": 3582,
+          "source": "operator refill after prior packet and tool cleared receiving table",
+          "clearance_m": 0.2525197743147403,
+          "settled_center_m": [
+            0.04927023872733116,
+            -0.30876630544662476,
+            0.09994159638881683
+          ],
+          "settled_long_axis": [
+            -0.02594459772796489,
+            0.999654577223659,
+            -0.004195722169235638
+          ],
+          "settled_face_normal": [
+            0.9966719461105193,
+            0.025542276179415013,
+            -0.07741204017363332
+          ],
+          "long_edge_on_table": true
+        },
+        {
+          "bag": 3,
+          "tick": 7158,
+          "source": "operator refill after prior packet and tool cleared receiving table",
+          "clearance_m": 0.24350055420219205,
+          "settled_center_m": [
+            0.04975852370262146,
+            -0.2993857264518738,
+            0.09973691403865814
+          ],
+          "settled_long_axis": [
+            0.00011950004722467711,
+            0.9999903978486638,
+            -0.004380631257040468
+          ],
+          "settled_face_normal": [
+            0.9937355444062368,
+            -0.0006083170387728154,
+            -0.11175552663748296
+          ],
+          "long_edge_on_table": true
+        }
+      ],
+      "bag_results": [
+        {
+          "bag": 1,
+          "center_m": [
+            0.3570548892021179,
+            -0.12990103662014008,
+            0.21048669517040253
+          ],
+          "lift_m": 0.11080000698566436,
+          "bottom_m": 0.12666268792895855,
+          "rest_drift_m": 0.0,
+          "bilateral_ticks": 1517,
+          "support_ticks": {
+            "deck": 120,
+            "rear": 120
+          },
+          "support_windows": {
+            "deck": 10,
+            "rear": 10
+          },
+          "reported_support_impulse_ns": {
+            "deck": 0.057003863257705234,
+            "rear": 0.009153492268524133
+          },
+          "face_yaw_deg": -0.20368452504514967,
+          "backward_lean_deg": 3.6258373260498047,
+          "side_tilt_deg": -0.012564671225845814,
+          "observed_fold_max_deg": 8.310514477536476,
+          "checks": {
+            "lift": true,
+            "pinch": true,
+            "facing": true,
+            "row_y": true,
+            "lean": true,
+            "side_tilt": true,
+            "bottom": true,
+            "deck_load": true,
+            "rear_load": true,
+            "stable": true
+          },
+          "passed": true
+        },
+        {
+          "bag": 2,
+          "center_m": [
+            0.3404349982738495,
+            -0.13234344124794006,
+            0.21030615270137787
+          ],
+          "lift_m": 0.11699999272823333,
+          "bottom_m": 0.12666236937578368,
+          "rest_drift_m": 0.0,
+          "bilateral_ticks": 1482,
+          "support_ticks": {
+            "deck": 120,
+            "rear": 120
+          },
+          "support_windows": {
+            "deck": 10,
+            "rear": 10
+          },
+          "reported_support_impulse_ns": {
+            "deck": 0.07219450740376487,
+            "rear": 0.009491242857620819
+          },
+          "face_yaw_deg": 0.2936955735422738,
+          "backward_lean_deg": 5.381612777709961,
+          "side_tilt_deg": 0.023420866578817368,
+          "observed_fold_max_deg": 19.111962038185837,
+          "checks": {
+            "lift": true,
+            "pinch": true,
+            "facing": true,
+            "row_y": true,
+            "lean": true,
+            "side_tilt": true,
+            "bottom": true,
+            "deck_load": true,
+            "rear_load": true,
+            "stable": true
+          },
+          "passed": true
+        },
+        {
+          "bag": 3,
+          "center_m": [
+            0.32504600286483765,
+            -0.1289207488298416,
+            0.21048010885715485
+          ],
+          "lift_m": 0.12380000352859497,
+          "bottom_m": 0.1266610423070221,
+          "rest_drift_m": 0.0,
+          "bilateral_ticks": 1452,
+          "support_ticks": {
+            "deck": 120,
+            "rear": 120
+          },
+          "support_windows": {
+            "deck": 10,
+            "rear": 10
+          },
+          "reported_support_impulse_ns": {
+            "deck": 0.0564161346264882,
+            "rear": 0.003373794394065044
+          },
+          "face_yaw_deg": 0.04596480535231609,
+          "backward_lean_deg": 3.8198275566101074,
+          "side_tilt_deg": 0.004753632005304098,
+          "observed_fold_max_deg": 34.01059091168952,
+          "checks": {
+            "lift": true,
+            "pinch": true,
+            "facing": true,
+            "row_y": true,
+            "lean": true,
+            "side_tilt": true,
+            "bottom": true,
+            "deck_load": true,
+            "rear_load": true,
+            "stable": true
+          },
+          "passed": true
+        }
+      ],
+      "row_order_and_spread_passed": true,
+      "row_y_spread_m": 0.0034226924180984497,
+      "failure_reason": null,
+      "passed": true,
+      "return_joint_max_error_rad": 2.2579405429823396e-05,
+      "unexpected_packet_contacts": [],
+      "arm_fixture_or_self_contacts": [],
+      "materials": [
+        {
+          "seed": 74890,
+          "mass_kg": 0.04857758221298498,
+          "fill_modulus_pa": 43283.14225080898,
+          "insert_rigidity_Nm": 0.02883451131771709,
+          "insert_width_m": 0.088,
+          "insert_length_m": 0.132,
+          "friction": 0.6578778397642102,
+          "fill_poisson": 0.32,
+          "filled_thickness_m": 0.01561314292539806
+        },
+        {
+          "seed": 74891,
+          "mass_kg": 0.05662088407083022,
+          "fill_modulus_pa": 37593.98051642168,
+          "insert_rigidity_Nm": 0.03069598143767492,
+          "insert_width_m": 0.088,
+          "insert_length_m": 0.132,
+          "friction": 0.5188257647992657,
+          "fill_poisson": 0.32,
+          "filled_thickness_m": 0.01385071694891308
+        },
+        {
+          "seed": 74892,
+          "mass_kg": 0.04521669717141226,
+          "fill_modulus_pa": 28758.49160913053,
+          "insert_rigidity_Nm": 0.020474211222872258,
+          "insert_width_m": 0.088,
+          "insert_length_m": 0.132,
+          "friction": 0.4053189312833528,
+          "fill_poisson": 0.32,
+          "filled_thickness_m": 0.014549231684839214
+        }
+      ],
+      "raw_report_sha256": "eadd56e23c6b3ef9645ac36ff10e7fd06d1a8e9fe15c0cb6b46351ddca348bf1"
+    },
+    {
+      "seed": 9221,
+      "supply_events": [
+        {
+          "bag": 1,
+          "tick": 0,
+          "source": "first packet presented",
+          "settled_center_m": [
+            0.049221791326999664,
+            -0.3091740012168884,
+            0.09973164647817612
+          ],
+          "settled_long_axis": [
+            -0.023337652465705204,
+            0.9997185460679981,
+            -0.004264108942985845
+          ],
+          "settled_face_normal": [
+            0.9933956089131255,
+            0.022710330877618604,
+            -0.11246957394579918
+          ],
+          "long_edge_on_table": true
+        },
+        {
+          "bag": 2,
+          "tick": 3582,
+          "source": "operator refill after prior packet and tool cleared receiving table",
+          "clearance_m": 0.25786154197405575,
+          "settled_center_m": [
+            0.05177750438451767,
+            -0.3009783625602722,
+            0.09987019747495651
+          ],
+          "settled_long_axis": [
+            0.031936139996144405,
+            0.999481902799463,
+            -0.004001117157954037
+          ],
+          "settled_face_normal": [
+            0.9950508813734033,
+            -0.03217091599326212,
+            -0.0940147628948146
+          ],
+          "long_edge_on_table": true
+        },
+        {
+          "bag": 3,
+          "tick": 7158,
+          "source": "operator refill after prior packet and tool cleared receiving table",
+          "clearance_m": 0.2572794849995599,
+          "settled_center_m": [
+            0.049990683794021606,
+            -0.3070354461669922,
+            0.09983082860708237
+          ],
+          "settled_long_axis": [
+            0.028197480092928398,
+            0.9995949069348047,
+            -0.0038631782781607393
+          ],
+          "settled_face_normal": [
+            0.9947387534078496,
+            -0.0284408502878021,
+            -0.09841712505202026
+          ],
+          "long_edge_on_table": true
+        }
+      ],
+      "bag_results": [
+        {
+          "bag": 1,
+          "center_m": [
+            0.35601353645324707,
+            -0.12895260751247406,
+            0.210244283080101
+          ],
+          "lift_m": 0.119200000166893,
+          "bottom_m": 0.12666187852992486,
+          "rest_drift_m": 0.0,
+          "bilateral_ticks": 1470,
+          "support_ticks": {
+            "deck": 120,
+            "rear": 120
+          },
+          "support_windows": {
+            "deck": 10,
+            "rear": 10
+          },
+          "reported_support_impulse_ns": {
+            "deck": 0.06137322838185355,
+            "rear": 0.010695060052967165
+          },
+          "face_yaw_deg": 0.14045330785954138,
+          "backward_lean_deg": 5.581935882568359,
+          "side_tilt_deg": 0.01814386248588562,
+          "observed_fold_max_deg": 28.02220137762461,
+          "checks": {
+            "lift": true,
+            "pinch": true,
+            "facing": true,
+            "row_y": true,
+            "lean": true,
+            "side_tilt": true,
+            "bottom": true,
+            "deck_load": true,
+            "rear_load": true,
+            "stable": true
+          },
+          "passed": true
+        },
+        {
+          "bag": 2,
+          "center_m": [
+            0.3407018482685089,
+            -0.14041568338871002,
+            0.20979218184947968
+          ],
+          "lift_m": 0.11989999711513519,
+          "bottom_m": 0.12666363800256883,
+          "rest_drift_m": 0.0,
+          "bilateral_ticks": 1447,
+          "support_ticks": {
+            "deck": 120,
+            "rear": 120
+          },
+          "support_windows": {
+            "deck": 10,
+            "rear": 10
+          },
+          "reported_support_impulse_ns": {
+            "deck": 0.07430653105984675,
+            "rear": 0.011574563099230772
+          },
+          "face_yaw_deg": -0.016749027856771476,
+          "backward_lean_deg": 8.261396408081055,
+          "side_tilt_deg": 0.001839158241637051,
+          "observed_fold_max_deg": 29.897854518796912,
+          "checks": {
+            "lift": true,
+            "pinch": true,
+            "facing": true,
+            "row_y": true,
+            "lean": true,
+            "side_tilt": true,
+            "bottom": true,
+            "deck_load": true,
+            "rear_load": true,
+            "stable": true
+          },
+          "passed": true
+        },
+        {
+          "bag": 3,
+          "center_m": [
+            0.32534298300743103,
+            -0.1366170197725296,
+            0.21012838184833527
+          ],
+          "lift_m": 0.10819999277591705,
+          "bottom_m": 0.12667380265907013,
+          "rest_drift_m": 0.0,
+          "bilateral_ticks": 1474,
+          "support_ticks": {
+            "deck": 120,
+            "rear": 120
+          },
+          "support_windows": {
+            "deck": 10,
+            "rear": 10
+          },
+          "reported_support_impulse_ns": {
+            "deck": 0.04529724334133789,
+            "rear": 0.02006933177881365
+          },
+          "face_yaw_deg": 0.5455076643438933,
+          "backward_lean_deg": 6.742440700531006,
+          "side_tilt_deg": 0.06920307129621506,
+          "observed_fold_max_deg": 11.491523835202841,
+          "checks": {
+            "lift": true,
+            "pinch": true,
+            "facing": true,
+            "row_y": true,
+            "lean": true,
+            "side_tilt": true,
+            "bottom": true,
+            "deck_load": true,
+            "rear_load": true,
+            "stable": true
+          },
+          "passed": true
+        }
+      ],
+      "row_order_and_spread_passed": true,
+      "row_y_spread_m": 0.011463075876235962,
+      "failure_reason": null,
+      "passed": true,
+      "return_joint_max_error_rad": 2.2579405429823396e-05,
+      "unexpected_packet_contacts": [],
+      "arm_fixture_or_self_contacts": [],
+      "materials": [
+        {
+          "seed": 92210,
+          "mass_kg": 0.04818946391547865,
+          "fill_modulus_pa": 38462.60829682414,
+          "insert_rigidity_Nm": 0.018006778937371837,
+          "insert_width_m": 0.088,
+          "insert_length_m": 0.132,
+          "friction": 0.530306428930158,
+          "fill_poisson": 0.32,
+          "filled_thickness_m": 0.013103475366180348
+        },
+        {
+          "seed": 92211,
+          "mass_kg": 0.05112822888987127,
+          "fill_modulus_pa": 35720.01264602012,
+          "insert_rigidity_Nm": 0.02162113195544407,
+          "insert_width_m": 0.088,
+          "insert_length_m": 0.132,
+          "friction": 0.47053324969581856,
+          "fill_poisson": 0.32,
+          "filled_thickness_m": 0.012904747558624348
+        },
+        {
+          "seed": 92212,
+          "mass_kg": 0.04695568557271948,
+          "fill_modulus_pa": 34856.69086979425,
+          "insert_rigidity_Nm": 0.02550232770954816,
+          "insert_width_m": 0.088,
+          "insert_length_m": 0.132,
+          "friction": 0.6231343785461446,
+          "fill_poisson": 0.32,
+          "filled_thickness_m": 0.015425874157808666
+        }
+      ],
+      "raw_report_sha256": "ab220d9d7fa01da6575d3e2b133861418a45a84d343fef34a9d649d614c2e286"
+    },
+    {
+      "seed": 11003,
+      "supply_events": [
+        {
+          "bag": 1,
+          "tick": 0,
+          "source": "first packet presented",
+          "settled_center_m": [
+            0.04861084744334221,
+            -0.30789127945899963,
+            0.09973417222499847
+          ],
+          "settled_long_axis": [
+            -0.027672562461756707,
+            0.9996080092347446,
+            -0.004249371783129063
+          ],
+          "settled_face_normal": [
+            0.9933038830759726,
+            0.027020537660914952,
+            -0.11232669500483705
+          ],
+          "long_edge_on_table": true
+        },
+        {
+          "bag": 2,
+          "tick": 3582,
+          "source": "operator refill after prior packet and tool cleared receiving table",
+          "clearance_m": 0.2505937601284548,
+          "settled_center_m": [
+            0.049651939421892166,
+            -0.3013903498649597,
+            0.09990213066339493
+          ],
+          "settled_long_axis": [
+            -0.022990734213745798,
+            0.9997267053605068,
+            -0.0042356498131290166
+          ],
+          "settled_face_normal": [
+            0.9960546011846384,
+            0.02254263484029602,
+            -0.08583158552286117
+          ],
+          "long_edge_on_table": true
+        },
+        {
+          "bag": 3,
+          "tick": 7158,
+          "source": "operator refill after prior packet and tool cleared receiving table",
+          "clearance_m": 0.258712152497402,
+          "settled_center_m": [
+            0.05081898346543312,
+            -0.30117589235305786,
+            0.09988541156053543
+          ],
+          "settled_long_axis": [
+            0.011450324224950008,
+            0.9999262574999447,
+            -0.004045940842147433
+          ],
+          "settled_face_normal": [
+            0.9958426598860812,
+            -0.011769045104847067,
+            -0.09032655383847671
+          ],
+          "long_edge_on_table": true
+        }
+      ],
+      "bag_results": [
+        {
+          "bag": 1,
+          "center_m": [
+            0.35806509852409363,
+            -0.12570370733737946,
+            0.2105056494474411
+          ],
+          "lift_m": 0.11389999985694885,
+          "bottom_m": 0.12666177004538803,
+          "rest_drift_m": 0.0,
+          "bilateral_ticks": 1443,
+          "support_ticks": {
+            "deck": 120,
+            "rear": 120
+          },
+          "support_windows": {
+            "deck": 10,
+            "rear": 10
+          },
+          "reported_support_impulse_ns": {
+            "deck": 0.0693216210056562,
+            "rear": 0.010543655426999976
+          },
+          "face_yaw_deg": -0.09763884373604315,
+          "backward_lean_deg": 3.4609787464141846,
+          "side_tilt_deg": -0.003278666641563177,
+          "observed_fold_max_deg": 20.79597237195128,
+          "checks": {
+            "lift": true,
+            "pinch": true,
+            "facing": true,
+            "row_y": true,
+            "lean": true,
+            "side_tilt": true,
+            "bottom": true,
+            "deck_load": true,
+            "rear_load": true,
+            "stable": true
+          },
+          "passed": true
+        },
+        {
+          "bag": 2,
+          "center_m": [
+            0.34203532338142395,
+            -0.1319441944360733,
+            0.21005795896053314
+          ],
+          "lift_m": 0.12439999878406524,
+          "bottom_m": 0.1266712670999602,
+          "rest_drift_m": 0.0,
+          "bilateral_ticks": 1450,
+          "support_ticks": {
+            "deck": 120,
+            "rear": 120
+          },
+          "support_windows": {
+            "deck": 10,
+            "rear": 10
+          },
+          "reported_support_impulse_ns": {
+            "deck": 0.06226534328015987,
+            "rear": 0.009696944784082007
+          },
+          "face_yaw_deg": 0.331577453579598,
+          "backward_lean_deg": 6.84760856628418,
+          "side_tilt_deg": 0.058641090989112854,
+          "observed_fold_max_deg": 35.268644734568724,
+          "checks": {
+            "lift": true,
+            "pinch": true,
+            "facing": true,
+            "row_y": true,
+            "lean": true,
+            "side_tilt": true,
+            "bottom": true,
+            "deck_load": true,
+            "rear_load": true,
+            "stable": true
+          },
+          "passed": true
+        },
+        {
+          "bag": 3,
+          "center_m": [
+            0.327134907245636,
+            -0.1381424367427826,
+            0.2102729231119156
+          ],
+          "lift_m": 0.1160000056028366,
+          "bottom_m": 0.12666108165358572,
+          "rest_drift_m": 0.0,
+          "bilateral_ticks": 1421,
+          "support_ticks": {
+            "deck": 120,
+            "rear": 120
+          },
+          "support_windows": {
+            "deck": 10,
+            "rear": 10
+          },
+          "reported_support_impulse_ns": {
+            "deck": 0.06041644234210253,
+            "rear": 0.00503744443267351
+          },
+          "face_yaw_deg": 0.430616075911877,
+          "backward_lean_deg": 5.538860321044922,
+          "side_tilt_deg": 0.04101727157831192,
+          "observed_fold_max_deg": 24.934765183204224,
+          "checks": {
+            "lift": true,
+            "pinch": true,
+            "facing": true,
+            "row_y": true,
+            "lean": true,
+            "side_tilt": true,
+            "bottom": true,
+            "deck_load": true,
+            "rear_load": true,
+            "stable": true
+          },
+          "passed": true
+        }
+      ],
+      "row_order_and_spread_passed": true,
+      "row_y_spread_m": 0.012438729405403137,
+      "failure_reason": null,
+      "passed": true,
+      "return_joint_max_error_rad": 2.2579405429823396e-05,
+      "unexpected_packet_contacts": [],
+      "arm_fixture_or_self_contacts": [],
+      "materials": [
+        {
+          "seed": 110030,
+          "mass_kg": 0.05463659187593888,
+          "fill_modulus_pa": 34585.89291054408,
+          "insert_rigidity_Nm": 0.028128573121164208,
+          "insert_width_m": 0.088,
+          "insert_length_m": 0.132,
+          "friction": 0.5008302181081083,
+          "fill_poisson": 0.32,
+          "filled_thickness_m": 0.013860309173649702
+        },
+        {
+          "seed": 110031,
+          "mass_kg": 0.05098916361381553,
+          "fill_modulus_pa": 38804.71111243555,
+          "insert_rigidity_Nm": 0.015387822542665118,
+          "insert_width_m": 0.088,
+          "insert_length_m": 0.132,
+          "friction": 0.5906875825121726,
+          "fill_poisson": 0.32,
+          "filled_thickness_m": 0.01304907142765763
+        },
+        {
+          "seed": 110032,
+          "mass_kg": 0.04949845615601802,
+          "fill_modulus_pa": 31274.031295879195,
+          "insert_rigidity_Nm": 0.02441028127444366,
+          "insert_width_m": 0.088,
+          "insert_length_m": 0.132,
+          "friction": 0.4142540273790486,
+          "fill_poisson": 0.32,
+          "filled_thickness_m": 0.014059711025877782
+        }
+      ],
+      "raw_report_sha256": "5656da1e632afc4f8daf4788cffa1f8b1f31bd1ad0f543f24b1d5555622f66c5"
+    },
+    {
+      "seed": 13913,
+      "supply_events": [
+        {
+          "bag": 1,
+          "tick": 0,
+          "source": "first packet presented",
+          "settled_center_m": [
+            0.050473663955926895,
+            -0.3074139654636383,
+            0.09981583803892136
+          ],
+          "settled_long_axis": [
+            0.03337783515193122,
+            0.9994338906475082,
+            -0.004221178242486245
+          ],
+          "settled_face_normal": [
+            0.9942444127957947,
+            -0.03363414151436816,
+            -0.1017191827972318
+          ],
+          "long_edge_on_table": true
+        },
+        {
+          "bag": 2,
+          "tick": 3582,
+          "source": "operator refill after prior packet and tool cleared receiving table",
+          "clearance_m": 0.25140087328489674,
+          "settled_center_m": [
+            0.0495460107922554,
+            -0.30492210388183594,
+            0.0999029278755188
+          ],
+          "settled_long_axis": [
+            -0.004776751865985154,
+            0.9999799509610032,
+            -0.004156960144235888
+          ],
+          "settled_face_normal": [
+            0.9963184612121133,
+            0.0044033512049437284,
+            -0.08561620375894405
+          ],
+          "long_edge_on_table": true
+        },
+        {
+          "bag": 3,
+          "tick": 7158,
+          "source": "operator refill after prior packet and tool cleared receiving table",
+          "clearance_m": 0.24489701651037674,
+          "settled_center_m": [
+            0.050949182361364365,
+            -0.30780890583992004,
+            0.0998581275343895
+          ],
+          "settled_long_axis": [
+            0.0067755896275957656,
+            0.9999691983290295,
+            -0.003961537377886792
+          ],
+          "settled_face_normal": [
+            0.9953219097066285,
+            -0.00712581045799239,
+            -0.09635101910860534
+          ],
+          "long_edge_on_table": true
+        }
+      ],
+      "bag_results": [
+        {
+          "bag": 1,
+          "center_m": [
+            0.35691070556640625,
+            -0.12450817972421646,
+            0.2104293555021286
+          ],
+          "lift_m": 0.11340000629425048,
+          "bottom_m": 0.12666203813087834,
+          "rest_drift_m": 0.0,
+          "bilateral_ticks": 1403,
+          "support_ticks": {
+            "deck": 120,
+            "rear": 120
+          },
+          "support_windows": {
+            "deck": 10,
+            "rear": 10
+          },
+          "reported_support_impulse_ns": {
+            "deck": 0.06285706884227693,
+            "rear": 0.007529777998570353
+          },
+          "face_yaw_deg": -0.13782008541557217,
+          "backward_lean_deg": 4.203846454620361,
+          "side_tilt_deg": -0.011724337935447693,
+          "observed_fold_max_deg": 8.398900295059025,
+          "checks": {
+            "lift": true,
+            "pinch": true,
+            "facing": true,
+            "row_y": true,
+            "lean": true,
+            "side_tilt": true,
+            "bottom": true,
+            "deck_load": true,
+            "rear_load": true,
+            "stable": true
+          },
+          "passed": true
+        },
+        {
+          "bag": 2,
+          "center_m": [
+            0.34033331274986267,
+            -0.13577322661876678,
+            0.21043334901332855
+          ],
+          "lift_m": 0.09869999587535858,
+          "bottom_m": 0.126661601446889,
+          "rest_drift_m": 0.0,
+          "bilateral_ticks": 1482,
+          "support_ticks": {
+            "deck": 120,
+            "rear": 120
+          },
+          "support_windows": {
+            "deck": 10,
+            "rear": 10
+          },
+          "reported_support_impulse_ns": {
+            "deck": 0.06420940766838612,
+            "rear": 0.0065842773738040705
+          },
+          "face_yaw_deg": -1.1877777103772043,
+          "backward_lean_deg": 4.2247314453125,
+          "side_tilt_deg": -0.08796150237321854,
+          "observed_fold_max_deg": 14.844716766493175,
+          "checks": {
+            "lift": true,
+            "pinch": true,
+            "facing": true,
+            "row_y": true,
+            "lean": true,
+            "side_tilt": true,
+            "bottom": true,
+            "deck_load": true,
+            "rear_load": true,
+            "stable": true
+          },
+          "passed": true
+        },
+        {
+          "bag": 3,
+          "center_m": [
+            0.3244505822658539,
+            -0.13271136581897736,
+            0.21057994663715363
+          ],
+          "lift_m": 0.11379999816417694,
+          "bottom_m": 0.12666227818042358,
+          "rest_drift_m": 0.0,
+          "bilateral_ticks": 1471,
+          "support_ticks": {
+            "deck": 120,
+            "rear": 120
+          },
+          "support_windows": {
+            "deck": 10,
+            "rear": 10
+          },
+          "reported_support_impulse_ns": {
+            "deck": 0.06681707786628976,
+            "rear": 0.00925775030918885
+          },
+          "face_yaw_deg": 0.5169712012223331,
+          "backward_lean_deg": 2.733597993850708,
+          "side_tilt_deg": 0.029476607218384743,
+          "observed_fold_max_deg": 16.66678513209636,
+          "checks": {
+            "lift": true,
+            "pinch": true,
+            "facing": true,
+            "row_y": true,
+            "lean": true,
+            "side_tilt": true,
+            "bottom": true,
+            "deck_load": true,
+            "rear_load": true,
+            "stable": true
+          },
+          "passed": true
+        }
+      ],
+      "row_order_and_spread_passed": true,
+      "row_y_spread_m": 0.011265046894550323,
+      "failure_reason": null,
+      "passed": true,
+      "return_joint_max_error_rad": 2.2579405429823396e-05,
+      "unexpected_packet_contacts": [],
+      "arm_fixture_or_self_contacts": [],
+      "materials": [
+        {
+          "seed": 139130,
+          "mass_kg": 0.0515143876159452,
+          "fill_modulus_pa": 37973.95048225163,
+          "insert_rigidity_Nm": 0.023685407693678485,
+          "insert_width_m": 0.088,
+          "insert_length_m": 0.132,
+          "friction": 0.6086185708156322,
+          "fill_poisson": 0.32,
+          "filled_thickness_m": 0.014808527244604814
+        },
+        {
+          "seed": 139131,
+          "mass_kg": 0.04829128639397762,
+          "fill_modulus_pa": 44702.08449418329,
+          "insert_rigidity_Nm": 0.03289336545680902,
+          "insert_width_m": 0.088,
+          "insert_length_m": 0.132,
+          "friction": 0.35587707512858224,
+          "fill_poisson": 0.32,
+          "filled_thickness_m": 0.015784001216529474
+        },
+        {
+          "seed": 139132,
+          "mass_kg": 0.056925548601507475,
+          "fill_modulus_pa": 42495.12587787013,
+          "insert_rigidity_Nm": 0.02366851686894704,
+          "insert_width_m": 0.088,
+          "insert_length_m": 0.132,
+          "friction": 0.43209577727891735,
+          "fill_poisson": 0.32,
+          "filled_thickness_m": 0.013182243130548082
+        }
+      ],
+      "raw_report_sha256": "c7cc50b23ac6fa96a58ace9c344f812e21546bebccd98d359709ce7bd7ee314d"
+    }
+  ]
+}

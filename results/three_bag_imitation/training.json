@@ -1,0 +1,236 @@
+{
+  "train": [
+    {
+      "session": "20261201-201708-tubt5d21",
+      "frames": 1221,
+      "duration_s": 81.98,
+      "transfer_frames": [
+        [
+          453,
+          517
+        ],
+        [
+          671,
+          747
+        ],
+        [
+          842,
+          909
+        ]
+      ],
+      "pickup_tip_m": [
+        [
+          0.03115,
+          -0.23582,
+          0.09183
+        ],
+        [
+          0.04846,
+          -0.22565,
+          0.09384
+        ],
+        [
+          0.05362,
+          -0.20577,
+          0.09348
+        ]
+      ],
+      "release_tip_m": [
+        [
+          0.29018,
+          -0.13448,
+          0.24567
+        ],
+        [
+          0.28162,
+          -0.20326,
+          0.24492
+        ],
+        [
+          0.25923,
+          -0.17725,
+          0.28352
+        ]
+      ],
+      "frame_index_sha256": "272c07ab82c1dcd5995eacf89058a4368c6bb6fe93c4eedd09460f01a14cf8ba"
+    },
+    {
+      "session": "20261201-201901-peut63q7",
+      "frames": 883,
+      "duration_s": 59.27,
+      "transfer_frames": [
+        [
+          268,
+          321
+        ],
+        [
+          435,
+          492
+        ],
+        [
+          616,
+          657
+        ]
+      ],
+      "pickup_tip_m": [
+        [
+          0.05739,
+          -0.22422,
+          0.09769
+        ],
+        [
+          0.04867,
+          -0.27607,
+          0.09912
+        ],
+        [
+          0.06059,
+          -0.29743,
+          0.10539
+        ]
+      ],
+      "release_tip_m": [
+        [
+          0.29877,
+          -0.16826,
+          0.24612
+        ],
+        [
+          0.27427,
+          -0.18406,
+          0.20538
+        ],
+        [
+          0.21756,
+          -0.14844,
+          0.21736
+        ]
+      ],
+      "frame_index_sha256": "134e31b77ca9f0bffa01f8dce25fde543aa5a64d085c6b62d18db8a286514aa8"
+    },
+    {
+      "session": "20261201-202017-ee3eum6f",
+      "frames": 955,
+      "duration_s": 64.14,
+      "transfer_frames": [
+        [
+          297,
+          350
+        ],
+        [
+          475,
+          545
+        ],
+        [
+          685,
+          744
+        ]
+      ],
+      "pickup_tip_m": [
+        [
+          0.02,
+          -0.29282,
+          0.09953
+        ],
+        [
+          0.04428,
+          -0.25218,
+          0.09366
+        ],
+        [
+          0.06095,
+          -0.24321,
+          0.096
+        ]
+      ],
+      "release_tip_m": [
+        [
+          0.2944,
+          -0.15147,
+          0.21774
+        ],
+        [
+          0.26931,
+          -0.17274,
+          0.19692
+        ],
+        [
+          0.24764,
+          -0.19217,
+          0.19763
+        ]
+      ],
+      "frame_index_sha256": "f2c64d0f8bd85ab1b4d255db4799d7e9e899f3c44bb19727f6625fa86157e2bf"
+    }
+  ],
+  "holdout": {
+    "session": "20261201-202203-jg58smbc",
+    "frames": 1016,
+    "duration_s": 68.23,
+    "transfer_frames": [
+      [
+        289,
+        367
+      ],
+      [
+        523,
+        579
+      ],
+      [
+        719,
+        762
+      ]
+    ],
+    "pickup_tip_m": [
+      [
+        0.04797,
+        -0.28026,
+        0.10014
+      ],
+      [
+        0.02645,
+        -0.27362,
+        0.09562
+      ],
+      [
+        0.04267,
+        -0.24165,
+        0.093
+      ]
+    ],
+    "release_tip_m": [
+      [
+        0.26733,
+        -0.16373,
+        0.19767
+      ],
+      [
+        0.25002,
+        -0.16903,
+        0.20027
+      ],
+      [
+        0.20954,
+        -0.14276,
+        0.20601
+      ]
+    ],
+    "frame_index_sha256": "8b2d31467fff8c376028aaf55bd5986519216bc7385ba240f7620dba502ed095"
+  },
+  "metrics": {
+    "carry": {
+      "unconditioned_tcp_rmse_mm": 48.76,
+      "endpoint_conditioned_tcp_rmse_mm": 32.73,
+      "endpoint_linear_baseline_tcp_rmse_mm": 95.2
+    },
+    "return": {
+      "unconditioned_tcp_rmse_mm": 69.77,
+      "endpoint_conditioned_tcp_rmse_mm": 57.51,
+      "endpoint_linear_baseline_tcp_rmse_mm": 101.63
+    }
+  },
+  "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+  "weight_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+  "split": "Whole sessions. Holdout is never used in fitting weights or scene geometry.",
+  "conditional_metric": "Endpoint-conditioned errors use the held-out endpoints, and measure shape only."
+}
