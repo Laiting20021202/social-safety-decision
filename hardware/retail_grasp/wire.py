@@ -17,16 +17,24 @@ def decode(line):
     if not match:
         return None
     stamp, bus, ident, data = match.groups()
-    slot = int(ident, 16) - 0x11
-    raw = bytes.fromhex(data.decode())
+    return decode_payload(bus.decode(), int(ident, 16), bytes.fromhex(data.decode()), float(stamp))
+
+
+def decode_payload(bus, ident, raw, stamp):
+    if not 0x11 <= ident <= 0x18 or len(raw) != 8:
+        return None
+    slot = ident - 0x11
     if raw[0] & 15 != slot + 1:
+        return None
+    # DaMiao register read/write replies share the motor's state CAN ID.
+    if raw[0] == slot + 1 and raw[1] == 0 and raw[2] in (0x33, 0x55):
         return None
     q = int.from_bytes(raw[1:3], 'big') * 25. / 65535 - 12.5
     if slot == 7:
         q *= .044 / -1.0472
     # Only slot 8 is the DM4310 gripper with the ±10 Nm MIT encoding.
     torque = (((raw[4] & 15) << 8 | raw[5]) * 20. / 4095 - 10.) if slot == 7 else None
-    return BUS[bus.decode()][slot], (float(stamp), q, raw[0] >> 4, torque)
+    return BUS[bus][slot], (stamp, q, raw[0] >> 4, torque)
 
 
 def checked(samples, now, enabled=None):
