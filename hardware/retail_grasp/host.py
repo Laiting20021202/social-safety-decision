@@ -10,14 +10,13 @@ import sys
 import time
 
 from can_preflight import collect
-from startup_feedback import probe_encoders, require_supported_feedback
 from wire import BUS, checked, decode
 
 HERE = Path(__file__).resolve().parent
-BACKENDS = {'project': 'laiting-openarm-test', 'lab': 'openarm-dev'}
-CONTAINER = BACKENDS.get(os.getenv('OPENARM_BACKEND', 'project'))
+CONTAINER = 'openarm-dev'
+PHYSICAL_DOMAIN = int((HERE / 'ros-domain-id').read_text())
 OLD = 'laiting-openarm-gateway'
-ENV = ('source /root/openarm/environment.sh 0 >/dev/null; '
+ENV = (f'source /root/openarm/environment.sh {PHYSICAL_DOMAIN} >/dev/null; '
        'if [[ -z ${FASTRTPS_DEFAULT_PROFILES_FILE:-} ]]; then unset FASTRTPS_DEFAULT_PROFILES_FILE; fi; '
        'export ROS_LOCALHOST_ONLY=0 RMW_IMPLEMENTATION=rmw_fastrtps_cpp; ')
 
@@ -83,7 +82,7 @@ def preflight(tag, idle=False, quiet=False, inventory=True, allow_repair=False):
     return check_snapshot(data, tag, idle=idle or quiet, allow_repair=allow_repair)
 
 
-def recover_idle_links():
+def recover_idle_links(container_id):
     # All retail launchers serialize on the NUC lock. Check other bus users again
     # immediately before bringing down only the affected project interfaces.
     before = snapshot('before_link_recovery', idle=True, inventory=False)
@@ -93,38 +92,48 @@ def recover_idle_links():
         raise RuntimeError('CAN recovery requires idle arms; controller owners: ' + str(current))
     if buses:
         require_heartbeat()
-        image = os.environ['OPENARM_PROJECT_ID'] if CONTAINER == BACKENDS['project'] else info(CONTAINER)['Image']
         print('復原閒置 CAN 介面', ', '.join(buses), flush=True)
-        helper = ['docker', 'run', '--pull=never', '--rm', '--network', 'host', '--cap-drop', 'ALL',
-                  '--cap-add', 'NET_ADMIN', '--security-opt', 'no-new-privileges', '--entrypoint', '/bin/sh', image]
+        helper = ['docker', 'exec', container_id, '/bin/sh']
         try:
             for bus in buses:
-                detail = before['after'][bus]['link']['linkinfo']['info_data']
-                configure = ''
-                if (detail.get('bittiming', {}).get('bitrate') != 1000000
-                        or detail.get('data_bittiming', {}).get('bitrate') != 5000000
-                        or 'FD' not in (detail.get('ctrlmode') or [])):
-                    configure = 'ip link set dev "$1" type can bitrate 1000000 dbitrate 5000000 fd on; '
-                subprocess.run([*helper, '-ec', 'ip link set dev "$1" down; ' + configure + 'ip link set dev "$1" up',
-                                'openarm-can', bus], check=True)
+                # Reapply both rates while the link is down, including when stale settings look correct.
+                subprocess.run([*helper, '-ec', 'ip link set dev "$1" down; '
+                                'ip link set dev "$1" type can bitrate 1000000 dbitrate 5000000 fd on; '
+                                'ip link set dev "$1" up', 'openarm-can', bus], check=True)
         finally:
             after = snapshot('after_link_recovery', idle=True, inventory=False)
         check_snapshot(after, 'after_link_recovery', idle=True)
 
 
-def verify_startup_feedback():
-    preflight('before_feedback', idle=True, inventory=False)
+def verify_startup_feedback(container_id, path):
+    before = snapshot('before_feedback', idle=True, inventory=False)
+    check_snapshot(before, 'before_feedback', idle=True)
     if owners():
         raise RuntimeError('encoder check requires exclusive CAN ownership')
     require_heartbeat()
     try:
-        samples = probe_encoders()
-        (HERE / 'startup_feedback.json').write_text(json.dumps(samples))
-        print('編碼器回覆', ', '.join(f'{bus} {sum(n in samples for n in names)}/8' for bus, names in BUS.items()),
-              flush=True)
-        require_supported_feedback(samples)
+        result = subprocess.run(['docker', 'exec', '-w', path, container_id, 'python3', 'startup_feedback.py'],
+                                capture_output=True, text=True)
+        if result.stdout:
+            samples = json.loads(result.stdout)
+            (HERE / 'startup_feedback.json').write_text(json.dumps(samples))
+            print('編碼器回覆', ', '.join(f'{bus} {sum(n in samples for n in names)}/8' for bus, names in BUS.items()),
+                  flush=True)
     finally:
         after = snapshot('after_feedback', idle=True, inventory=False)
+    for bus in BUS:
+        first = before['after'][bus]['link'] or {}
+        last = after['after'][bus]['link'] or {}
+        first_stats, last_stats = first.get('stats64'), last.get('stats64')
+        if first_stats and last_stats:
+            tx = last_stats['tx']['packets'] - first_stats['tx']['packets']
+            rx = last_stats['rx']['packets'] - first_stats['rx']['packets']
+            state = last.get('linkinfo', {}).get('info_data', {}).get('state', 'unknown')
+            print(f'{bus} 查詢期間 TX {tx:+d} RX {rx:+d}，{state}', flush=True)
+    if result.returncode:
+        raise RuntimeError(result.stderr.strip() or 'openarm-dev encoder check failed')
+    if not result.stdout:
+        raise RuntimeError('openarm-dev encoder check returned no data')
     check_snapshot(after, 'after_feedback', idle=True)
 
 
@@ -154,18 +163,20 @@ def receive_rest():
                 raise RuntimeError(names[slot] + ' is away from supported rest')
 
 
-def stage_files():
-    path = output('docker','exec',CONTAINER,'mktemp','-d','/tmp/cod-native-XXXXXXXX')
-    subprocess.run(['docker','cp',str(HERE) + '/.',CONTAINER + ':' + path], check=True)
+def stage_files(container_id, *, driver):
+    path = output('docker','exec',container_id,'mktemp','-d','/tmp/cod-native-XXXXXXXX')
+    subprocess.run(['docker','cp',str(HERE) + '/.',container_id + ':' + path], check=True)
+    if not driver:
+        return path
     binary = shutil.which('candump')
     if not binary:
         raise RuntimeError('NUC can-utils candump is missing')
-    subprocess.run(['docker','cp',binary,CONTAINER + ':' + path + '/candump'],check=True)
+    subprocess.run(['docker','cp',binary,container_id + ':' + path + '/candump'],check=True)
     return path
 
 
-def inside(path, command, **kwargs):
-    return subprocess.run(['docker','exec', *kwargs.pop('options', []), CONTAINER,'bash','-ec',
+def inside(container_id, path, command, **kwargs):
+    return subprocess.run(['docker','exec', *kwargs.pop('options', []), container_id,'bash','-ec',
                            ENV + 'cd "$1"; ' + command, 'bash',path], **kwargs)
 
 
@@ -202,42 +213,32 @@ def require_heartbeat():
         raise RuntimeError('operator heartbeat missing before native startup')
 
 
-def ensure_container():
-    if CONTAINER == BACKENDS['project']:
-        image = os.environ['OPENARM_PROJECT_ID']
-        image_info = info(image)
-        if (image_info['Config'].get('Labels') or {}).get('org.laiting.openarm.role') != 'native-test':
-            raise RuntimeError('selected image does not carry the project native-test label')
-        exists = subprocess.run(['docker','container','inspect',CONTAINER], stdout=subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL).returncode == 0
-        if not exists:
-            subprocess.run(['docker','run','-d','--init','--name',CONTAINER,'--network','host',
-                            '--cap-drop','ALL','--cap-add','NET_RAW','--cap-add','SYS_NICE',
-                            '--ulimit','rtprio=50:50','--ulimit','memlock=-1:-1','--security-opt','no-new-privileges',
-                            '--label','org.laiting.openarm.trial=native-idle','--entrypoint','sleep',
-                            image,'infinity'], check=True)
-        current = info(CONTAINER)
-        if (current['Image'] != image or current['HostConfig']['NetworkMode'] != 'host'
-                or (current['Config'].get('Labels') or {}).get('org.laiting.openarm.trial') != 'native-idle'
-                or current['Path'] != 'sleep' or current['Args'] != ['infinity']):
-            raise RuntimeError('existing project container differs from the selected idle installation')
-        if not current['State']['Running']:
-            subprocess.run(['docker','start',CONTAINER],check=True)
-    installation = info(CONTAINER)
+def select_container():
+    try:
+        installation = info(CONTAINER)
+    except subprocess.CalledProcessError as exc:
+        raise RuntimeError('NUC 無法讀取 openarm-dev，請確認實驗室的常駐容器與 Docker 服務。') from exc
     if not installation['State']['Running'] or installation['HostConfig']['NetworkMode'] != 'host':
-        raise RuntimeError('expected running host-network container ' + CONTAINER)
-    print('Selected', CONTAINER, installation['Id'][:12], 'image', installation['Image'], flush=True)
+        raise RuntimeError('NUC 的 openarm-dev 需要在運行中，且 Docker 網路模式為 host。')
+    record = {key: installation[key] for key in ('Name', 'Id', 'Image')}
+    record['ros_domain_id'] = PHYSICAL_DOMAIN
+    (HERE / 'native_container.json').write_text(json.dumps(record))
+    print('Selected', CONTAINER, record['Id'][:12], 'image', record['Image'],
+          f'ROS_DOMAIN_ID={PHYSICAL_DOMAIN}', flush=True)
+    return record['Id']
 
 
 def run(mode):
-    if CONTAINER is None or mode not in ('check','feedback','run'):
-        raise ValueError('unknown backend or mode')
+    if mode not in ('check','feedback','run'):
+        raise ValueError('unknown mode')
     if mode != 'check':
         claim_run(HERE)
         require_heartbeat()
     repair = mode != 'check' and os.getenv('OPENARM_ALLOW_LINK_RECOVERY') == '1'
-    if preflight('initial', inventory=False, allow_repair=repair):
-        recover_idle_links()
+    initial = snapshot('initial', inventory=False)
+    container_id = select_container()
+    if check_snapshot(initial, 'initial', allow_repair=repair):
+        recover_idle_links(container_id)
     current = owners()
     print('CAN host', os.uname().nodename, 'control owners', current, flush=True)
     if mode == 'check':
@@ -250,13 +251,14 @@ def run(mode):
             print(json.dumps({'motor_status': {n:v[2] for n,v in rows.items()},
                               'positions': {n:v[1] for n,v in rows.items()}}), flush=True)
         return 0
+    if current and not (mode == 'run' and current == [OLD]):
+        raise RuntimeError(f'CAN 已有控制器使用 {current}。可用 check 查看目前的實機狀態。')
+    path = stage_files(container_id, driver=mode == 'run')
     if mode == 'feedback':
-        verify_startup_feedback()
+        verify_startup_feedback(container_id, path)
         return 0
-    ensure_container()
-    path = stage_files()
     print('Native driver log', CONTAINER + ':' + path+'/launch.log', flush=True)
-    inside(path, """python3 image/verify_runtime.py --check-fifo
+    inside(container_id, path, """python3 image/verify_runtime.py --check-fifo
         reader=$(command -v candump || echo ./candump)
         banner=$("$reader" -h 2>&1 || true)
         [[ "$banner" == *'CAN interface'* && "$banner" == *candump* ]]
@@ -266,14 +268,14 @@ def run(mode):
     if owners():
         raise RuntimeError('another physical controller owns CAN: ' + str(owners()))
     preflight('before_native', idle=True)
-    inside(path, """source overlay/install/local_setup.bash
+    inside(container_id, path, """source overlay/install/local_setup.bash
         test "$(ros2 pkg prefix openarm_hardware)" = "$PWD/overlay/install"
-        python3 -c 'import time,rclpy; rclpy.init(); n=rclpy.create_node("cod_check_domain"); time.sleep(1.2); assert ("controller_manager","/") not in n.get_node_names_and_namespaces(), "another ROS controller manager already exists on domain 0"'""", check=True)
-    verify_startup_feedback()
+        python3 -c 'import time,rclpy; rclpy.init(); n=rclpy.create_node("cod_check_domain"); time.sleep(1.2); assert ("controller_manager","/") not in n.get_node_names_and_namespaces(), "another ROS controller manager already exists on this physical domain"'""", check=True)
+    verify_startup_feedback(container_id, path)
     require_heartbeat()
     # Separate the process lifetime from SSH. Only shut down a process we started,
     # after the cycle records and verifies release at the measured support.
-    inside(path, """source overlay/install/local_setup.bash
+    inside(container_id, path, """source overlay/install/local_setup.bash
         echo $$ > launch.pid
         exec ros2 launch "$PWD/native.launch.py" arm_type:=v10 use_fake_hardware:=false \
           robot_controller:=joint_trajectory_controller right_can_interface:=can0 left_can_interface:=can1 \
@@ -285,16 +287,16 @@ def run(mode):
         if owners() != [CONTAINER]:
             raise RuntimeError('native controller process failed to start')
         preflight('native_started')
-        rc = inside(path, 'export OPENARM_SITE_READY=1; exec python3 -u cycle.py run --payload "$OPENARM_PAYLOAD"',
+        rc = inside(container_id, path, 'export OPENARM_SITE_READY=1; exec python3 -u cycle.py run --payload "$OPENARM_PAYLOAD"',
                  options=['-i','-e','OPENARM_PAYLOAD=' + os.environ['OPENARM_PAYLOAD'],
                           '-e','OPENARM_VERIFY_LED=' + os.environ.get('OPENARM_VERIFY_LED','0')]).returncode
     finally:
-        inside(path, 'tail -12 launch.log')
+        inside(container_id, path, 'tail -12 launch.log')
         for name in ('launch.log','tracking.jsonl'):
-            if inside(path, 'test -f ' + name).returncode == 0:
-                subprocess.run(['docker','cp',CONTAINER + ':' + path + '/' + name, str(HERE/name)],check=False)
-        if inside(path,'test -f released-at-rest').returncode == 0:
-            inside(path,'p=$(cat launch.pid); test -r "/proc/$p/cmdline"; grep -zFqx "$PWD/native.launch.py" "/proc/$p/cmdline"; kill -INT "$p"',check=True)
+            if inside(container_id, path, 'test -f ' + name).returncode == 0:
+                subprocess.run(['docker','cp',container_id + ':' + path + '/' + name, str(HERE/name)],check=False)
+        if inside(container_id, path,'test -f released-at-rest').returncode == 0:
+            inside(container_id, path,'p=$(cat launch.pid); test -r "/proc/$p/cmdline"; grep -zFqx "$PWD/native.launch.py" "/proc/$p/cmdline"; kill -INT "$p"',check=True)
             deadline = time.monotonic()+12
             while owners() == [CONTAINER] and time.monotonic() < deadline:
                 time.sleep(.15)

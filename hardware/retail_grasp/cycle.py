@@ -20,8 +20,9 @@ def main():
     mock = opts.mode == 'rehearse'
     if mock and (os.getenv('ROS_DOMAIN_ID'), os.getenv('ROS_LOCALHOST_ONLY')) != ('189', '1'):
         parser.error('rehearse needs the isolated loopback ROS graph')
-    if not mock and os.getenv('ROS_DOMAIN_ID') != '0':
-        parser.error('native physical trial uses ROS domain 0')
+    domain = Path(__file__).with_name('ros-domain-id').read_text().strip()
+    if not mock and os.getenv('ROS_DOMAIN_ID') != domain:
+        parser.error(f'native physical trial uses ROS domain {domain}')
     if opts.mode == 'run' and os.getenv('OPENARM_SITE_READY') != '1':
         parser.error('physical trial requires a supported site handover')
     with ExitStack() as resources:

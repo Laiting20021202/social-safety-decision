@@ -18,26 +18,24 @@ hardware/retail_grasp/openarm-cod-test rehearse --payload empty
 
 ## 實機測試
 
-從工作站擇一執行。預設選專案容器及有包裝模式。`check` 是 NUC 現況讀取，`run` 會開 RViz 並在操作員終端等待 `READY`。使用 `--verify-led` 時，等 `awaiting_lamp` 後親眼核對雙臂並輸入 `GREEN` 或 `RED`。雙臂起點和終點須有穩定支撐、進出路線淨空，人在急停旁。
+實機入口固定使用 NUC 上常駐、使用主機網路的 `openarm-dev`，驅動、取放節點及工作站 RViz 都使用 **ROS domain 4**。操作員已實機確認的手動啟動指令、CAN 設定及綠燈紀錄見[實機啟動筆記](NOTES.md)。
 
-先開關節馬達電源並釋放急停。想單獨確認通訊時，執行 `./hardware/retail_grasp/openarm-cod-test feedback` 並依畫面輸入 `READY`。程式以 DaMiao 狀態查詢讀取兩臂各 8 顆馬達，列出缺少的回覆 ID，並在輸出結果後結束。驗收值為 `can0 8/8, can1 8/8`、16 顆都回報未使能，且起點在有支撐的垂下範圍內。
-
-互動式 `feedback` 及 `run` 的 `READY` 含當回合授權。若 PCAN 介面已停止、處於通訊錯誤狀態或位元率有誤，啟動器會確認兩路都閒置且沒有控制器占用，再以專案的 CAN-FD 設定復原受影響的介面一次。`run` 會在啟動馬達控制器前驗證雙臂回授。若查詢後又進入 `ERROR-PASSIVE` 且接收數為零，請檢查馬達電源與 PCAN 到兩臂的接線。`openarm-dev` 可以常駐，實機控制器須由單一程序持有。`--site-ready` 只沿用原有的動作授權，介面需要復原時改用互動入口。
+舊指令中的 `--backend project`、`--backend lab` 都會導向同一個容器。每回合會印出實際容器 ID 與映像 ID，並存入 `native_container.json`。工作站的 RViz 取用這個容器的雙臂模型，以即時編碼器回授顯示姿態。工作站的顯示容器只負責畫面。
 
 ```bash
-test_arm=hardware/retail_grasp/openarm-cod-test
+test_arm=./hardware/retail_grasp/openarm-cod-test
 "$test_arm" check
-"$test_arm" run --backend project --payload package --verify-led
+"$test_arm" feedback
+"$test_arm" run --payload empty --verify-led
 ```
 
-使用學弟容器時，最後一行改成 `"$test_arm" run --backend lab --payload package --verify-led`。實機全路徑空演練用 `--payload empty`。`--site-ready` 代表該次已完成上述現場交接。兩個後端共用同一套程式、路點與驗收。容器內只允許一個 CAN 控制者。
+`check` 在 NUC 被動讀取 CAN 和控制器狀態，並開啟 RViz。新上電、控制器閒置時，馬達可能尚無自發封包。`feedback` 可單獨測試通訊。先確認馬達已通電、急停釋放、雙臂垂下有支撐、路線淨空並有人在急停旁，再輸入 `READY`。程式會在 `openarm-dev` 內查詢兩臂各 8 顆馬達，記錄每路 TX/RX 增量、CAN 狀態與缺少的回覆 ID。成功時右臂 `can0 8/8`、左臂 `can1 8/8`，16 顆皆回報未使能，實測起點也在支撐位置的容許範圍。
 
-| 設定 | 專案後端 `project` | 學弟後端 `lab` |
-| --- | --- | --- |
-| NUC 容器 | `laiting-openarm-test`，從工作站已驗證的映像 ID 建立 | 既有的 `openarm-dev` 與其現場 workspace |
-| 首次準備 | `run` 自動傳輸缺少的映像。單獨執行 `install-image` 只傳映像 | 讀取該容器內已安裝環境 |
-| 啟動前核對 | 180 個鎖定原始檔、63 個已安裝設定與模型、可載入的硬體外掛、FIFO 排程優先權 50 | 相同 |
-| 控制 | ROS 2 Humble domain 0、100 Hz、左右七軸 JTC、左右原生夾爪控制器；右臂 `can0`、左臂 `can1`、CAN-FD 1/5 Mbit/s | 相同 |
+`run` 本身會再檢查編碼器。預設為有包裝模式，取放實品請用 `--payload package`。依終端提示確認貨架、收貨盤位置後輸入 `READY`。使用 `--verify-led` 時，等 `awaiting_lamp`，目視雙臂的關節燈號後輸入 `GREEN` 或 `RED`。互動式 `feedback` 與 `run` 僅於兩路閒置且無控制者時，依當次授權復原受影響的 PCAN 介面一次。`--site-ready` 延用原有的動作授權，若需復原 CAN，請使用互動入口。
+
+實機核對現場版本的 180 個來源檔、63 個已安裝設定與模型、硬體外掛及 FIFO 排程優先權 50。原生雙臂驅動為 ROS 2 Humble domain 4、100 Hz、兩組七軸軌跡控制器與兩組夾爪控制器，右臂 `can0`、左臂 `can1`，CAN-FD 仲裁 1 Mbit/s、資料 5 Mbit/s。啟動腳本只在該次私有暫存目錄套用從實測姿勢接手的修改。[實驗室的實機啟動說明](https://github.com/hrc-pme/openarm_dev/blob/5e5de2251f9817b1ea783296e65a52b2ced3dc99/README.md#4-啟動-openarm-實體手臂)
+
+若 `feedback` 顯示兩路 `TX +8 RX +0` 並轉為 `ERROR-PASSIVE`，表示 NUC 記錄到送出查詢，沒有記錄到回覆。先核對馬達端供電及接線。若兩者皆已確認，可在馬達端接獨立的 CAN-FD 分析儀，以 listen-only 模式觀察同次查詢的 `0x7FF` 與對應的回覆 `0x11–0x18`，區分去程和回程中斷的位置。
 
 模擬收貨盤面高度為 **0.130 m**，盤上包裝中心約為 **(0.245, −0.285, 0.214) m**，貨架槽位支撐面中心為 **(0.407, −0.035, 0.205) m**。右指尖中點在取物時約為 **(0.246, −0.279, 0.241) m**，夾持抬升至 z 約 **0.437 m**，放置時為 **(0.401, −0.032, 0.319) m**。包裝須以與模擬相符的方向直立，貨架須在上述位置承托包裝。專案舊實驗手冊記錄的實體桌面比底座高約 0.20 m。若沿用該高度，與模擬盤面相差約 7 cm，需先重新對位才適用這條路徑。此模式沒有相機定位。
 
