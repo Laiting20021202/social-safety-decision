@@ -27,7 +27,7 @@ from xml.etree import ElementTree as ET
 from dataset import BASE, JOINTS, TIP, VIEWS, Session, accepted_bags, review_video, training_pairs
 import motor_watch
 from motor_watch import decode_reply
-from observe import Model, MotorWatch, arm_poses, images, measured_positions, verify_inventory
+from observe import Model, MotorWatch, Observer, arm_poses, images, measured_positions, verify_inventory
 from record import run
 
 
@@ -124,8 +124,27 @@ class Signals(unittest.TestCase):
                 motor_watch.watch()
         self.assertTrue("oldest_motor_stamp_ns" in json.loads(emitted.call_args.args[0]))
         for sock in buses:
+            expected_filters = b"".join(struct.pack("=II", i, 0xC00007FF) for i in range(0x11, 0x19))
+            sock.setsockopt.assert_any_call(motor_watch.socket.SOL_CAN_RAW,
+                                            motor_watch.socket.CAN_RAW_FILTER, expected_filters)
             sock.send.assert_not_called()
             sock.sendto.assert_not_called()
+
+    def test_controller_discovery_timeout_only_retries_before_first_inventory(self):
+        clients, futures = [MagicMock(), MagicMock()], [MagicMock(), MagicMock()]
+        for future in futures:
+            future.done.return_value = False
+        sent = time.monotonic() - 1.2
+        node = SimpleNamespace(pending=(sent, futures), last_inventory=None, started=sent,
+                               inventory_clients=clients)
+        Observer.inspect(node)
+        self.assertIsNone(node.pending)
+        for client, future in zip(clients, futures):
+            client.remove_pending_request.assert_called_once_with(future)
+            future.cancel.assert_called_once_with()
+        node.pending, node.last_inventory = (sent, futures), sent
+        with self.assertRaisesRegex(RuntimeError, "inventory service timed out"):
+            Observer.inspect(node)
 
     def test_spatial_frames_and_raw_rgbd(self):
         model = Model(model_xml())
@@ -258,7 +277,7 @@ class DemoGraph(unittest.TestCase):
         for node in (*self.cameras.values(), self.encoders, self.manager, self.robot_model):
             node.destroy_node()
 
-    def record_with_operator(self, folder, scenario):
+    def record_with_operator(self, folder, scenario, before_support=None):
         reader, writer = os.pipe()
         failures = []
 
@@ -273,6 +292,8 @@ class DemoGraph(unittest.TestCase):
             try:
                 with os.fdopen(writer, "w", buffering=1) as pipe:
                     await_condition(lambda: (folder / "preview.jpg").is_file())
+                    if before_support:
+                        before_support(lambda cmd: print(cmd, file=pipe))
                     print("SUPPORTED", file=pipe)
                     await_condition(lambda: "onsite_support_confirmed_ns" in json.loads((folder / "session.json").read_text()))
                     scenario(lambda cmd: print(cmd, file=pipe), await_condition)
@@ -291,6 +312,20 @@ class DemoGraph(unittest.TestCase):
             script.join(9)
             if failures:
                 raise failures[0]
+
+    def test_waiting_operator_can_resume_after_preview_gap(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            def gap(mark):
+                self.drop_view = "chest"
+                time.sleep(.75)
+                mark("SUPPORTED")
+                time.sleep(.12)
+                self.assertNotIn("onsite_support_confirmed_ns", json.loads((folder / "session.json").read_text()))
+                self.drop_view = None
+                time.sleep(.25)
+            with self.assertRaisesRegex(RuntimeError, "operator ended"):
+                self.record_with_operator(folder, lambda mark, wait: mark("quit"), before_support=gap)
 
     def test_three_bags_and_retry(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -9,37 +9,31 @@
 - 工作站需有 ROS 2 Humble 的 `rclpy`、`message_filters`、`sensor_msgs`、`controller_manager_msgs`，以及系統 Python 的 NumPy、SciPy、OpenCV。NUC 需可用專案 SSH 別名 `tidybot_openarm` 執行 Python 3；若在 CAN 主機直接操作，傳入 `--can-host local`。相機主機、工作站與 NUC 的系統時鐘需已同步。預設資料存到工作站的 `~/openarm-demos/`，可用 `--output` 選有足夠空間的位置。
 - 程式接入已運行的編碼器和相機。若沒有回授，請依實驗室既有流程，在手臂支撐、CAN 所有權和現場授權確認後準備 encoder gateway。啟動自動取放、切換控制器或停掉正在承重的 gateway 都會改變手帶條件。[專案 gateway 操作說明](../right_curl/README.md)
 
-## 確認兩台相機
-
-兩台相機都要提供彩色、對齊彩色的深度與彩色內參。專案胸口 D415 預設為 `/camera/d415`。左側固定機位預設為 `/camera/fixed_left`，可依現場話題改成例如 `/camera/d435`。兩個前綴、發布節點與光學座標框必須可區別。工作站與相機程序使用 domain 88。
+## 在工作站開啟點雲與示教
 
 ```bash
-source /opt/ros/humble/setup.bash
-export ROS_DOMAIN_ID=88 RMW_IMPLEMENTATION=rmw_fastrtps_cpp ROS_LOCALHOST_ONLY=0
-ros2 topic list | grep -E 'color/image_raw|aligned_depth_to_color/image_raw|color/camera_info|^/joint_states$|^/robot_description$'
+cd '/home/david/Desktop/laiting/碩論'
+hardware/hand_guided/teach rviz
+hardware/hand_guided/teach check
+hardware/hand_guided/teach record --preview
 ```
 
-若固定相機還沒有發佈，由插著該 USB 相機、已安裝 RealSense ROS 驅動的主機啟動相機。以下指令只啟動相機；將序號換成機身實際值，整輪保持同一機位。若相機已由其他節點使用，直接沿用其話題。
+`teach rviz` 接上 NUC 的 D415 影像、Thor 的 GPU 推論與工作站的 `/teach/temporal.rviz`。它會沿用運行中的程序，在工作站收到來源時間戳相符的表面及兩種分類點雲後印出點數。彩色點來自胸口對齊深度，藍色是模型推定的貨架與固定障礙，橘色是包裝候選。OpenArm 模型使用示教 gateway 的即時關節與 TF。
 
-```bash
-source /opt/ros/humble/setup.bash
-export ROS_DOMAIN_ID=88 RMW_IMPLEMENTATION=rmw_fastrtps_cpp ROS_LOCALHOST_ONLY=0
-read -rp '固定相機機身序號：' RS_SERIAL
-ros2 launch realsense2_camera rs_launch.py camera_namespace:=camera camera_name:=fixed_left \
-  serial_no:="_${RS_SERIAL}" enable_color:=true enable_depth:=true enable_sync:=true \
-  align_depth.enable:=true rgb_camera.color_profile:=640x480x15 depth_module.depth_profile:=640x480x15
-```
+現場胸口 D415 序號為 `319522065801`，固定左側 D415 為 `241222061342`。兩台都要先提供 RGB、對齊深度與內參。NUC 的 `openarm-dev` 在 domain 4 發布 `/camera/camera1` 與 `/camera/fixed_left`。影像轉送程序保留來源時間與光學座標框，在示教 domain 88 發布為 `/camera/d415` 與 `/camera/fixed_left`。若各機位本來就直接在 domain 88 發布，錄製可用 `--chest-camera`、`--left-camera` 指定前綴；兩台都有原始影像話題時可選 `--transport raw`。
 
-此配置使用 8 位彩色與 16 位對齊深度，在 RealSense ROS 影像中深度單位為毫米。[RealSense ROS 驅動](https://github.com/realsenseai/realsense-ros)
+Thor 使用 `openarm-temporal-mast3r:thin-chest` 的 temporal MASt3R 權重，依該模型的固定胸口模式處理現在與前一幀 RGB，以及現在的深度。兩台相機都會錄進示範。由於左側固定機位尚無量測外參，點雲重建目前使用胸口，畫面與手臂的相對位置採用胸口既有的量測估計。視覺化輸出位於 `/openarm_demo/temporal/`，保留拍攝時間。分類格數會隨畫面變化。
 
 ## 錄一輪
 
-在專案根目錄執行。預設透過 ROS 影像傳輸的 `compressed` 與 `compressedDepth` 接收兩機位，以降低網路流量。若兩台相機都提供原始話題、其中一台缺壓縮發佈者，可對兩行加上 `--transport raw`。圖形工作站可用 `--preview` 看雙鏡即時畫面。
+預設在 NUC 啟動獨立的唯讀採集程序，使用目前 `openarm-dev` 容器的映像。它在相機和 CAN 所在主機同步兩台 RGB-D、核對控制器、寫入原始示範。工作站負責顯示壓縮預覽及傳送操作按鍵。按鍵時間記在 NUC 收到按鍵時。啟動時會印出 `NUC 原始資料`。結束時，成功或中斷的回合都從 NUC 複製到該次工作站目錄，原始資料保留在 NUC 的 `~/.local/state/openarm-teach/sessions/`。如複製中斷，可依終端印出的回合名補傳。
 
 ```bash
-hardware/hand_guided/teach check  --chest-camera /camera/d415 --left-camera /camera/fixed_left
-hardware/hand_guided/teach record --chest-camera /camera/d415 --left-camera /camera/fixed_left
+round=終端顯示的回合名
+rsync -rt --partial --exclude='/.*' "tidybot_openarm:.local/state/openarm-teach/sessions/$round/" "$HOME/openarm-demos/$round/"
 ```
+
+`check` 預設要求連續兩秒雙機與編碼器同步。`hardware/hand_guided/teach check --check-seconds 60` 可量測較長時間，`readiness.json` 會列出完整組數、最大影格間隔及七個時間戳的最大時間差。示教使用標準 UDP 傳送 ROS 影像。現場舊的 1,400 位元組 DDS 設定會讓訂閱端只能收到內參。
 
 1. `check` 在真正的 CAN 主機執行唯讀預檢，在工作站列印報告目錄並寫入 `preview.jpg`。開啟這張並排預覽，分別核對 chest 與 left 的視角、右爪、三包和目標位置。若擺錯機位或同一視角出現兩次，先修正相機前綴與來源。
 2. `record` 重新檢查現況。操作員確認支撐與手動操作條件後在終端輸入 `SUPPORTED`。可請助手按 Enter，或使用設定成 Enter 的腳踏鍵，讓帶手臂的人雙手保持支撐。

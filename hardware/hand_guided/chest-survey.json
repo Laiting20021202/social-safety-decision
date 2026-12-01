@@ -1,0 +1,105 @@
+{
+  "base_from_camera": [
+    [
+      -0.05268763984294067,
+      -0.6887111131970081,
+      0.7231189495281657,
+      0.045007130023411335
+    ],
+    [
+      -0.9986099439886258,
+      0.03526331487280465,
+      -0.03917497148964233,
+      0.014698472041056992
+    ],
+    [
+      0.0014806670163891589,
+      -0.7241778104741395,
+      -0.6896117070076951,
+      0.528897601500677
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "method": "upright tag at surveyed centerline and platform depth plane",
+  "purpose": "camera pose estimate and visibility experiments; independent robot-frame validation pending",
+  "observations": {
+    "datum": "operator: pillar center to tag face horizontally",
+    "base_x_m": 0.55,
+    "base_y_m": 0,
+    "tag_face_parallel_to_column_front": true,
+    "platform_base_z_m": 0,
+    "wrist_or_table": "white box face, 25h9:0",
+    "tag_pixels": [
+      [
+        339.0,
+        190.0
+      ],
+      [
+        268.0,
+        189.0
+      ],
+      [
+        265.0,
+        131.0
+      ],
+      [
+        343.0,
+        131.0
+      ]
+    ]
+  },
+  "capture_1_stamp_ns": 1795774678305755127,
+  "capture_2_stamp_ns": 1795774822976019775,
+  "fit_capture": {
+    "frames": 12,
+    "median_tag_center_base_m": [
+      0.5498393035841938,
+      0.0010722187351650987,
+      0.153432262749359
+    ],
+    "tag_xy_rms_m": 0.0012190319678299835,
+    "blank_face_X_p95_error_m": 0.005274109325662968,
+    "front_platform_Z_p95_error_m": 0.002154025201552139,
+    "box_normal_departure_from_vertical_plane_deg": 1.933470882464031,
+    "measured_tag_edges_m": [
+      0.0745497431799388,
+      0.07641038088644442,
+      0.07409416691920669,
+      0.07739623660303849
+    ]
+  },
+  "held_capture_same_box": {
+    "frames": 12,
+    "median_tag_center_base_m": [
+      0.5496505138710176,
+      0.0010794760721802533,
+      0.15350775458116456
+    ],
+    "tag_xy_rms_m": 0.0012142882175616941,
+    "blank_face_X_p95_error_m": 0.00549225608688797,
+    "front_platform_Z_p95_error_m": 0.002051233411211495,
+    "box_normal_departure_from_vertical_plane_deg": 1.883353151839117,
+    "measured_tag_edges_m": [
+      0.07491055959865439,
+      0.07641313345090674,
+      0.07413158068870723,
+      0.077355856940454
+    ]
+  },
+  "estimated_camera_location_m": [
+    0.045007130023411335,
+    0.014698472041056992,
+    0.528897601500677
+  ],
+  "prior_location_m": [
+    0.046468091,
+    0.015518927,
+    0.569121512
+  ],
+  "angle_from_nominal_deg": 10.32008006043649
+}

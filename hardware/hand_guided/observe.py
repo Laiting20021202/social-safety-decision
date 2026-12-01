@@ -296,7 +296,15 @@ class Observer(Node):
                                   self.inventory_clients[1].call_async(ListHardwareComponents.Request())])
         started, futures = self.pending
         if now - started > 1:
-            raise RuntimeError("Controller inventory service timed out")
+            if self.last_inventory is not None or now - self.started >= 10:
+                raise RuntimeError("Controller inventory service timed out")
+            # A service can be discovered before its reply endpoints are ready.
+            for client, future in zip(self.inventory_clients, futures):
+                if not future.done():
+                    client.remove_pending_request(future)
+                    future.cancel()
+            self.pending = None
+            return
         if not all(f.done() for f in futures):
             return
         controllers = futures[0].result().controller
@@ -311,6 +319,10 @@ class Observer(Node):
                 return
             raise RuntimeError(f"Expected one publisher per topic: {dict(zip(names, map(len, pubs)))}")
         identity = [(p[0].node_namespace, p[0].node_name, tuple(p[0].endpoint_gid)) for p in pubs]
+        if (self.last_inventory is None and now - self.started < 8
+                and any(name.startswith("_NODE_NAME_UNKNOWN") for _, name, _ in identity)):
+            self.pending = None
+            return
         if (identity[-2][:2] != ("/", "joint_state_broadcaster") or identity[-1][:2] != ("/", "robot_state_publisher")
                 or len({item[:2] for item in identity[:3]}) != 1 or len({item[:2] for item in identity[3:6]}) != 1
                 or identity[0][:2] == identity[3][:2]):
