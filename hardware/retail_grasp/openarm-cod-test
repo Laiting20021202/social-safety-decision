@@ -44,17 +44,14 @@ main() {
         echo '確認取物盤與貨架已對齊後，輸入 READY 執行一次。'
         read -r answer; [[ $answer == READY ]] || exit 2
     fi
-    remote=(ssh -T -x -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=1 -o ServerAliveCountMax=3 tidybot_openarm)
+    remote=(env LC_ALL=C.UTF-8 ssh -T -x -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=1 -o ServerAliveCountMax=3 tidybot_openarm)
     project_id=''
     if [[ $mode == install-image || ( $mode == run && $backend == project ) ]]; then
         image=${OPENARM_TEST_IMAGE:-laiting-openarm-test:humble}
-        project_id=$(docker image inspect -f '{{.Id}}' "$image")
-        [[ $project_id =~ ^sha256:[a-f0-9]{64}$ ]] || exit 1
-        if ! "${remote[@]}" "docker image inspect '$project_id' >/dev/null 2>&1"; then
-            docker image save "$image" | gzip -1 | "${remote[@]}" 'docker image load'
-        fi
-        "${remote[@]}" "test \"\$(docker image inspect -f '{{.Id}}' '$project_id')\" = '$project_id'"
-        if [[ $mode == install-image ]]; then echo "NUC image $project_id"; return; fi
+        echo "正在核對工作站與 NUC 上的 Docker 映像 $image"
+        project_id=$(python3 "$here/image/ensure_image.py" "$image" "${remote[@]}")
+        echo "NUC image $project_id"
+        if [[ $mode == install-image ]]; then return; fi
     fi
     "$here/rviz.sh"
     data=${XDG_STATE_HOME:-$HOME/.local/state}/openarm-cod-grasp
