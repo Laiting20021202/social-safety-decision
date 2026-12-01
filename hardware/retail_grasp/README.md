@@ -20,6 +20,10 @@ hardware/retail_grasp/openarm-cod-test rehearse --payload empty
 
 從工作站擇一執行。預設選專案容器及有包裝模式。`check` 是 NUC 現況讀取，`run` 會開 RViz 並在操作員終端等待 `READY`。使用 `--verify-led` 時，等 `awaiting_lamp` 後親眼核對雙臂並輸入 `GREEN` 或 `RED`。雙臂起點和終點須有穩定支撐、進出路線淨空，人在急停旁。
 
+先開關節馬達電源並釋放急停。想單獨確認通訊時，執行 `./hardware/retail_grasp/openarm-cod-test feedback` 並依畫面輸入 `READY`。程式以 DaMiao 狀態查詢讀取兩臂各 8 顆馬達，列出缺少的回覆 ID，並在輸出結果後結束。驗收值為 `can0 8/8, can1 8/8`、16 顆都回報未使能，且起點在有支撐的垂下範圍內。
+
+互動式 `feedback` 及 `run` 的 `READY` 含當回合授權。若 PCAN 介面已停止、處於通訊錯誤狀態或位元率有誤，啟動器會確認兩路都閒置且沒有控制器占用，再以專案的 CAN-FD 設定復原受影響的介面一次。`run` 會在啟動馬達控制器前驗證雙臂回授。若查詢後又進入 `ERROR-PASSIVE` 且接收數為零，請檢查馬達電源與 PCAN 到兩臂的接線。`openarm-dev` 可以常駐，實機控制器須由單一程序持有。`--site-ready` 只沿用原有的動作授權，介面需要復原時改用互動入口。
+
 ```bash
 test_arm=hardware/retail_grasp/openarm-cod-test
 "$test_arm" check
