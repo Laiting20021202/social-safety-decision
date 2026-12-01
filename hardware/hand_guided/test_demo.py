@@ -29,6 +29,7 @@ import motor_watch
 from motor_watch import decode_reply
 from observe import Model, MotorWatch, Observer, arm_poses, images, measured_positions, verify_inventory
 from record import preview_status, rgbd_preview, run
+from site_capture import copy_session, finish_copy
 
 
 def model_xml():
@@ -112,6 +113,24 @@ class Signals(unittest.TestCase):
             preview_status(image, session, True)
             self.assertIn("17 frames saved", label.call_args.args[1])
             self.assertIn("placed and released", label.call_args.args[1])
+
+    def test_local_manifest_is_copied_only_after_the_rgbd_files(self):
+        with patch("site_capture.subprocess.run") as invoke:
+            copy_session("can-host", ".local/state/round", Path("/saved/round"), "record")
+            commands = [call.args[0] for call in invoke.call_args_list]
+            self.assertIn("--exclude=/session.json", commands[-2])
+            self.assertIn("--include=/session.json", commands[-1])
+            self.assertIn("--exclude=*", commands[-1])
+            self.assertEqual(commands[-1][-2:], commands[-2][-2:])
+
+    def test_interrupting_copy_leaves_the_transfer_worker_alive(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("site_capture.subprocess.Popen") as spawn:
+            worker = spawn.return_value
+            worker.wait.side_effect = KeyboardInterrupt()
+            self.assertFalse(finish_copy("can-host", "session", Path(tmp), "record"))
+            self.assertTrue(spawn.call_args.kwargs["start_new_session"])
+            worker.terminate.assert_not_called()
+            worker.kill.assert_not_called()
 
     def test_motor_frames_and_deadline(self):
         packet = bytearray(72)
