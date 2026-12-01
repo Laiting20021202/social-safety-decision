@@ -26,11 +26,12 @@ Thor 使用 `openarm-temporal-mast3r:thin-chest` 的 temporal MASt3R 權重，�
 
 ## 錄一輪
 
-預設在 NUC 啟動獨立的唯讀採集程序，使用目前 `openarm-dev` 容器的映像。它在相機和 CAN 所在主機同步兩台 RGB-D、核對控制器、寫入原始示範。工作站負責顯示壓縮預覽及傳送操作按鍵。按鍵時間記在 NUC 收到按鍵時。啟動時會印出 `NUC 原始資料`。結束時，成功或中斷的回合都從 NUC 複製到該次工作站目錄，原始資料保留在 NUC 的 `~/.local/state/openarm-teach/sessions/`。如複製中斷，可依終端印出的回合名補傳。
+預設在 NUC 啟動獨立的唯讀採集程序，使用目前 `openarm-dev` 容器的映像。它在相機和 CAN 所在主機同步兩台 RGB-D、核對控制器、寫入原始示範。工作站負責顯示壓縮預覽及傳送操作按鍵。按鍵時間記在 NUC 收到按鍵時。啟動時會印出 `NUC 原始資料`。結束時，成功或中斷的回合都從 NUC 複製到該次工作站目錄，原始資料保留在 NUC 的 `~/.local/state/openarm-teach/sessions/`。看到「正在把回合複製」後即可按 Ctrl+C 回到終端錄下一輪，已開始的傳輸會在背景繼續。工作站的 `session.json` 會在完整影像複製完畢後寫入。如網路或磁碟問題使複製中斷，可依終端印出的回合名補傳，傳輸訊息保存在該回合的 `.copy.log`。
 
 ```bash
 round=終端顯示的回合名
-rsync -rt --partial --exclude='/.*' "tidybot_openarm:.local/state/openarm-teach/sessions/$round/" "$HOME/openarm-demos/$round/"
+python3 hardware/hand_guided/site_capture.py copy tidybot_openarm \
+  ".local/state/openarm-teach/sessions/$round" "$HOME/openarm-demos/$round" record
 ```
 
 `check` 預設要求連續兩秒雙機與編碼器同步。`hardware/hand_guided/teach check --check-seconds 60` 可量測較長時間，`readiness.json` 會列出完整組數、最大影格間隔及七個時間戳的最大時間差。示教使用標準 UDP 傳送 ROS 影像。現場舊的 1,400 位元組 DDS 設定會讓訂閱端只能收到內參。

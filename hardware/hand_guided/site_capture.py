@@ -108,6 +108,45 @@ def worker(folder):
         (folder / '.capture-finished').touch()
 
 
+def copy_session(host, session, folder, mode):
+    # Publish the session manifest last. Once it says "complete", all RGB-D files are in place.
+    base = ['rsync', '-rt', '--partial', '--exclude=/.*', '-e', shlex.join(SSH)]
+    dest = [f'{host}:{session}/', str(folder) + '/']
+    if mode == 'record':
+        # An interrupted SSH foreground process can exit before the NUC finishes flushing.
+        settled = """set -eu
+for i in {1..40}; do
+    test ! -e "$1/.capture-finished" || exit 0
+    running=$(docker inspect -f '{{.State.Running}}' "openarm-teach-capture-${1##*/}" 2>/dev/null || true)
+    test "$running" = true || exit 0
+    sleep .25
+done
+echo "The NUC is still recording this session" >&2
+exit 1"""
+        subprocess.run(remote(host, ['bash', '-ec', settled, 'await-capture', session]), check=True)
+        subprocess.run([*base, '--exclude=/session.json', *dest], check=True)
+        subprocess.run([*base, '--include=/session.json', '--exclude=*', *dest], check=True)
+    else:
+        subprocess.run([*base, *dest], check=True)
+
+
+def finish_copy(host, session, folder, mode):
+    log = folder / '.copy.log'
+    print(f'正在把回合複製到 {folder}。複製期間可按 Ctrl+C 回到終端，傳輸會在背景繼續。', flush=True)
+    with log.open('a') as output:
+        child = subprocess.Popen([sys.executable, __file__, 'copy', host, session, str(folder), mode],
+                                 stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
+                                 start_new_session=True)
+    try:
+        code = child.wait()
+    except KeyboardInterrupt:
+        print(f'工作站仍在背景複製。傳輸紀錄 {log}', flush=True)
+        return False
+    if code:
+        raise RuntimeError(f'工作站複製未完成，原始資料位於 {host}:~/{session}，傳輸紀錄 {log}')
+    return True
+
+
 def acquire(args, folder):
     host = args.can_host
     code = stage(host)
@@ -143,15 +182,11 @@ exec docker run --rm -i --init --label org.openarm.teach.capture=rgbd --name "op
             except ProcessLookupError:
                 pass
             preview.wait()
-        # Preserve the source even if the workstation fills up or a copy is interrupted.
-        try:
-            subprocess.run(['rsync', '-rt', '--partial', '--exclude=/.*', '-e', shlex.join(SSH),
-                            f'{host}:{session}/', str(folder) + '/'], check=True)
-        except (OSError, subprocess.CalledProcessError) as exc:
-            raise RuntimeError(f'工作站複製未完成，原始資料位於 {host}:~/{session}') from exc
+        local_ready = finish_copy(host, session, folder, args.mode)
     if returncode:
         raise RuntimeError(f'NUC 採集已停止（exit {returncode}），資料保留在 {folder}')
-    print(f'工作站資料 {folder}', flush=True)
+    if local_ready:
+        print(f'工作站資料 {folder}', flush=True)
 
 
 if __name__ == '__main__':
@@ -160,6 +195,8 @@ if __name__ == '__main__':
             worker(Path(sys.argv[2]))
         except (RuntimeError, ValueError, OSError, KeyboardInterrupt) as exc:
             sys.exit(f'NUC 採集停止 {exc or "interrupted"}')
+    elif sys.argv[1] == 'copy':
+        copy_session(sys.argv[2], sys.argv[3], Path(sys.argv[4]), sys.argv[5])
     elif sys.argv[1] == 'stream':
         try:
             stream(Path(sys.argv[2]))
