@@ -32,6 +32,7 @@ PINCH = .0002
 class Stage:
     name: str
     targets: tuple
+    packet: int = 0
 
 
 def cycle(left_rest, right_rest, finger_rest):

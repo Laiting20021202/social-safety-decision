@@ -16,6 +16,7 @@ HERE = Path(__file__).resolve().parent
 CONTAINER = 'openarm-dev'
 PHYSICAL_DOMAIN = int((HERE / 'ros-domain-id').read_text())
 OLD = 'laiting-openarm-gateway'
+LOCK = Path(f'/tmp/laiting-openarm-trial.{os.getuid()}.lock')
 ENV = (f'source /root/openarm/environment.sh {PHYSICAL_DOMAIN} >/dev/null; '
        'if [[ -z ${FASTRTPS_DEFAULT_PROFILES_FILE:-} ]]; then unset FASTRTPS_DEFAULT_PROFILES_FILE; fi; '
        'export ROS_LOCALHOST_ONLY=0 RMW_IMPLEMENTATION=rmw_fastrtps_cpp; ')
@@ -228,6 +229,33 @@ def select_container():
     return record['Id']
 
 
+def copy_log(container_id, path, filename):
+    if inside(container_id, path, 'test -f ' + filename).returncode == 0:
+        subprocess.run(['docker', 'cp', f'{container_id}:{path}/{filename}', str(HERE / filename)], check=False)
+
+
+def use_running_driver(container_id, *, check_only):
+    path = stage_files(container_id, driver=True)
+    inside(container_id, path, 'python3 image/verify_runtime.py', check=True)
+    preflight('existing_native')
+    if owners() != [CONTAINER]:
+        raise RuntimeError('CAN 控制權已變動，請重新檢查目前的驅動。')
+    if check_only:
+        return inside(container_id, path, 'exec python3 -u cycle.py check-existing --payload empty').returncode
+    require_heartbeat()
+    print('沿用 openarm-dev 的原生雙臂驅動，正在核對控制器、即時回授與起點。', flush=True)
+    try:
+        rc = inside(container_id, path, 'exec python3 -u cycle.py run-existing --payload "$OPENARM_PAYLOAD"',
+                    options=['-i', '-e', 'OPENARM_SITE_READY=1', '-e', 'OPENARM_PAYLOAD=' + os.environ['OPENARM_PAYLOAD'], '-e', 'OPENARM_ROUTE=' + os.getenv('OPENARM_ROUTE','taught'), '-e',
+                             'OPENARM_VERIFY_LED=' + os.environ.get('OPENARM_VERIFY_LED', '0')]).returncode
+    finally:
+        copy_log(container_id, path, 'tracking.jsonl')
+        after = snapshot('after_existing_native')
+    if rc == 0:
+        check_snapshot(after, 'after_existing_native')
+    return rc
+
+
 def run(mode):
     if mode not in ('check','feedback','run'):
         raise ValueError('unknown mode')
@@ -237,11 +265,19 @@ def run(mode):
     repair = mode != 'check' and os.getenv('OPENARM_ALLOW_LINK_RECOVERY') == '1'
     initial = snapshot('initial', inventory=False)
     container_id = select_container()
-    if check_snapshot(initial, 'initial', allow_repair=repair):
-        recover_idle_links(container_id)
+    faulty = check_snapshot(initial, 'initial', allow_repair=repair)
     current = owners()
+    if faulty:
+        if current:
+            raise RuntimeError(f'CAN 異常且由 {current} 持有，無法在線復原。')
+        recover_idle_links(container_id)
+        current = owners()
     print('CAN host', os.uname().nodename, 'control owners', current, flush=True)
     if mode == 'check':
+        holder = operation_holder(LOCK)
+        if holder:
+            print(f'唯讀 CAN 檢查完成，{holder[1]}（PID {holder[0]}）正在使用測試鎖。', flush=True)
+            return 0
         if not current:
             print('No active controller. Motor status requires current replies.', flush=True)
         else:
@@ -250,7 +286,11 @@ def run(mode):
             rows = checked(dict(r for line in dump.stdout.splitlines() if (r := decode(line))), time.time())
             print(json.dumps({'motor_status': {n:v[2] for n,v in rows.items()},
                               'positions': {n:v[1] for n,v in rows.items()}}), flush=True)
+            if current == [CONTAINER] and all(row[2] == 1 for row in rows.values()):
+                return use_running_driver(container_id, check_only=True)
         return 0
+    if mode == 'run' and current == [CONTAINER]:
+        return use_running_driver(container_id, check_only=False)
     if current and not (mode == 'run' and current == [OLD]):
         raise RuntimeError(f'CAN 已有控制器使用 {current}。可用 check 查看目前的實機狀態。')
     path = stage_files(container_id, driver=mode == 'run')
@@ -289,12 +329,12 @@ def run(mode):
         preflight('native_started')
         rc = inside(container_id, path, 'export OPENARM_SITE_READY=1; exec python3 -u cycle.py run --payload "$OPENARM_PAYLOAD"',
                  options=['-i','-e','OPENARM_PAYLOAD=' + os.environ['OPENARM_PAYLOAD'],
+                          '-e','OPENARM_ROUTE=' + os.getenv('OPENARM_ROUTE','taught'),
                           '-e','OPENARM_VERIFY_LED=' + os.environ.get('OPENARM_VERIFY_LED','0')]).returncode
     finally:
         inside(container_id, path, 'tail -12 launch.log')
         for name in ('launch.log','tracking.jsonl'):
-            if inside(container_id, path, 'test -f ' + name).returncode == 0:
-                subprocess.run(['docker','cp',container_id + ':' + path + '/' + name, str(HERE/name)],check=False)
+            copy_log(container_id, path, name)
         if inside(container_id, path,'test -f released-at-rest').returncode == 0:
             inside(container_id, path,'p=$(cat launch.pid); test -r "/proc/$p/cmdline"; grep -zFqx "$PWD/native.launch.py" "/proc/$p/cmdline"; kill -INT "$p"',check=True)
             deadline = time.monotonic()+12
@@ -308,10 +348,44 @@ def run(mode):
     return rc
 
 
+def operation_holder(path):
+    """Identify the current kernel lock by inode, including holders running older launchers."""
+    try:
+        st = path.stat()
+        device = (os.major(st.st_dev), os.minor(st.st_dev), st.st_ino)
+        for line in Path('/proc/locks').read_text().splitlines():
+            fields = line.split()
+            if len(fields) < 8 or fields[1:4] != ['FLOCK', 'ADVISORY', 'WRITE']:
+                continue
+            major, minor, inode = fields[5].split(':')
+            if (int(major, 16), int(minor, 16), int(inode)) == device:
+                pid = int(fields[4])
+                args = (Path('/proc') / str(pid) / 'cmdline').read_bytes().rstrip(b'\0').split(b'\0')
+                if len(args) >= 2 and args[-2].endswith(b'/host.py') and args[-1] in (b'check', b'feedback', b'run'):
+                    return pid, args[-1].decode()
+                return pid, '另一個程序'
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def dispatch(mode, path=LOCK):
+    if mode == 'check':
+        return run(mode)
+    if mode not in ('run', 'feedback'):
+        raise ValueError('unknown mode')
+    with path.open('a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            holder = operation_holder(path)
+            who = f'{holder[1]}（PID {holder[0]}）' if holder else '另一個實機操作'
+            raise RuntimeError(f'NUC 測試鎖使用中：{who}。本次指令已退出。可從原終端查看進度，結束後再執行。') from None
+        return run(mode)
+
+
 if __name__ == '__main__':
     try:
-        with open(f'/tmp/laiting-openarm-trial.{os.getuid()}.lock', 'a') as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            sys.exit(run(sys.argv[1]))
+        sys.exit(dispatch(sys.argv[1]))
     except (OSError, RuntimeError, subprocess.SubprocessError) as e:
         sys.exit(str(e))

@@ -17,6 +17,7 @@ p.add_argument("--seeds", nargs="+", type=int, default=[21])
 p.add_argument("--video", action="store_true")
 args = p.parse_args()
 fingerprints = {
+    "rollout_sha256": hashlib.sha256(Path(__file__).with_name("rollout.py").read_bytes()).hexdigest(),
     "policy_sha256": hashlib.sha256(args.model.read_bytes()).hexdigest(),
     "release_calibration_sha256": hashlib.sha256(
         args.release_model.read_bytes()
@@ -56,7 +57,7 @@ from pxr import (
 from scipy.spatial.transform import Rotation
 
 from openarm_sim.isaac_scene import IsaacSceneBuilder
-from soft_packet import Packet, connect
+from soft_packet import CENTRES, Packet, connect
 from assessment import placement, posture, receiving_clear
 from policy import ARM, Arm, Policy, smooth
 from rollout import (
@@ -145,6 +146,8 @@ class Trial:
         self.wrong_contacts = set()
         self.bilateral = {}
         self.shadow_captures = []
+        self.lift_contacts = [dict(left=[], right=[]) for _ in range(3)]
+        self.contact_points = []
         self.film = None
         self.width, self.height = 800, 512
         self.arm = Arm(args.urdf)
@@ -183,16 +186,16 @@ class Trial:
         box("Base", [0, 0, -0.235], [0.16, 0.15, 0.47], [0.31, 0.34, 0.36])
         box(
             "PickupDesk",
-            [0.04, -0.34, SOURCE_Z - 0.015],
+            [0.04, self.nominal[0].centre[1] - 0.035, SOURCE_Z - 0.015],
             [0.23, 0.35, 0.03],
             [0.88, 0.86, 0.82],
         )
-        # Passive receiving edge at the far end of the bag leaves the grasped end open.
+        # A low strip supports the long edge and leaves the filled gripping area exposed.
         feed = self.nominal[0].centre
         box(
             "ReceivingEdge",
-            [feed[0] + 0.015, feed[1] - 0.044, SOURCE_Z + 0.038],
-            [0.009, 0.065, 0.076],
+            [feed[0] + 0.015, feed[1], SOURCE_Z + 0.018],
+            [0.009, 0.17, 0.036],
             [0.035, 0.037, 0.037],
         )
         box(
@@ -404,7 +407,7 @@ class Trial:
         self.robot.set_joint_positions(self.q)
         self.robot.set_joint_velocities(np.zeros_like(self.q))
         self.flex_physics = connect(self.packets)
-        self.feed_edge = (feed[0] + 0.015 - 0.009 / 2, feed[1] - 0.044)
+        self.feed_edge = (feed[0] + 0.015 - 0.009 / 2, feed[1])
         self.packets[0].rest_on_edge(self.src[0], SOURCE_Z, *self.feed_edge)
         self.supply_events.append(dict(bag=1, tick=0, source="first packet presented"))
         self.sub = (
@@ -489,6 +492,13 @@ class Trial:
                     and f"openarm_right_{side}_finger" in key
                 ):
                     self.touched[side] = self.tick
+                    if self.phase == "lift":
+                        actor = a if "/Pouch" in a else b
+                        band = int(actor.rsplit("/Band", 1)[1])
+                        for point in data[head.contact_data_offset:head.contact_data_offset + head.num_contact_data]:
+                            weight = float(np.linalg.norm(list(point.impulse)))
+                            if weight > 1e-8:
+                                self.contact_points.append((side, band, list(point.position), weight))
         if self.bag < 3 and all(
             self.tick - self.touched.get(s, -1000) <= 2 for s in ["left", "right"]
         ):
@@ -498,6 +508,12 @@ class Trial:
         self.robot.apply_action(ArticulationAction(joint_positions=self.q))
         capture = self.video and self.tick % 8 == 0
         self.world.step(render=False)
+        if self.contact_points:
+            centers, rotations = self.packets[self.bag].state()
+            for side, band, xyz, weight in self.contact_points:
+                local = (np.asarray(xyz) - centers[band]) @ rotations[band]
+                self.lift_contacts[self.bag][side].append((local[1], local[2] + CENTRES[band], weight))
+            self.contact_points.clear()
         if capture:
             for obj in self.packets:
                 obj.update_skin()
@@ -611,6 +627,7 @@ class Trial:
             slot = observed_slot(
                 d, [packet.get_world_pose()[0] for packet in self.packets[:i]]
             )
+            self.supply_events[-1]["commanded_slot_y_m"] = float(slot.centre[1])
             pts, rot = self.packets[i].state()
             observed = Target(pts.mean(axis=0), rot[len(rot) // 2])
             outline = self.packets[i].asset.boundary(pts, rot)
@@ -791,6 +808,17 @@ class Trial:
                 windows,
                 force,
             )
+            grip_location = {}
+            for side, samples in self.lift_contacts[i].items():
+                if samples:
+                    values = np.asarray(samples)
+                    y, z = np.average(values[:, :2], axis=0, weights=values[:, 2])
+                    grip_location[side] = dict(height_from_upright_bottom_m=float(z + .084),
+                                               nearest_side_edge_m=float(.059 - abs(y)))
+            tests["filled_lower_grip"] = len(grip_location) == 2 and all(
+                self.limits["min_grip_height_m"] <= sample["height_from_upright_bottom_m"] <= self.limits["max_grip_height_m"]
+                and sample["nearest_side_edge_m"] >= self.limits["min_grip_side_inset_m"]
+                for sample in grip_location.values())
             audits.append(
                 dict(
                     bag=i + 1,
@@ -803,6 +831,7 @@ class Trial:
                     support_windows=windows,
                     reported_support_impulse_ns=force,
                     **angles,
+                    grip_contact=grip_location,
                     observed_fold_max_deg=float(self.maximum_bend[i]),
                     checks={k: bool(v) for k, v in tests.items()},
                     passed=all(tests.values()),

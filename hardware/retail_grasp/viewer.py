@@ -13,6 +13,7 @@ from visualization_msgs.msg import Marker, MarkerArray
 
 from kinematics import Model as Kinematics
 from route import JOINTS, LEFT_FINGER
+from taught_scene import markers as taught_markers
 
 
 class Model(Kinematics):
@@ -45,6 +46,10 @@ class LiveView(Node):
         self.model = Model(Path(os.environ["OPENARM_RVIZ_MODEL"]).read_text())
         self.sample = None
         self.pub = self.create_publisher(MarkerArray, '/cod_grasp/live_robot', 1)
+        if os.getenv('OPENARM_ROUTE', 'taught') == 'taught':
+            fixtures = self.create_publisher(MarkerArray, '/cod_grasp/view/scene', 1)
+            scene = MarkerArray(markers=taught_markers())
+            self.create_timer(.3, lambda: fixtures.publish(scene))
         self.create_subscription(JointState, '/cod_grasp/encoders', self.joints, qos_profile_sensor_data)
         self.create_timer(.1, self.draw)
 

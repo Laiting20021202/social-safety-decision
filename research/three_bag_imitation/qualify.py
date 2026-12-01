@@ -14,6 +14,7 @@ def summarize(definition, report_dirs, model, release_model):
     expected = {
         name: hashlib.sha256(file.read_bytes()).hexdigest()
         for name, file in [
+            ("rollout_sha256", Path(__file__).with_name("rollout.py")),
             ("policy_sha256", model),
             ("release_calibration_sha256", release_model),
             ("limits_sha256", definition),
@@ -54,6 +55,10 @@ def summarize(definition, report_dirs, model, release_model):
         qualification=config,
         episodes_passed=sum(e["passed"] for e in episodes),
         episodes_tested=len(seeds),
+        packets_lifted_at_lower_grip=sum(
+            all(b["checks"][key] for key in ("pinch", "filled_lower_grip", "lift"))
+            for e in episodes for b in e["bag_results"]
+        ),
         packets_passing_individual_checks=sum(
             b["passed"] for e in episodes for b in e["bag_results"]
         ),

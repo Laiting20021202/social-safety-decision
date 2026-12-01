@@ -5,10 +5,10 @@ umask 077
 usage() {
     cat <<'HELP'
 openarm-cod-test build-image [--source DIRECTORY] [--base IMAGE]
-openarm-cod-test rehearse [--backend project|lab] [--payload package|empty]
+openarm-cod-test rehearse [--backend project|lab] [--payload package|empty] [--route taught|legacy]
 openarm-cod-test install-image
 openarm-cod-test check|rviz|feedback
-openarm-cod-test run [--payload package|empty] [--site-ready] [--verify-led]
+openarm-cod-test run [--payload package|empty] [--route taught|legacy] [--site-ready] [--verify-led]
 實機一律使用 NUC 常駐的 openarm-dev。舊的 --backend project 或 lab 也會使用 openarm-dev。
 HELP
 }
@@ -24,17 +24,20 @@ main() {
         rehearse|install-image|check|feedback|rviz|run) ;;
         *) usage >&2; exit 2 ;;
     esac
-    backend=; payload=package; ready=0; verify=0
+    backend=; payload=package; route=taught; ready=0; verify=0
     while (( $# )); do
         case "$1" in
             --backend) [[ ${2:-} == project || ${2:-} == lab || ${2:-} == openarm-dev ]] || exit 2; backend=$2; shift 2 ;;
             --payload) [[ $mode == run || $mode == rehearse ]] && [[ ${2:-} == package || ${2:-} == empty ]] || exit 2
                        payload=$2; shift 2 ;;
+            --route) [[ $mode == run || $mode == rehearse ]] && [[ ${2:-} == taught || ${2:-} == legacy ]] || exit 2
+                     route=$2; shift 2 ;;
             --site-ready) [[ $mode == run ]] || exit 2; ready=1; shift ;;
             --verify-led) [[ $mode == run ]] || exit 2; verify=1; shift ;;
             *) usage >&2; exit 2 ;;
         esac
     done
+    export OPENARM_ROUTE=$route
     if [[ $mode == rehearse ]]; then
         if [[ $backend == openarm-dev ]]; then backend=lab; fi
         export OPENARM_BACKEND=${backend:-project}
@@ -51,11 +54,22 @@ main() {
     echo '實機端使用 NUC 常駐容器 openarm-dev。'
     if [[ $mode == rviz ]]; then exec "$here/rviz.sh"; fi
     if (( verify )) && [[ ! -t 0 ]]; then echo '燈號核對需要互動終端。' >&2; exit 2; fi
+    tokens=$verify
+    if [[ $mode == run && $route == taught && $payload == package ]]; then
+        [[ -t 0 ]] || { echo '逐包補料需要互動終端。' >&2; exit 2; }
+        tokens=1
+    fi
     repair=0
     if [[ $mode == run || $mode == feedback ]] && (( ! ready )); then
         echo '請確認關節馬達已通電、急停已釋放、雙臂垂下有支撐、路線淨空，人在急停旁。'
         if [[ $mode == run ]]; then
-            echo "本回合 openarm-dev / $payload。以 world 為準，收貨盤面 z=0.130 m，包裝中心 (0.245,-0.285,0.214) m，貨架支撐面 (0.407,-0.035,0.205) m。"
+            if [[ $route == taught ]]; then
+                echo "本回合為示教三包 / $payload。白桌每次一包，長邊著桌、紅色封口朝向底座正 Y，袋面靠邊。"
+                python3 "$here/taught.py"
+            else
+                echo "本回合 openarm-dev / $payload。以 world 為準，收貨盤面 z=0.130 m，包裝中心 (0.245,-0.285,0.214) m，貨架支撐面 (0.407,-0.035,0.205) m。"
+            fi
+            echo '已有手動原生驅動時會沿用它，回到支撐後由原控制器保持姿勢。'
             echo '確認取物盤與貨架已對齊。輸入 READY 授權必要時復原閒置 CAN、查詢雙臂編碼器並執行一次。'
         else
             echo '輸入 READY 授權必要時復原閒置 CAN，並查詢兩臂各 8 顆馬達。馬達維持目前狀態。'
@@ -68,17 +82,17 @@ main() {
     run=$(mktemp -d "$data/$(date +%Y%m%d-%H%M%S)-XXXXXXXX")
     echo "本次紀錄 $run"
     if [[ $mode == run ]]; then "$here/rviz.sh" 2>&1 | tee -a "$run/events.log"; fi
-    files=(ros-domain-id host.py native.py wire.py startup_feedback.py route.py shelf-route.json kinematics.py grip.py trajectory_profile.py
+    files=(ros-domain-id host.py native.py running_driver.py wire.py startup_feedback.py route.py shelf-route.json taught.py taught-route.json kinematics.py grip.py tracking.py trajectory_profile.py
            motion.py cycle.py gateway_idle.py measured-start.patch build-native.sh native.launch.py
            image/verify_runtime.py image/native-lock.json)
     dir=$(tar cz -C "$here" "${files[@]}" -C "$root/.agents/skills/openarm-can-diagnostics/scripts" can_preflight.py |
         "${remote[@]}" 'set -eu; d=$(mktemp -d /tmp/cod-trial-XXXXXXXX); tar xz --no-same-owner -C "$d"; echo "$d"')
     [[ $dir =~ ^/tmp/cod-trial-[[:alnum:]]{8}$ ]] || exit 1
     heartbeat() {
-        if (( verify )); then
+        if (( tokens )); then
             while true; do
                 if IFS= read -r -t .35 key; then
-                    case "$key" in GREEN|RED) printf '%s\n' "$key" ;; esac
+                    case "$key" in GREEN|RED|NEXT2|NEXT3) printf '%s\n' "$key" ;; esac
                 elif [[ ! -t 0 ]]; then return; fi
                 printf '.\n' || return
             done
@@ -87,7 +101,7 @@ main() {
         fi
     }
     set +e
-    heartbeat | "${remote[@]}" "OPENARM_ALLOW_LINK_RECOVERY=$repair OPENARM_VERIFY_LED=$verify OPENARM_PAYLOAD=$payload python3 -u $dir/host.py $mode" 2>&1 | tee -a "$run/events.log"
+    heartbeat | "${remote[@]}" "OPENARM_ALLOW_LINK_RECOVERY=$repair OPENARM_VERIFY_LED=$verify OPENARM_PAYLOAD=$payload OPENARM_ROUTE=$route python3 -u $dir/host.py $mode" 2>&1 | tee -a "$run/events.log"
     result=( "${PIPESTATUS[@]}" )
     set -e
     "${remote[@]}" "cd $dir; find . -maxdepth 1 \( -name '*.json' -o -name 'tracking.jsonl' -o -name 'launch.log' \) -print0 | tar czf - --null -T -" | tar xz --no-same-owner -C "$run"

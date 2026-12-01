@@ -24,7 +24,8 @@ assert all(root.find(f"./joint[@name='openarm_{s}_joint{i}']") is not None
 PYCHK
 model="$models/$(sha256sum "$urdf" | cut -d' ' -f1).urdf"
 if [[ ! -e $model ]]; then mv "$urdf" "$model"; fi
-version=$(cd "$here" && sha256sum ros-domain-id rviz.sh viewer.py kinematics.py live-encoders.rviz route.py shelf-route.json "$model" | sha256sum | cut -d' ' -f1)
+route=${OPENARM_ROUTE:-taught}
+version=$(cd "$here" && { printf "%s\n" "$route"; sha256sum ros-domain-id rviz.sh viewer.py kinematics.py live-encoders.rviz route.py shelf-route.json taught.py taught_scene.py taught-route.json "$model"; } | sha256sum | cut -d' ' -f1)
 if docker container inspect "$name" >/dev/null 2>&1; then
     role=$(docker inspect -f '{{index .Config.Labels "org.openarm.trial.role"}}' "$name")
     [[ $role == cod-grasp-viewer ]] || { echo "$name is owned by another application" >&2; exit 1; }
@@ -47,7 +48,7 @@ fi
 docker run --rm -d --init --name "$name" --label org.openarm.trial.role=cod-grasp-viewer \
     --label "org.openarm.trial.version=$version" --network host --cap-drop ALL --security-opt no-new-privileges \
     --user "$(id -u):$(id -g)" -e HOME=/tmp -e ROS_HOME=/tmp/ros -e PYTHONDONTWRITEBYTECODE=1 \
-    -e OPENARM_RVIZ_MODEL=/trial-native.urdf -v "$model:/trial-native.urdf:ro" -e ROS_DOMAIN_ID="$domain" -e ROS_LOCALHOST_ONLY=0 -e DISPLAY -e XAUTHORITY=/tmp/display.xauth \
+    -e OPENARM_ROUTE="$route" -e OPENARM_RVIZ_MODEL=/trial-native.urdf -v "$model:/trial-native.urdf:ro" -e ROS_DOMAIN_ID="$domain" -e ROS_LOCALHOST_ONLY=0 -e DISPLAY -e XAUTHORITY=/tmp/display.xauth \
     -e LIBGL_ALWAYS_SOFTWARE=1 -e QT_X11_NO_MITSHM=1 \
     -v "$auth:/tmp/display.xauth:ro" -v /tmp/.X11-unix:/tmp/.X11-unix:ro -v "$here:/trial:ro" \
     -e VIEWER_ENV="$viewer_env" --entrypoint bash "$viewer_image" "${viewer_prefix[@]}" -ec '

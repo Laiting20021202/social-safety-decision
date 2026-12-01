@@ -28,7 +28,14 @@ TOOL_IN_PACKET = (
     np.column_stack([TOOL_X, JAW_AXIS, np.cross(TOOL_X, JAW_AXIS)])
     @ Rotation.from_euler("y", -32.0, degrees=True).as_matrix()
 )
-GRIP_OFFSET = np.array([0.0, -0.032, 0.061])
+# Coordinates in the upright printed film. The filled lower third is accessible
+# while the long edge rests on the white table. Keep the transfer waypoint separate.
+LOWER_GRIP = np.array([0.0, -0.018, -0.026])
+TRANSFER_OFFSET = np.array([0.0, -0.032, 0.061])
+# TCP lateral offsets at seating, in metres from the shared row. The rear finger
+# clears a rigid board for packet one and a compliant packet for the next two.
+# These offsets were selected on free-body development trials at the lower grasp.
+SEAT_LATERAL_OFFSET = (0.009, 0.002, 0.000)
 SIZE = np.array([0.014, 0.118, 0.168])
 SOURCE_Z = 0.041
 OPEN = 0.0225
@@ -42,7 +49,7 @@ def targets(fixture, offsets):
     deck = fixture["deck_z_m"]
     row_y = float(fixture.get("row_y_m", -0.135))
     for i in range(3):
-        xy = centre[:2] + [0.0, -0.061 + offsets[i, 1]]
+        xy = centre[:2] + [0.0, -LOWER_GRIP[2] + offsets[i, 1]]
         src_rot = (
             Rotation.from_euler("z", offsets[i, 2]).as_matrix()
             @ Rotation.from_euler(
@@ -63,22 +70,24 @@ def targets(fixture, offsets):
 
 
 def observed_slot(nominal, previous_centers):
-    if not len(previous_centers):
-        return nominal
+    # Register both the held placement and the later open-finger stroke together.
+    # A rigid backing and each compliant supporting packet produce different slip.
     center = nominal.centre.copy()
-    mean_y = np.mean(np.asarray(previous_centers)[:, 1])
-    center[1] -= np.clip(mean_y - center[1], -0.003, 0.003)
+    if len(previous_centers):
+        lateral_error = np.mean(np.asarray(previous_centers)[:, 1]) - nominal.centre[1]
+        center[1] += np.clip(lateral_error, -.003, .003)
+    center[1] -= (0.010, 0.007, 0.006)[len(previous_centers)]
     return Target(center, nominal.rotation)
 
 
-def grip_pose(target, lift=0.0):
-    centre = target.centre + target.rotation @ GRIP_OFFSET + np.array([0.0, 0.0, lift])
+def grip_pose(target, lift=0.0, offset=LOWER_GRIP):
+    centre = target.centre + target.rotation @ offset + np.array([0.0, 0.0, lift])
     roll = Rotation.from_euler("y", target.jaw_roll_deg, degrees=True).as_matrix()
     return centre, target.rotation @ TOOL_IN_PACKET @ roll
 
 
-def solve(arm, target, lift, seed):
-    p, R = grip_pose(target, lift)
+def solve(arm, target, lift, seed, offset=LOWER_GRIP):
+    p, R = grip_pose(target, lift, offset)
     guesses = [
         seed,
         np.array([0.22, 0.42, -1.24, 0.88, 0.1, 0.12, -0.4]),
@@ -139,18 +148,18 @@ def observed_seat(arm, q, surface, slot, index, release_model):
     offset = tip[:3, :3].T @ (centroid - tip[:3, 3])
     held_yaw = np.rad2deg(np.arctan2(film[1, 0], film[0, 0]))
     # Reserve room for the rear jaw. After release the two free fingers square the facing.
-    yaw = np.clip(held_yaw, -34.0, -22.0)
+    yaw = np.clip(held_yaw, -35.0, -31.0)
     facing = (
         Rotation.from_euler("z", yaw, degrees=True).as_matrix()
-        @ Rotation.from_euler("y", 13.0, degrees=True).as_matrix()
+        @ Rotation.from_euler("y", 21.0, degrees=True).as_matrix()
     )
     rel = local @ facing.T
     features = film_features(index, tip[:3, 3], centroid, film, support_n)
     drift = release_bias(release_model, features)
     yz = np.array(
-        [0.0, slot.centre[1] - 0.004 - drift, deck + 0.0015 - rel[:, 2].min()]
+        [0.0, slot.centre[1] + SEAT_LATERAL_OFFSET[index] - drift, deck + 0.0015 - rel[:, 2].min()]
     )
-    yz[0] = (support_d - 0.005 - (rel @ support_n).max() - yz @ support_n) / support_n[
+    yz[0] = (support_d + 0.001 - (rel @ support_n).max() - yz @ support_n) / support_n[
         0
     ]
     R = facing @ held_R.T
@@ -182,7 +191,7 @@ def phases(policy, arm, current_q, source, destination, index, surface, release_
             errors.append(str(exc))
     else:
         raise ValueError(
-            "Cannot reach the observed seal along its closing axis. " + errors[0]
+            "Cannot reach the filled lower grasp along its closing axis. " + errors[0]
         )
     if index == 0:
         rest = arm.fk(current_q)
@@ -194,7 +203,7 @@ def phases(policy, arm, current_q, source, destination, index, surface, release_
     yield "descend", rise[::-1], OPEN, 1.2
     yield "close", qa[None, :], CLOSED, 0.75
     yield "lift", rise, CLOSED, 1.8
-    high = solve(arm, destination, 0.09, policy.learned("carry", 1.0)[0, :7])
+    high = solve(arm, destination, 0.09, policy.learned("carry", 1.0)[0, :7], TRANSFER_OFFSET)
     yield "carry", carry_above_deck(policy, arm, rise[-1], high), CLOSED, 4.5
     align, seat = observed_seat(arm, high, surface, destination, index, release_model)
     yield "align", align, CLOSED, 1.35
@@ -216,15 +225,11 @@ def phases(policy, arm, current_q, source, destination, index, surface, release_
     yield "press", press, CLOSED, 0.85
     qb = press[-1]
     tip = arm.fk(qb)
-    yield "open", qb[None, :], 0.023, 1.0
-    out = np.array([-0.022, -0.014, 0.083])
-    retreat = cartesian(
-        arm,
-        qb,
-        [tip[:3, 3] + u * out for u in np.linspace(0.0, 1.0, 12)[1:]],
-        tip[:3, :3],
-    )
-    yield "withdraw", retreat, 0.023, 1.5
+    yield "open", qb[None, :], 0.028, 1.4
+    out = -0.115 * tip[:3, 2]
+    exit_points = [tip[:3, 3] + u * out for u in np.linspace(0, 1, 14)[1:]]
+    retreat = cartesian(arm, qb, exit_points, tip[:3, :3])
+    yield "withdraw", retreat, 0.028, 2.2
     # A wide square-facing stroke seats both edges with equal depth.
     shell, centroid, film, n, d, deck, board = surface("after_withdrawal")
     facing = Rotation.from_euler("y", 43, degrees=True).as_matrix() @ np.array(

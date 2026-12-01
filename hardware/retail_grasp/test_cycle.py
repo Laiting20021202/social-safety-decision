@@ -118,6 +118,7 @@ class TrialTests(unittest.TestCase):
 
     def test_real_acquisition_loop_with_an_unobstructed_finger_withholds_lift(self):
         player = Player.__new__(Player)
+        player.packet = 0
         player.command = (0.,)*14 + (OPEN,)
         player.node = Mock(mock=True)
         player.finger = Mock()
@@ -161,7 +162,7 @@ class TrialTests(unittest.TestCase):
             else:
                 player.check_seat.side_effect = TrackingLag('shelf moved')
             with patch('motion.Player', return_value=player), patch('motion.report') as events, \
-                 patch('motion.release_at_rest') as release:
+                 patch('motion.finish_at_rest') as release:
                 with self.assertRaises(TrackingLag):
                     execute(node, rest, stages, 'package')
             logged = [args.kwargs['name'] for args in events.call_args_list if args.args[0] == 'stage']

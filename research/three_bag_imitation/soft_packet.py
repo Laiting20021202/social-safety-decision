@@ -46,8 +46,8 @@ class Packet:
         boundary = local @ rot.T
         z = table_z + 0.0003 - boundary[:, 2].min()
         y = target.centre[1]
-        at_foam = (np.abs(boundary[:, 1] + y - edge_y) < 0.0325) & (
-            boundary[:, 2] + z < table_z + 0.076
+        at_foam = (np.abs(boundary[:, 1] + y - edge_y) < 0.085) & (
+            boundary[:, 2] + z < table_z + 0.036
         )
         if not at_foam.any():
             raise ValueError("Presented long edge misses the receiving foam")

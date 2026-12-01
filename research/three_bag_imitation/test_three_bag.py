@@ -7,7 +7,8 @@ import pytest
 from scipy.spatial.transform import Rotation
 
 from assessment import placement, posture, receiving_clear
-from rollout import targets
+from rollout import SIZE, Target, grip_pose, targets
+from export_native import compact
 from qualify import summarize
 
 CONFIG = Path(__file__).with_name("qualification.json")
@@ -26,6 +27,20 @@ def test_one_feeder_and_square_depth_lane():
     assert not receiving_clear(shelf[0].centre, feed[0].centre, [feed[0].centre])
     assert not receiving_clear(feed[0].centre, feed[0].centre, [shelf[0].centre])
     assert receiving_clear(shelf[0].centre, feed[0].centre, [shelf[0].centre])
+
+
+def test_deep_grasp_tracks_the_printed_bottom_after_rotating_the_packet():
+    for rot in (np.eye(3), Rotation.from_euler("zx", [19, -90], degrees=True).as_matrix()):
+        target = Target(np.array([.05, -.22, .10]), rot)
+        pinch, _ = grip_pose(target)
+        in_packet = rot.T @ (pinch - target.centre)
+        assert SIZE[2] / 2 + in_packet[2] == pytest.approx(.058)
+        assert SIZE[1] / 2 - abs(in_packet[1]) == pytest.approx(.041)
+
+
+def test_native_export_preserves_a_reversal_inside_one_joint_space_chord():
+    samples = [[0., 0.], [.4, .2], [.8, .4], [.4, .2], [1., .5]]
+    assert compact(samples) == [samples[0], *samples[2:]]
 
 
 def test_alignment_load_and_released_stability_are_independent():
@@ -71,6 +86,7 @@ def test_qualification_reports_failures_and_rejects_missing_scenes(tmp_path):
     conf.write_text(json.dumps(dict(development_seeds=[1], qualification_seeds=[2, 3])))
     digest = hashlib.sha256(conf.read_bytes()).hexdigest()
     inputs = dict(
+        rollout_sha256=hashlib.sha256(Path(__file__).with_name("rollout.py").read_bytes()).hexdigest(),
         policy_sha256=digest, release_calibration_sha256=digest, limits_sha256=digest
     )
     (tmp_path / "seed-2.json").write_text(
@@ -102,7 +118,7 @@ def test_qualification_reports_failures_and_rejects_missing_scenes(tmp_path):
 
 
 def test_saved_release_calibration_matches_training_data():
-    from release_calibration import fit
+    from release_calibration import calibrate
 
     root = Path(__file__).resolve().parents[2] / "results/three_bag_imitation"
     weights = json.loads((root / "release-calibration.json").read_text())
@@ -111,8 +127,11 @@ def test_saved_release_calibration_matches_training_data():
         (r["seed"], np.array(r["hover_features"]), r["row_drift_mm"])
         for r in observations
     ]
-    trained = fit(rows)
+    trained = calibrate(rows)
+    assert trained["selected"] == weights["selected"]
     for key, value in trained.items():
+        if isinstance(value, str):
+            continue
         np.testing.assert_allclose(value, weights[key], rtol=1e-9, atol=1e-9)
     assert not (
         set(weights["simulation_training_seeds"])

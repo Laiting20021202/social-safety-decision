@@ -9,7 +9,8 @@ CONTACT_TORQUE = .12  # Nm above open baseline, in the positive (closing) shaft 
 
 
 class Grip:
-    def __init__(self, baseline):
+    def __init__(self, baseline, min_width=MIN_WIDTH):
+        self.min_width = min_width
         self.baseline = median(baseline)
         self.since = self.anchor = self.width = self.hold = self.lost = None
         self.last_stamp = -math.inf
@@ -19,7 +20,7 @@ class Grip:
         if stamp <= self.last_stamp:
             return False
         self.last_stamp = stamp
-        loaded = (MIN_WIDTH <= width <= MAX_WIDTH and width - command >= .0015
+        loaded = (self.min_width <= width <= MAX_WIDTH and width - command >= .0015
                   and torque - self.baseline >= CONTACT_TORQUE)
         if not loaded:
             self.since = self.anchor = None

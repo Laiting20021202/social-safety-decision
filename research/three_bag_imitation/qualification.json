@@ -52,9 +52,7 @@
     7867,
     9739,
     11833,
-    15473
-  ],
-  "qualification_seeds": [
+    15473,
     419,
     977,
     1721,
@@ -66,7 +64,33 @@
     7489,
     9221,
     11003,
-    13913
+    13913,
+    18217,
+    18869,
+    19301,
+    19843,
+    20507,
+    21061,
+    21557,
+    22229,
+    22817,
+    23431,
+    24007,
+    24631
+  ],
+  "qualification_seeds": [
+    25229,
+    25913,
+    26437,
+    27103,
+    27739,
+    28447,
+    29101,
+    29759,
+    30467,
+    31223,
+    31991,
+    32749
   ],
   "physics_hz": 120,
   "success": {
@@ -86,7 +110,10 @@
     "arm_contacts_with_another_packet": 0,
     "support_windows_in_final_second": 10,
     "minimum_reported_deck_impulse_ns": 0.02,
-    "minimum_reported_rear_impulse_ns": 0.002
+    "minimum_reported_rear_impulse_ns": 0.002,
+    "min_grip_height_m": 0.018,
+    "max_grip_height_m": 0.08,
+    "min_grip_side_inset_m": 0.015
   },
   "task": "Supply one free seven-band printed pouch at a time, long edge on white tabletop and broad face supported by a passive edge. Stand all three in a single square facing against the backing and one another.",
   "support_measurement": "One second of reported PhysX contact impulses. Each of ten 100 ms windows must have a positive projected impulse. Thresholds chosen below the independently verified material balance experiment (deck 0.046–0.062 N s, rear 0.010–0.019 N s). Contact reports measure a subset of solver impulses."

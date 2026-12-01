@@ -1,5 +1,11 @@
 # OpenArm 鱈魚香絲取放測試
 
+目前工作站預設使用 `taught` 三包示教路線，右爪從白桌側夾鱈魚香絲的下半部，依序上架。空夾和拿包都使用現場 `openarm-dev` 的原生控制器與編碼器回授。現場空夾指令、工位對齊與逐包補料操作見[下半部深夾操作筆記](NOTES.md#白桌逐包補料與下半部深夾)。[示教模型與 Isaac 影片](../../research/three_bag_imitation/README.md)
+
+## 舊收貨盤的一包路線
+
+下列收貨盤座標與單包重播使用 `--route legacy`。
+
 從支撐上的自然垂姿出發，雙臂進入 Isaac 初始姿勢，左手抬起觀察，右手從收貨盤夾起一包鱈魚香絲，搬到貨架、放開、撤手，再回原來的垂姿。每次執行一個循環。這是已知位置的預定路徑，使用關節與夾爪回授。現場要按同一個機器人 `world` 座標系擺放包裝和貨架。
 
 胸口與固定左側 RealSense 同步錄影、用手帶右臂示範三包的操作與資料格式，見[手帶示教錄製](../hand_guided/README.md)。
@@ -8,8 +14,8 @@
 
 ```bash
 bash hardware/right_curl/build.sh test
-hardware/retail_grasp/openarm-cod-test rehearse --payload package
-hardware/retail_grasp/openarm-cod-test rehearse --payload empty
+hardware/retail_grasp/openarm-cod-test rehearse --route legacy --payload package
+hardware/retail_grasp/openarm-cod-test rehearse --route legacy --payload empty
 ```
 
 建置輸出為 `laiting-openarm-test:humble`。已建好映像時直接執行後兩行即可。建置預設從固定的公開 Git 提交取得原始碼並重建現場差異。若手上已有完整的實驗室 workspace，也可用 `build-image --source /path/to/openarm_dev`，該目錄包含 `environment.sh` 和 `ros2_ws/src`。預設基底為 ROS Humble Jammy；`--base IMAGE` 可選另一個本機 Humble 基底。
@@ -26,7 +32,7 @@ hardware/retail_grasp/openarm-cod-test rehearse --payload empty
 test_arm=./hardware/retail_grasp/openarm-cod-test
 "$test_arm" check
 "$test_arm" feedback
-"$test_arm" run --payload empty --verify-led
+"$test_arm" run --route legacy --payload empty --verify-led
 ```
 
 `check` 在 NUC 被動讀取 CAN 和控制器狀態，並開啟 RViz。新上電、控制器閒置時，馬達可能尚無自發封包。`feedback` 可單獨測試通訊。先確認馬達已通電、急停釋放、雙臂垂下有支撐、路線淨空並有人在急停旁，再輸入 `READY`。程式會在 `openarm-dev` 內查詢兩臂各 8 顆馬達，記錄每路 TX/RX 增量、CAN 狀態與缺少的回覆 ID。成功時右臂 `can0 8/8`、左臂 `can1 8/8`，16 顆皆回報未使能，實測起點也在支撐位置的容許範圍。
@@ -52,8 +58,8 @@ test_arm=./hardware/retail_grasp/openarm-cod-test
 先前空夾程式在閉爪後的下一步直接張開，原軌跡也只有進場和撤回。這次使用 Isaac Sim 4.5 成功回合 `cod_snack-persistent-moveit-sYnWm8m8` 的取物、抬升、搬運、落架和離架關節軌跡。該模擬回合量到包裝抬高約 19 cm，最後有貨架接觸。路點依關節名稱提取，來源 SHA-256 與樣本索引保存在 [shelf-route.json](shelf-route.json)。
 
 - 有包裝模式以單指速度上限 3.5 mm/s 閉爪，以開爪時實測軸扭矩為基線。只在單指開度 8–38 mm、出現閉合受阻與正向扭矩增加至少 0.12 Nm，並穩定 0.40 秒後開始搬運。指位命令最多向內預壓 2.5 mm。載入模式保持辨認到的命令，持續核對寬度及扭矩。這些數值是待真包裝驗收的起始值，軸扭矩不是夾持力感測器。
-- 取物和放置都用實測關節與原生 URDF 做正向運動學。取物的平移／姿態容許值為 7 mm／3°。放置要在指尖平移誤差 4 mm、姿態誤差 2° 內停穩 1.20 秒。張爪時繼續監視姿態，確認已張開後才撤手。若夾空、接觸消失、姿態超差或 CAN 故障，當次循環停止並記錄所在階段。抬高時保留支撐命令。
-- 雙臂共用一條五次曲線與絕對時鐘，路點間速度及加速度連續。逐軸限制正常運動速度 **0.035 rad/s**、加速度 **0.014 rad/s²**、加速度變化率 **0.025 rad/s³**，包含終點的小幅修正。每階段最多一次平滑修正。原生重力補償維持 0.6，兩臂的重力前饋限幅各為 ±2 Nm。原生控制器每 0.10 秒取得 0.32 秒的軌跡，更新中斷時使用最長 0.36 秒的緩停尾段。故障煞停有獨立的減速曲線。[ROS 2 Humble 軌跡插值](https://control.ros.org/humble/doc/ros2_controllers/joint_trajectory_controller/doc/trajectory.html)
+- 取物和放置都用實測關節與原生 URDF 做正向運動學。取物的平移／姿態容許值為 7 mm／3°。放置要在指尖平移誤差 4 mm、姿態誤差 2° 內停穩 1.20 秒。張爪時繼續監視姿態，確認已張開後才撤手。若夾空、接觸消失、閉迴路持續無法恢復姿態或 CAN 故障，當次循環停止並記錄所在階段。抬高時保留支撐命令。
+- 雙臂共用一條五次曲線與絕對時鐘，路點間速度及加速度連續。逐軸限制正常運動速度 **0.035 rad/s**、加速度 **0.014 rad/s²**、加速度變化率 **0.025 rad/s³**，包含終點的小幅修正。編碼器有反應時可分次平滑修正，修正量、無進展時間與總修正時間都有上限。原生重力補償維持 0.6，兩臂的重力前饋限幅各為 ±2 Nm。原生控制器每 0.10 秒取得 0.32 秒的軌跡，更新中斷時使用最長 0.36 秒的緩停尾段。故障煞停有獨立的減速曲線。[ROS 2 Humble 軌跡插值](https://control.ros.org/humble/doc/ros2_controllers/joint_trajectory_controller/doc/trajectory.html)
 - 早上第二輪有 49,284 筆雙臂控制器參考／量測紀錄。故障前最大參考速度為 0.045 rad/s，峰值加速度約 0.024 rad/s²，加速度變化率約 0.092 rad/s³。量到的最大參考位置誤差約 0.064 rad。新版的限制降低命令激振，機構、負載與 CAN 對實際振動的影響仍需用實機量測。以早上支撐姿勢估算，名義路徑約 15 分鐘，另加停穩、取物確認和啟動時間。
 
 ## 紀錄與驗收

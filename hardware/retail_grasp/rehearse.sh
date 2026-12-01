@@ -19,7 +19,7 @@ chmod 2770 "$run"
 echo "工作站離線演練紀錄 $run"
 docker run --rm --init --user "0:$(id -g)" --network none --cap-drop ALL --security-opt no-new-privileges \
     -e ROS_LOCALHOST_ONLY=1 -e PYTHONDONTWRITEBYTECODE=1 -e RMW_IMPLEMENTATION=rmw_fastrtps_cpp \
-    -v "$run:/trial-log:rw" -e OPENARM_TRACKING_FILE=/trial-log/tracking.jsonl -e PYTHONPATH=/diagnostics -e OPENARM_PAYLOAD="$payload" -v "$here:/trial:ro" \
+    -v "$run:/trial-log:rw" -e OPENARM_TRACKING_FILE=/trial-log/tracking.jsonl -e PYTHONPATH=/diagnostics -e OPENARM_PAYLOAD="$payload" -e OPENARM_ROUTE="${OPENARM_ROUTE:-taught}" -v "$here:/trial:ro" \
     -v "$root/.agents/skills/openarm-can-diagnostics/scripts:/diagnostics:ro" "${mounts[@]}" \
     --entrypoint /bin/bash "$image" -ec '
     source /root/openarm/environment.sh 189 >/dev/null

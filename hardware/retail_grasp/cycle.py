@@ -10,25 +10,30 @@ import rclpy
 
 from native import Native, report
 from route import cycle
+from taught import load_route, stages_from_recording
+from running_driver import running_driver
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('mode', choices=('run', 'rehearse', 'check'))
+    parser.add_argument('mode', choices=('run', 'run-existing', 'check-existing', 'rehearse', 'check'))
     parser.add_argument('--payload', choices=('package', 'empty'), default='package')
+    parser.add_argument('--route', choices=('taught', 'legacy'), default=os.getenv('OPENARM_ROUTE', 'taught'))
     opts = parser.parse_args()
     mock = opts.mode == 'rehearse'
+    existing = opts.mode in ('run-existing', 'check-existing')
     if mock and (os.getenv('ROS_DOMAIN_ID'), os.getenv('ROS_LOCALHOST_ONLY')) != ('189', '1'):
         parser.error('rehearse needs the isolated loopback ROS graph')
     domain = Path(__file__).with_name('ros-domain-id').read_text().strip()
     if not mock and os.getenv('ROS_DOMAIN_ID') != domain:
         parser.error(f'native physical trial uses ROS domain {domain}')
-    if opts.mode == 'run' and os.getenv('OPENARM_SITE_READY') != '1':
+    if opts.mode in ('run', 'run-existing') and os.getenv('OPENARM_SITE_READY') != '1':
         parser.error('physical trial requires a supported site handover')
     with ExitStack() as resources:
         rclpy.init()
         resources.callback(rclpy.try_shutdown)
-        node = Native(mock)
+        check_driver = resources.enter_context(running_driver(domain)) if existing else None
+        node = Native(mock, check_driver=check_driver, observe=opts.mode in ('check', 'check-existing'))
         resources.callback(node.destroy_node)
         if node.wire:
             resources.callback(node.wire.close)
@@ -39,15 +44,21 @@ def main():
                    status={n:v[2] for n,v in raw.items()})
             return
         trace = os.environ.get('OPENARM_TRACKING_FILE') if mock else Path(__file__).with_name('tracking.jsonl')
-        if trace:
+        if trace and opts.mode != 'check-existing':
             stream = resources.enter_context(Path(trace).open('x'))
             node.record_tracking(stream)
         rest = node.prepare()
-        stages = cycle(rest[:7], rest[7:14], rest[-1])
-        node.validate_route(stages)
+        taught = load_route() if opts.route == 'taught' else None
+        stages = stages_from_recording(taught, rest) if taught else cycle(rest[:7], rest[7:14], rest[-1])
+        node.validate_route(stages, taught)
+        if existing:
+            node.existing_hold(rest)
+            report('running_driver_ready', payload=opts.payload, mode=opts.mode)
+        if opts.mode == 'check-existing':
+            return
         from motion import execute
-        report('trial_mode', payload=opts.payload, contact_fixture=mock and opts.payload == 'package')
-        execute(node, rest, stages, opts.payload)
+        report('trial_mode', payload=opts.payload, route=opts.route, contact_fixture=mock and opts.payload == 'package')
+        execute(node, rest, stages, opts.payload, keep_driver=existing)
         report('finished', mode=opts.mode)
 
 

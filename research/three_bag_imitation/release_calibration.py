@@ -1,6 +1,7 @@
 """Fit the lateral release correction from free-body stocking trials."""
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 
@@ -30,8 +31,10 @@ def release_bias(model, features):
     return float(np.clip(mm, -13.0, 13.0) * 0.001)
 
 
-def samples(report):
+def samples(report, applied=None, digest=None):
     data = json.loads(report.read_text())
+    if digest and data.get('inputs', {}).get('release_calibration_sha256') != digest:
+        raise ValueError(f'{report} used a different release calibration')
     trace = json.loads(report.with_name(report.stem + "-trace.json").read_text())
     for i, bag in enumerate(data["bag_results"]):
         checks = bag["checks"]
@@ -59,13 +62,25 @@ def samples(report):
         center, film = transform(i)
         normal = np.array([1.0, 0.0, 0.0]) if not i else transform(i - 1)[1][:, 0]
         x = film_features(i, np.asarray(row["tip_m"]), center, film, normal)
-        # Infer the original desired row from the preceding freely standing packets.
-        y = -0.135
-        if i:
-            y -= np.clip(
-                np.mean([transform(j)[0][1] for j in range(i)]) - y, -0.003, 0.003
-            )
-        yield data["seed"], x, (bag["center_m"][1] - y) * 1000.0
+        y = data['supply_events'][i].get('commanded_slot_y_m')
+        if y is None:
+            # Older recordings predate the explicit row datum. For the installed
+            # rollout replay its registration; early training captures used the
+            # small opposite-direction trim relative to the nominal -0.135 m row.
+            prior = [transform(j)[0] for j in range(i)]
+            installed = hashlib.sha256(Path(__file__).with_name('rollout.py').read_bytes()).hexdigest()
+            if data.get('inputs', {}).get('rollout_sha256') == installed:
+                from rollout import Target, observed_slot
+                nominal = Target(np.array([0., -.135, 0.]), np.eye(3))
+                y = observed_slot(nominal, prior).centre[1]
+            else:
+                y = -.135
+                if prior:
+                    y -= np.clip(np.mean(np.asarray(prior)[:, 1]) - y, -.003, .003)
+        # The previous controller subtracted its estimate before opening. Add it
+        # back to measured residuals to learn the total displacement.
+        previous = release_bias(applied, x) if applied is not None else 0.
+        yield data["seed"], x, (bag["center_m"][1] - y + previous) * 1000.0
 
 
 def fit(records, penalty=12.0):
@@ -87,6 +102,39 @@ def fit(records, penalty=12.0):
     )
 
 
+def calibrate(rows):
+    seeds = sorted({i for i, x, y in rows})
+    if len(seeds) < 5:
+        raise ValueError("Need at least five independent geometric scenes")
+    model = fit(rows)
+    errors = []
+    raw = []
+    for seed in seeds:
+        fold = fit([r for r in rows if r[0] != seed])
+        for i, x, y in rows:
+            if i == seed:
+                raw.append(y)
+                errors.append(y - 1000 * release_bias(fold, x))
+    raw_rmse = float(np.sqrt(np.mean(np.square(raw))))
+    fitted_rmse = float(np.sqrt(np.mean(np.square(errors))))
+    mode = 'ridge'
+    if fitted_rmse >= raw_rmse:
+        # The lower grip changes the slip dynamics. Do not transfer a lateral
+        # correction when unseen development scenes favour the unshifted target.
+        model['offset_mm'] = 0.
+        model['weights_mm'] = [0.] * len(model['weights_mm'])
+        mode = 'no_lateral_bias'
+    model.update(
+        format=2, selected=mode,
+        ridge_cross_scene_rmse_mm=fitted_rmse,
+        simulation_training_seeds=seeds,
+        training_transfers=len(rows),
+        raw_cross_scene_rmse_mm=raw_rmse,
+        corrected_cross_scene_rmse_mm=min(raw_rmse, fitted_rmse),
+    )
+    return model
+
+
 if __name__ == "__main__":
     cli = argparse.ArgumentParser()
     cli.add_argument("--out", required=True, type=Path)
@@ -98,6 +146,7 @@ if __name__ == "__main__":
     cli.add_argument(
         "--save-samples", type=Path, help="Save measured features for this fit"
     )
+    cli.add_argument("--applied-model", type=Path, help="Calibration applied in these raw rollouts")
     cli.add_argument("reports", type=Path, nargs="*")
     a = cli.parse_args()
     if bool(a.reports) == bool(a.samples):
@@ -108,7 +157,9 @@ if __name__ == "__main__":
             for r in json.loads(a.samples.read_text())["transfers"]
         ]
     else:
-        rows = [row for file in a.reports for row in samples(file)]
+        applied = json.loads(a.applied_model.read_text()) if a.applied_model else None
+        digest = hashlib.sha256(a.applied_model.read_bytes()).hexdigest() if a.applied_model else None
+        rows = [row for file in a.reports for row in samples(file, applied, digest)]
     if a.save_samples:
         data = dict(
             features=[
@@ -126,25 +177,7 @@ if __name__ == "__main__":
             ],
         )
         a.save_samples.write_text(json.dumps(data, indent=2, allow_nan=False) + "\n")
-    seeds = sorted({i for i, x, y in rows})
-    if len(seeds) < 5:
-        raise ValueError("Need at least five independent geometric scenes")
-    model = fit(rows)
-    errors = []
-    raw = []
-    for seed in seeds:
-        fold = fit([r for r in rows if r[0] != seed])
-        for i, x, y in rows:
-            if i == seed:
-                raw.append(y)
-                errors.append(y - 1000 * release_bias(fold, x))
-    model.update(
-        format=1,
-        simulation_training_seeds=seeds,
-        training_transfers=len(rows),
-        raw_cross_scene_rmse_mm=float(np.mean(np.square(raw)) ** 0.5),
-        corrected_cross_scene_rmse_mm=float(np.mean(np.square(errors)) ** 0.5),
-    )
+    model = calibrate(rows)
     a.out.write_text(json.dumps(model, indent=2) + "\n")
     print(
         model["training_transfers"],

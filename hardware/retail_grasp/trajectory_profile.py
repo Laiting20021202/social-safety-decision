@@ -7,7 +7,7 @@ FINGER_SPEED, FINGER_ACCEL, FINGER_JERK = .005, .010, .035  # metres and seconds
 HORIZON, BRAKE = .32, .36
 
 
-def derivative_bound(curve):
+def segment_bounds(curve):
     # Each segment lies inside the convex hull of its Bernstein coefficients.
     # Subdivision tightens that bound without relying on a sampling interval.
     c = curve.c
@@ -18,8 +18,12 @@ def derivative_bound(curve):
             rows.append((prev[:-1] + prev[1:]) * .5)
         left = np.stack([r[0] for r in rows])
         right = np.stack([r[-1] for r in reversed(rows)])
-        c = np.concatenate([left, right], axis=1)
-    return np.max(np.abs(c), axis=(0, 1))
+        c = np.stack((left, right), axis=2).reshape(c.shape[0], -1, c.shape[-1])
+    return np.max(abs(c).reshape(c.shape[0], len(curve.x)-1, 8, c.shape[-1]), axis=(0, 2))
+
+
+def derivative_bound(curve):
+    return segment_bounds(curve).max(axis=0)
 
 
 class Profile:
@@ -29,21 +33,24 @@ class Profile:
         limits = [np.r_[np.full(len(start)-1, arm), finger]
                   for arm, finger in ((arm_speed, finger_speed), (ARM_ACCEL, FINGER_ACCEL),
                                       (ARM_JERK, FINGER_JERK))]
-        # Rest-to-rest minimum-jerk extrema give a per-segment initial timing.
-        durations = np.maximum.reduce([np.full(len(delta), .55),
-                    *(np.max(factor * np.abs(delta) / bound, axis=1) ** (1/order)
-                      for order, (bound, factor) in enumerate(zip(limits, (1.875, 5.774, 60.)), 1))])
-        slopes = delta / durations[:, None]
-        v = np.zeros_like(poses)
-        before, after = slopes[:-1], slopes[1:]
-        v[1:-1] = np.where(before * after > 0., np.sign(before) * np.minimum(abs(before), abs(after)), 0.)
-        times = np.r_[0., np.cumsum(durations)]
-        curve = BPoly.from_derivatives(times, [[q, u, np.zeros_like(q)] for q, u in zip(poses, v)])
-        # The blended internal velocities change the extrema. Stretch all intervals
-        # together until every derivative of the actual interpolant fits its limit.
-        stretch = max(1., *(float(np.max(derivative_bound(curve.derivative(i)) / bound)) ** (1/i)
-                            for i, bound in enumerate(limits, 1)))
-        self.knots = times * (stretch/rate)
+        # Through-knots retain their velocity. Only lengthen intervals whose
+        # actual quintic derivatives exceed a limit, including stops and reversals.
+        durations = np.maximum(.55, np.max(abs(delta) / limits[0], axis=1))
+        for _ in range(6):
+            slopes = delta / durations[:, None]
+            v = np.zeros_like(poses)
+            before, after = slopes[:-1], slopes[1:]
+            v[1:-1] = np.where(before * after > 0., np.sign(before) * np.minimum(abs(before), abs(after)), 0.)
+            times = np.r_[0., np.cumsum(durations)]
+            curve = BPoly.from_derivatives(times, [[q, u, np.zeros_like(q)] for q, u in zip(poses, v)])
+            stretch = np.maximum.reduce([np.ones_like(durations), *(
+                np.max(segment_bounds(curve.derivative(i)) / bound, axis=1) ** (1/i)
+                for i, bound in enumerate(limits, 1))])
+            if stretch.max() < 1.00001:
+                break
+            durations *= stretch
+        # A final uniform stretch also covers adjacent-interval coupling.
+        self.knots = times * (stretch.max()/rate)
         self.duration = float(self.knots[-1])
         self.curve = BPoly(curve.c, self.knots)
         self.velocity = self.curve.derivative()

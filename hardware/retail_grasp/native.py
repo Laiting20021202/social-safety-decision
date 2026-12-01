@@ -1,10 +1,12 @@
 """ROS 2 control and independent wire readback for the lab OpenArm V10."""
 import json
 import math
+import os
 import time
 from pathlib import Path
 from xml.etree import ElementTree
 
+import numpy as np
 import rclpy
 from action_msgs.msg import GoalStatus, GoalStatusArray
 from control_msgs.msg import JointTrajectoryControllerState
@@ -19,6 +21,7 @@ from std_msgs.msg import String
 from can_preflight import classify, read_text, snapshot
 from route import ARM, CONTROLLER, FINGER, GRIPPER, JOINTS, LEFT_FINGER, SIDES
 from wire import Wire
+from startup_feedback import require_supported_feedback
 from kinematics import Model, tip_error
 from route import SHELF, LEFT_VIEW, RECORDED, APPROACH
 
@@ -76,16 +79,19 @@ class BusCheck:
 
 
 class Native(Node):
-    def __init__(self, mock):
-        super().__init__('cod_snack_native_trial')
+    def __init__(self, mock, check_driver=None, *, observe=False):
+        super().__init__(f'cod_grasp_inspect_{os.getpid()}' if observe else 'cod_snack_native_trial')
         self.mock = mock
         self.bus = BusCheck(mock)
         self.wire = None if mock else Wire()
+        self.check_driver = check_driver
+        self.controller_states = {}
         self.stage = 'startup'
         self.finger_sample = None
         self.fixture_width = None
-        self.measured = self.create_publisher(JointState, '/cod_grasp/encoders', 1)
-        self.create_timer(.1, self.publish_encoders)
+        if not observe and not mock:
+            self.measured = self.create_publisher(JointState, '/cod_grasp/encoders', 1)
+            self.create_timer(.1, self.publish_encoders)
         self.manager_clients = {}
         self.last = None
         self.goals = {}
@@ -94,6 +100,9 @@ class Native(Node):
         self.create_subscription(String, '/robot_description', self._model,
                                  QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         for c in CONTROLLER.values():
+            if check_driver:
+                self.create_subscription(JointTrajectoryControllerState, '/' + c + '/controller_state',
+                                         lambda msg, c=c: self.controller_states.update({c: msg}), qos_profile_sensor_data)
             self.create_subscription(GoalStatusArray, '/' + c + '/follow_joint_trajectory/_action/status',
                                      lambda msg, c=c: self.goals.update({c: msg}), qos_profile_action_status_default)
 
@@ -137,7 +146,10 @@ class Native(Node):
         return future.result()
 
     def owners(self):
-        if self.get_node_names_and_namespaces().count(('controller_manager', '/')) != 1:
+        graph = self.get_node_names_and_namespaces()
+        if self.check_driver and graph.count((self.get_name(), '/')) != 1:
+            raise RuntimeError('domain 上的取放程式名稱重複或無法確認。')
+        if graph.count(('controller_manager', '/')) != 1:
             raise RuntimeError('expected exactly one /controller_manager')
         for topic in (*TOPICS.values(), '/' + LEFT_GRIPPER + '/commands'):
             others = [p.node_name for p in self.get_publishers_info_by_topic(topic)
@@ -192,6 +204,8 @@ class Native(Node):
             raise RuntimeError(f'controller switch rejected: activate={activate} deactivate={deactivate}')
 
     def state(self):
+        if self.check_driver:
+            self.check_driver()
         if self.last is None:
             raise RuntimeError('no joint feedback')
         arrived, msg = self.last
@@ -272,6 +286,42 @@ class Native(Node):
         report('feedback_ready', positions=dict(zip(JOINTS, pose)))
         return pose
 
+    def existing_hold(self, rest):
+        self.ready()
+        model = ElementTree.fromstring(self.xml)
+        for side, bus in BUS.items():
+            hw = model.find(f"./ros2_control[@name='openarm_{side}_hardware_interface']/hardware")
+            if (hw is None or hw.findtext('plugin') != 'openarm_hardware/OpenArm_v10HW'
+                    or hw.findtext("param[@name='can_interface']") != bus):
+                raise RuntimeError(f'{side}: running robot description does not match {bus}')
+        # Observe two successive holds, including a new reference from each JTC.
+        last_stamp = {}
+        for _ in range(2):
+            self.pump(.20)
+            self.owners()
+            _, pose, velocity = self.state()
+            require_supported_feedback(self.wire.current(enabled=True), enabled=True)
+            if max(abs(q - r) for q, r in zip(pose[:-1], rest[:-1])) > .03 or max(map(abs, velocity[:-1])) > .12:
+                raise RuntimeError('雙臂仍在移動或已偏離當次支撐起點。')
+            for side, controller in CONTROLLER.items():
+                endpoints = self.get_publishers_info_by_topic(f'/{controller}/controller_state')
+                if [(p.node_name, p.node_namespace) for p in endpoints] != [(controller, '/')]:
+                    raise RuntimeError('無法確認軌跡參考位置來源 ' + controller)
+                msg = self.controller_states.get(controller)
+                if msg is None or set(msg.joint_names) != set(ARM[side]) or len(msg.joint_names) != 7:
+                    raise RuntimeError('缺少原生控制器的七軸參考位置 ' + controller)
+                stamp = msg.header.stamp.sec * 10**9 + msg.header.stamp.nanosec
+                age = (self.get_clock().now().nanoseconds - stamp) * 1e-9
+                if not -.025 <= age <= .25 or stamp <= last_stamp.get(controller, 0):
+                    raise RuntimeError('控制器參考位置未更新 ' + controller)
+                last_stamp[controller] = stamp
+                ref = msg.reference
+                measured = dict(zip(JOINTS, pose))
+                if (len(ref.positions) != 7 or len(ref.velocities) != 7
+                        or not all(abs(q - measured[n]) <= .055 for n, q in zip(msg.joint_names, ref.positions))
+                        or not all(abs(v) <= .12 for v in ref.velocities)):
+                    raise RuntimeError('原生軌跡控制器仍在追蹤其他目標 ' + controller)
+
     def power_down_at_rest(self):
         self.ready()
         self.switch(deactivate=[name for group in GROUP.values() for name in group])
@@ -295,7 +345,7 @@ class Native(Node):
         if self.wire:
             return tuple(released[n] for n in JOINTS)
         return self.state()[1]
-    def validate_route(self, stages):
+    def validate_route(self, stages, taught=None):
         if not self.xml:
             raise RuntimeError('native robot description unavailable')
         root = ElementTree.fromstring(self.xml)
@@ -306,7 +356,11 @@ class Native(Node):
                 raise RuntimeError('missing physical joint limits for ' + name)
             limits[name] = (float(limit.get('lower')), float(limit.get('upper')))
         for stage in stages:
+            if not stage.targets:
+                raise RuntimeError(f'{stage.name}: empty trajectory stage')
             for p in stage.targets:
+                if len(p) != len(JOINTS):
+                    raise RuntimeError(f'{stage.name}: incomplete native joint target')
                 for name, value in zip(JOINTS, p):
                     lo, hi = limits[name]
                     if not math.isfinite(value) or not lo <= value <= hi:
@@ -314,6 +368,24 @@ class Native(Node):
         self.limits = tuple(limits[n] for n in JOINTS)
         self.model = Model(self.xml)
         self.precision_frames = {}
+        self.packet_frames = {}
+        self.feed_frames = {}
+        if taught is not None:
+            for index, packet in enumerate(taught['packets'], 1):
+                self.packet_frames[index] = {}
+                for label, name in [('pickup', 'right_approach'), ('seat', 'seat_on_shelf')]:
+                    stage = next(st for st in stages if st.packet == index and st.name == name)
+                    joints = dict(zip(JOINTS, stage.targets[-1]))
+                    joints[LEFT_FINGER] = 0.
+                    frames = self.model.frames(joints)
+                    base = frames[taught['frame']]
+                    self.feed_frames[index] = (base @ np.r_[packet['feed_center_m'], 1.0])[:3]
+                    reference = base @ np.asarray(packet['precision'][label])
+                    dist, angle = tip_error(frames[SHELF['tip_link']], reference)
+                    if dist > .001 or angle > .01:
+                        raise RuntimeError(f'packet {index} {label}: native URDF disagrees with registered TCP by {dist:.4f} m, {angle:.3f} rad')
+                    self.packet_frames[index][label] = reference
+            return
         for label, q in [('pickup',APPROACH[-1]), ('seat',RECORDED['place'][-1])]:
             frame = self.tip(LEFT_VIEW + q + (0.,))
             separation = math.dist(frame[:3, 3], SHELF['tip_xyz'][label])
