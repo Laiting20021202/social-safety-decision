@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "shaft_nm_per_m": 113.2638,
+  "training": [
+    {
+      "episode": "20261202-151459-ntZp7hPX",
+      "loaded_quarter_seconds": 53,
+      "slope_nm_per_m": 114.26615384615401,
+      "fixed_finger_command_m": 0.0055028039601470015
+    },
+    {
+      "episode": "20261202-154646-avJrtvQL",
+      "loaded_quarter_seconds": 82,
+      "slope_nm_per_m": 112.26148448043197,
+      "fixed_finger_command_m": 0.004219993428368548
+    }
+  ]
+}

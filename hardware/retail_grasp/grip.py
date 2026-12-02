@@ -2,6 +2,8 @@
 import math
 from statistics import median
 
+from grip_response import GripResponse
+
 # Widths are per finger. The simulated pouch measured about 25–28 mm at grasp.
 MIN_WIDTH, MAX_WIDTH = .008, .038
 PRELOAD = .0025
@@ -32,6 +34,7 @@ class Grip:
         self.last_stamp = -math.inf
         self.load_target = self.low_since = self.adjusting_since = None
         self.pickup_command = self.settling = None
+        self.response = GripResponse() if closing_from is not None else None
 
     def acquire(self, sample, command):
         stamp, width, torque = sample
@@ -70,6 +73,8 @@ class Grip:
         self.last_stamp = stamp
         if elapsed > .25:
             self.low_since = self.adjusting_since = self.settling = None
+            if self.response is not None:
+                self.response.history.clear()
         # Compare the measured change with the actual, bounded command travel.
         # A pouch compressing under take-up should retain loaded deflection.
         expected_width = self.width
@@ -84,6 +89,8 @@ class Grip:
             retained = (retained and self.min_width <= width <= MAX_WIDTH and torque >= minimum
                         and torque - self.baseline >= .35 and width - self.hold >= .002)
         if not retained:
+            if self.response is not None:
+                self.response.history.clear()
             self.low_since = self.adjusting_since = self.settling = None
             if self.lost is None:
                 self.lost = stamp
@@ -95,8 +102,11 @@ class Grip:
             self.low_since = self.adjusting_since = self.settling = None
             return None
 
+        deficit_m = (self.load_target - torque) / self.response.stiffness
+        early = self.response.anticipates_loss(stamp, width - self.hold, deficit_m,
+                                               LOAD_BAND / self.response.stiffness)
         if self.adjusting_since is None:
-            if torque >= self.load_target - LOAD_BAND:
+            if torque >= self.load_target - LOAD_BAND and not early:
                 self.low_since = None
                 return None
             if self.low_since is None:
@@ -116,5 +126,5 @@ class Grip:
                     self.low_since = self.adjusting_since = self.settling = None
                 return None
             raise GripContactLost('bounded take-up did not restore the measured pickup load')
-        candidate = max(takeup_floor, width - FIRM_LEAD, self.hold - TAKEUP_SPEED * min(.04, elapsed))
+        candidate = max(takeup_floor, width - FIRM_LEAD, self.hold - min(TAKEUP_SPEED * min(.04, elapsed), max(0., deficit_m)))
         return candidate if candidate < self.hold else None

@@ -15,6 +15,8 @@ p.add_argument("--fixture", type=Path, required=True)
 p.add_argument("--out", type=Path, required=True)
 p.add_argument("--seeds", nargs="+", type=int, default=[21])
 p.add_argument("--video", action="store_true")
+p.add_argument("--condition", choices=("nominal", "compliance", "lag", "combined", "drop", "miss"), default="nominal")
+p.add_argument("--grip-policy", choices=("adaptive", "reference"), default="adaptive")
 args = p.parse_args()
 fingerprints = {
     "rollout_sha256": hashlib.sha256(Path(__file__).with_name("rollout.py").read_bytes()).hexdigest(),
@@ -28,6 +30,15 @@ fingerprints = {
     "urdf_sha256": hashlib.sha256(args.urdf.read_bytes()).hexdigest(),
     "fixture_sha256": hashlib.sha256(args.fixture.read_bytes()).hexdigest(),
 }
+from grip_response import __file__ as response_module
+
+grip_dir = Path(response_module).parent
+for name, file in {"grip_response_sha256": grip_dir / "grip-response.json",
+                   "response_code_sha256": Path(response_module), "grip_code_sha256": grip_dir / "grip.py",
+                   "transport_sha256": Path(__file__).with_name("transport_feedback.py"),
+                   "trial_sha256": Path(__file__)}.items():
+    fingerprints[name] = hashlib.sha256(file.read_bytes()).hexdigest()
+
 from isaacsim import SimulationApp
 
 simulation_app = SimulationApp(
@@ -59,6 +70,7 @@ from scipy.spatial.transform import Rotation
 from openarm_sim.isaac_scene import IsaacSceneBuilder
 from soft_packet import CENTRES, Packet, connect
 from assessment import placement, posture, receiving_clear
+from transport_feedback import TransportFeedback, drive_targets
 from policy import ARM, Arm, Policy, smooth
 from rollout import (
     SOURCE_Z,
@@ -148,6 +160,15 @@ class Trial:
         self.shadow_captures = []
         self.lift_contacts = [dict(left=[], right=[]) for _ in range(3)]
         self.contact_points = []
+        self.transport = TransportFeedback()
+        self.finger_impulses = {}
+        self.bilateral_streak = 0
+        self.disturbance_observed = set()
+        self.phase_start = 0
+        self.paused_drive = None
+        self.grip_events = []
+        self.failure_reason = None
+        self.adaptive = args.grip_policy == "adaptive"
         self.film = None
         self.width, self.height = 800, 512
         self.arm = Arm(args.urdf)
@@ -393,7 +414,10 @@ class Trial:
         self.control = self.robot.get_articulation_controller()
         kp = np.full(len(self.names), 680.0)
         kd = np.full(len(self.names), 46.0)
-        kp[self.grip] = 4000.0
+        # A softer pad reduces effective prismatic stiffness. This is a
+        # simulation stress range; the measured shaft calibration is separate.
+        kp[self.grip] = 1750.0 if args.condition in ("compliance", "combined") else 4000.0
+        self.parameters["effective_jaw_stiffness_n_per_m"] = float(kp[self.grip][0])
         kd[self.grip] = 70.0
         self.control.set_gains(kps=kp, kds=kd)
         self.robot._articulation_view.set_max_efforts(
@@ -492,6 +516,9 @@ class Trial:
                     and f"openarm_right_{side}_finger" in key
                 ):
                     self.touched[side] = self.tick
+                    normal_impulse = sum(abs(np.dot(list(point.impulse), list(point.normal)))
+                                         for point in data[head.contact_data_offset:head.contact_data_offset + head.num_contact_data])
+                    self.finger_impulses[side] = self.finger_impulses.get(side, 0.) + normal_impulse
                     if self.phase == "lift":
                         actor = a if "/Pouch" in a else b
                         band = int(actor.rsplit("/Band", 1)[1])
@@ -505,9 +532,41 @@ class Trial:
             self.bilateral[self.bag] = self.bilateral.get(self.bag, 0) + 1
 
     def step(self):
-        self.robot.apply_action(ArticulationAction(joint_positions=self.q))
+        elapsed = (self.tick - self.phase_start) / HZ
+        if self.phase == "carry" and self.bag == 0 and args.condition in ("lag", "combined") and .7 <= elapsed < 1.25:
+            if self.paused_drive is None:
+                self.paused_drive = self.robot.get_joint_positions()[self.ri].copy()
+        else:
+            self.paused_drive = None
+        issued = drive_targets(self.q, self.ri, self.grip, args.condition, self.phase, elapsed,
+                               self.bag == 0, self.paused_drive, self.transport.extra_close)
+        if self.bag == 0 and self.phase == "carry" and self.paused_drive is not None:
+            self.disturbance_observed.add("actuator_lag")
+        if self.bag == 0 and self.phase == "carry" and elapsed >= 1.2:
+            if args.condition in ("compliance", "combined"):
+                self.disturbance_observed.add("preload_relaxation")
+            if args.condition == "drop":
+                self.disturbance_observed.add("forced_loss")
+        if self.bag == 0 and self.phase == "close" and args.condition == "miss":
+            self.disturbance_observed.add("missed_pickup")
+        self.robot.apply_action(ArticulationAction(joint_positions=issued))
         capture = self.video and self.tick % 8 == 0
+        self.finger_impulses.clear()
         self.world.step(render=False)
+        loaded = all(self.tick - self.touched.get(side, -1000) <= 2 for side in ("left", "right"))
+        self.bilateral_streak = self.bilateral_streak + 1 if loaded else 0
+        measured_force = HZ * min(self.finger_impulses.get(side, 0.) for side in ("left", "right"))
+        if self.phase == "lift" and loaded:
+            self.transport.lift_loads.append(measured_force)
+        if self.adaptive and self.phase in ("carry", "align") and self.failure_reason is None:
+            width = float(self.robot.get_joint_positions()[self.grip].mean())
+            requested = max(.0002, float(self.q[self.grip].mean()) - self.transport.extra_close)
+            before = self.transport.extra_close
+            if self.transport.observe(self.tick/HZ, width, requested, measured_force, loaded, 1/HZ):
+                self.failure_reason = "Lost bilateral contact during transfer"
+                self.grip_events.append(dict(bag=self.bag+1, event="contact_hold", phase=self.phase, tick=self.tick))
+            if before == 0. and self.transport.extra_close > 0.:
+                self.grip_events.append(dict(bag=self.bag+1, event="loaded_takeup", phase=self.phase, tick=self.tick))
         if self.contact_points:
             centers, rotations = self.packets[self.bag].state()
             for side, band, xyz, weight in self.contact_points:
@@ -583,6 +642,8 @@ class Trial:
         self.failure_reason = None
         for i, d in enumerate(self.dest):
             self.bag = i
+            self.transport = TransportFeedback()
+            self.bilateral_streak = 0
             self.touched = {}
             if i:
                 self.phase = "wait_for_refill"
@@ -712,14 +773,62 @@ class Trial:
                 self.release_model,
             ):
                 self.phase = name
+                self.phase_start = self.tick
                 self.phase_contacts = {}
                 start = float(self.q[self.grip[0]])
                 command = reference(path)
+                if name == "open" and self.adaptive:
+                    start = max(.0002, start - self.transport.extra_close)
+                    desired = self.arm.fk(self.q[self.ri])
+                    for attempt in range(1 + HZ):
+                        tip = self.arm.fk(self.robot.get_joint_positions()[self.ri])
+                        distance = float(np.linalg.norm(tip[:3, 3] - desired[:3, 3]))
+                        angle = float(Rotation.from_matrix(tip[:3, :3] @ desired[:3, :3].T).magnitude())
+                        if distance <= .004 and angle <= .03491:
+                            break
+                        if attempt < HZ:
+                            self.q[self.grip] = start
+                            self.step()
+                    else:
+                        self.failure_reason = "Tool has not reached the registered shelf pose"
+                        break
+                    self.grip_events.append(dict(bag=i+1, event="release_at_shelf", tick=self.tick,
+                                                 tool_error_m=distance, tool_error_rad=angle))
                 for k in range(1, round(HZ * duration) + 1):
                     u = k / round(HZ * duration)
                     self.q[self.ri] = command(u)
                     self.q[self.grip] = start + (g - start) * smooth(u)
                     self.step()
+                    if self.failure_reason:
+                        break
+                    if self.adaptive and name in ("lift", "carry", "align", "seat", "press") and k % 4 == 0:
+                        lag = float(np.max(np.abs(self.robot.get_joint_positions()[self.ri] - self.q[self.ri])))
+                        self.transport.peak_lag = max(self.transport.peak_lag, lag)
+                        if lag > .066:
+                            self.transport.catchups += 1
+                            for _ in range(round(1.5 * HZ)):
+                                self.step()
+                                error = np.max(np.abs(self.robot.get_joint_positions()[self.ri] - self.q[self.ri]))
+                                if error <= .050 or self.failure_reason:
+                                    break
+                            if error > .050 and self.failure_reason is None:
+                                self.failure_reason = "Joint tracking remained outside the recovery band"
+                            if self.failure_reason:
+                                break
+                if self.failure_reason:
+                    break
+                if name == "close" and self.adaptive:
+                    if self.bilateral_streak < self.limits["minimum_bilateral_contact_ticks"]:
+                        self.failure_reason = "Pickup has no measured bilateral contact"
+                        self.grip_events.append(dict(bag=i+1, event="pickup_hold", tick=self.tick))
+                        break
+                if name == "open" and self.adaptive:
+                    jaws = self.robot.get_joint_positions()[self.grip]
+                    if max(abs(jaws - g)) > .0017:
+                        self.failure_reason = "Measured shelf opening did not converge"
+                        break
+                    self.grip_events.append(dict(bag=i+1, event="opening_verified", tick=self.tick,
+                                                 measured_m=jaws.tolist(), target_m=g))
                 pos, ori = self.packets[i].get_world_pose()
                 points, rot = self.packets[i].state()
                 skin = self.packets[i].asset.boundary(points, rot)
@@ -744,6 +853,11 @@ class Trial:
                     ).tolist(),
                     dual_contacts=self.bilateral.get(i, 0),
                     contacts=dict(self.phase_contacts),
+                    catchups=self.transport.catchups,
+                    reference_normal_force_n=self.transport.initial_load_n,
+                    filtered_normal_force_n=self.transport.load_n,
+                    max_tracking_error_rad=self.transport.peak_lag,
+                    takeup_per_finger_m=self.transport.extra_close,
                 )
                 print(
                     f"seed {self.seed}  packet {i + 1}/3  {name:24}  centre {np.round(pos, 3).tolist()} m",
@@ -761,8 +875,11 @@ class Trial:
                     break
             if self.failure_reason:
                 break
-        self.phase = "return_to_start"
-        for path in home_paths(self.policy, self.arm, self.q[self.ri].copy()):
+        if self.failure_reason and self.adaptive:
+            self.q = self.robot.get_joint_positions().copy()
+        self.phase = "hold_at_failure" if self.failure_reason else "return_to_start"
+        paths = [] if self.failure_reason and self.adaptive else home_paths(self.policy, self.arm, self.q[self.ri].copy())
+        for path in paths:
             home = reference(path)
             for k in range(1, round(2.5 * HZ) + 1):
                 self.q[self.ri] = home(k / (2.5 * HZ))
@@ -864,6 +981,8 @@ class Trial:
                 json.dump(self.shadow_captures, file, allow_nan=False)
         report = dict(
             inputs=fingerprints,
+            grip_policy=args.grip_policy, condition=args.condition, grip_events=self.grip_events,
+            disturbances=sorted(self.disturbance_observed),
             seed=self.seed,
             parameters=self.parameters,
             supply_events=self.supply_events,
@@ -925,7 +1044,8 @@ def main():
                     dict(
                         seed=seed,
                         inputs=fingerprints,
-                        passed=False,
+                        passed=False, grip_policy=args.grip_policy, condition=args.condition,
+                        disturbances=sorted(trial.disturbance_observed), grip_events=trial.grip_events,
                         failure_reason=str(exc),
                         phases=trial.log,
                         supply_events=trial.supply_events,

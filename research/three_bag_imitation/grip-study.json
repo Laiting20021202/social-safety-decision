@@ -1,0 +1,15 @@
+{
+  "training_episodes": ["20261202-151459-ntZp7hPX", "20261202-154646-avJrtvQL"],
+  "physical_replay_episodes": ["20261202-120142-X5kdedc5", "20261202-164509-mZ2YdPRq", "20261202-165025-GS3MVV86"],
+  "development": [21,437,871,2029],
+  "prospective_by_condition": {
+    "nominal": [33461,33911,34607],
+    "compliance": [35153,35747,36209],
+    "lag": [36809,37313,37951],
+    "combined": [38431,39019,39607],
+    "drop": [40111,40343],
+    "miss": [40933,41149]
+  },
+  "hypothesis":"Bounded correction of a correlated loss in measured grip load and elastic finger deflection distinguishes film settling from a displaced bag. A controller that waits for encoder response can recover a brief actuator lag. A missing or forcibly lost pouch must hold before shelf release.",
+  "acceptance":"Keep original full stocked-row criteria unchanged. Report every scene. Positive metrics count raised pouches and entire three-pouch placements separately. Negative cases require holding before a nonexistent pickup or subsequent release. Compare identical perturbed seeds with open-loop reference. Lock code after development before candidate prospective runs."
+}

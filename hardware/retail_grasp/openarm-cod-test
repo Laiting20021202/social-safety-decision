@@ -127,7 +127,7 @@ main() {
     echo "本次紀錄 $run"
     if [[ $mode == run ]]; then "$here/rviz.sh" 2>&1 | tee -a "$run/events.log"; fi
     still_requested || { echo '這輪已由 stop-all 取消。'; exit 1; }
-    files=(ros-domain-id host.py native.py running_driver.py wire.py startup_feedback.py route.py shelf-route.json taught.py taught-route.json kinematics.py grip.py tracking.py trajectory_profile.py
+    files=(ros-domain-id host.py native.py running_driver.py wire.py startup_feedback.py route.py shelf-route.json taught.py taught-route.json kinematics.py grip.py grip_response.py grip-response.json tracking.py trajectory_profile.py
            motion.py cycle.py gateway_idle.py measured-start.patch build-native.sh native.launch.py
            image/verify_runtime.py image/native-lock.json run-recorded.sh)
     dir=$(tar cz -C "$here" "${files[@]}" -C "$root/.agents/skills/openarm-can-diagnostics/scripts" can_preflight.py |

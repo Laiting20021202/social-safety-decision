@@ -1,0 +1,22 @@
+[
+  {
+    "episode": "20261202-120142-X5kdedc5",
+    "pickup_snapshot_meets_load_and_deflection_thresholds": false
+  },
+  {
+    "episode": "20261202-164509-mZ2YdPRq",
+    "pickup_snapshot_meets_load_and_deflection_thresholds": true,
+    "fixed_command_windows": 2,
+    "observations_100ms": 85,
+    "median_abs_error_nm": 0.0018154357188058245,
+    "max_abs_error_nm": 0.005831893861123927
+  },
+  {
+    "episode": "20261202-165025-GS3MVV86",
+    "pickup_snapshot_meets_load_and_deflection_thresholds": true,
+    "fixed_command_windows": 6,
+    "observations_100ms": 1064,
+    "median_abs_error_nm": 0.0016869068172368218,
+    "max_abs_error_nm": 0.008771934124754077
+  }
+]
