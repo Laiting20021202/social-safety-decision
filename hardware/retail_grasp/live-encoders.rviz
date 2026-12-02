@@ -29,6 +29,52 @@ Visualization Manager:
         Depth: 1
         Reliability Policy: Reliable
         Durability Policy: Volatile
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Temporal MASt3R surface
+      Enabled: true
+      Topic:
+        Value: /cod_grasp/temporal/surface
+        Depth: 1
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+      Style: Flat Squares
+      Size (m): 0.009
+      Color Transformer: RGB8
+      Position Transformer: XYZ
+      Decay Time: 1.15
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Temporal MASt3R pouch candidates
+      Enabled: true
+      Topic:
+        Value: /cod_grasp/temporal/pouches
+        Depth: 1
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+      Style: Flat Squares
+      Size (m): 0.009
+      Color Transformer: RGB8
+      Position Transformer: XYZ
+      Decay Time: 1.15
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Temporal MASt3R fixtures and obstacles
+      Enabled: true
+      Topic:
+        Value: /cod_grasp/temporal/fixtures
+        Depth: 1
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+      Style: Flat Squares
+      Size (m): 0.009
+      Color Transformer: RGB8
+      Position Transformer: XYZ
+      Decay Time: 1.15
+    - Class: rviz_default_plugins/Marker
+      Name: Temporal MASt3R status
+      Enabled: true
+      Topic:
+        Value: /cod_grasp/temporal/status
+        Reliability Policy: Reliable
+        Durability Policy: Volatile
     - Class: rviz_default_plugins/Image
       Name: Chest RGB
       Enabled: true

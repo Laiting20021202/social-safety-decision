@@ -14,6 +14,7 @@ from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import CameraInfo, CompressedImage, PointCloud2
 from std_msgs.msg import Header, String
+from temporal_packet import encode
 
 # These modules ship as part of the pinned Thor thin-chest image.
 from live import CameraReconstructor
@@ -57,6 +58,7 @@ class TemporalView(Node):
         self.pubs = {name: self.create_publisher(PointCloud2, PREFIX + '/' + name, qos_profile_sensor_data)
                      for name in ('surface', 'fixtures', 'pouches')}
         self.status = self.create_publisher(String, PREFIX + '/status', qos_profile_sensor_data)
+        self.last_preview = 0.
         self.inputs = [message_filters.Subscriber(self, cls, SOURCE + topic, qos_profile=qos_profile_sensor_data)
                        for cls, topic in ((CompressedImage, '/color/image_raw/compressed'),
                                           (CompressedImage, '/aligned_depth_to_color/image_raw/compressedDepth'),
@@ -120,12 +122,20 @@ class TemporalView(Node):
         # This estimate is only published on the three teaching display topics.
         header = Header(stamp=rgb.header.stamp, frame_id='openarm_body_link0')
         self.pubs['surface'].publish(cloud(header, xyz, colors))
-        counts = {}
+        counts, classified = {}, {}
         for label, name, color in ((1, 'fixtures', [123, 157, 173]), (2, 'pouches', [219, 119, 60])):
             cell = np.argwhere(labels == label)
             base = ORIGIN + (cell + .5) * VOXEL
             self.pubs[name].publish(cloud(header, base, np.tile(color, (len(cell), 1))))
             counts[name] = len(cell)
+            classified[name] = base
+        now = time.monotonic()
+        if now-self.last_preview >= .35:
+            packed = encode(tick, xyz, colors, classified['fixtures'], classified['pouches'])
+            path = Path('/dev/shm/openarm-temporal-preview.tmp')
+            path.write_bytes(packed)
+            os.replace(path, '/dev/shm/openarm-temporal-preview')
+            self.last_preview = now
         self.num += 1
         result = dict(engine='temporal_mast3r_thin_chest', sequence=self.num, stamp_ns=tick,
                       input_frame=rgb.header.frame_id, frame=header.frame_id, age_s=round(age, 3), surface=len(xyz), **counts)

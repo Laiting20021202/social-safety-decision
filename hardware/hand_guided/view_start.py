@@ -25,16 +25,38 @@ docker exec openarm-dev mkdir -p "$dest"
 docker cp "$file" "openarm-dev:$dest/camera_domains.py"
 docker exec -i openarm-dev bash -se -- "$dest" <<'RELAY'
 set -eu
-for pid in $(pgrep -f '^python3 -u /tmp/[^ ]+/camera_domains[.]py$' || true); do
-    readarray -d '' -t args < "/proc/$pid/cmdline"
-    if cmp -s "${args[2]}" "$1/camera_domains.py"; then exit 0; fi
-    echo "Existing camera relay uses a different revision at ${args[2]}" >&2
-    exit 1
-done
 set +u
 source /opt/ros/humble/setup.bash
 unset FASTRTPS_DEFAULT_PROFILES_FILE FASTDDS_DEFAULT_PROFILES_FILE
 export ROS_LOCALHOST_ONLY=0 RMW_IMPLEMENTATION=rmw_fastrtps_cpp
+mapfile -t pids < <(pgrep -f '^python3 -u /tmp/[^ ]+/camera_domains[.]py$' || true)
+if (( ${#pids[@]} > 1 )); then echo 'Multiple camera relays; inspect their ownership.' >&2; exit 1; fi
+if (( ${#pids[@]} == 1 )); then
+    pid=${pids[0]}
+    readarray -d '' -t args < "/proc/$pid/cmdline"
+    old=$(sha256sum "${args[2]}" | cut -d' ' -f1)
+    new=$(sha256sum "$1/camera_domains.py" | cut -d' ' -f1)
+    if [[ $old != "$new" && ${args[2]} != "/tmp/openarm-teach-rgbd-$old/camera_domains.py" &&
+          $old != 45ee628465fefb7324e266f1e978f601dbf88a4bc8bb24c794085c3fc46a6941 ]]; then
+        echo "Camera relay revision is unknown: ${args[2]}" >&2; exit 1
+    fi
+    if [[ $old == "$new" ]] && python3 "$1/camera_domains.py" --check-chest; then exit 0; fi
+    echo '正在更新或恢復胸口 RGB-D 影像轉送。'
+    python3 - "$pid" "${args[2]}" <<'STOP_RELAY'
+import os, signal, sys
+from pathlib import Path
+pid = int(sys.argv[1])
+fd = os.pidfd_open(pid)
+try:
+    if (Path('/proc')/str(pid)/'cmdline').read_bytes().split(b'\\0')[:3] != [b'python3', b'-u', os.fsencode(sys.argv[2])]:
+        raise SystemExit('camera relay owner changed')
+    signal.pidfd_send_signal(fd, signal.SIGTERM)
+finally:
+    os.close(fd)
+STOP_RELAY
+    for i in {1..30}; do [[ -e /proc/$pid/exe ]] || break; sleep .1; done
+    [[ ! -e /proc/$pid/exe ]] || exit 1
+fi
 nohup python3 -u "$1/camera_domains.py" </dev/null >"$1/relay.log" 2>&1 &
 RELAY
 '''
@@ -43,15 +65,16 @@ THOR = '''set -eu
 exec 9>"$HOME/.local/state/openarm-teach/temporal-start.lock"; flock 9
 image=$2
 app="$PWD/$1/hardware/hand_guided"
+codec="$PWD/$1/hardware/retail_grasp/temporal_packet.py"
 name=openarm-teach-temporal
 docker image inspect "$image" >/dev/null
 chmod 755 "$app"
-chmod 644 "$app/temporal_view.py" "$app/chest-survey.json"
+chmod 644 "$app/temporal_view.py" "$app/chest-survey.json" "$codec"
 if docker container inspect "$name" >/dev/null 2>&1; then
     test "$(docker inspect -f '{{index .Config.Labels "org.openarm.role"}}' "$name")" = teach-temporal
     if test "$(docker inspect -f '{{.Image}}' "$name")" = "$image" &&
-        files=$(docker exec "$name" sh -ec 'test "$ROS_DOMAIN_ID" = 88; sha256sum /teach/temporal_view.py "$CHEST_SURVEY"' 2>/dev/null | cut -d' ' -f1) &&
-        test "$files" = "$(sha256sum "$app/temporal_view.py" "$app/chest-survey.json" | cut -d' ' -f1)"; then
+        files=$(docker exec "$name" sh -ec 'test "$ROS_DOMAIN_ID" = 88; sha256sum /teach/temporal_view.py "$CHEST_SURVEY" /view/temporal_packet.py' 2>/dev/null | cut -d' ' -f1) &&
+        test "$files" = "$(sha256sum "$app/temporal_view.py" "$app/chest-survey.json" "$codec" | cut -d' ' -f1)"; then
         exit 0
     fi
     docker rm -f "$name" >/dev/null
@@ -59,9 +82,9 @@ fi
 docker run -d --name "$name" --label org.openarm.role=teach-temporal --network host \
     --runtime=nvidia --cap-drop ALL --security-opt no-new-privileges \
     -e ROS_DOMAIN_ID=88 -e RMW_IMPLEMENTATION=rmw_fastrtps_cpp -e CHEST_SURVEY=/teach/chest-survey.json \
-    -v "$app:/teach:ro" --entrypoint bash "$image" -ec 'source /opt/ros/jazzy/setup.bash
+    -v "$app:/teach:ro" -v "$codec:/view/temporal_packet.py:ro" --entrypoint bash "$image" -ec 'source /opt/ros/jazzy/setup.bash
     unset FASTRTPS_DEFAULT_PROFILES_FILE FASTDDS_DEFAULT_PROFILES_FILE
-    export PYTHONPATH=/opt/openarm-temporal/src:${PYTHONPATH:-}
+    export PYTHONPATH=/view:/opt/openarm-temporal/src:${PYTHONPATH:-}
     exec python3 -u /teach/temporal_view.py' >/dev/null
 '''
 
@@ -107,12 +130,26 @@ def verify():
         rclpy.try_shutdown()
 
 
-def main():
+def sources():
+    environment = ('source /root/openarm/environment.sh 4 >/dev/null; '
+                   'unset FASTRTPS_DEFAULT_PROFILES_FILE FASTDDS_DEFAULT_PROFILES_FILE; exec python3 -')
+    with (HERE / 'chest_depth.py').open('rb') as program:
+        subprocess.run(remote('tidybot_openarm', ['docker', 'exec', '-i', 'openarm-dev', 'bash', '-ec', environment]),
+                       stdin=program, check=True, timeout=32)
     for host, program, names, extra in [
             ('tidybot_openarm', CAMERA, ['camera_domains.py'], []),
             ('thor', THOR, ['temporal_view.py', 'chest-survey.json'], [IMAGE])]:
-        code = stage(host, [SITE_DIR + name for name in names])
+        files = [SITE_DIR + name for name in names]
+        if host == 'thor':
+            files.append('hardware/retail_grasp/temporal_packet.py')
+        code = stage(host, files)
         subprocess.run(remote(host, ['bash', '-ec', program, 'start', code, *extra]), check=True)
+
+
+def main():
+    sources()
+    if sys.argv[1:] == ['--sources-only']:
+        return
     subprocess.run([str(HERE / 'rviz.sh')], check=True)
     verify()
 
