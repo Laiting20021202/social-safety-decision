@@ -1,13 +1,18 @@
 import io
+import fcntl
+import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 from rclpy.serialization import serialize_message
 from sensor_msgs.msg import CameraInfo, CompressedImage
 
-from temporal_input import FRAME, HEADER, MAGIC, LIMITS, accept, load_frame, read_frame
+from temporal_input import FRAME, HEADER, MAGIC, LIMITS, accept, leased_sender, load_frame, read_frame, transfer_once
 
 
 def rgbd(tick, depth_delta=0, frame=FRAME):
@@ -20,6 +25,57 @@ def rgbd(tick, depth_delta=0, frame=FRAME):
 
 
 class TemporalInputTest(unittest.TestCase):
+    def test_unreachable_or_unready_thor_never_starts_a_camera_sender(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            marker = Path(tmp)/'sender-started'
+            sender = [sys.executable, '-c', 'import pathlib,sys; pathlib.Path(sys.argv[1]).touch()', str(marker)]
+            for response in ('', 'wrong'):
+                receiver = [sys.executable, '-c', 'import sys; print(sys.argv[1], end="")', response]
+                transfer_once(sender, receiver, lambda: True)
+                self.assertFalse(marker.exists())
+
+    def test_thor_readiness_and_heartbeat_forward_only_image_bytes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp)/'frame'
+            receiver = [sys.executable, '-u', '-c', 'import pathlib,sys; print("R",end="",flush=True); '
+                        'pathlib.Path(sys.argv[1]).write_bytes(sys.stdin.buffer.read(4))', str(output)]
+            sender = [sys.executable, '-u', '-c', 'import sys,time; assert sys.stdin.buffer.read(1)==b"."; '
+                      'sys.stdout.buffer.write(b"RGB1"); sys.stdout.buffer.flush(); time.sleep(2)']
+            transfer_once(sender, receiver, lambda: True)
+            self.assertEqual(output.read_bytes(), b'RGB1')
+
+    def test_single_sender_and_silent_or_closed_ssh_release_an_idle_worker(self):
+        folder = Path(__file__).resolve().parent
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/'sender.lock'
+            with path.open('a') as owner, patch('temporal_input.SENDER_LOCK', path), patch('temporal_input.while_connected') as launch:
+                fcntl.flock(owner, fcntl.LOCK_EX)
+                leased_sender()
+                launch.assert_not_called()
+            for ending in ('silence', 'eof', 'signal'):
+                pidfile = Path(tmp)/ending
+                worker = 'import os,pathlib,sys,time; pathlib.Path(sys.argv[1]).write_text(str(os.getpid())); time.sleep(30)'
+                guard = ('import sys; from temporal_input import while_connected; '
+                         'while_connected([sys.executable,"-c",sys.argv[1],sys.argv[2]],sys.stdin.buffer,.8)')
+                with subprocess.Popen([sys.executable,'-c',guard,worker,str(pidfile)], cwd=folder, stdin=subprocess.PIPE) as proc:
+                    try:
+                        proc.stdin.write(b'.')
+                        proc.stdin.flush()
+                        end = time.monotonic()+2.
+                        while not pidfile.exists() and time.monotonic()<end:
+                            time.sleep(.02)
+                        self.assertTrue(pidfile.exists())
+                        if ending == 'eof':
+                            proc.stdin.close()
+                        elif ending == 'signal':
+                            proc.terminate()
+                        self.assertEqual(proc.wait(timeout=3), 0)
+                        with self.assertRaises(ProcessLookupError):
+                            os.kill(int(pidfile.read_text()), 0)
+                    finally:
+                        if proc.poll() is None:
+                            proc.kill()
+
     def test_completed_triplets_keep_original_data_and_stamps(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp)/'rgbd'
