@@ -10,29 +10,82 @@ import signal
 import subprocess
 import sys
 import time
+from contextlib import ExitStack
 
 
-def verified_launch(proc, manager, snapshot_hash, domain):
+def launch_identity(proc, manager, domain, *, allow_lab=False):
     manager_dir = proc / str(manager)
     args = (manager_dir / 'cmdline').read_bytes().split(b'\0')
-    if not args[0].endswith(b'/controller_manager/ros2_control_node'):
+    if args[0] != b'/opt/ros/humble/lib/controller_manager/ros2_control_node':
         raise RuntimeError('目前的程序不是原生控制器管理員。')
     pid = int(next(line.split()[1] for line in (manager_dir / 'status').read_text().splitlines()
                    if line.startswith('PPid:')))
     parent = proc / str(pid)
     args = (parent / 'cmdline').read_bytes().split(b'\0')
+    domain_entry = f'ROS_DOMAIN_ID={domain}'.encode()
+    if domain_entry not in (parent / 'environ').read_bytes().split(b'\0'):
+        raise RuntimeError('原生 launch 的 ROS domain 不符。')
+    if allow_lab:
+        if (b'arm_type:=v10' not in args or
+                domain_entry not in (manager_dir/'environ').read_bytes().split(b'\0') or
+                any(arg.startswith(b'right_can_interface:=') and arg != b'right_can_interface:=can0' or
+                    arg.startswith(b'left_can_interface:=') and arg != b'left_can_interface:=can1' for arg in args)):
+            raise RuntimeError('控制器的 V10 型號、CAN 對應或 domain 不符。')
+        lab = [b'/opt/ros/humble/bin/ros2', b'launch', b'openarm_bringup', b'openarm.bimanual.launch.py']
+        if args[:4] == lab or args[1:5] == lab:
+            library = Path('/root/openarm/ros2_ws/install/openarm_hardware/lib/libopenarm_hardware.so')
+            mapped = {line.split(maxsplit=5)[-1] for line in (manager_dir/'maps').read_text().splitlines()}
+            if b'use_fake_hardware:=false' not in args or str(library.resolve()) not in mapped:
+                raise RuntimeError('無法確認手動雙臂驅動的實機外掛與 domain。')
+            return pid, 'lab'
     paths = [Path(os.fsdecode(arg)) for arg in args if re.fullmatch(rb'/tmp/cod-native-[A-Za-z0-9]{8}/native\.launch\.py', arg)]
     if (len(paths) != 1 or b'use_fake_hardware:=false' not in args or
             not any(a.endswith(b'/bin/ros2') and b == b'launch' and c == os.fsencode(paths[0])
                     for a, b, c in zip(args, args[1:], args[2:]))):
         raise RuntimeError('這是另一組或手動啟動的驅動。手動 launch 請在原啟動終端結束。')
     directory = paths[0].parent
-    domain_entry = f'ROS_DOMAIN_ID={domain}'.encode()
-    if (int((directory / 'launch.pid').read_text()) != pid or
-            domain_entry not in (parent / 'environ').read_bytes().split(b'\0') or
-            hashlib.sha256((directory / 'initial.json').read_bytes()).hexdigest() != snapshot_hash):
-        raise RuntimeError('正在出力的驅動屬於另一輪。請核對本次紀錄目錄。')
+    if int((directory / 'launch.pid').read_text()) != pid:
+        raise RuntimeError('原生 launch 與啟動紀錄的 PID 不符。')
+    return pid, hashlib.sha256((directory / 'initial.json').read_bytes()).hexdigest()
+
+
+def verified_launch(proc, manager, snapshot_hash, domain):
+    pid, digest = launch_identity(proc, manager, domain)
+    if digest != snapshot_hash:
+        raise RuntimeError('正在出力的驅動屬於另一輪。使用 stop-all 可自動核對現行驅動。')
     return pid
+
+
+def ticket(proc, manager):
+    pid, identity = launch_identity(proc, manager, '4', allow_lab=True)
+    def started(process):
+        return (proc/str(process)/'stat').read_text().rsplit(') ', 1)[1].split()[19]
+    return [manager, started(manager), pid, started(pid), identity]
+
+
+def signal_set(expected):
+    proc = Path('/proc')
+    with ExitStack() as stack:
+        launches = {}
+        for record in expected:
+            if ticket(proc, record[0]) != record:
+                raise RuntimeError('支撐確認後驅動已變更。請重新執行 stop-all。')
+            parent = record[2]
+            if parent not in launches:
+                launches[parent] = os.pidfd_open(parent)
+                stack.callback(os.close, launches[parent])
+        if not expected or [ticket(proc, r[0]) for r in expected] != expected:
+            raise RuntimeError('原生驅動身分已變更。')
+        for fd in launches.values():
+            since = time.time()
+            signal.pidfd_send_signal(fd, signal.SIGINT)
+        deadline = time.monotonic() + 16.
+        for fd in launches.values():
+            poll = select.poll()
+            poll.register(fd, select.POLLIN)
+            if not poll.poll(max(0, int((deadline-time.monotonic())*1000))):
+                raise RuntimeError('原生 launch 尚未退出，請維持支撐。')
+        print(json.dumps({'launch_pids': list(launches), 'signal_time': since}))
 
 
 def signal_launch(manager, snapshot_hash, domain):
@@ -116,6 +169,10 @@ if __name__ == '__main__':
     try:
         if len(sys.argv) == 5 and sys.argv[1] == '--signal':
             signal_launch(int(sys.argv[2]), sys.argv[3], sys.argv[4])
+        elif len(sys.argv) == 3 and sys.argv[1] == '--inspect-set':
+            print(json.dumps([ticket(Path('/proc'), p) for p in json.loads(sys.argv[2])]))
+        elif len(sys.argv) == 3 and sys.argv[1] == '--signal-set':
+            signal_set(json.loads(sys.argv[2]))
         else:
             release()
     except (OSError, ValueError, KeyError, StopIteration, RuntimeError, subprocess.SubprocessError) as exc:

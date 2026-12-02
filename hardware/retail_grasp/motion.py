@@ -28,6 +28,10 @@ def errors(actual, target):
     return max(abs(a-b) for a, b in zip(actual[:-1], target[:-1])), abs(actual[-1]-target[-1])
 
 
+class OperatorStop(RuntimeError):
+    """The operator requested a hold before the supported release."""
+
+
 class Heartbeat:
     def __init__(self, mock):
         self.mock = mock
@@ -45,6 +49,8 @@ class Heartbeat:
             self.input += chunk
             while b'\n' in self.input:
                 key, self.input = self.input.split(b'\n', 1)
+                if key == b'STOP':
+                    raise OperatorStop('stop-all 已取消後續指令。')
                 if key in (b'GREEN', b'RED'):
                     self.lamp = key
             self.last = time.monotonic()
@@ -332,8 +338,8 @@ def execute(node, rest, stages, payload):
         report('cycle_complete', payload=payload, grasps=1, package_grasps=int(payload == 'package'),
                empty_pinches=int(payload == 'empty'), shelf_releases=1, returned_to_rest=True,
                max_rest_error_rad=a, positions=actual)
-    except BaseException:
-        if not motion_started and not node.mock and not Path(__file__).with_name("released-at-rest").exists():
+    except BaseException as exc:
+        if not isinstance(exc, OperatorStop) and not motion_started and not node.mock and not Path(__file__).with_name("released-at-rest").exists():
             try:
                 release_at_rest(node, rest)
             except RuntimeError as release_error:
