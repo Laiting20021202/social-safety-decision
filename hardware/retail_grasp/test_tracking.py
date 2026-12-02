@@ -141,6 +141,44 @@ class NativeTrackingTests(unittest.TestCase):
             self.assertLess(abs(result[3] - goal[3]), ARM_TOL)
             self.assertTrue(any(c.args[0] == 'waiting_for_encoder_response' for c in log.call_args_list))
 
+    def test_late_refresh_brakes_then_visits_the_turn_at_a_reduced_travel_rate(self):
+        from trajectory_profile import Profile, TRAVEL_RATE
+        start = np.r_[np.zeros(14), .012]
+        turn = start.copy()
+        turn[10] = .22
+        end = start.copy()
+        end[10] = -.12
+        plant = Plant(start, start*0.)
+        plant.mock, plant.stage = False, 'bag1/carry_to_shelf'
+        original = plant.pump
+        delay = [True]
+        visited = []
+
+        def delayed_pump(dt):
+            if delay[0] and plant.clock.t >= .90:
+                delay[0] = False
+                # Native JTC follows its last window and brakes while the
+                # application misses an update. The next encoder sample is fresh.
+                for _ in range(18):
+                    original(.020)
+            original(dt)
+            visited.append(plant.q[10])
+
+        plant.pump = delayed_pump
+        with patch('motion.Heartbeat'), patch('motion.time.monotonic', side_effect=lambda: plant.clock.t), \
+                patch('motion.Profile', wraps=Profile) as profile, patch('motion.report') as log:
+            player = Player(plant, tuple(start))
+            player.taught = True
+            player.follow([turn, end])
+            measured = player.settled(tuple(end))
+        catches = [call for call in log.call_args_list if call.args[0] == 'tracking_catch_up']
+        self.assertTrue(any(call.kwargs['reason'] == 'window_elapsed' for call in catches))
+        rates = [call.kwargs['arm_rate'] for call in profile.call_args_list]
+        self.assertEqual(rates[0], TRAVEL_RATE)
+        self.assertIn(TRAVEL_RATE * .75, rates)
+        self.assertGreater(max(visited), turn[10] - ARM_TOL)
+        np.testing.assert_allclose(measured, end, atol=ARM_TOL)
+
     def test_opening_waits_for_measured_shelf_pose(self):
         start = np.r_[np.zeros(14), .009]
         open_target = start.copy()
@@ -239,25 +277,40 @@ class NativeTrackingTests(unittest.TestCase):
     def test_taught_retiming_preserves_waypoints_finger_limits_and_short_stop(self):
         from taught import load_route, stages_from_recording
         from trajectory_profile import (Profile, ARM_SPEED, ARM_ACCEL, ARM_JERK, FINGER_SPEED,
-                                        FINGER_ACCEL, FINGER_JERK, TRAVEL_RATE, SEAT_RATE, HORIZON, BRAKE)
+                                        FINGER_ACCEL, FINGER_JERK, CONTACT_RATE, TRAVEL_RATE, SEAT_RATE,
+                                        RAMP_RATE_LIMIT, taught_arm_rate)
+        from tracking import PAUSE_LEAD
         start = (0.,)*14 + (.006,)
-        old = new = 0.
+        old = previous = new = 0.
         for stage in stages_from_recording(load_route(), start):
-            rate = SEAT_RATE if stage.name == 'seat_on_shelf' else TRAVEL_RATE
-            if stage.name == 'grasp':
-                rate = 1.
+            rate = 1. if stage.name == 'grasp' else taught_arm_rate(stage.name)
+            prior = min(rate, CONTACT_RATE)
             path = Profile(start, stage.targets, arm_rate=rate)
+            earlier = Profile(start, stage.targets, arm_rate=prior)
             old += Profile(start, stage.targets).duration
+            previous += earlier.duration
             new += path.duration
+            if rate != TRAVEL_RATE:
+                self.assertAlmostEqual(path.duration, earlier.duration)
+            if stage.name == 'carry_to_shelf':
+                self.assertGreater(earlier.duration/path.duration, 1.3)
+            self.assertLess(ARM_SPEED*rate*(path.horizon + path.brake/2), PAUSE_LEAD)
+            for t in np.linspace(0., .95*path.duration, 12):
+                points, _ = path.window(t)
+                self.assertLess(max(abs(points[-1][1][:-1]-path.curve(t)[:-1])), PAUSE_LEAD)
+                np.testing.assert_allclose(points[-1][2:], 0., atol=1e-8)
             np.testing.assert_allclose(path.curve(path.knots), [start,*stage.targets], atol=1e-10)
             ts = np.unique(np.r_[np.linspace(0.,path.duration,400),path.curve.x])
             for i,(arm,finger) in enumerate(zip((ARM_SPEED,ARM_ACCEL,ARM_JERK),(FINGER_SPEED,FINGER_ACCEL,FINGER_JERK)),1):
                 derivative = abs(path.curve.derivative(i)(ts))
-                self.assertLessEqual(derivative[:,:14].max(), arm*rate**i + 1e-7)
+                scale = rate if i == 1 else min(rate, RAMP_RATE_LIMIT)**i
+                self.assertLessEqual(derivative[:,:14].max(), arm*scale + 1e-7)
                 self.assertLessEqual(derivative[:,-1].max(), finger+1e-7)
             start = stage.targets[-1]
         self.assertGreater(old/new, 3.)
-        self.assertLess(ARM_SPEED*TRAVEL_RATE*(HORIZON+BRAKE/2), .066)
+        self.assertGreater(previous/new, 1.2)
+        self.assertEqual(TRAVEL_RATE / CONTACT_RATE, 1.5)
+        self.assertEqual(taught_arm_rate('seat_on_shelf'), SEAT_RATE)
 
     def test_missing_third_release_is_rejected_before_the_first_motion(self):
         from taught import load_route, stages_from_recording

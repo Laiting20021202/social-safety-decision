@@ -11,7 +11,7 @@ from std_msgs.msg import Float64MultiArray
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from native import TOPICS, report
-from trajectory_profile import Profile, ARM_SPEED, FINGER_SPEED, BRAKE, TRAVEL_RATE, SEAT_RATE, HORIZON
+from trajectory_profile import Profile, ARM_SPEED, FINGER_SPEED, BRAKE, HORIZON, taught_arm_rate
 from tracking import ARM_TOL, MAX_LEAD, PAUSE_LEAD, TRIM_STEP, EndpointCorrection
 from grip import Grip, GripContactLost, LOAD_BAND, MAX_WIDTH, TAKEUP_BUDGET, PRELOAD, FIRM_LEAD, MAX_CLOSING_SHAFT, CLOSE_SPEED
 from kinematics import ToolCorrection
@@ -307,23 +307,25 @@ class Player:
     def follow(self, targets, speed=ARM_SPEED, finger_speed=FINGER_SPEED, *, correcting=False):
         remaining = list(targets)
         smallest_overlap = None
+        nominal_rate = 1.
+        if self.taught and not correcting and speed == ARM_SPEED:
+            nominal_rate = taught_arm_rate(self.node.stage.rsplit('/', 1)[-1])
+        slowdowns = 0
+        missed_windows = 0
         while remaining:
-            arm_rate = 1.
-            if self.taught and not correcting and speed == ARM_SPEED:
-                arm_rate = SEAT_RATE if self.node.stage.endswith('seat_on_shelf') else TRAVEL_RATE
-            path = Profile(self.command, [self.trimmed(q) for q in remaining], speed, finger_speed,
+            arm_rate = max(1., nominal_rate * .75**slowdowns)
+            velocity_limit = min(speed, .025) if slowdowns and arm_rate == 1. else speed
+            path = Profile(self.command, [self.trimmed(q) for q in remaining], velocity_limit, finger_speed,
                            rate=4. if self.node.mock else 1., arm_rate=arm_rate)
             origin = self.node.get_clock().now().nanoseconds
             next_send = next_progress = 0.
             covered = None
             recovery = self.grip_recoveries
             while True:
+                actual, _ = self.monitor()
                 elapsed = (self.node.get_clock().now().nanoseconds - origin)*1e-9
                 if elapsed < 0.:
                     raise RuntimeError('ROS clock moved backward')
-                t = min(elapsed, path.duration)
-                reference = tuple(path.sample(t)[0])
-                actual, _ = self.monitor()
                 if self.grip_recoveries != recovery:
                     # Only the segment sent before the pause ran. Continue from
                     # its held brake pose, with a new clock and zero initial speed.
@@ -332,6 +334,13 @@ class Player:
                     # inside that tail is still an unissued waypoint.
                     remaining = [q for knot, q in zip(path.knots[1:], remaining) if knot > through + 1e-8]
                     break
+                if covered is None:
+                    # Start at the first measured hold even when the initial
+                    # controller inventory took time to return.
+                    origin = self.node.get_clock().now().nanoseconds
+                    elapsed = 0.
+                t = min(elapsed, path.duration)
+                reference = tuple(path.sample(t)[0])
                 # The arm spline can predate a grip adjustment. Only the live
                 # contact controller owns finger width until measured release.
                 if self.grip is not None:
@@ -349,26 +358,30 @@ class Player:
                 if covered is None and lead > MAX_LEAD:
                     report('waiting_for_encoder_response', stage=self.node.stage, max_error_rad=lead)
                     self.wait_for_response()
-                    speed = min(speed, .025)
+                    slowdowns += 1
                     break
-                if covered is not None and t < path.duration and (
-                        lead > MAX_LEAD or (not correcting and lag > PAUSE_LEAD)):
+                expired = covered is not None and covered < path.duration and elapsed >= covered
+                if covered is not None and (expired or (t < path.duration and (
+                        lead > MAX_LEAD or (not correcting and lag > PAUSE_LEAD)))):
                     # Both JTCs already have the same finite braking tail. Let it
                     # finish before starting a new spline with zero derivatives.
-                    finish = path.duration if covered == path.duration else covered + BRAKE
-                    stop = min(path.duration, covered + BRAKE/2)
-                    stop_ref = path.sample(stop)[0]
-                    finger = self.command[-1]
-                    self.command = (*stop_ref[:-1], finger)
+                    finish = path.duration if covered == path.duration else covered + path.brake
+                    self.command = (*self.brake_pose, self.command[-1])
                     self.wait(max(0., finish - elapsed))
+                    if expired:
+                        missed_windows += 1
+                        if missed_windows >= 3:
+                            raise TrackingLag(f'{self.node.stage}: three successive command windows expired; holding')
                     waypoint = tuple(q - d for q, d in zip(self.command[:-1], self.trim)) + (self.command[-1],)
-                    report('tracking_catch_up', stage=self.node.stage, max_error_rad=lag)
+                    report('tracking_catch_up', stage=self.node.stage, max_error_rad=lag, arm_rate=arm_rate,
+                           reason='window_elapsed' if expired else 'joint_tracking')
                     if correcting:
                         self.wait_for_response()
                     else:
                         self.settled(waypoint, dwell=.25)
-                    remaining = [q for knot, q in zip(path.knots[1:], remaining) if knot > stop + 1e-8]
-                    speed = min(speed, .025)
+                    # The braking tail replaced the taught curve beyond covered.
+                    remaining = [q for knot, q in zip(path.knots[1:], remaining) if knot > covered + 1e-8]
+                    slowdowns += 1
                     break
                 if not self.node.mock and elapsed >= next_progress:
                     print(f'{self.node.stage}  {t:.0f}/{path.duration:.0f} 秒  '
@@ -378,11 +391,10 @@ class Player:
                 if elapsed >= next_send and t < path.duration:
                     if covered is not None and covered < path.duration:
                         overlap = covered - elapsed
-                        if overlap <= 0.:
-                            raise RuntimeError('command stream interrupted; buffered motion will stop')
+                        missed_windows = 0
                         smallest_overlap = overlap if smallest_overlap is None else min(smallest_overlap, overlap)
                     covered = self.send_window(path, t, origin)
-                    next_send = elapsed + PERIOD
+                    next_send = elapsed + PERIOD / path.window_scale
                 if self.finger_command is None or abs(reference[-1] - self.finger_command) > .000008:
                     self.finger.publish(Float64MultiArray(data=[reference[-1]]))
                     self.finger_command = reference[-1]
@@ -668,6 +680,10 @@ def execute(node, rest, stages, payload, *, keep_driver=False):
                 grasped = True
                 total_grips += 1
             if stage.name == 'release_on_shelf':
+                if abs(actual[-1] - target[-1]) > FINGER_TOL:
+                    raise TrackingLag('架面張爪尚未到位，已保持。')
+                report('gripper_open_verified', packet=stage.packet, measured_finger_m=actual[-1],
+                       commanded_finger_m=target[-1], seat_error=node.tip_error(actual, 'seat'))
                 releases += 1
                 player.seated = False
                 node.fixture_width = None

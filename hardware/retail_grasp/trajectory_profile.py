@@ -5,7 +5,16 @@ from scipy.interpolate import BPoly
 ARM_SPEED, ARM_ACCEL, ARM_JERK = .035, .014, .025  # rad and seconds
 FINGER_SPEED, FINGER_ACCEL, FINGER_JERK = .005, .010, .035  # metres and seconds
 HORIZON, BRAKE = .32, .36
-TRAVEL_RATE, SEAT_RATE = 3.5, 2.0  # taught arm motion only; finger limits stay in metres/s
+TRAVEL_RATE, CONTACT_RATE, SEAT_RATE = 5.25, 3.5, 2.0
+RAMP_RATE_LIMIT = 4.5
+TRAVEL_STAGES = {'taught_start', 'right_approach', 'lift', 'carry_to_shelf', 'withdraw_from_shelf',
+                 'clear_shelf', 'return_wrist', 'clear_before_home', 'return_to_start', 'natural_rest'}
+
+
+def taught_arm_rate(stage):
+    if stage == 'seat_on_shelf':
+        return SEAT_RATE
+    return TRAVEL_RATE if stage in TRAVEL_STAGES else CONTACT_RATE
 
 
 def segment_bounds(curve):
@@ -79,7 +88,8 @@ class Profile:
     def __init__(self, start, targets, arm_speed=ARM_SPEED, finger_speed=FINGER_SPEED, rate=1., arm_rate=1.):
         poses = np.asarray((tuple(start), *targets), dtype=float)
         delta = np.diff(poses, axis=0)
-        limits = [np.r_[np.full(len(start)-1, arm * arm_rate**order), finger]
+        ramp_rate = min(arm_rate, RAMP_RATE_LIMIT)
+        limits = [np.r_[np.full(len(start)-1, arm * (arm_rate if order == 1 else ramp_rate**order)), finger]
                   for order, (arm, finger) in enumerate(((arm_speed, finger_speed), (ARM_ACCEL, FINGER_ACCEL),
                                                          (ARM_JERK, FINGER_JERK)), 1)]
         # Through-knots retain their velocity. Only lengthen intervals whose
@@ -105,6 +115,11 @@ class Profile:
         self.curve = BPoly(curve.c, curve.x / rate)
         self.velocity = self.curve.derivative()
         self.acceleration = self.velocity.derivative()
+        # Increase refresh frequency with cruise speed and preserve the original
+        # physical angular travel reserved for the buffered braking segment.
+        self.window_scale = max(1., arm_speed * arm_rate / (ARM_SPEED * CONTACT_RATE))
+        self.horizon = HORIZON / self.window_scale
+        self.brake = BRAKE / self.window_scale
 
     def sample(self, t):
         t = float(np.clip(t, 0., self.duration))
@@ -112,12 +127,12 @@ class Profile:
 
     def window(self, elapsed):
         start = max(0., elapsed - .08)
-        end = min(self.duration, elapsed + HORIZON)
-        near_finish = self.duration - end <= BRAKE/2
+        end = min(self.duration, elapsed + self.horizon)
+        near_finish = self.duration - end <= self.brake/2
         until = self.duration if near_finish else end
         times = [start, *(k for k in self.curve.x[1:-1] if start < k < until), until]
         points = [(t, *self.sample(t)) for t in times]
         if not near_finish:
-            q = self.curve(end + BRAKE/2)
-            points.append((end + BRAKE, q, np.zeros_like(q), np.zeros_like(q)))
+            q = self.curve(end + self.brake/2)
+            points.append((end + self.brake, q, np.zeros_like(q), np.zeros_like(q)))
         return points, until
