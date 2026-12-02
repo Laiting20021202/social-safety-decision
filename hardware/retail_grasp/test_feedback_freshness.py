@@ -9,7 +9,8 @@ from route import JOINTS, LEFT_FINGER
 class StartupFeedbackTests(unittest.TestCase):
     def setUp(self):
         self.now = 10.
-        self.node = Mock(stage='startup', startup_pose=None, check_driver=None, fixture_width=None, wire=None)
+        self.node = Mock(joint_reader_error=None, start_wire_stamps=(), stage='startup', startup_pose=None, check_driver=None, fixture_width=None, wire=None)
+        self.node._check_supported_sample = lambda q,v: Native._check_supported_sample(self.node, q, v)
         self.node._read_state = lambda: Native._read_state(self.node)
         self.node.get_clock.return_value.now.side_effect = lambda: SimpleNamespace(nanoseconds=round(self.now*1e9))
         self.joints(self.now - .945)
@@ -24,9 +25,9 @@ class StartupFeedbackTests(unittest.TestCase):
     def advance(self, dt):
         self.now += dt
 
-    def read(self):
+    def read(self, **kwargs):
         with patch('native.time.monotonic', side_effect=lambda: self.now), patch('native.report'):
-            return Native.state(self.node)
+            return Native.state(self.node, **kwargs)
 
     def test_inventory_gap_then_backlog_then_two_fresh_frames(self):
         stamps = iter([9.10, 9.40, 10.05, 10.05, 10.10])
@@ -58,6 +59,77 @@ class StartupFeedbackTests(unittest.TestCase):
         self.node.pump.side_effect = pump
         with self.assertRaisesRegex(RuntimeError, 'left the measured support pose'):
             self.read()
+
+    def test_supervised_green_wait_survives_multisecond_gaps_but_requires_two_new_frames(self):
+        polls = []
+        one_early_stamp = 10.36
+        def pump(dt):
+            self.advance(dt)
+            if self.now >= 13.05:
+                self.joints(self.now)
+            elif 10.35 < self.now < 10.39:
+                self.joints(one_early_stamp)
+        self.node.pump.side_effect = pump
+        stamp, _, _ = self.read(startup_deadline=14., poll=lambda: polls.append(self.now))
+        self.assertGreaterEqual(stamp, 13070000000)
+        self.assertGreater(len(polls), 100)
+
+    def test_lost_operator_and_encoder_drift_abort_during_a_ros_gap(self):
+        def stop():
+            if self.now >= 10.1:
+                raise RuntimeError('operator connection closed')
+        with self.assertRaisesRegex(RuntimeError, 'operator connection closed'):
+            self.read(startup_deadline=130., poll=stop)
+        self.node.startup_pose = [0.]*15
+        samples = {name:(self.now, .2 if i==1 else 0., 1, 0.) for i,name in enumerate(JOINTS)}
+        self.node.wire = Mock()
+        self.node.wire.current.return_value = samples
+        with self.assertRaisesRegex(RuntimeError, 'CAN encoders left'):
+            self.read(startup_deadline=130.)
+
+    def test_final_gate_rejects_a_single_fresh_stamp_at_deadline(self):
+        self.joints(self.now)
+        with self.assertRaisesRegex(StaleJointFeedback, 'two fresh'):
+            self.read(startup_deadline=10.12, poll=lambda: None, require_pair=True)
+
+    def test_ros_pair_cannot_release_a_hold_without_each_can_id_advancing(self):
+        self.node.wire = Mock()
+        self.node.wire.current.side_effect = lambda **kw: {
+            name:(10. if name == LEFT_FINGER else self.now, 0., 1, 0.) for name in (*JOINTS,LEFT_FINGER)}
+        def pump(dt):
+            self.advance(dt)
+            self.joints(self.now)
+        self.node.pump.side_effect = pump
+        with self.assertRaisesRegex(StaleJointFeedback, 'two fresh'):
+            self.read(startup_deadline=10.23)
+
+    def test_joint_receiver_advances_without_spinning_the_motion_node(self):
+        import os
+        import time
+        import rclpy
+        from rclpy.node import Node
+        from sensor_msgs.msg import JointState
+        from contextlib import ExitStack
+        # Only a loopback test graph. The reader has no actuator publishers.
+        with patch.dict(os.environ, {'ROS_LOCALHOST_ONLY':'1'}), ExitStack() as stack:
+            rclpy.init(args=[], domain_id=203)
+            stack.callback(rclpy.try_shutdown)
+            native = Native(True)
+            stack.callback(native.destroy_node)
+            source = Node('offline_joint_source')
+            stack.callback(source.destroy_node)
+            pub = source.create_publisher(JointState, '/joint_states', 1)
+            for value in (.01, .02):
+                end = time.monotonic()+3.
+                while time.monotonic() < end:
+                    msg = JointState(position=[value])
+                    msg.header.stamp = source.get_clock().now().to_msg()
+                    pub.publish(msg)
+                    time.sleep(.012)
+                    if native.last and native.last[1].position[0] == value:
+                        break
+                else:
+                    self.fail('dedicated joint reader did not advance while the motion executor was idle')
 
     def test_wire_fault_and_future_stamps_are_immediate(self):
         self.node.wire = Mock()
