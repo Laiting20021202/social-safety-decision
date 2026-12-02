@@ -14,7 +14,7 @@ from controller_manager_msgs.srv import ListControllers, ListHardwareComponents,
 from builtin_interfaces.msg import Duration
 from lifecycle_msgs.msg import State
 from rclpy.node import Node
-from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_action_status_default, qos_profile_sensor_data
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_action_status_default, qos_profile_sensor_data
 from sensor_msgs.msg import JointState
 from std_msgs.msg import String
 
@@ -42,6 +42,10 @@ TOPICS['gripper'] = '/' + GRIPPER + '/commands'
 
 def report(event, **detail):
     print(json.dumps({'time': round(time.time(), 3), 'event': event, **detail}, allow_nan=False), flush=True)
+
+
+class StaleJointFeedback(RuntimeError):
+    """The joint-state cache is empty or its source or delivery timestamp is too old."""
 
 
 class BusCheck:
@@ -87,6 +91,7 @@ class Native(Node):
         self.check_driver = check_driver
         self.controller_states = {}
         self.stage = 'startup'
+        self.startup_pose = None
         self.finger_sample = None
         self.fixture_width = None
         if not observe and not mock:
@@ -96,7 +101,10 @@ class Native(Node):
         self.last = None
         self.goals = {}
         self.xml = None
-        self.create_subscription(JointState, '/joint_states', self._joints, qos_profile_sensor_data)
+        # Inventory calls and trace callbacks share this executor. Read the newest
+        # available measurement when it gets the CPU again.
+        self.create_subscription(JointState, '/joint_states', self._joints,
+                                 QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT))
         self.create_subscription(String, '/robot_description', self._model,
                                  QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         for c in CONTROLLER.values():
@@ -204,15 +212,53 @@ class Native(Node):
             raise RuntimeError(f'controller switch rejected: activate={activate} deactivate={deactivate}')
 
     def state(self):
+        try:
+            return self._read_state()
+        except StaleJointFeedback as initial:
+            if self.stage != 'startup':
+                raise
+            report('awaiting_startup_feedback', reason=str(initial))
+
+        # Startup is a stationary hold. Spin the executor without publishing a
+        # target and require two advancing, independently validated samples.
+        start = time.monotonic()
+        previous = None
+        while time.monotonic() - start < 1.5:
+            if self.wire:
+                self.wire.current(enabled=True)
+            self.pump(.02)
+            try:
+                sample = self._read_state()
+            except StaleJointFeedback:
+                previous = None
+                continue
+            stamp, pose, velocity = sample
+            if max(map(abs, velocity[:-1])) > .12:
+                raise RuntimeError('arm moving during startup feedback recovery')
+            if self.startup_pose is not None and max(abs(a-b) for a,b in zip(pose[:-1], self.startup_pose[:-1])) > .03:
+                raise RuntimeError('arm left the measured support pose during startup feedback recovery')
+            if previous is not None:
+                if stamp < previous:
+                    raise RuntimeError('joint feedback timestamp moved backward')
+                if 0 < stamp - previous <= 250_000_000 and time.monotonic() - start < 1.5:
+                    report('startup_feedback_recovered', waited_s=round(time.monotonic() - start, 3))
+                    return sample
+            previous = stamp
+        raise StaleJointFeedback('startup did not receive two fresh advancing joint states within 1.5 s')
+
+    def _read_state(self):
         if self.check_driver:
             self.check_driver()
         if self.last is None:
-            raise RuntimeError('no joint feedback')
+            raise StaleJointFeedback('no joint feedback')
         arrived, msg = self.last
         stamp = msg.header.stamp.sec * 10**9 + msg.header.stamp.nanosec
         age = (self.get_clock().now().nanoseconds - stamp) * 1e-9
-        if not -.025 <= age <= .25 or time.monotonic() - arrived > .25:
-            raise RuntimeError(f'stale joint feedback ({age:.3f} s)')
+        if age < -.025:
+            raise RuntimeError(f'joint feedback timestamp is in the future ({age:.3f} s)')
+        received_age = time.monotonic() - arrived
+        if age > .25 or received_age > .25:
+            raise StaleJointFeedback(f'stale joint feedback (source {age:.3f} s, received {received_age:.3f} s)')
         if len(msg.name) != len(set(msg.name)):
             raise RuntimeError('duplicate joint names')
         pos = dict(zip(msg.name, msg.position))
@@ -282,6 +328,7 @@ class Native(Node):
                     raise
         if max(map(abs, velocity[:-1])) > .12:
             raise RuntimeError('arm moving at handover')
+        self.startup_pose = pose
         self.evidence('native controllers and measured motors ready', SIDES)
         report('feedback_ready', positions=dict(zip(JOINTS, pose)))
         return pose
