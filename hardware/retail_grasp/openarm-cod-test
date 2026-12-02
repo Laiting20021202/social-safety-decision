@@ -8,6 +8,7 @@ openarm-cod-test build-image [--source DIRECTORY] [--base IMAGE]
 openarm-cod-test rehearse [--backend project|lab] [--payload package|empty]
 openarm-cod-test install-image
 openarm-cod-test check|rviz|feedback
+openarm-cod-test collect RUN_DIRECTORY
 openarm-cod-test run [--payload package|empty] [--site-ready] [--verify-led]
 實機一律使用 NUC 常駐的 openarm-dev。舊的 --backend project 或 lab 也會使用 openarm-dev。
 HELP
@@ -18,8 +19,11 @@ main() {
     root=$(cd "$here/../.." && pwd)
     mode=${1:-check}
     if (( $# )); then shift; fi
+    remote=(env LC_ALL=C.UTF-8 ssh -T -x -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=1 -o ServerAliveCountMax=3 tidybot_openarm)
     case "$mode" in
         -h|--help|help) usage; return ;;
+        collect) (( $# == 1 )) || { usage >&2; exit 2; }
+                 exec python3 "$here/trial_records.py" "$1" "${remote[@]}" ;;
         build-image) exec python3 "$here/image/build-image.py" "$@" ;;
         rehearse|install-image|check|feedback|rviz|run) ;;
         *) usage >&2; exit 2 ;;
@@ -40,7 +44,6 @@ main() {
         export OPENARM_BACKEND=${backend:-project}
         exec "$here/rehearse.sh" "$payload"
     fi
-    remote=(env LC_ALL=C.UTF-8 ssh -T -x -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=1 -o ServerAliveCountMax=3 tidybot_openarm)
     if [[ $mode == install-image ]]; then
         image=${OPENARM_TEST_IMAGE:-laiting-openarm-test:humble}
         exec python3 "$here/image/ensure_image.py" "$image" "${remote[@]}"
@@ -70,10 +73,11 @@ main() {
     if [[ $mode == run ]]; then "$here/rviz.sh" 2>&1 | tee -a "$run/events.log"; fi
     files=(ros-domain-id host.py native.py wire.py startup_feedback.py route.py shelf-route.json kinematics.py grip.py trajectory_profile.py
            motion.py cycle.py gateway_idle.py measured-start.patch build-native.sh native.launch.py
-           image/verify_runtime.py image/native-lock.json)
+           image/verify_runtime.py image/native-lock.json run-recorded.sh)
     dir=$(tar cz -C "$here" "${files[@]}" -C "$root/.agents/skills/openarm-can-diagnostics/scripts" can_preflight.py |
         "${remote[@]}" 'set -eu; d=$(mktemp -d /tmp/cod-trial-XXXXXXXX); tar xz --no-same-owner -C "$d"; echo "$d"')
     [[ $dir =~ ^/tmp/cod-trial-[[:alnum:]]{8}$ ]] || exit 1
+    printf '%s\n' "$dir" > "$run/nuc-run.txt"
     heartbeat() {
         if (( verify )); then
             while true; do
@@ -87,12 +91,25 @@ main() {
         fi
     }
     set +e
-    heartbeat | "${remote[@]}" "OPENARM_ALLOW_LINK_RECOVERY=$repair OPENARM_VERIFY_LED=$verify OPENARM_PAYLOAD=$payload python3 -u $dir/host.py $mode" 2>&1 | tee -a "$run/events.log"
+    heartbeat | "${remote[@]}" "OPENARM_ALLOW_LINK_RECOVERY=$repair OPENARM_VERIFY_LED=$verify OPENARM_PAYLOAD=$payload bash $dir/run-recorded.sh $mode" 2>&1 | tee -a "$run/events.log"
     result=( "${PIPESTATUS[@]}" )
     set -e
-    "${remote[@]}" "cd $dir; find . -maxdepth 1 \( -name '*.json' -o -name 'tracking.jsonl' -o -name 'launch.log' \) -print0 | tar czf - --null -T -" | tar xz --no-same-owner -C "$run"
-    if [[ $mode == check ]]; then "$here/rviz.sh" 2>&1 | tee -a "$run/events.log"; fi
-    (( result[1] == 0 && result[2] == 0 ))
+    if (( result[1] == 255 )); then
+        echo "工作站與 NUC 的 SSH 已中斷。請先核對目前姿勢及控制器，接下來只取回紀錄。" | tee -a "$run/events.log"
+    fi
+    collected=0
+    python3 "$here/trial_records.py" "$run" "${remote[@]}" || collected=$?
+    if (( collected )); then
+        printf '連線恢復後可用下列指令補收紀錄\n%q collect %q\n' "$here/openarm-cod-test" "$run" >&2
+    fi
+    viewer_status=0
+    if [[ $mode == check ]] && (( collected == 0 && result[1] != 255 )); then
+        "$here/rviz.sh" 2>&1 | tee -a "$run/events.log" || viewer_status=$?
+    fi
+    if (( result[1] )); then return "${result[1]}"; fi
+    if (( collected )); then return "$collected"; fi
+    if (( result[2] )); then return "${result[2]}"; fi
+    return "$viewer_status"
 }
 
 main "$@"

@@ -69,3 +69,17 @@ cd "/home/david/Desktop/laiting/碩論"
 ```bash
 ./hardware/retail_grasp/openarm-cod-test run --payload empty --verify-led
 ```
+
+## Wi-Fi 操作與斷線紀錄
+
+工作站 RViz 使用 D415 已發布的 JPEG 彩色影像。胸口預設為 `/camera/camera1/color/image_raw/compressed`，左側預設為 `/camera/fixed_left/color/image_raw/compressed`。換左側機位時，可用 `OPENARM_LEFT_RGB_TOPIC` 指定該相機的彩色話題。相機保留原有的資料擷取設定。
+
+操作心跳由工作站透過 SSH 傳往 NUC。超過 1.8 秒沒有新心跳或輸入連線關閉，取放程式會停止送出後續短軌跡。雙臂可能在中途出力保持。先核對實體姿態及原驅動，支撐承接兩臂全重後再進行卸力交接。下一輪從已確認的垂下起點開始。
+
+本輪工作站目錄內的 `nuc-run.txt` 保存 NUC 紀錄位置，`events.log` 保存工作站收到的輸出。NUC 另外保存 `nuc-events.log`，執行結束後寫入 `host-exit`。工作站會重新嘗試讀取傳輸失敗的紀錄。網路稍後才恢復時，可在工作站執行下列指令，將引號內的路徑換成終端印出的本次目錄。
+
+```bash
+./hardware/retail_grasp/openarm-cod-test collect '/本次紀錄目錄'
+```
+
+`collect` 只讀取該輪的 NUC 檔案。SSH 中斷後若 NUC 的寫入程序也已結束，取回內容可能只有最後一部分證據。釐清中斷原因時，先看 `nuc-events.log` 裡的 `STOP`，再對照 `tracking.jsonl` 的階段、目標與實測位置。
