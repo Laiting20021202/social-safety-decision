@@ -10,7 +10,7 @@ import time
 
 MAX_FRAME = 4_500_000
 SSH = ['ssh','-T','-x','-o','BatchMode=yes','-o','ConnectTimeout=4','-o','ServerAliveInterval=2',
-       '-o','ServerAliveCountMax=2','thor','docker exec openarm-teach-temporal python3 -u /view/temporal_packet.py']
+       '-o','ServerAliveCountMax=2','thor','docker exec -i openarm-teach-temporal python3 -u /teach/temporal_input.py leased-preview']
 
 
 def running(version, teaching=False):
@@ -23,7 +23,7 @@ def running(version, teaching=False):
 
 
 def transfer(folder, version, teaching=False):
-    process = subprocess.Popen(SSH, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
+    process = subprocess.Popen(SSH, stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
     buffer = bytearray()
     next_check = 0.
     try:
@@ -31,7 +31,11 @@ def transfer(folder, version, teaching=False):
             if time.monotonic() >= next_check:
                 if not running(version, teaching):
                     return False
-                next_check = time.monotonic()+3.
+                try:
+                    process.stdin.write(b'.')
+                except BrokenPipeError:
+                    break
+                next_check = time.monotonic()+1.
             if not select.select([process.stdout], [], [], 1.)[0]:
                 continue
             chunk = os.read(process.stdout.fileno(),65536)
@@ -48,6 +52,7 @@ def transfer(folder, version, teaching=False):
                 os.replace(folder/'incoming', folder/'latest')
                 del buffer[:4+size]
     finally:
+        process.stdin.close()
         process.terminate()
         try:
             process.wait(timeout=3)

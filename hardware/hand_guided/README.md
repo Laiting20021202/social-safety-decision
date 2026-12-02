@@ -24,6 +24,8 @@ hardware/hand_guided/teach record --preview
 
 Thor 使用 `openarm-temporal-mast3r:thin-chest` 的 temporal MASt3R 權重，依該模型的固定胸口模式處理現在與前一幀 RGB，以及現在的深度。兩台相機都會錄進示範。由於左側固定機位尚無量測外參，點雲重建目前使用胸口，畫面與手臂的相對位置採用胸口既有的量測估計。視覺化輸出位於 `/openarm_demo/temporal/`，保留拍攝時間。分類格數會隨畫面變化。
 
+工作站與 Thor 換回同一 Wi-Fi 後，單獨恢復取放視窗可執行 `./hardware/retail_grasp/openarm-cod-test rviz`。Thor 回覆可接收後，NUC 才會建立一個胸口 RGB-D 來源。SSH 連線中斷或工作站停止心跳約六秒，遠端轉送程序會結束。恢復後以 RViz 的綠色 `MASt3R … surface … fixture … pouch` 及持續更新的點雲確認。三個數字分別是表面點、固定物候選格和包裝候選格。
+
 ## 錄一輪
 
 預設在 NUC 啟動獨立的唯讀採集程序，使用目前 `openarm-dev` 容器的映像。它在相機和 CAN 所在主機同步兩台 RGB-D、核對控制器、寫入原始示範。工作站負責顯示壓縮預覽及傳送操作按鍵。按鍵時間記在 NUC 收到按鍵時。啟動時會印出 `NUC 原始資料`。結束時，成功或中斷的回合都從 NUC 複製到該次工作站目錄，原始資料保留在 NUC 的 `~/.local/state/openarm-teach/sessions/`。看到「正在把回合複製」後即可按 Ctrl+C 回到終端錄下一輪，已開始的傳輸會在背景繼續。工作站的 `session.json` 會在完整影像複製完畢後寫入。如網路或磁碟問題使複製中斷，可依終端印出的回合名補傳，傳輸訊息保存在該回合的 `.copy.log`。
