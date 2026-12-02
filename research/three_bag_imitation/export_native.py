@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from policy import Arm, Policy
+from qualify import verify_nominal_grip
 from rollout import LOWER_GRIP
 from shadow import infer
 
@@ -36,6 +37,7 @@ def compact(samples, tolerance=.005):
 
 def export(observations, report_path, model_path, release_path, fixture_path, urdf):
     report = json.loads(report_path.read_text())
+    verify_nominal_grip(report)
     with gzip.open(observations, 'rt') as stream:
         captures = json.load(stream)
     if not report['passed'] or [x['packet'] for x in captures] != [1, 2, 3]:

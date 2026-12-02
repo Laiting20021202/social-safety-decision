@@ -36,6 +36,7 @@ grip_dir = Path(response_module).parent
 for name, file in {"grip_response_sha256": grip_dir / "grip-response.json",
                    "response_code_sha256": Path(response_module), "grip_code_sha256": grip_dir / "grip.py",
                    "transport_sha256": Path(__file__).with_name("transport_feedback.py"),
+                   "tracking_sha256": grip_dir / "tracking.py",
                    "trial_sha256": Path(__file__)}.items():
     fingerprints[name] = hashlib.sha256(file.read_bytes()).hexdigest()
 
@@ -71,6 +72,7 @@ from openarm_sim.isaac_scene import IsaacSceneBuilder
 from soft_packet import CENTRES, Packet, connect
 from assessment import placement, posture, receiving_clear
 from transport_feedback import TransportFeedback, drive_targets
+from tracking import TrackingProgress
 from policy import ARM, Arm, Policy, smooth
 from rollout import (
     SOURCE_Z,
@@ -777,6 +779,7 @@ class Trial:
                 self.phase_contacts = {}
                 start = float(self.q[self.grip[0]])
                 command = reference(path)
+                tracking = TrackingProgress()
                 if name == "open" and self.adaptive:
                     start = max(.0002, start - self.transport.extra_close)
                     desired = self.arm.fk(self.q[self.ri])
@@ -804,7 +807,7 @@ class Trial:
                     if self.adaptive and name in ("lift", "carry", "align", "seat", "press") and k % 4 == 0:
                         lag = float(np.max(np.abs(self.robot.get_joint_positions()[self.ri] - self.q[self.ri])))
                         self.transport.peak_lag = max(self.transport.peak_lag, lag)
-                        if lag > .066:
+                        if tracking.lagging(self.tick/HZ, self.robot.get_joint_positions()[self.ri], self.q[self.ri]):
                             self.transport.catchups += 1
                             for _ in range(round(1.5 * HZ)):
                                 self.step()

@@ -6,6 +6,28 @@ import json
 from pathlib import Path
 
 
+def verify_nominal_grip(data):
+    """Accept historical nominal rollouts or the current undisturbed feedback policy."""
+    inputs = data["inputs"]
+    if not ({"condition", "grip_policy"} & data.keys() or "grip_response_sha256" in inputs):
+        return
+    if (data.get("condition"), data.get("grip_policy")) != ("nominal", "adaptive"):
+        raise ValueError("Nominal qualification requires the undisturbed adaptive grip policy")
+    task = Path(__file__).resolve().parent
+    hardware = task.parents[1] / "hardware/retail_grasp"
+    sources = {
+        "grip_response_sha256": hardware / "grip-response.json",
+        "response_code_sha256": hardware / "grip_response.py",
+        "grip_code_sha256": hardware / "grip.py",
+        "tracking_sha256": hardware / "tracking.py",
+        "transport_sha256": task / "transport_feedback.py",
+        "trial_sha256": task / "isaac_trial.py",
+    }
+    for name, source in sources.items():
+        if inputs.get(name) != hashlib.sha256(source.read_bytes()).hexdigest():
+            raise ValueError(f"Nominal recording fingerprint differs for {name}")
+
+
 def summarize(definition, report_dirs, model, release_model):
     config = json.loads(definition.read_text())
     seeds = config["qualification_seeds"]
@@ -21,6 +43,7 @@ def summarize(definition, report_dirs, model, release_model):
         ]
     }
     episodes = []
+    shared_inputs = None
     for seed in seeds:
         paths = [
             p / f"seed-{seed}.json"
@@ -34,6 +57,11 @@ def summarize(definition, report_dirs, model, release_model):
         data = json.loads(paths[0].read_text())
         if data.get("seed") != seed:
             raise ValueError("Filename and reported scene seed disagree")
+        verify_nominal_grip(data)
+        if shared_inputs is None:
+            shared_inputs = data["inputs"]
+        elif data["inputs"] != shared_inputs:
+            raise ValueError("Qualification reports were recorded with different configurations")
         if any(
             data.get("inputs", {}).get(key) != value for key, value in expected.items()
         ):

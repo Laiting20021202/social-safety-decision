@@ -2,10 +2,11 @@ from pathlib import Path
 import sys
 
 import numpy as np
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'hardware' / 'retail_grasp'))
 from transport_feedback import TransportFeedback, drive_targets
-from evaluate_transport import episode
+from evaluate_transport import FAULTS, episode, evaluate, simulate_pairs
 
 
 def test_simulated_recovery_requires_live_contact_and_a_time_bounded_force_loss():
@@ -35,3 +36,22 @@ def test_a_missed_pick_counts_only_if_a_real_fault_was_observed_before_release()
     assert episode(data)['safe_hold_before_release']
     assert not episode({**data,'disturbances':[]})['safe_hold_before_release']
     assert not episode({**data,'phases':[dict(bag=1,phase='open',takeup_per_finger_m=0.)]})['safe_hold_before_release']
+
+
+def test_previously_seen_seed_cannot_enter_a_new_comparison(tmp_path):
+    split = {name: [n] for n, name in enumerate(FAULTS)}
+    with pytest.raises(ValueError, match="distinct prospective"):
+        evaluate(tmp_path, dict(development=[], earlier_evaluation={'lag': split['lag']},
+                                prospective_by_condition=split))
+
+
+def test_both_policies_replay_identical_scenes_in_separate_outputs(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr('evaluate_transport.subprocess.run', lambda command, **kwargs:
+                        calls.append((command[1:], kwargs['env']['TRIAL_OUTPUT'], kwargs['check'])))
+    simulate_pairs(tmp_path, {'prospective_by_condition': {'compliance': [14, 25]}})
+    assert calls == [
+        (['--grip-policy', name, '--condition', 'compliance', '--seeds', '14', '25'],
+         str(tmp_path / f'{prefix}-compliance'), True)
+        for name, prefix in [('reference','paired-reference'), ('adaptive','candidate')]
+    ]

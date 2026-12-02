@@ -9,7 +9,7 @@ from scipy.spatial.transform import Rotation
 from assessment import placement, posture, receiving_clear
 from rollout import SIZE, Target, grip_pose, targets
 from export_native import compact
-from qualify import summarize
+from qualify import summarize, verify_nominal_grip
 
 CONFIG = Path(__file__).with_name("qualification.json")
 
@@ -137,3 +137,12 @@ def test_saved_release_calibration_matches_training_data():
         set(weights["simulation_training_seeds"])
         & set(json.loads(CONFIG.read_text())["qualification_seeds"])
     )
+
+
+def test_fault_injections_and_obsolete_feedback_cannot_supply_nominal_exports():
+    verify_nominal_grip({"inputs": {"policy_sha256": "legacy"}})
+    for condition, policy in (("combined", "adaptive"), ("nominal", "reference")):
+        with pytest.raises(ValueError, match="undisturbed"):
+            verify_nominal_grip({"inputs": {}, "condition": condition, "grip_policy": policy})
+    with pytest.raises(ValueError, match="fingerprint differs"):
+        verify_nominal_grip({"inputs": {}, "condition": "nominal", "grip_policy": "adaptive"})

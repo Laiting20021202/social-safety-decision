@@ -8,6 +8,32 @@ TRIM_STEP = .020
 MIN_RESPONSE = .002
 
 
+class TrackingProgress:
+    """Check whether a joint with a moderate tracking error still follows its reference."""
+    def __init__(self):
+        self.start = None
+
+    def lagging(self, stamp, measured, desired):
+        index = max(range(len(measured)), key=lambda i: abs(desired[i] - measured[i]))
+        delta = desired[index] - measured[index]
+        error = abs(delta)
+        if error <= PAUSE_LEAD:
+            self.start = None
+            return False
+        direction = copysign(1., delta)
+        if self.start is None or self.start[1:3] != (index, direction):
+            self.start = stamp, index, direction, measured[index], error
+        since, _, _, origin, first_error = self.start
+        elapsed = stamp - since
+        if error >= MAX_LEAD:
+            return True
+        # Give responsive motion a short interval to catch up. A static offset
+        # still enters the ordinary bounded correction after half a second.
+        progress = direction * (measured[index] - origin)
+        return (elapsed >= .12 and (progress < MIN_RESPONSE or error - first_error >= .012)
+                or elapsed >= .50 and error >= first_error - .004)
+
+
 class EndpointCorrection:
     """Require a measured response from each joint before adding another offset."""
     def __init__(self):

@@ -8,7 +8,7 @@ import numpy as np
 from scipy.interpolate import BPoly
 
 from motion import Player, TrackingLag
-from tracking import ARM_TOL, MAX_LEAD
+from tracking import ARM_TOL, MAX_LEAD, TrackingProgress
 from route import JOINTS
 
 
@@ -67,6 +67,28 @@ class Plant:
 
 
 class NativeTrackingTests(unittest.TestCase):
+    def test_responsive_encoder_may_follow_through_a_transient_lag(self):
+        progress = TrackingProgress()
+        self.assertFalse(progress.lagging(0., [0.], [.084]))
+        self.assertFalse(progress.lagging(.14, [.010], [.090]))
+        self.assertFalse(progress.lagging(.52, [.035], [.106]))
+        self.assertFalse(progress.lagging(.65, [.045], [.107]))
+
+    def test_stall_worsening_and_persistent_lag_enter_correction(self):
+        for stamp, actual, target in ((.13, 0., .079), (.15, .004, .097), (.51, .035, .114)):
+            with self.subTest(stamp=stamp):
+                progress = TrackingProgress()
+                self.assertFalse(progress.lagging(0., [0.], [.079]))
+                self.assertTrue(progress.lagging(stamp, [actual], [target]))
+        self.assertTrue(TrackingProgress().lagging(0., [0.], [-MAX_LEAD]))
+
+    def test_new_joint_or_direction_starts_a_fresh_observation(self):
+        progress = TrackingProgress()
+        self.assertFalse(progress.lagging(0., [0., 0.], [.080, .010]))
+        self.assertFalse(progress.lagging(.14, [0., 0.], [.010, .080]))
+        self.assertFalse(progress.lagging(.22, [0., 0.], [.010, -.080]))
+        self.assertTrue(progress.lagging(.36, [0., 0.], [.010, -.080]))
+
     def test_recorded_residuals_converge_with_a_responsive_actuator(self):
         examples = json.loads(Path(__file__).with_name('tracking-examples.json').read_text())
         for record in examples:

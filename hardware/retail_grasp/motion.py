@@ -12,7 +12,7 @@ from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from native import TOPICS, report
 from trajectory_profile import Profile, ARM_SPEED, FINGER_SPEED, BRAKE, HORIZON, taught_arm_rate
-from tracking import ARM_TOL, MAX_LEAD, PAUSE_LEAD, TRIM_STEP, EndpointCorrection
+from tracking import TrackingProgress, ARM_TOL, MAX_LEAD, PAUSE_LEAD, TRIM_STEP, EndpointCorrection
 from grip import Grip, GripContactLost, LOAD_BAND, MAX_WIDTH, TAKEUP_BUDGET, PRELOAD, FIRM_LEAD, MAX_CLOSING_SHAFT, CLOSE_SPEED
 from kinematics import ToolCorrection
 from route import PINCH
@@ -320,6 +320,7 @@ class Player:
             origin = self.node.get_clock().now().nanoseconds
             next_send = next_progress = 0.
             covered = None
+            response = TrackingProgress()
             recovery = self.grip_recoveries
             while True:
                 actual, _ = self.monitor()
@@ -361,8 +362,11 @@ class Player:
                     slowdowns += 1
                     break
                 expired = covered is not None and covered < path.duration and elapsed >= covered
-                if covered is not None and (expired or (t < path.duration and (
-                        lead > MAX_LEAD or (not correcting and lag > PAUSE_LEAD)))):
+                if self.taught and not correcting:
+                    lagging = response.lagging(time.monotonic(), actual[:-1], desired[:-1])
+                else:
+                    lagging = not correcting and lag > PAUSE_LEAD
+                if covered is not None and (expired or (t < path.duration and (lead > MAX_LEAD or lagging))):
                     # Both JTCs already have the same finite braking tail. Let it
                     # finish before starting a new spline with zero derivatives.
                     finish = path.duration if covered == path.duration else covered + path.brake

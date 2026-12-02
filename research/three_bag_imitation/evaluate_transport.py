@@ -2,7 +2,9 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
+import subprocess
 
 HERE = Path(__file__).resolve().parent
 FAULTS = {'nominal': [], 'compliance': ['preload_relaxation'], 'lag': ['actuator_lag'],
@@ -49,7 +51,10 @@ def episode(data):
 def evaluate(root, definition):
     conditions = definition['prospective_by_condition']
     seeds = [s for group in conditions.values() for s in group]
-    if set(conditions)!=set(FAULTS) or len(seeds)!=len(set(seeds)) or set(seeds) & set(definition['development']):
+    previous = set(definition['development'])
+    for group in definition.get('earlier_evaluation', {}).values():
+        previous.update(group)
+    if set(conditions)!=set(FAULTS) or len(seeds)!=len(set(seeds)) or set(seeds) & previous:
         raise ValueError('Expected distinct prospective scenes and all declared conditions')
     pairs = []
     fingerprints = None
@@ -62,6 +67,8 @@ def evaluate(root, definition):
                 data = json.loads(file.read_bytes())
                 if (data['seed'],data['condition'],data['grip_policy']) != (seed,case,policy):
                     raise ValueError(f'Unexpected trial identity in {file}')
+                if set(data.get('disturbances', [])) != set(FAULTS[case]):
+                    raise ValueError(f'Trial did not exercise the declared drive disturbances in {file}')
                 if fingerprints is None:
                     fingerprints = data['inputs']
                 if data['inputs'] != fingerprints or 'grip_response_sha256' not in fingerprints:
@@ -85,12 +92,25 @@ def evaluate(root, definition):
     return dict(runtime='Isaac Sim 4.5.0 / PhysX 120 Hz', inputs=fingerprints, totals=totals, pairs=pairs)
 
 
+def simulate_pairs(root, definition):
+    for condition, seeds in definition['prospective_by_condition'].items():
+        for policy, prefix in [('reference', 'paired-reference'), ('adaptive', 'candidate')]:
+            output = (root / f'{prefix}-{condition}').resolve()
+            subprocess.run([HERE/'simulate.sh', '--grip-policy', policy, '--condition', condition,
+                            '--seeds', *map(str, seeds)], check=True,
+                           env={**os.environ, 'TRIAL_OUTPUT': str(output)})
+
+
 if __name__ == '__main__':
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('root', type=Path)
     ap.add_argument('--definition',type=Path,default=HERE/'grip-study.json')
     ap.add_argument('--out',required=True,type=Path)
+    ap.add_argument('--simulate', action='store_true', help='Run both Isaac policies on the declared scenes before comparison')
     args = ap.parse_args()
-    result = evaluate(args.root,json.loads(args.definition.read_text()))
+    definition = json.loads(args.definition.read_text())
+    if args.simulate:
+        simulate_pairs(args.root, definition)
+    result = evaluate(args.root, definition)
     args.out.write_text(json.dumps(result,indent=2,allow_nan=False)+'\n')
     print(json.dumps(result['totals'],indent=2))

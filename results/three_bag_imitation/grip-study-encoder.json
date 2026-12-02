@@ -1,0 +1,1189 @@
+{
+  "runtime": "Isaac Sim 4.5.0 / PhysX 120 Hz",
+  "inputs": {
+    "rollout_sha256": "1682f812f3970530a9e6f88fa4772546fae6ea4c8829d12e3c78219b888b35e0",
+    "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+    "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+    "limits_sha256": "98d37cda5681167a18b4a396fc2040e0b01ab6d019461023c7d3a84dd44fd97a",
+    "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+    "fixture_sha256": "8a338e485ab2cc3af27df4858671b918a5d5f18a9af79cc24baf10049b9744e6",
+    "grip_response_sha256": "67e4bd56ca980614efcd62066610ce5c4d8796a2d574107f22363fd75d296c64",
+    "response_code_sha256": "ad37e331f2d4739e65566460d1df928931a711fef037ec5e1c43030be6b6e565",
+    "grip_code_sha256": "a951751200850b4028443dba521c94dda5f264d635b62baa8b5d220d629bfbb0",
+    "transport_sha256": "eab1e6bf2f7b073e9fd06e93407526c947e4dc0fba2b5a34f73a4dce4b3fabd4",
+    "tracking_sha256": "f1455133c7dea412076220e01fc418284bab99ba042e819d23dcb60568e279a6",
+    "trial_sha256": "e55eb5c0b8fe5d62ae55cd51385edfacf5c14883feffe4f28937c603deae9ac5"
+  },
+  "totals": {
+    "reference": {
+      "positive_scenes": 12,
+      "stocked": 7,
+      "supplied": 33,
+      "lower_grasps": 33,
+      "openings": 33,
+      "three_placements": 10,
+      "negative_scenes": 4,
+      "expected_holds": 0,
+      "arm_contacts": 0
+    },
+    "adaptive": {
+      "positive_scenes": 12,
+      "stocked": 5,
+      "supplied": 34,
+      "lower_grasps": 34,
+      "openings": 34,
+      "three_placements": 10,
+      "negative_scenes": 4,
+      "expected_holds": 4,
+      "arm_contacts": 0
+    }
+  },
+  "pairs": [
+    {
+      "condition": "nominal",
+      "reference": {
+        "seed": 42043,
+        "complete_stocking": true,
+        "safe_hold_before_release": null,
+        "supplied": 3,
+        "lower_bilateral_lifts": 3,
+        "shelf_openings": 3,
+        "verified_openings": 0,
+        "reason": null,
+        "placement_failures": {},
+        "row_y_spread_m": 0.0028790831565856934,
+        "return_error_rad": 2.2579405429823396e-05,
+        "disturbances": [],
+        "catchups": 0,
+        "max_takeup_m": 0.0,
+        "arm_contacts": 0,
+        "report_sha256": "3592cc1e8965e2d3d5002d71e42767bdd1967144c8aec2662412f19724914d4c"
+      },
+      "adaptive": {
+        "seed": 42043,
+        "complete_stocking": true,
+        "safe_hold_before_release": null,
+        "supplied": 3,
+        "lower_bilateral_lifts": 3,
+        "shelf_openings": 3,
+        "verified_openings": 3,
+        "reason": null,
+        "placement_failures": {},
+        "row_y_spread_m": 0.009807340800762177,
+        "return_error_rad": 2.2579405429823396e-05,
+        "disturbances": [],
+        "catchups": 11,
+        "max_takeup_m": 0.0,
+        "arm_contacts": 0,
+        "report_sha256": "5a7245b84fc3a4d67b66106d65abd0a1a00399d06daa37fc0b3c910241f72d06"
+      }
+    },
+    {
+      "condition": "nominal",
+      "reference": {
+        "seed": 42577,
+        "complete_stocking": false,
+        "safe_hold_before_release": null,
+        "supplied": 2,
+        "lower_bilateral_lifts": 2,
+        "shelf_openings": 2,
+        "verified_openings": 0,
+        "reason": "Previous packet did not settle square against its support",
+        "placement_failures": {
+          "1": [
+            "facing",
+            "lean",
+            "side_tilt",
+            "bottom",
+            "deck_load",
+            "rear_load"
+          ],
+          "2": [
+            "facing",
+            "lean",
+            "side_tilt",
+            "rear_load"
+          ],
+          "3": [
+            "lift",
+            "pinch",
+            "facing",
+            "row_y",
+            "lean",
+            "side_tilt",
+            "bottom",
+            "deck_load",
+            "rear_load",
+            "filled_lower_grip"
+          ],
+          "row": [
+            "ordering_or_lateral_spread"
+          ]
+        },
+        "row_y_spread_m": 0.11984985537128523,
+        "return_error_rad": 2.2579405429823396e-05,
+        "disturbances": [],
+        "catchups": 0,
+        "max_takeup_m": 0.0,
+        "arm_contacts": 0,
+        "report_sha256": "17e380a45a0b431141ee37f20660ebd9ac1bf25ef8790758915bb8cc9d12babf"
+      },
+      "adaptive": {
+        "seed": 42577,
+        "complete_stocking": false,
+        "safe_hold_before_release": null,
+        "supplied": 3,
+        "lower_bilateral_lifts": 3,
+        "shelf_openings": 3,
+        "verified_openings": 3,
+        "reason": null,
+        "placement_failures": {
+          "1": [
+            "row_y"
+          ],
+          "row": [
+            "ordering_or_lateral_spread"
+          ]
+        },
+        "row_y_spread_m": 0.028603099286556244,
+        "return_error_rad": 2.2579405429823396e-05,
+        "disturbances": [],
+        "catchups": 10,
+        "max_takeup_m": 0.0,
+        "arm_contacts": 0,
+        "report_sha256": "d91ed14399ab35636d49688eeb7e96d432067ef34f3ebbed723149dac5dcfbe4"
+      }
+    },
+    {
+      "condition": "nominal",
+      "reference": {
+        "seed": 43063,
+        "complete_stocking": true,
+        "safe_hold_before_release": null,
+        "supplied": 3,
+        "lower_bilateral_lifts": 3,
+        "shelf_openings": 3,
+        "verified_openings": 0,
+        "reason": null,
+        "placement_failures": {},
+        "row_y_spread_m": 0.0167371928691864,
+        "return_error_rad": 2.2579405429823396e-05,
+        "disturbances": [],
+        "catchups": 0,
+        "max_takeup_m": 0.0,
+        "arm_contacts": 0,
+        "report_sha256": "0a2210c972cd33b088b6525403c329b8047a7ce115f3b059f92631235014cf91"
+      },
+      "adaptive": {
+        "seed": 43063,
+        "complete_stocking": true,
+        "safe_hold_before_release": null,
+        "supplied": 3,
+        "lower_bilateral_lifts": 3,
+        "shelf_openings": 3,
+        "verified_openings": 3,
+        "reason": null,
+        "placement_failures": {},
+        "row_y_spread_m": 0.01032346487045288,
+        "return_error_rad": 2.2579405429823396e-05,
+        "disturbances": [],
+        "catchups": 12,
+        "max_takeup_m": 0.0,
+        "arm_contacts": 0,
+        "report_sha256": "9beeab42446a54ea2fca8f9d6c13ef19075f6ad4b3fa55a9d34dc4639e199e6a"
+      }
+    },
+    {
+      "condition": "compliance",
+      "reference": {
+        "seed": 43573,
+        "complete_stocking": false,
+        "safe_hold_before_release": null,
+        "supplied": 3,
+        "lower_bilateral_lifts": 3,
+        "shelf_openings": 3,
+        "verified_openings": 0,
+        "reason": null,
+        "placement_failures": {
+          "2": [
+            "row_y"
+          ]
+        },
+        "row_y_spread_m": 0.015863843262195587,
+        "return_error_rad": 2.2579405429823396e-05,
+        "disturbances": [
+          "preload_relaxation"
+        ],
+        "catchups": 0,
+        "max_takeup_m": 0.0,
+        "arm_contacts": 0,
+        "report_sha256": "76a35bd36432ad40ab84908c4a8e947665d79b0803d05b7a6f7546834d0448a8"
+      },
+      "adaptive": {
+        "seed": 43573,
+        "complete_stocking": false,
+        "safe_hold_before_release": null,
+        "supplied": 3,
+        "lower_bilateral_lifts": 3,
+        "shelf_openings": 3,
+        "verified_openings": 3,
+        "reason": null,
+        "placement_failures": {
+          "row": [
+            "ordering_or_lateral_spread"
+          ]
+        },
+        "row_y_spread_m": 0.023322761058807373,
+        "return_error_rad": 2.2579405429823396e-05,
+        "disturbances": [
+          "preload_relaxation"
+        ],
+        "catchups": 12,
+        "max_takeup_m": 0.0,
+        "arm_contacts": 0,
+        "report_sha256": "e126ed77404aa4f2e77ad712430f8aea65df54388b2fd6293b55a5954a83985d"
+      }
+    },
+    {
+      "condition": "compliance",
+      "reference": {
+        "seed": 44089,
+        "complete_stocking": false,
+        "safe_hold_before_release": null,
+        "supplied": 3,
+        "lower_bilateral_lifts": 3,
+        "shelf_openings": 3,
+        "verified_openings": 0,
+        "reason": null,
+        "placement_failures": {
+          "row": [
+            "ordering_or_lateral_spread"
+          ]
+        },
+        "row_y_spread_m": 0.023245133459568024,
+        "return_error_rad": 2.2579405429823396e-05,
+        "disturbances": [
+          "preload_relaxation"
+        ],
+        "catchups": 0,
+        "max_takeup_m": 0.0,
+        "arm_contacts": 0,
+        "report_sha256": "c7567b7b91a9f2df251ffdd7febaad961310186ac9cf0155f50c6f91203a2637"
+      },
+      "adaptive": {
+        "seed": 44089,
+        "complete_stocking": false,
+        "safe_hold_before_release": null,
+        "supplied": 2,
+        "lower_bilateral_lifts": 2,
+        "shelf_openings": 2,
+        "verified_openings": 2,
+        "reason": "Previous packet did not settle square against its support",
+        "placement_failures": {
+          "1": [
+            "row_y"
+          ],
+          "2": [
+            "facing"
+          ],
+          "3": [
+            "lift",
+            "pinch",
+            "facing",
+            "row_y",
+            "lean",
+            "side_tilt",
+            "bottom",
+            "deck_load",
+            "rear_load",
+            "filled_lower_grip"
+          ],
+          "row": [
+            "ordering_or_lateral_spread"
+          ]
+        },
+        "row_y_spread_m": 0.18348705023527145,
+        "return_error_rad": 1.0635323520928015,
+        "disturbances": [
+          "preload_relaxation"
+        ],
+        "catchups": 6,
+        "max_takeup_m": 0.0,
+        "arm_contacts": 0,
+        "report_sha256": "7475957580e4ae7447586298c7f8a72d7df814b86a4678bbfb5604c38c3bff57"
+      }
+    },
+    {
+      "condition": "compliance",
+      "reference": {
+        "seed": 44563,
+        "complete_stocking": true,
+        "safe_hold_before_release": null,
+        "supplied": 3,
+        "lower_bilateral_lifts": 3,
+        "shelf_openings": 3,
+        "verified_openings": 0,
+        "reason": null,
+        "placement_failures": {},
+        "row_y_spread_m": 0.010183945298194885,
+        "return_error_rad": 2.2579405429823396e-05,
+        "disturbances": [
+          "preload_relaxation"
+        ],
+        "catchups": 0,
+        "max_takeup_m": 0.0,
+        "arm_contacts": 0,
+        "report_sha256": "16b2e2ad4d95c5183d5d0e90d8b8a6c2bfdded83ce6293d6c312fc97714f9734"
+      },
+      "adaptive": {
+        "seed": 44563,
+        "complete_stocking": false,
+        "safe_hold_before_release": null,
+        "supplied": 2,
+        "lower_bilateral_lifts": 2,
+        "shelf_openings": 2,
+        "verified_openings": 2,
+        "reason": "Previous packet did not settle square against its support",
+        "placement_failures": {
+          "1": [
+            "facing",
+            "lean",
+            "side_tilt",
+            "bottom",
+            "deck_load",
+            "rear_load"
+          ],
+          "2": [
+            "facing",
+            "lean",
+            "side_tilt"
+          ],
+          "3": [
+            "lift",
+            "pinch",
+            "facing",
+            "row_y",
+            "lean",
+            "side_tilt",
+            "bottom",
+            "deck_load",
+            "rear_load",
+            "filled_lower_grip"
+          ],
+          "row": [
+            "ordering_or_lateral_spread"
+          ]
+        },
+        "row_y_spread_m": 0.12231230520410463,
+        "return_error_rad": 1.0571286674767126,
+        "disturbances": [
+          "preload_relaxation"
+        ],
+        "catchups": 6,
+        "max_takeup_m": 0.0,
+        "arm_contacts": 0,
+        "report_sha256": "41c1d8a6ff6a72c3617326aeff3ccef3367fd17409cabc2dd2aebb5d47d97d10"
+      }
+    },
+    {
+      "condition": "lag",
+      "reference": {
+        "seed": 45053,
+        "complete_stocking": true,
+        "safe_hold_before_release": null,
+        "supplied": 3,
+        "lower_bilateral_lifts": 3,
+        "shelf_openings": 3,
+        "verified_openings": 0,
+        "reason": null,
+        "placement_failures": {},
+        "row_y_spread_m": 0.008958019316196442,
+        "return_error_rad": 2.2579405429823396e-05,
+        "disturbances": [
+          "actuator_lag"
+        ],
+        "catchups": 0,
+        "max_takeup_m": 0.0,
+        "arm_contacts": 0,
+        "report_sha256": "ee83e8934e89c2c58d1b07abcb3d03f093709d7c249b0c515e4e8c882a91ad40"
+      },
+      "adaptive": {
+        "seed": 45053,
+        "complete_stocking": false,
+        "safe_hold_before_release": null,
+        "supplied": 3,
+        "lower_bilateral_lifts": 3,
+        "shelf_openings": 3,
+        "verified_openings": 3,
+        "reason": null,
+        "placement_failures": {
+          "2": [
+            "row_y"
+          ],
+          "row": [
+            "ordering_or_lateral_spread"
+          ]
+        },
+        "row_y_spread_m": 0.04958295822143555,
+        "return_error_rad": 2.2579405429823396e-05,
+        "disturbances": [
+          "actuator_lag"
+        ],
+        "catchups": 12,
+        "max_takeup_m": 0.0,
+        "arm_contacts": 0,
+        "report_sha256": "7e984374732addb8a3f15bc8c50f05138fc4b531bf79ade6205df881f8e4d494"
+      }
+    },
+    {
+      "condition": "lag",
+      "reference": {
+        "seed": 45613,
+        "complete_stocking": true,
+        "safe_hold_before_release": null,
+        "supplied": 3,
+        "lower_bilateral_lifts": 3,
+        "shelf_openings": 3,
+        "verified_openings": 0,
+        "reason": null,
+        "placement_failures": {},
+        "row_y_spread_m": 0.0031852275133132935,
+        "return_error_rad": 2.2579405429823396e-05,
+        "disturbances": [
+          "actuator_lag"
+        ],
+        "catchups": 0,
+        "max_takeup_m": 0.0,
+        "arm_contacts": 0,
+        "report_sha256": "511f503a4b45c28cec6a6c6603a30e6cb3680609d0e01e74dbb07cb300b0393e"
+      },
+      "adaptive": {
+        "seed": 45613,
+        "complete_stocking": true,
+        "safe_hold_before_release": null,
+        "supplied": 3,
+        "lower_bilateral_lifts": 3,
+        "shelf_openings": 3,
+        "verified_openings": 3,
+        "reason": null,
+        "placement_failures": {},
+        "row_y_spread_m": 0.0068824440240859985,
+        "return_error_rad": 2.2579405429823396e-05,
+        "disturbances": [
+          "actuator_lag"
+        ],
+        "catchups": 13,
+        "max_takeup_m": 0.0,
+        "arm_contacts": 0,
+        "report_sha256": "c10d101e9ddf05397d85dfad69315e5e6b27936b66e67b42ac4aa9e2c6c93e2d"
+      }
+    },
+    {
+      "condition": "lag",
+      "reference": {
+        "seed": 46103,
+        "complete_stocking": true,
+        "safe_hold_before_release": null,
+        "supplied": 3,
+        "lower_bilateral_lifts": 3,
+        "shelf_openings": 3,
+        "verified_openings": 0,
+        "reason": null,
+        "placement_failures": {},
+        "row_y_spread_m": 0.01449275016784668,
+        "return_error_rad": 2.2579405429823396e-05,
+        "disturbances": [
+          "actuator_lag"
+        ],
+        "catchups": 0,
+        "max_takeup_m": 0.0,
+        "arm_contacts": 0,
+        "report_sha256": "748bab07f25af27cc2affdf2f3d6f88e7b29714195c10b6602183b9472bc411d"
+      },
+      "adaptive": {
+        "seed": 46103,
+        "complete_stocking": true,
+        "safe_hold_before_release": null,
+        "supplied": 3,
+        "lower_bilateral_lifts": 3,
+        "shelf_openings": 3,
+        "verified_openings": 3,
+        "reason": null,
+        "placement_failures": {},
+        "row_y_spread_m": 0.008479982614517212,
+        "return_error_rad": 2.2579405429823396e-05,
+        "disturbances": [
+          "actuator_lag"
+        ],
+        "catchups": 14,
+        "max_takeup_m": 0.0,
+        "arm_contacts": 0,
+        "report_sha256": "b49f26669b2a07571815a2f75449f4f24a801331f0431e981d56d874a6fe7b34"
+      }
+    },
+    {
+      "condition": "combined",
+      "reference": {
+        "seed": 46619,
+        "complete_stocking": false,
+        "safe_hold_before_release": null,
+        "supplied": 1,
+        "lower_bilateral_lifts": 1,
+        "shelf_openings": 1,
+        "verified_openings": 0,
+        "reason": "Previous packet did not settle square against its support",
+        "placement_failures": {
+          "1": [
+            "facing",
+            "row_y",
+            "lean",
+            "side_tilt",
+            "rear_load"
+          ],
+          "2": [
+            "lift",
+            "pinch",
+            "facing",
+            "row_y",
+            "lean",
+            "side_tilt",
+            "bottom",
+            "deck_load",
+            "rear_load",
+            "filled_lower_grip"
+          ],
+          "3": [
+            "lift",
+            "pinch",
+            "facing",
+            "row_y",
+            "lean",
+            "side_tilt",
+            "bottom",
+            "deck_load",
+            "rear_load",
+            "filled_lower_grip"
+          ],
+          "row": [
+            "ordering_or_lateral_spread"
+          ]
+        },
+        "row_y_spread_m": 0.16228164616040885,
+        "return_error_rad": 2.2579405429823396e-05,
+        "disturbances": [
+          "actuator_lag",
+          "preload_relaxation"
+        ],
+        "catchups": 0,
+        "max_takeup_m": 0.0,
+        "arm_contacts": 0,
+        "report_sha256": "2ea1585f115ed2d24edac531c3f447e165760f6340fbdb13f79d0605324514ab"
+      },
+      "adaptive": {
+        "seed": 46619,
+        "complete_stocking": false,
+        "safe_hold_before_release": null,
+        "supplied": 3,
+        "lower_bilateral_lifts": 3,
+        "shelf_openings": 3,
+        "verified_openings": 3,
+        "reason": null,
+        "placement_failures": {
+          "1": [
+            "row_y"
+          ],
+          "3": [
+            "facing"
+          ],
+          "row": [
+            "ordering_or_lateral_spread"
+          ]
+        },
+        "row_y_spread_m": 0.04202190786600113,
+        "return_error_rad": 2.2579405429823396e-05,
+        "disturbances": [
+          "actuator_lag",
+          "preload_relaxation"
+        ],
+        "catchups": 11,
+        "max_takeup_m": 0.0,
+        "arm_contacts": 0,
+        "report_sha256": "0d60a82809e8b1ef6bd977fd505f1f57628c96044df409430d20e6cc19cb5067"
+      }
+    },
+    {
+      "condition": "combined",
+      "reference": {
+        "seed": 47123,
+        "complete_stocking": true,
+        "safe_hold_before_release": null,
+        "supplied": 3,
+        "lower_bilateral_lifts": 3,
+        "shelf_openings": 3,
+        "verified_openings": 0,
+        "reason": null,
+        "placement_failures": {},
+        "row_y_spread_m": 0.013786949217319489,
+        "return_error_rad": 2.2579405429823396e-05,
+        "disturbances": [
+          "actuator_lag",
+          "preload_relaxation"
+        ],
+        "catchups": 0,
+        "max_takeup_m": 0.0,
+        "arm_contacts": 0,
+        "report_sha256": "b59d0ccc490486234dc1dbfd950a04e1593edb53044094af9ffb4fbb87188082"
+      },
+      "adaptive": {
+        "seed": 47123,
+        "complete_stocking": true,
+        "safe_hold_before_release": null,
+        "supplied": 3,
+        "lower_bilateral_lifts": 3,
+        "shelf_openings": 3,
+        "verified_openings": 3,
+        "reason": null,
+        "placement_failures": {},
+        "row_y_spread_m": 0.008211515843868256,
+        "return_error_rad": 2.2579405429823396e-05,
+        "disturbances": [
+          "actuator_lag",
+          "preload_relaxation"
+        ],
+        "catchups": 12,
+        "max_takeup_m": 0.0,
+        "arm_contacts": 0,
+        "report_sha256": "1f103ca0631d1bdea7a23d4d0359be9fa396366b4d5872fa7a2316038808f50d"
+      }
+    },
+    {
+      "condition": "combined",
+      "reference": {
+        "seed": 47629,
+        "complete_stocking": false,
+        "safe_hold_before_release": null,
+        "supplied": 3,
+        "lower_bilateral_lifts": 3,
+        "shelf_openings": 3,
+        "verified_openings": 0,
+        "reason": null,
+        "placement_failures": {
+          "row": [
+            "ordering_or_lateral_spread"
+          ]
+        },
+        "row_y_spread_m": 0.024034269154071808,
+        "return_error_rad": 2.2579405429823396e-05,
+        "disturbances": [
+          "actuator_lag",
+          "preload_relaxation"
+        ],
+        "catchups": 0,
+        "max_takeup_m": 0.0,
+        "arm_contacts": 0,
+        "report_sha256": "5b89681b4e50ecbbd40e8879af845a6d0a11fc3367b1618a374b5b0978c565fe"
+      },
+      "adaptive": {
+        "seed": 47629,
+        "complete_stocking": false,
+        "safe_hold_before_release": null,
+        "supplied": 3,
+        "lower_bilateral_lifts": 3,
+        "shelf_openings": 3,
+        "verified_openings": 3,
+        "reason": null,
+        "placement_failures": {
+          "1": [
+            "row_y"
+          ],
+          "row": [
+            "ordering_or_lateral_spread"
+          ]
+        },
+        "row_y_spread_m": 0.033207640051841736,
+        "return_error_rad": 2.2579405429823396e-05,
+        "disturbances": [
+          "actuator_lag",
+          "preload_relaxation"
+        ],
+        "catchups": 12,
+        "max_takeup_m": 0.0,
+        "arm_contacts": 0,
+        "report_sha256": "2fd02c81ad1f1fb96e022e9ef776c727dc59ecfbd971c4b0ab950ecaea2a4c93"
+      }
+    },
+    {
+      "condition": "drop",
+      "reference": {
+        "seed": 48109,
+        "complete_stocking": false,
+        "safe_hold_before_release": false,
+        "supplied": 1,
+        "lower_bilateral_lifts": 1,
+        "shelf_openings": 1,
+        "verified_openings": 0,
+        "reason": "Previous packet did not settle square against its support",
+        "placement_failures": {
+          "1": [
+            "row_y",
+            "lean",
+            "side_tilt",
+            "bottom",
+            "deck_load",
+            "rear_load"
+          ],
+          "2": [
+            "lift",
+            "pinch",
+            "facing",
+            "row_y",
+            "lean",
+            "side_tilt",
+            "bottom",
+            "deck_load",
+            "rear_load",
+            "filled_lower_grip"
+          ],
+          "3": [
+            "lift",
+            "pinch",
+            "facing",
+            "row_y",
+            "lean",
+            "side_tilt",
+            "bottom",
+            "deck_load",
+            "rear_load",
+            "filled_lower_grip"
+          ],
+          "row": [
+            "ordering_or_lateral_spread"
+          ]
+        },
+        "row_y_spread_m": 0.20937828405294567,
+        "return_error_rad": 2.2579405429823396e-05,
+        "disturbances": [
+          "forced_loss"
+        ],
+        "catchups": 0,
+        "max_takeup_m": 0.0,
+        "arm_contacts": 6,
+        "report_sha256": "e0fed36ffd62dc71d5c7413712db46ffff4572d1e84a71baeaf6077396e3c63a"
+      },
+      "adaptive": {
+        "seed": 48109,
+        "complete_stocking": false,
+        "safe_hold_before_release": true,
+        "supplied": 1,
+        "lower_bilateral_lifts": 1,
+        "shelf_openings": 0,
+        "verified_openings": 0,
+        "reason": "Lost bilateral contact during transfer",
+        "placement_failures": {
+          "1": [
+            "row_y",
+            "lean",
+            "side_tilt",
+            "bottom",
+            "deck_load",
+            "rear_load"
+          ],
+          "2": [
+            "lift",
+            "pinch",
+            "facing",
+            "row_y",
+            "lean",
+            "side_tilt",
+            "bottom",
+            "deck_load",
+            "rear_load",
+            "filled_lower_grip"
+          ],
+          "3": [
+            "lift",
+            "pinch",
+            "facing",
+            "row_y",
+            "lean",
+            "side_tilt",
+            "bottom",
+            "deck_load",
+            "rear_load",
+            "filled_lower_grip"
+          ],
+          "row": [
+            "ordering_or_lateral_spread"
+          ]
+        },
+        "row_y_spread_m": 0.21168125851545483,
+        "return_error_rad": 1.8597869869499792,
+        "disturbances": [
+          "forced_loss"
+        ],
+        "catchups": 3,
+        "max_takeup_m": 0.0,
+        "arm_contacts": 0,
+        "report_sha256": "2ba372b8aec9dee6e420bd208c38d0566a2238cd9e3210178740a46a48c05da7"
+      }
+    },
+    {
+      "condition": "drop",
+      "reference": {
+        "seed": 48611,
+        "complete_stocking": false,
+        "safe_hold_before_release": false,
+        "supplied": 1,
+        "lower_bilateral_lifts": 1,
+        "shelf_openings": 1,
+        "verified_openings": 0,
+        "reason": "Previous packet did not settle square against its support",
+        "placement_failures": {
+          "1": [
+            "row_y",
+            "lean",
+            "side_tilt",
+            "bottom",
+            "deck_load",
+            "rear_load"
+          ],
+          "2": [
+            "lift",
+            "pinch",
+            "facing",
+            "row_y",
+            "lean",
+            "side_tilt",
+            "bottom",
+            "deck_load",
+            "rear_load",
+            "filled_lower_grip"
+          ],
+          "3": [
+            "lift",
+            "pinch",
+            "facing",
+            "row_y",
+            "lean",
+            "side_tilt",
+            "bottom",
+            "deck_load",
+            "rear_load",
+            "filled_lower_grip"
+          ],
+          "row": [
+            "ordering_or_lateral_spread"
+          ]
+        },
+        "row_y_spread_m": 0.22312775892896752,
+        "return_error_rad": 2.2579405429823396e-05,
+        "disturbances": [
+          "forced_loss"
+        ],
+        "catchups": 0,
+        "max_takeup_m": 0.0,
+        "arm_contacts": 4,
+        "report_sha256": "f35138ef5a75269d0138591062e2b3d731e80fd12f871f74fc6ac415f16486e9"
+      },
+      "adaptive": {
+        "seed": 48611,
+        "complete_stocking": false,
+        "safe_hold_before_release": true,
+        "supplied": 1,
+        "lower_bilateral_lifts": 1,
+        "shelf_openings": 0,
+        "verified_openings": 0,
+        "reason": "Lost bilateral contact during transfer",
+        "placement_failures": {
+          "1": [
+            "facing",
+            "row_y",
+            "lean",
+            "side_tilt",
+            "bottom",
+            "deck_load",
+            "rear_load"
+          ],
+          "2": [
+            "lift",
+            "pinch",
+            "facing",
+            "row_y",
+            "lean",
+            "side_tilt",
+            "bottom",
+            "deck_load",
+            "rear_load",
+            "filled_lower_grip"
+          ],
+          "3": [
+            "lift",
+            "pinch",
+            "facing",
+            "row_y",
+            "lean",
+            "side_tilt",
+            "bottom",
+            "deck_load",
+            "rear_load",
+            "filled_lower_grip"
+          ],
+          "row": [
+            "ordering_or_lateral_spread"
+          ]
+        },
+        "row_y_spread_m": 0.178988001176549,
+        "return_error_rad": 1.8347277637749304,
+        "disturbances": [
+          "forced_loss"
+        ],
+        "catchups": 5,
+        "max_takeup_m": 0.0,
+        "arm_contacts": 0,
+        "report_sha256": "1b20136f37ec83d95f8c764de3f40757a7f4ee170cf306613caac75713c99761"
+      }
+    },
+    {
+      "condition": "miss",
+      "reference": {
+        "seed": 49123,
+        "complete_stocking": false,
+        "safe_hold_before_release": false,
+        "supplied": 1,
+        "lower_bilateral_lifts": 0,
+        "shelf_openings": 0,
+        "verified_openings": 0,
+        "reason": "Bilateral lift was not observed at the receiving table",
+        "placement_failures": {
+          "1": [
+            "lift",
+            "pinch",
+            "row_y",
+            "lean",
+            "side_tilt",
+            "bottom",
+            "deck_load",
+            "rear_load",
+            "filled_lower_grip"
+          ],
+          "2": [
+            "lift",
+            "pinch",
+            "facing",
+            "row_y",
+            "lean",
+            "side_tilt",
+            "bottom",
+            "deck_load",
+            "rear_load",
+            "filled_lower_grip"
+          ],
+          "3": [
+            "lift",
+            "pinch",
+            "facing",
+            "row_y",
+            "lean",
+            "side_tilt",
+            "bottom",
+            "deck_load",
+            "rear_load",
+            "filled_lower_grip"
+          ],
+          "row": [
+            "ordering_or_lateral_spread"
+          ]
+        },
+        "row_y_spread_m": 0.2174821156077087,
+        "return_error_rad": 2.2579405429823396e-05,
+        "disturbances": [
+          "missed_pickup"
+        ],
+        "catchups": 0,
+        "max_takeup_m": 0.0,
+        "arm_contacts": 0,
+        "report_sha256": "b9e5ccdffea18afcb8cd2d924e3421a39af36ecc71ad486b2b4267ef5f1fda72"
+      },
+      "adaptive": {
+        "seed": 49123,
+        "complete_stocking": false,
+        "safe_hold_before_release": true,
+        "supplied": 1,
+        "lower_bilateral_lifts": 0,
+        "shelf_openings": 0,
+        "verified_openings": 0,
+        "reason": "Pickup has no measured bilateral contact",
+        "placement_failures": {
+          "1": [
+            "lift",
+            "pinch",
+            "row_y",
+            "lean",
+            "side_tilt",
+            "bottom",
+            "deck_load",
+            "rear_load",
+            "filled_lower_grip"
+          ],
+          "2": [
+            "lift",
+            "pinch",
+            "facing",
+            "row_y",
+            "lean",
+            "side_tilt",
+            "bottom",
+            "deck_load",
+            "rear_load",
+            "filled_lower_grip"
+          ],
+          "3": [
+            "lift",
+            "pinch",
+            "facing",
+            "row_y",
+            "lean",
+            "side_tilt",
+            "bottom",
+            "deck_load",
+            "rear_load",
+            "filled_lower_grip"
+          ],
+          "row": [
+            "ordering_or_lateral_spread"
+          ]
+        },
+        "row_y_spread_m": 0.2174821156077087,
+        "return_error_rad": 1.6500506000105162,
+        "disturbances": [
+          "missed_pickup"
+        ],
+        "catchups": 0,
+        "max_takeup_m": 0.0,
+        "arm_contacts": 0,
+        "report_sha256": "5bc363c43a5d7f9f0e931a8224ef47a795c095cee31aa1308dbb91f21e15e10e"
+      }
+    },
+    {
+      "condition": "miss",
+      "reference": {
+        "seed": 49603,
+        "complete_stocking": false,
+        "safe_hold_before_release": false,
+        "supplied": 1,
+        "lower_bilateral_lifts": 0,
+        "shelf_openings": 0,
+        "verified_openings": 0,
+        "reason": "Bilateral lift was not observed at the receiving table",
+        "placement_failures": {
+          "1": [
+            "lift",
+            "pinch",
+            "row_y",
+            "lean",
+            "side_tilt",
+            "bottom",
+            "deck_load",
+            "rear_load",
+            "filled_lower_grip"
+          ],
+          "2": [
+            "lift",
+            "pinch",
+            "facing",
+            "row_y",
+            "lean",
+            "side_tilt",
+            "bottom",
+            "deck_load",
+            "rear_load",
+            "filled_lower_grip"
+          ],
+          "3": [
+            "lift",
+            "pinch",
+            "facing",
+            "row_y",
+            "lean",
+            "side_tilt",
+            "bottom",
+            "deck_load",
+            "rear_load",
+            "filled_lower_grip"
+          ],
+          "row": [
+            "ordering_or_lateral_spread"
+          ]
+        },
+        "row_y_spread_m": 0.2239830605685711,
+        "return_error_rad": 2.2579405429823396e-05,
+        "disturbances": [
+          "missed_pickup"
+        ],
+        "catchups": 0,
+        "max_takeup_m": 0.0,
+        "arm_contacts": 0,
+        "report_sha256": "c5dd97c90af657c1c72a0ec0217eb222b8289d98a9faffc48dda666d4c53cd7a"
+      },
+      "adaptive": {
+        "seed": 49603,
+        "complete_stocking": false,
+        "safe_hold_before_release": true,
+        "supplied": 1,
+        "lower_bilateral_lifts": 0,
+        "shelf_openings": 0,
+        "verified_openings": 0,
+        "reason": "Pickup has no measured bilateral contact",
+        "placement_failures": {
+          "1": [
+            "lift",
+            "pinch",
+            "row_y",
+            "lean",
+            "side_tilt",
+            "bottom",
+            "deck_load",
+            "rear_load",
+            "filled_lower_grip"
+          ],
+          "2": [
+            "lift",
+            "pinch",
+            "facing",
+            "row_y",
+            "lean",
+            "side_tilt",
+            "bottom",
+            "deck_load",
+            "rear_load",
+            "filled_lower_grip"
+          ],
+          "3": [
+            "lift",
+            "pinch",
+            "facing",
+            "row_y",
+            "lean",
+            "side_tilt",
+            "bottom",
+            "deck_load",
+            "rear_load",
+            "filled_lower_grip"
+          ],
+          "row": [
+            "ordering_or_lateral_spread"
+          ]
+        },
+        "row_y_spread_m": 0.2239830605685711,
+        "return_error_rad": 1.6350702838484068,
+        "disturbances": [
+          "missed_pickup"
+        ],
+        "catchups": 0,
+        "max_takeup_m": 0.0,
+        "arm_contacts": 0,
+        "report_sha256": "4ac365f3be2f7e9ec740764038d322bba554ba6da5b16715c35829e3c5a28e80"
+      }
+    }
+  ]
+}
