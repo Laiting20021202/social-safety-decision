@@ -3,6 +3,7 @@ import json
 import math
 import os
 import time
+import threading
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -13,6 +14,7 @@ from control_msgs.msg import JointTrajectoryControllerState
 from controller_manager_msgs.srv import ListControllers, ListHardwareComponents, SetHardwareComponentState, SwitchController
 from builtin_interfaces.msg import Duration
 from lifecycle_msgs.msg import State
+from rclpy.executors import ExternalShutdownException, SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_action_status_default, qos_profile_sensor_data
 from sensor_msgs.msg import JointState
@@ -92,6 +94,7 @@ class Native(Node):
         self.controller_states = {}
         self.stage = 'startup'
         self.startup_pose = None
+        self.start_wire_stamps = ()
         self.finger_sample = None
         self.fixture_width = None
         if not observe and not mock:
@@ -101,10 +104,6 @@ class Native(Node):
         self.last = None
         self.goals = {}
         self.xml = None
-        # Inventory calls and trace callbacks share this executor. Read the newest
-        # available measurement when it gets the CPU again.
-        self.create_subscription(JointState, '/joint_states', self._joints,
-                                 QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT))
         self.create_subscription(String, '/robot_description', self._model,
                                  QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         for c in CONTROLLER.values():
@@ -113,6 +112,36 @@ class Native(Node):
                                          lambda msg, c=c: self.controller_states.update({c: msg}), qos_profile_sensor_data)
             self.create_subscription(GoalStatusArray, '/' + c + '/follow_joint_trajectory/_action/status',
                                      lambda msg, c=c: self.goals.update({c: msg}), qos_profile_action_status_default)
+
+        # The motion executor can be busy with inventory, graph reads or logging.
+        # Receive the latest measured state on a separate, subscription-only node.
+        self.joint_reader_error = None
+        self.reader_stop = threading.Event()
+        self.reader = Node(self.get_name() + '_joint_reader', context=self.context,
+                           use_global_arguments=False, enable_rosout=False, start_parameter_services=False)
+        self.reader.create_subscription(JointState, '/joint_states', self._joints,
+                                        QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT))
+        self.reader_executor = SingleThreadedExecutor(context=self.context)
+        self.reader_executor.add_node(self.reader)
+        self.reader_thread = threading.Thread(target=self._receive_joints, name='joint-feedback', daemon=True)
+        self.reader_thread.start()
+
+    def _receive_joints(self):
+        try:
+            while not self.reader_stop.is_set() and self.context.ok():
+                self.reader_executor.spin_once(timeout_sec=.10)
+        except ExternalShutdownException:
+            pass
+        except Exception as error:
+            self.joint_reader_error = str(error)
+
+    def destroy_node(self):
+        self.reader_stop.set()
+        self.reader_executor.wake()
+        self.reader_thread.join()
+        self.reader_executor.shutdown()
+        self.reader.destroy_node()
+        super().destroy_node()
 
     def record_tracking(self, stream):
         last = {}
@@ -211,42 +240,73 @@ class Native(Node):
         if not reply.ok:
             raise RuntimeError(f'controller switch rejected: activate={activate} deactivate={deactivate}')
 
-    def state(self):
+    def _check_supported_sample(self, pose, velocity):
+        if max(map(abs, velocity[:-1])) > .12:
+            raise RuntimeError('arm moving during startup feedback recovery')
+        if self.startup_pose is not None and max(abs(a-b) for a,b in zip(pose[:-1], self.startup_pose[:-1])) > .03:
+            raise RuntimeError('arm left the measured support pose during startup feedback recovery')
+
+    def state(self, *, startup_deadline=None, poll=None, require_pair=False):
         try:
-            return self._read_state()
+            sample = self._read_state()
         except StaleJointFeedback as initial:
             if self.stage != 'startup':
                 raise
             report('awaiting_startup_feedback', reason=str(initial))
+            previous = wire_before = None
+        else:
+            if not require_pair:
+                return sample
+            self._check_supported_sample(sample[1], sample[2])
+            previous, wire_before = sample[0], self.start_wire_stamps
 
-        # Startup is a stationary hold. Spin the executor without publishing a
-        # target and require two advancing, independently validated samples.
         start = time.monotonic()
-        previous = None
-        while time.monotonic() - start < 1.5:
+        # Direct diagnostic and shutdown reads have a short bound. While an
+        # operator owns the supported startup hold, use its single shared deadline.
+        deadline = start + 1.5 if startup_deadline is None else startup_deadline
+        last_progress_log = start
+        samples = 0
+        while time.monotonic() < deadline:
+            if poll is not None:
+                poll()
             if self.wire:
-                self.wire.current(enabled=True)
+                raw = self.wire.current(enabled=True)
+                if self.startup_pose is not None:
+                    error = max(abs(raw[n][1]-q) for n,q in zip(JOINTS[:-1], self.startup_pose))
+                    if error > .03:
+                        raise RuntimeError('CAN encoders left the measured support pose during startup')
             self.pump(.02)
             try:
-                sample = self._read_state()
-            except StaleJointFeedback:
-                previous = None
+                stamp, pose, velocity = self._read_state()
+            except StaleJointFeedback as error:
+                previous = wire_before = None
+                if time.monotonic() - last_progress_log >= 2.:
+                    report('waiting_for_joint_stream', elapsed_s=round(time.monotonic()-start, 2),
+                           fresh_samples=samples, reason=str(error))
+                    last_progress_log = time.monotonic()
                 continue
-            stamp, pose, velocity = sample
-            if max(map(abs, velocity[:-1])) > .12:
-                raise RuntimeError('arm moving during startup feedback recovery')
-            if self.startup_pose is not None and max(abs(a-b) for a,b in zip(pose[:-1], self.startup_pose[:-1])) > .03:
-                raise RuntimeError('arm left the measured support pose during startup feedback recovery')
+            self._check_supported_sample(pose, velocity)
+            wire_now = self.start_wire_stamps
             if previous is not None:
                 if stamp < previous:
                     raise RuntimeError('joint feedback timestamp moved backward')
-                if 0 < stamp - previous <= 250_000_000 and time.monotonic() - start < 1.5:
+                max_gap_ns = 250_000_000
+                if stamp - previous > max_gap_ns:
+                    wire_before = wire_now
+                can_advanced = all(new > old for new, old in zip(wire_now, wire_before))
+                if 0 < stamp - previous <= max_gap_ns and can_advanced and time.monotonic() < deadline:
                     report('startup_feedback_recovered', waited_s=round(time.monotonic() - start, 3))
-                    return sample
+                    return stamp, pose, velocity
+            if wire_before is None:
+                wire_before = wire_now
+            if previous != stamp:
+                samples += 1
             previous = stamp
-        raise StaleJointFeedback('startup did not receive two fresh advancing joint states within 1.5 s')
+        raise StaleJointFeedback('supported startup deadline expired before two fresh advancing joint states')
 
     def _read_state(self):
+        if self.joint_reader_error is not None:
+            raise RuntimeError('joint feedback receiver stopped: ' + self.joint_reader_error)
         if self.check_driver:
             self.check_driver()
         if self.last is None:
@@ -273,6 +333,8 @@ class Native(Node):
                 tolerance = .002 if 'finger' in n else .025
                 if abs(pos[n] - raw[n][1]) > tolerance:
                     raise RuntimeError(f'{n}: ROS {pos[n]:.4f} disagrees with CAN {raw[n][1]:.4f}')
+            if self.stage == 'startup':
+                self.start_wire_stamps = tuple(raw[n][0] for n in (*JOINTS, LEFT_FINGER))
             pos = {n: v[1] for n, v in raw.items()}
             self.finger_sample = raw[FINGER][0], raw[FINGER][1], raw[FINGER][3]
         else:

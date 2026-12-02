@@ -170,7 +170,7 @@ cd '/home/david/Desktop/laiting/碩論'
 
 ## 起點等待關節回授
 
-若在 `awaiting_lamp` 和第一段動作之前出現 `awaiting_startup_feedback`，請保持雙臂在原支撐位。程式會在 1.5 秒內等待兩筆時間戳向前的關節量測，每筆來源與接收時間都須在 0.25 秒內，實機另核對兩路 CAN 的 16 顆馬達。看到 `startup_feedback_recovered` 後會自動接回啟動流程。持續收不到新量測時會留下停止原因，應先用 `openarm-cod-test check` 核對回授與驅動狀態。
+啟動時用獨立的 ROS 接收節點讀取最新關節資料。看到 `awaiting_startup_feedback` 或 `waiting_for_joint_stream` 時，雙臂留在支撐位。正常操作使用同一個 120 秒啟動期限，期間持續核對工作站心跳、控制器、兩路 CAN 與支撐位置。綠燈確認可在等待期間輸入。出發前必須有兩筆時間向前且各自未滿 0.25 秒的量測、與 16 顆馬達相符，雙臂也須停穩。真正斷訊或超過啟動期限會結束取放，終端保留原因。
 
 ## 搬運中包裝在爪內移位
 
