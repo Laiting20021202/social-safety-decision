@@ -128,3 +128,7 @@ cd "/home/david/Desktop/laiting/碩論"
 ```
 
 `collect` 只讀取該輪的 NUC 檔案。SSH 中斷後若 NUC 的寫入程序也已結束，取回內容可能只有最後一部分證據。釐清中斷原因時，先看 `nuc-events.log` 裡的 `STOP`，再對照 `tracking.jsonl` 的階段、目標與實測位置。
+
+## 起點等待關節回授
+
+若在 `awaiting_lamp` 和第一段動作之前出現 `awaiting_startup_feedback`，請保持雙臂在原支撐位。程式會在 1.5 秒內等待兩筆時間戳向前的關節量測，每筆來源與接收時間都須在 0.25 秒內，實機另核對兩路 CAN 的 16 顆馬達。看到 `startup_feedback_recovered` 後會自動接回啟動流程。持續收不到新量測時會留下停止原因，應先用 `openarm-cod-test check` 核對回授與驅動狀態。
