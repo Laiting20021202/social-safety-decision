@@ -2,11 +2,14 @@
 import fcntl
 import os
 from pathlib import Path
+import select
 import shlex
+import signal
 import struct
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 
 HEADER = struct.Struct('!4sQIII')
 MAGIC = b'RGB1'
@@ -14,6 +17,58 @@ LIMITS = (2_000_000, 3_000_000, 65_536)
 FRAME = 'camera1_color_optical_frame'
 SUFFIXES = ('/color/image_raw/compressed', '/aligned_depth_to_color/image_raw/compressedDepth', '/color/camera_info')
 INPUT = Path('/dev/shm/openarm-temporal-rgbd')
+SENDER_LOCK = Path('/dev/shm/openarm-temporal-rgbd-sender.lock')
+PULSE = b'.'
+READY = b'R'
+
+
+@contextmanager
+def child(command, **pipes):
+    process = subprocess.Popen(command, bufsize=0, **pipes)
+    try:
+        yield process
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+        for stream in (process.stdin, process.stdout):
+            if stream is not None:
+                stream.close()
+
+
+def pulse_received(control, timeout):
+    if not select.select([control], [], [], timeout)[0]:
+        return False
+    data = os.read(control.fileno(), 4096)
+    return bool(data) and data.strip(PULSE) == b''
+
+
+def while_connected(command, control, timeout=6.):
+    # A disconnected docker-exec client can leave its remote process alive.
+    # Supervise independently of ROS and of a possibly blocked image write.
+    def end_stream(signum, frame):
+        raise SystemExit(0)
+
+    if not pulse_received(control, timeout):
+        return
+    for sig in (signal.SIGHUP, signal.SIGTERM):
+        signal.signal(sig, end_stream)
+    with child(command, stdin=subprocess.DEVNULL) as worker:
+        while worker.poll() is None and pulse_received(control, timeout):
+            pass
+
+
+def leased_sender():
+    with SENDER_LOCK.open('a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
+        while_connected([sys.executable, '-u', __file__, 'send'], sys.stdin.buffer)
 
 
 def stamp(msg):
@@ -94,11 +149,13 @@ def send():
         rclpy.try_shutdown()
 
 
-def accept(stream, path=INPUT):
+def accept(stream, path=INPUT, *, on_frame=None):
     temporary = path.with_name(f'{path.name}.{os.getpid()}.tmp')
     last = 0
     try:
         while (frame := read_frame(stream)) is not None:
+            if on_frame is not None:
+                on_frame()
             tick, header, messages = frame
             if tick > last and -50_000_000 <= time.time_ns()-tick <= 650_000_000:
                 with temporary.open('wb') as out:
@@ -131,6 +188,25 @@ def load_frame(path, previous):
     return mark, messages
 
 
+def transfer_once(sender, receiver, current):
+    read_fd, write_fd = os.pipe()
+    with os.fdopen(read_fd, 'rb') as read, os.fdopen(write_fd, 'wb') as write:
+        with child(receiver, stdin=read, stdout=subprocess.PIPE) as target:
+            read.close()
+            if not select.select([target.stdout], [], [], 8.)[0] or target.stdout.read(1) != READY:
+                return
+            if not current():
+                return
+            with child(sender, stdin=subprocess.PIPE, stdout=write) as source:
+                write.close()
+                while source.poll() is None and target.poll() is None and current():
+                    try:
+                        source.stdin.write(PULSE)
+                    except BrokenPipeError:
+                        break
+                    time.sleep(.5)
+
+
 def connect(source, state, revision):
     # Only one sender and receiver per workstation. A new revision replaces the old worker.
     ssh = ['ssh','-T','-x','-o','BatchMode=yes','-o','ConnectTimeout=5',
@@ -138,9 +214,9 @@ def connect(source, state, revision):
     environment = ('source /opt/ros/humble/setup.bash >/dev/null; '
                    'unset FASTRTPS_DEFAULT_PROFILES_FILE FASTDDS_DEFAULT_PROFILES_FILE; '
                    'export ROS_LOCALHOST_ONLY=0 RMW_IMPLEMENTATION=rmw_fastrtps_cpp; '
-                   'exec python3 -u '+shlex.quote(source)+' send')
-    sender = [*ssh,'tidybot_openarm',shlex.join(['docker','exec','openarm-dev','bash','-ec',environment])]
-    receiver = [*ssh,'thor','docker exec -i openarm-teach-temporal python3 -u /teach/temporal_input.py receive']
+                   'exec python3 -u '+shlex.quote(source)+' leased-send')
+    sender = [*ssh,'tidybot_openarm',shlex.join(['docker','exec','-i','openarm-dev','bash','-ec',environment])]
+    receiver = [*ssh,'thor','docker exec -i openarm-teach-temporal python3 -u /teach/temporal_input.py receive-ready']
     def current():
         return (state/'revision').read_text() == revision
     with (state/'link.lock').open('a+') as lock:
@@ -158,34 +234,31 @@ def connect(source, state, revision):
                     return
                 time.sleep(.3)
         while current():
-            processes = []
-            try:
-                source_process = subprocess.Popen(sender, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
-                processes.append(source_process)
-                try:
-                    processes.append(subprocess.Popen(receiver, stdin=source_process.stdout))
-                finally:
-                    source_process.stdout.close()
-                while all(p.poll() is None for p in processes) and current():
-                    time.sleep(.5)
-            finally:
-                for process in processes:
-                    if process.poll() is None:
-                        process.terminate()
-                for process in processes:
-                    try:
-                        process.wait(timeout=3)
-                    except subprocess.TimeoutExpired:
-                        process.kill()
-                        process.wait()
+            transfer_once(sender, receiver, current)
             time.sleep(1)
 
 
 if __name__ == '__main__':
     if sys.argv[1:] == ['send']:
         send()
+    elif sys.argv[1:] == ['leased-send']:
+        leased_sender()
+    elif sys.argv[1:] == ['leased-preview']:
+        while_connected([sys.executable, '-u', '/view/temporal_packet.py'], sys.stdin.buffer)
     elif sys.argv[1:] == ['receive']:
         accept(sys.stdin.buffer)
+    elif sys.argv[1:] == ['receive-ready']:
+        # Bound an abandoned receiver even when docker keeps its stdin open.
+        # Reset the deadline only after a complete frame reaches the receiver.
+        def received_bytes():
+            signal.alarm(20)
+        sys.stdout.buffer.write(READY)
+        sys.stdout.buffer.flush()
+        received_bytes()
+        try:
+            accept(sys.stdin.buffer, on_frame=received_bytes)
+        finally:
+            signal.alarm(0)
     elif len(sys.argv) == 5 and sys.argv[1] == 'connect':
         connect(sys.argv[2], Path(sys.argv[3]), sys.argv[4])
     else:
