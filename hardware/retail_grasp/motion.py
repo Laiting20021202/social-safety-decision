@@ -87,12 +87,11 @@ class Player:
         if self.lease.lamp == b'RED':
             raise RuntimeError('operator requested a hold at the supported start')
 
-    def observed_green(self):
+    def wait_for_lamp(self):
         self.lease.lamp = None
         report('awaiting_lamp', expected='GREEN', drive_status='16 enabled, holding measured rest')
         while self.lease.lamp is None and time.monotonic() < self.startup_deadline:
             self.wait(.1)
-        return self.lease.lamp == b'GREEN'
 
     def confirm_supported_start(self, rest):
         _, pose, velocity = self.node.state(startup_deadline=self.startup_deadline,
@@ -315,7 +314,8 @@ def execute(node, rest, stages, payload):
         player.startup_deadline = time.monotonic() + 120.
         player.wait(1.55)
         if not node.mock and os.environ.get('OPENARM_VERIFY_LED') == '1':
-            if not player.observed_green():
+            player.wait_for_lamp()
+            if player.lease.lamp != b'GREEN':
                 player.settled(rest)
                 release_at_rest(node, rest)
                 raise RuntimeError('operator lamp confirmation absent or red; released at support')
