@@ -97,6 +97,74 @@ class TrialTests(unittest.TestCase):
         self.assertIsNone(decode(b'(1796011036.832519) can0 014##5138F887FF9091F1F'))
         self.assertIsNone(decode(b'(1796011036.832519) can0 004##5148F887FF9091F1F'))
 
+    def test_contact_is_confirmed_at_a_fixed_command_and_an_obstructed_empty_run_stops(self):
+        for payload in ('package', 'empty'):
+            with self.subTest(payload=payload):
+                player = Player.__new__(Player)
+                player.packet = 1
+                player.grip = None
+                player.command = (0.,)*14 + (.0225,)
+                player.node = Mock(mock=False)
+                player.finger = Mock()
+                clock = [1.]
+                stopped = []
+                width_on_object = .012
+
+                def pump(dt):
+                    clock[0] += dt
+
+                def measure():
+                    command = player.command[-1]
+                    width = max(command, width_on_object)
+                    deflection = width - command
+                    torque = -.125 + 130.*deflection
+                    player.node.finger_sample = (clock[0], width, torque)
+                    if deflection >= .0015:
+                        stopped.append((clock[0], command))
+                    self.assertLessEqual(deflection, .002501)
+                    return (*player.command[:-1], width), (0.,)*15
+
+                player.node.pump.side_effect = pump
+                player.monitor = measure
+                with patch('motion.time.monotonic', side_effect=lambda: clock[0]), patch('motion.report'):
+                    if payload == 'package':
+                        hold = player.close_at_pickup(payload)
+                        self.assertEqual(hold, player.command[-1])
+                        self.assertEqual(player.grip.width, width_on_object)
+                    else:
+                        with self.assertRaisesRegex(TrackingLag, '--payload package'):
+                            player.close_at_pickup(payload)
+                        self.assertIsNone(player.grip)
+                self.assertGreaterEqual(stopped[-1][0] - stopped[0][0], .40)
+                self.assertEqual(len({command for _, command in stopped}), 1)
+
+    def test_contact_confirmation_requires_contiguous_samples(self):
+        grip = Grip([0.])
+        for t in (0., .1, .21, 1., 1.1, 1.19):
+            self.assertFalse(grip.acquire((t, .018, .3), .016))
+        self.assertFalse(grip.acquire((1.29, .018, .3), .016))
+        self.assertTrue(grip.acquire((1.41, .018, .3), .016))
+
+    def test_long_straight_moves_cruise_on_the_original_line_with_exact_buffered_splines(self):
+        from scipy.interpolate import BPoly
+        start = np.array((0., .1, .025))
+        end = np.array((1.3, -.55, .025))
+        path = Profile(start, [end])
+        self.assertLess(path.duration, 45.)
+        self.assertEqual(len(path.knots), 2)  # catch-up indexes the original route targets
+        self.assertGreater(len(path.curve.x), 2)
+        sample = np.linspace(0., path.duration, 1001)
+        q = path.curve(sample)
+        np.testing.assert_allclose(q[:, 1], start[1] - .5*q[:, 0], atol=1e-11)
+        np.testing.assert_allclose(q[:, 2], start[2], atol=1e-11)
+        for order, limit in enumerate((ARM_SPEED, ARM_ACCEL, ARM_JERK), 1):
+            self.assertLessEqual(np.max(abs(path.curve.derivative(order)(sample))), limit + 1e-9)
+        for knot in path.curve.x[1:-1]:
+            window, covered = path.window(knot - .10)
+            times = np.linspace(knot - .10, covered, 31)
+            poly = BPoly.from_derivatives([p[0] for p in window], [list(p[1:]) for p in window])
+            np.testing.assert_allclose(poly(times), path.curve(times), atol=1e-11)
+
     def test_dm4310_shaft_effort_sign_and_scale(self):
         _, (_, _, state, torque) = decode(b'(1.1) can0 018##518800080083F0000')
         self.assertEqual(state, 1)
@@ -118,6 +186,7 @@ class TrialTests(unittest.TestCase):
 
     def test_real_acquisition_loop_with_an_unobstructed_finger_withholds_lift(self):
         player = Player.__new__(Player)
+        player.grip = None
         player.command = (0.,)*14 + (OPEN,)
         player.node = Mock(mock=True)
         player.finger = Mock()
@@ -129,8 +198,8 @@ class TrialTests(unittest.TestCase):
         player.monitor = monitor
         with patch('motion.time.monotonic', side_effect=lambda: clock[0]):
             with self.assertRaisesRegex(TrackingLag, 'no sustained package contact'):
-                player.acquire_package()
-        self.assertIsNone(player.grip.hold)
+                player.close_at_pickup('package')
+        self.assertIsNone(player.grip)
         sent = [c.args[0].data[0] for c in player.finger.publish.call_args_list]
         self.assertTrue(all(a >= b for a,b in zip(sent, sent[1:])))
         self.assertLess(sent[-1], .004)
@@ -146,12 +215,12 @@ class TrialTests(unittest.TestCase):
             player.grip = None
             player.monitor.return_value = rest, rest
             player.settled.side_effect = lambda target, **kw: target
-            def acquired():
+            def acquired(payload):
                 player.grip = NS(hold=.025, width=.027, lost=None)
                 return .025
-            player.acquire_package.side_effect = acquired
+            player.close_at_pickup.side_effect = acquired
             if fail_at == 'grasp':
-                player.acquire_package.side_effect = TrackingLag('missing package')
+                player.close_at_pickup.side_effect = TrackingLag('missing package')
             elif fail_at == 'seat_on_shelf':
                 def settle(target, **kw):
                     if kw.get('precision') == 'seat':

@@ -18,6 +18,8 @@ class Grip:
         stamp, width, torque = sample
         if stamp <= self.last_stamp:
             return False
+        if stamp - self.last_stamp > .25:
+            self.since = self.anchor = None
         self.last_stamp = stamp
         loaded = (MIN_WIDTH <= width <= MAX_WIDTH and width - command >= .0015
                   and torque - self.baseline >= CONTACT_TORQUE)

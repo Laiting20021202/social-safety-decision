@@ -193,7 +193,7 @@ class Player:
         if not self.at_pose(actual, 'seat'):
             raise TrackingLag(f"left recorded release pose: position/orientation error {self.node.tip_error(actual, 'seat')}")
 
-    def acquire_package(self):
+    def close_at_pickup(self, payload):
         baseline = {}
         end = time.monotonic() + .4
         while time.monotonic() < end:
@@ -203,26 +203,39 @@ class Player:
             self.node.pump(.022)
         if len(baseline) < 3:
             raise RuntimeError('not enough independent open-gripper effort samples')
-        self.grip = Grip(baseline.values())
+        contact = Grip(baseline.values())
         start = self.command
         path = Profile(start, [(*start[:-1], PINCH)], finger_speed=.0035,
                        rate=2. if self.node.mock else 1.)
         began = time.monotonic()
         while time.monotonic() - began < path.duration + 2.:
             actual, _ = self.monitor()
-            nominal = path.sample(time.monotonic() - began)[0][-1]
-            # Stop closing at a bounded deflection even on a blocked or damaged finger.
-            width = max(PINCH, min(self.command[-1], max(nominal, actual[-1] - PRELOAD)))
-            if self.grip.acquire(self.node.finger_sample, self.command[-1]):
-                report('package_contact', width_m=self.grip.width, hold_m=self.grip.hold,
-                       shaft_nm=self.node.finger_sample[2], open_baseline_nm=self.grip.baseline)
-                return self.grip.hold
-            self.finger.publish(Float64MultiArray(data=[width]))
-            self.finger_command = width
-            self.command = (*start[:-1], width)
-            if actual[-1] < .004 and width < .003:
-                break
+            sample = self.node.finger_sample
+            previous = self.command[-1]
+            if contact.acquire(sample, previous):
+                if payload == 'empty':
+                    raise TrackingLag(f'空夾在單指 {sample[1]*1000:.2f} mm 處遇到持續阻力，已保持。'
+                                      '請核對爪間物品與桌面。取用實物時選 --payload package。')
+                self.grip = contact
+                report('package_contact', width_m=contact.width, hold_m=contact.hold,
+                       shaft_nm=sample[2], open_baseline_nm=contact.baseline)
+                return contact.hold
+            # Hold the issued width while confirming contact. If load disappears,
+            # resume closing without sending more than PRELOAD ahead of the encoder.
+            if contact.since is None:
+                nominal = path.sample(time.monotonic() - began)[0][-1]
+                width = max(PINCH, min(previous, max(nominal, actual[-1] - PRELOAD)))
+                self.finger.publish(Float64MultiArray(data=[width]))
+                self.finger_command = width
+                self.command = (*start[:-1], width)
+                if payload == 'empty' and width == PINCH and abs(actual[-1] - PINCH) <= FINGER_TOL:
+                    return PINCH
+                if payload == 'package' and actual[-1] < .004 and width < .003:
+                    break
             self.node.pump(.022)
+        if payload == 'empty':
+            raise TrackingLag(f'空夾未完成，最後回授單指 {self.node.finger_sample[1]*1000:.2f} mm。'
+                              '請核對爪間與支撐面。取用實物時選 --payload package。')
         raise TrackingLag('no sustained package contact at pickup; lift withheld')
 
 
@@ -294,10 +307,10 @@ def execute(node, rest, stages, payload):
                 report('release_at_shelf', tip_xyz=node.tip(actual)[:3, 3].tolist(),
                        pose_error=node.tip_error(actual, 'seat'), payload=payload)
                 player.grip = None
-            if stage.name == 'grasp' and payload == 'package':
-                if node.mock:
+            if stage.name == 'grasp':
+                if node.mock and payload == 'package':
                     node.fixture_width = .027  # declared offline contact fixture only
-                hold = player.acquire_package()
+                hold = player.close_at_pickup(payload)
                 overlap = None
             else:
                 targets = [(*q[:-1], hold if q[-1] == PINCH else q[-1]) for q in stage.targets]
