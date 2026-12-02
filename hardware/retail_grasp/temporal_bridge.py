@@ -105,6 +105,47 @@ class TemporalBridge:
             self.last_report = time.monotonic()
 
 
+def verify_teaching():
+    rclpy.init(args=[])
+    node = rclpy.create_node('teach_cloud_check')
+    layers = LAYERS
+    samples = {}
+    deadline = time.monotonic() + 55
+    def receive(topic, msg):
+        if topic == 'status':
+            meta = json.loads(msg.data)
+            if meta.get('engine') != 'temporal_mast3r_thin_chest':
+                return
+            stamp, value = meta['stamp_ns'], meta
+        else:
+            stamp = msg.header.stamp.sec * 10**9 + msg.header.stamp.nanosec
+            if msg.header.frame_id != 'openarm_body_link0':
+                return
+            value = msg.width * msg.height
+        if -.05 <= (time.time_ns() - stamp) / 1e9 <= 1.2:
+            samples.setdefault(stamp, {})[topic] = value
+        while len(samples) > 12:
+            del samples[min(samples)]
+
+    try:
+        for topic in (*layers, 'status'):
+            node.create_subscription(String if topic == 'status' else PointCloud2,
+                     '/openarm_demo/view/temporal/' + topic, lambda m, key=topic: receive(key, m), qos_profile_sensor_data)
+        while time.monotonic() < deadline:
+            rclpy.spin_once(node, timeout_sec=.2)
+            for stamp, frame in samples.items():
+                if (len(frame) == 4 and frame['surface'] > 0 and time.time_ns() - stamp <= 1_200_000_000
+                        and all(frame[k] == frame['status'][k] for k in layers)):
+                    print(f"已接收本幀點雲，表面 {frame['surface']} 點、貨架候選 {frame['fixtures']} 格、"
+                          f"包裝候選 {frame['pouches']} 格。", flush=True)
+                    return
+        raise RuntimeError('工作站未收到完整的新點雲。請核對 domain 4 的胸口 D415 彩色及對齊深度，'
+                           '以及 Thor 的 docker logs --tail 15 openarm-teach-temporal。')
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()
+
+
 def main():
     rclpy.init()
     teaching = sys.argv[1:] == ['--teach']
@@ -121,4 +162,7 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    if sys.argv[1:] == ['--verify-teach']:
+        verify_teaching()
+    else:
+        main()
