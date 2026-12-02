@@ -9,6 +9,7 @@ openarm-cod-test rehearse [--backend project|lab] [--payload package|empty] [--r
 openarm-cod-test install-image
 openarm-cod-test check|rviz|feedback
 openarm-cod-test collect RUN_DIRECTORY
+openarm-cod-test stop-supported RUN_DIRECTORY
 openarm-cod-test run [--payload package|empty] [--route taught|legacy] [--site-ready] [--verify-led]
 實機一律使用 NUC 常駐的 openarm-dev。舊的 --backend project 或 lab 也會使用 openarm-dev。
 HELP
@@ -22,6 +23,17 @@ main() {
     remote=(env LC_ALL=C.UTF-8 ssh -T -x -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=1 -o ServerAliveCountMax=3 tidybot_openarm)
     case "$mode" in
         -h|--help|help) usage; return ;;
+        stop-supported)
+            (( $# == 1 )) || { usage >&2; exit 2; }
+            local trial_dir answer stop_program
+            trial_dir=$(<"$1/nuc-run.txt")
+            [[ $trial_dir =~ ^/tmp/cod-trial-[A-Za-z0-9]{8}$ ]] || { echo 'NUC 紀錄路徑無效' >&2; exit 2; }
+            echo '先讓取放停止，確認兩臂和物品在目前高度由獨立支撐完全承重、人員可及急停。'
+            echo '輸入 SUPPORTED 只正常關閉這輪啟動的原生驅動。'
+            read -r answer && [[ $answer == SUPPORTED ]] || exit 2
+            stop_program='f=$(mktemp ./supported-stop-XXXXXXXX.py); trap '\''rm -f -- "$f"'\'' EXIT; cat > "$f"; python3 -u "$f"'
+            "${remote[@]}" "set -eu; cd -- $trial_dir; $stop_program" < "$here/supported_stop.py" | tee -a "$1/supported-stop.log"
+            return ;;
         collect) (( $# == 1 )) || { usage >&2; exit 2; }
                  exec python3 "$here/trial_records.py" "$1" "${remote[@]}" ;;
         build-image) exec python3 "$here/image/build-image.py" "$@" ;;
@@ -66,6 +78,11 @@ main() {
     if [[ $mode == run || $mode == feedback ]] && (( ! ready )); then
         echo '請確認關節馬達已通電、急停已釋放、雙臂垂下有支撐、路線淨空，人在急停旁。'
         if [[ $mode == run ]]; then
+            if [[ $payload == empty ]]; then
+                echo '空夾測試。取物位與兩指之間請留空；要夾真正的包裝請選 --payload package。'
+            else
+                echo '實物取放。請先放好第一包；右爪確認夾持後會抬起並搬到貨架。'
+            fi
             if [[ $route == taught ]]; then
                 echo "本回合為示教三包 / $payload。白桌每次一包，長邊著桌、紅色封口朝向底座正 Y，袋面靠邊。"
                 python3 "$here/taught.py"

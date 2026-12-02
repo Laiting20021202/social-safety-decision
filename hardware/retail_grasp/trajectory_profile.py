@@ -26,6 +26,54 @@ def derivative_bound(curve):
     return segment_bounds(curve).max(axis=0)
 
 
+def straight_cruise(start, end, velocities, limits, duration):
+    """Shorten a straight arm span by cruising between two smooth velocity ramps."""
+    delta = end - start
+    axis = int(np.argmax(abs(delta)))
+    if abs(delta[axis]) < 1e-10 or abs(delta[-1]) > 1e-12:
+        return None
+    # With zero endpoint accelerations, the old quintic lies on this line only
+    # if both endpoint velocities point along it. Curved spans retain their spline.
+    rates = velocities[:, axis] / delta[axis]
+    if min(rates) < -1e-10 or not np.allclose(velocities, rates[:, None] * delta, rtol=1e-10, atol=1e-11):
+        return None
+    moving = delta != 0.
+    speed, accel, jerk = (np.min(bound[moving] / abs(delta[moving])) for bound in limits)
+    changes = np.maximum(0., speed - rates)
+    # Cubic smoothstep in velocity has peak acceleration 1.5*dv/T and
+    # peak jerk 6*dv/T². The ramp travels at its mean endpoint speed.
+    ramps = np.maximum(1.5 * changes / accel, np.sqrt(6. * changes / jerk))
+    distances = .5 * (speed + rates) * ramps
+    coast = (1. - distances.sum()) / speed
+    if coast <= 1e-6 or ramps.sum() + coast >= duration - 1e-6:
+        return None
+    knots = [(0., start, velocities[0])]
+    cruise_velocity = speed * delta
+    if ramps[0] > 1e-6:
+        knots.append((ramps[0], start + distances[0]*delta, cruise_velocity))
+    if ramps[1] > 1e-6:
+        knots.append((ramps[0] + coast, end - distances[1]*delta, cruise_velocity))
+    knots.append((ramps.sum() + coast, end, velocities[1]))
+    times = [t for t, _, _ in knots]
+    return BPoly.from_derivatives(times, [[q, v, np.zeros_like(q)] for _, q, v in knots])
+
+
+def retime_straight_spans(curve, limits):
+    positions = curve(curve.x)
+    velocities = curve.derivative()(curve.x)
+    boundaries, waypoints, coefficients = [0.], [0.], []
+    for i, duration in enumerate(np.diff(curve.x)):
+        cruise = straight_cruise(positions[i], positions[i+1], velocities[i:i+2], limits, duration)
+        if cruise is None:
+            coefficients.append(curve.c[:, i:i+1])
+            boundaries.append(boundaries[-1] + duration)
+        else:
+            coefficients.append(cruise.c)
+            boundaries.extend(boundaries[-1] + cruise.x[1:])
+        waypoints.append(boundaries[-1])
+    return BPoly(np.concatenate(coefficients, axis=1), boundaries), np.asarray(waypoints)
+
+
 class Profile:
     def __init__(self, start, targets, arm_speed=ARM_SPEED, finger_speed=FINGER_SPEED, rate=1.):
         poses = np.asarray((tuple(start), *targets), dtype=float)
@@ -50,9 +98,10 @@ class Profile:
                 break
             durations *= stretch
         # A final uniform stretch also covers adjacent-interval coupling.
-        self.knots = times * (stretch.max()/rate)
+        curve, waypoints = retime_straight_spans(BPoly(curve.c, times * stretch.max()), limits)
+        self.knots = waypoints / rate
         self.duration = float(self.knots[-1])
-        self.curve = BPoly(curve.c, self.knots)
+        self.curve = BPoly(curve.c, curve.x / rate)
         self.velocity = self.curve.derivative()
         self.acceleration = self.velocity.derivative()
 
@@ -65,7 +114,7 @@ class Profile:
         end = min(self.duration, elapsed + HORIZON)
         near_finish = self.duration - end <= BRAKE/2
         until = self.duration if near_finish else end
-        times = [start, *(k for k in self.knots[1:-1] if start < k < until), until]
+        times = [start, *(k for k in self.curve.x[1:-1] if start < k < until), until]
         points = [(t, *self.sample(t)) for t in times]
         if not near_finish:
             q = self.curve(end + BRAKE/2)
