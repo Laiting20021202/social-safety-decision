@@ -111,6 +111,11 @@ class PackageResumeTests(unittest.TestCase):
         self.assertAlmostEqual(record['width_m'], SHIFTED_WIDTH)
         self.assertEqual(player.grip_recoveries, 1)
 
+    def test_overload_stops_before_any_regrip_confirmation(self):
+        plant, player = self.carry('overload', (RuntimeError, '扭矩超限'))
+        self.assertNotIn('awaiting_package_resume', plant.events)
+        self.assertEqual(player.grip_recoveries, 0)
+
     def test_take_up_cannot_ratchet_past_the_pickup_budget_or_resume_on_timeout(self):
         plant, player = self.carry('never reloads', (TrackingLag, '未量到持續夾持'))
         hold = plant.events['package_contact_hold'][0]
@@ -120,7 +125,6 @@ class PackageResumeTests(unittest.TestCase):
 
     def test_dropped_bag_cancel_stale_feedback_and_missing_confirmation_stay_held(self):
         for response, error in [('dropped', (TrackingLag, '接觸不足')),
-                                ('overload', (TrackingLag, '扭矩超限')),
                                 ('cancel', (OperatorStop, 'stop-all')),
                                 ('no feedback', (RuntimeError, 'stale joint feedback')),
                                 ('no confirmation', (TrackingLag, '60 秒'))]:

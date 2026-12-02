@@ -13,7 +13,7 @@ from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 from native import TOPICS, report
 from trajectory_profile import Profile, ARM_SPEED, FINGER_SPEED, BRAKE, TRAVEL_RATE, SEAT_RATE, HORIZON
 from tracking import ARM_TOL, MAX_LEAD, PAUSE_LEAD, TRIM_STEP, EndpointCorrection
-from grip import Grip, GripContactLost, MAX_WIDTH, PRELOAD, FIRM_LEAD, MAX_CLOSING_SHAFT, CLOSE_SPEED
+from grip import Grip, GripContactLost, LOAD_BAND, MAX_WIDTH, TAKEUP_BUDGET, PRELOAD, FIRM_LEAD, MAX_CLOSING_SHAFT, CLOSE_SPEED
 from kinematics import ToolCorrection
 from route import PINCH
 from route import ARM, CONTROLLER, GRIPPER, SIDES
@@ -141,16 +141,30 @@ class Player:
     def monitor(self):
         actual, velocity = self.feedback()
         if self.grip is not None and self.grip.hold is not None:
+            sample = self.node.finger_sample
+            phase = self.node.stage.rsplit('/', 1)[-1]
+            regulating = self.grip.load_target is not None and phase in ('grasp', 'lift', 'carry_to_shelf')
+            floor = max(PINCH, self.pickup_hold - TAKEUP_BUDGET) if regulating else None
+            adjusting = self.grip.adjusting_since is not None
             try:
-                self.grip.check(self.node.finger_sample)
-            except GripContactLost:
+                command = self.grip.check(sample, takeup_floor=floor)
+            except GripContactLost as error:
                 if not self.taught or not self.packet:
                     raise
-                self.recover_package()
+                self.recover_package(str(error))
                 return self.feedback()
+            if command is not None:
+                self.finger.publish(Float64MultiArray(data=[command]))
+                self.grip.hold = self.finger_command = command
+                self.command = (*self.command[:-1], command)
+            if regulating and adjusting != (self.grip.adjusting_since is not None):
+                if self.grip.adjusting_since is not None or sample[2] >= self.grip.load_target:
+                    event = 'package_grip_takeup' if self.grip.adjusting_since is not None else 'package_grip_reloaded'
+                    report(event, stage=self.node.stage, width_m=sample[1], shaft_nm=sample[2],
+                           hold_m=self.grip.hold, target_shaft_nm=self.grip.load_target)
         return actual, velocity
 
-    def recover_package(self):
+    def recover_package(self, reason):
         # The last published window already contains a finite, zero-speed tail.
         # During the handover only observe the arms and maintain the issued width.
         initial = self.grip
@@ -158,7 +172,7 @@ class Player:
         stopped_since = None
         token = None
         _, width, shaft = self.node.finger_sample
-        report('package_contact_hold', stage=self.node.stage, packet=self.packet,
+        report('package_contact_hold', stage=self.node.stage, packet=self.packet, reason=reason,
                width_m=width, hold_m=initial.hold, shaft_nm=shaft)
         while time.monotonic() - started < 60.:
             actual, velocity = self.feedback()
@@ -191,7 +205,7 @@ class Player:
         # Re-use the verified pickup criteria. Total extra take-up per packet
         # is bounded relative to its first grasp, even after repeated pauses.
         witness = Grip([initial.baseline], min_width=initial.min_width, closing_from=initial.closing_from)
-        floor = max(PINCH, self.pickup_hold - .0045)
+        floor = max(PINCH, self.pickup_hold - TAKEUP_BUDGET)
         command = initial.hold
         last_stamp = self.node.finger_sample[0]
         last = time.monotonic()
@@ -304,6 +318,10 @@ class Player:
                     # inside that tail is still an unissued waypoint.
                     remaining = [q for knot, q in zip(path.knots[1:], remaining) if knot > through + 1e-8]
                     break
+                # The arm spline can predate a grip adjustment. Only the live
+                # contact controller owns finger width until measured release.
+                if self.grip is not None:
+                    reference = (*reference[:-1], self.grip.hold)
                 if self.seated and not correcting and not self.at_pose(actual, 'seat'):
                     # Freeze opening at the last published width while the arm
                     # re-establishes the registered support pose.
@@ -380,17 +398,26 @@ class Player:
             stable = max(map(abs, velocity[:-1])) <= .075
             if self.grip is not None and self.grip.hold is not None:
                 finger = abs(actual[-1] - self.grip.width)
+            finger_ready = finger <= FINGER_TOL
+            if self.grip is not None and self.grip.load_target is not None:
+                # Jaw position can change under a soft, still-loaded pouch.
+                # The grip monitor checks width, load and deflection; the dwell
+                # below additionally requires the measured finger to settle.
+                finger_ready = self.grip.lost is None
+                if self.node.stage.endswith('/grasp'):
+                    finger_ready = finger_ready and self.node.finger_sample[2] >= self.grip.load_target - LOAD_BAND
             if hold_width:
+                finger_ready = True
                 finger = 0.  # Maintain the issued width while solving only the arm pose.
             pose_ok = not precision or self.at_pose(actual, precision)
-            if stable and arm <= ARM_TOL and finger <= FINGER_TOL and pose_ok:
+            if stable and arm <= ARM_TOL and finger_ready and pose_ok:
                 if first is None or errors(actual, first)[0] > .007 or errors(actual, first)[1] > .00065:
                     since, first = now, actual
                 if now - since >= dwell:
                     return actual
             else:
                 since = first = None
-            score = max(arm / ARM_TOL, finger / FINGER_TOL)
+            score = max(arm / ARM_TOL, 0. if finger_ready else finger / FINGER_TOL)
             if precision:
                 distance, angle = self.node.tip_error(actual, precision)
                 xyz_tol, ang_tol = (.004, .03491) if precision == 'seat' else (.007, .05236)
