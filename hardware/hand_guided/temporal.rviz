@@ -29,7 +29,7 @@ Visualization Manager:
       Name: D415 measured surface (RGB)
       Enabled: true
       Topic:
-        Value: /openarm_demo/temporal/surface
+        Value: /openarm_demo/view/temporal/surface
         Reliability Policy: Best Effort
         Durability Policy: Volatile
         Depth: 1
@@ -42,7 +42,7 @@ Visualization Manager:
       Name: MASt3R fixtures (blue)
       Enabled: true
       Topic:
-        Value: /openarm_demo/temporal/fixtures
+        Value: /openarm_demo/view/temporal/fixtures
         Reliability Policy: Best Effort
         Durability Policy: Volatile
         Depth: 1
@@ -57,7 +57,7 @@ Visualization Manager:
       Name: MASt3R pouch candidates (orange)
       Enabled: true
       Topic:
-        Value: /openarm_demo/temporal/pouches
+        Value: /openarm_demo/view/temporal/pouches
         Reliability Policy: Best Effort
         Durability Policy: Volatile
         Depth: 1

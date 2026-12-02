@@ -16,6 +16,7 @@ HERE = Path(__file__).resolve().parent
 CONTAINER = 'openarm-dev'
 PHYSICAL_DOMAIN = int((HERE / 'ros-domain-id').read_text())
 OLD = 'laiting-openarm-gateway'
+LOCK = Path(f'/tmp/laiting-openarm-trial.{os.getuid()}.lock')
 ENV = (f'source /root/openarm/environment.sh {PHYSICAL_DOMAIN} >/dev/null; '
        'if [[ -z ${FASTRTPS_DEFAULT_PROFILES_FILE:-} ]]; then unset FASTRTPS_DEFAULT_PROFILES_FILE; fi; '
        'export ROS_LOCALHOST_ONLY=0 RMW_IMPLEMENTATION=rmw_fastrtps_cpp; ')
@@ -206,10 +207,15 @@ def claim_run(directory):
 
 def require_heartbeat():
     # Discard buffered data; require a new response from the connected launcher.
+    def receive():
+        chunk = os.read(0, 4096)
+        if b'STOP' in chunk or (HERE/'stop-requested').exists():
+            raise RuntimeError('stop-all 已取消本輪啟動。')
+        return chunk
     while select.select([0], [], [], 0)[0]:
-        if not os.read(0, 4096):
+        if not receive():
             raise RuntimeError('operator connection closed before native startup')
-    if not select.select([0], [], [], 1.8)[0] or not os.read(0, 4096):
+    if not select.select([0], [], [], 1.8)[0] or not receive():
         raise RuntimeError('operator heartbeat missing before native startup')
 
 
@@ -308,9 +314,30 @@ def run(mode):
     return rc
 
 
+def operation_holder(path):
+    """Identify the current kernel lock by inode, including holders running older launchers."""
+    try:
+        st = path.stat()
+        device = (os.major(st.st_dev), os.minor(st.st_dev), st.st_ino)
+        for line in Path('/proc/locks').read_text().splitlines():
+            fields = line.split()
+            if len(fields) < 8 or fields[1:4] != ['FLOCK', 'ADVISORY', 'WRITE']:
+                continue
+            major, minor, inode = fields[5].split(':')
+            if (int(major, 16), int(minor, 16), int(inode)) == device:
+                pid = int(fields[4])
+                args = (Path('/proc') / str(pid) / 'cmdline').read_bytes().rstrip(b'\0').split(b'\0')
+                if len(args) >= 2 and args[-2].endswith(b'/host.py') and args[-1] in (b'check', b'feedback', b'run'):
+                    return pid, args[-1].decode()
+                return pid, '另一個程序'
+    except (OSError, ValueError):
+        pass
+    return None
+
+
 if __name__ == '__main__':
     try:
-        with open(f'/tmp/laiting-openarm-trial.{os.getuid()}.lock', 'a') as lock:
+        with LOCK.open('a') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             sys.exit(run(sys.argv[1]))
     except (OSError, RuntimeError, subprocess.SubprocessError) as e:

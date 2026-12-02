@@ -13,21 +13,23 @@ SSH = ['ssh','-T','-x','-o','BatchMode=yes','-o','ConnectTimeout=4','-o','Server
        '-o','ServerAliveCountMax=2','thor','docker exec openarm-teach-temporal python3 -u /view/temporal_packet.py']
 
 
-def running(version):
+def running(version, teaching=False):
+    name, label = (('openarm-teach-rviz', 'org.openarm.teach.config') if teaching else
+                   ('laiting-openarm-cod-rviz', 'org.openarm.trial.version'))
     probe = subprocess.run(['docker','inspect','-f',
-        '{{.State.Running}} {{index .Config.Labels "org.openarm.trial.version"}}','laiting-openarm-cod-rviz'],
+        '{{.State.Running}} {{index .Config.Labels "'+label+'"}}',name],
         capture_output=True, text=True, timeout=5)
     return probe.returncode == 0 and probe.stdout.strip() == 'true '+version
 
 
-def transfer(folder, version):
+def transfer(folder, version, teaching=False):
     process = subprocess.Popen(SSH, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
     buffer = bytearray()
     next_check = 0.
     try:
         while process.poll() is None:
             if time.monotonic() >= next_check:
-                if not running(version):
+                if not running(version, teaching):
                     return False
                 next_check = time.monotonic()+3.
             if not select.select([process.stdout], [], [], 1.)[0]:
@@ -56,17 +58,17 @@ def transfer(folder, version):
     return True
 
 
-def main(folder, version):
+def main(folder, version, teaching=False):
     with (folder/'receiver.lock').open('a') as lock:
         try:
             fcntl.flock(lock,fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return
-        while running(version):
-            if not transfer(folder,version):
+        while running(version, teaching):
+            if not transfer(folder,version,teaching):
                 break
             time.sleep(1.)
 
 
 if __name__ == '__main__':
-    main(Path(sys.argv[1]), sys.argv[2])
+    main(Path(sys.argv[1]), sys.argv[2], sys.argv[3:] == ['--teach'])

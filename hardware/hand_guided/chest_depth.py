@@ -16,11 +16,14 @@ def configure(node):
         try:
             if not client.wait_for_service(timeout_sec=6.):
                 raise RuntimeError(f'{CAMERA}/{suffix} unavailable')
-            future = client.call_async(request)
-            rclpy.spin_until_future_complete(node, future, timeout_sec=6.)
-            if not future.done() or future.result() is None:
-                raise RuntimeError(f'{CAMERA}/{suffix} timed out')
-            return future.result()
+            # The service can be discovered before its Wi-Fi/DDS reply path has matched.
+            for _ in range(3):
+                future = client.call_async(request)
+                rclpy.spin_until_future_complete(node, future, timeout_sec=2.5)
+                if future.done() and future.result() is not None:
+                    return future.result()
+                client.remove_pending_request(future)
+            raise RuntimeError(f'{CAMERA}/{suffix} timed out')
         finally:
             node.destroy_client(client)
 
