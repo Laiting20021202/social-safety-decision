@@ -1,5 +1,28 @@
 # OpenArm 實機啟動筆記
 
+## 從工作站啟動實物取放
+
+NUC 開機、馬達電源開啟後，保留常駐的 `openarm-dev`。若容器已停止，可從工作站執行 `ssh tidybot_openarm docker start openarm-dev`。這套操作由工作站啟動 RViz、在 NUC 使用 ROS domain 4，並在閒置時啟動一組原生驅動。
+
+1. 將雙臂安置在自然垂下的支撐位。若前一輪中止在半途並仍出力，先由現場承接雙臂與袋子的重量，依實機交接流程卸力並托回。保持通道淨空、急停可及。
+2. 將第一包放在登錄的收貨位置，收貨盤與架面對齊，雙手離開。於工作站專案目錄執行下方指令。選 `package` 時以實測開度、正向負載與持續時間確認夾住物品，搬運中持續檢查是否滑脫。選 `empty` 時爪間和取物位都要留空。
+3. 核對現場後輸入 `READY`。看到 `awaiting_lamp` 且雙臂所有關節實際亮綠燈，再輸入 `GREEN`。保留這個終端與 Wi-Fi 連線直到 `cycle_complete`。
+
+```bash
+cd '/home/david/Desktop/laiting/碩論'
+./hardware/retail_grasp/openarm-cod-test run --payload package --verify-led
+```
+
+## 正常結束並確認紅燈
+
+由工作站自動啟動驅動時，取放成功回到支撐位會自動停用。若要在途中結束，先在工作站的取放終端按 `Ctrl+C`，讓後續軌跡停止。手臂此時可能仍在原處出力。由現場在目前高度獨立承接兩臂與手中物品的全重，確認動作已停、人員可及急停，再將當輪印出的「本次紀錄」目錄傳給下列指令。
+
+```bash
+./hardware/retail_grasp/openarm-cod-test stop-supported '/當次工作站紀錄的完整路徑'
+```
+
+輸入 `SUPPORTED` 後，程式核對這輪的容器、驅動、PID 與啟動時的 CAN 快照，正常中斷該 launch。看到兩路各 8/8 顆未使能、實體兩臂關節都亮紅燈後，維持支撐並由現場托回垂姿。若是自己在 NUC 終端手動 `ros2 launch` 的驅動，完成同樣的支撐交接後，在該 launch 的終端按 `Ctrl+C`。常駐的 `openarm-dev` 可繼續運行。
+
 ## 2026-12-01 現場確認的啟動方式
 
 實體 V10 雙臂使用 NUC 上常駐的 `openarm-dev`，ROS 2 Humble，**`ROS_DOMAIN_ID=4`**。右臂接 `can0`、左臂接 `can1`，兩路皆為 CAN-FD，仲裁 1 Mbit/s、資料 5 Mbit/s。

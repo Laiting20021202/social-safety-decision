@@ -1,0 +1,122 @@
+"""Gracefully release the native driver started by one supported retail trial."""
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import select
+import signal
+import subprocess
+import sys
+import time
+
+
+def verified_launch(proc, manager, snapshot_hash, domain):
+    manager_dir = proc / str(manager)
+    args = (manager_dir / 'cmdline').read_bytes().split(b'\0')
+    if not args[0].endswith(b'/controller_manager/ros2_control_node'):
+        raise RuntimeError('目前的程序不是原生控制器管理員。')
+    pid = int(next(line.split()[1] for line in (manager_dir / 'status').read_text().splitlines()
+                   if line.startswith('PPid:')))
+    parent = proc / str(pid)
+    args = (parent / 'cmdline').read_bytes().split(b'\0')
+    paths = [Path(os.fsdecode(arg)) for arg in args if re.fullmatch(rb'/tmp/cod-native-[A-Za-z0-9]{8}/native\.launch\.py', arg)]
+    if (len(paths) != 1 or b'use_fake_hardware:=false' not in args or
+            not any(a.endswith(b'/bin/ros2') and b == b'launch' and c == os.fsencode(paths[0])
+                    for a, b, c in zip(args, args[1:], args[2:]))):
+        raise RuntimeError('這是另一組或手動啟動的驅動。手動 launch 請在原啟動終端結束。')
+    directory = paths[0].parent
+    domain_entry = f'ROS_DOMAIN_ID={domain}'.encode()
+    if (int((directory / 'launch.pid').read_text()) != pid or
+            domain_entry not in (parent / 'environ').read_bytes().split(b'\0') or
+            hashlib.sha256((directory / 'initial.json').read_bytes()).hexdigest() != snapshot_hash):
+        raise RuntimeError('正在出力的驅動屬於另一輪。請核對本次紀錄目錄。')
+    return pid
+
+
+def signal_launch(manager, snapshot_hash, domain):
+    proc = Path('/proc')
+    pid = verified_launch(proc, manager, snapshot_hash, domain)
+    fd = os.pidfd_open(pid)
+    try:
+        if verified_launch(proc, manager, snapshot_hash, domain) != pid:
+            raise RuntimeError('交接前 launch 已變更。')
+        since = time.time()
+        signal.pidfd_send_signal(fd, signal.SIGINT)
+        print(json.dumps({'launch_pid': pid, 'signal_time': since}), flush=True)
+        poll = select.poll()
+        poll.register(fd, select.POLLIN)
+        if not poll.poll(14000):
+            raise RuntimeError('原生 launch 仍在退出，請維持支撐。')
+    finally:
+        os.close(fd)
+
+
+def release():
+    # This file is staged into the original NUC trial. Use its CAN-host helpers.
+    import host
+    from host import CONTAINER, owners, info, output, snapshot
+    from wire import BUS, Wire
+
+    trial = Path.cwd()
+    match = re.fullmatch(r'/tmp/cod-trial-[A-Za-z0-9]{8}', str(trial))
+    if not match or trial.stat().st_uid != os.getuid():
+        raise RuntimeError('NUC 本次紀錄目錄不符。')
+    saved = json.loads((trial / 'native_container.json').read_text())
+    actual = info(CONTAINER)
+    if (saved['Id'] != actual['Id'] or saved['Image'] != actual['Image'] or
+            saved['Name'] != '/openarm-dev' or saved['ros_domain_id'] != 4):
+        raise RuntimeError('容器身分與本輪紀錄不符。')
+    # Older staged launchers use the same kernel lock with an inline path.
+    lock_path = getattr(host, 'LOCK', Path(f'/tmp/laiting-openarm-trial.{os.getuid()}.lock'))
+    with lock_path.open('a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError('取放或另一項操作仍在執行。先在取放終端按 Ctrl+C，等動作停止並完成支撐。') from None
+        tag = f'supported_stop_{time.time_ns()}'
+        snapshot(tag + '_before')
+        current = owners()
+        if not current:
+            print('目前沒有原生控制器。請以現場關節燈確認停用狀態。')
+            return
+        if current != [CONTAINER]:
+            raise RuntimeError(f'控制器持有人不唯一或不符 {current}，請維持支撐。')
+        digest = hashlib.sha256((trial / 'initial.json').read_bytes()).hexdigest()
+        rows = [row.split() for row in output('docker', 'top', actual['Id'], '-eo', 'pid,comm').splitlines()]
+        managers = [int(pid) for pid, comm in rows if comm.startswith('ros2_control_no')]
+        if len(managers) != 1:
+            raise RuntimeError('控制器數量已變更。')
+        status = Path('/proc', str(managers[0]), 'status').read_text().splitlines()
+        nested_pid = next(line.split()[-1] for line in status if line.startswith('NSpid:'))
+        receiver = Wire()
+        try:
+            # Establish the passive reader before the disable acknowledgements.
+            until = time.monotonic() + 1.
+            while not receiver.samples and time.monotonic() < until:
+                time.sleep(.01)
+            with Path(__file__).open('rb') as code:
+                stopped = subprocess.run(['docker', 'exec', '-i', actual['Id'], 'python3', '-', '--signal', nested_pid,
+                                digest, '4'], stdin=code, stdout=subprocess.PIPE, check=True, timeout=20)
+            receipt = json.loads(stopped.stdout)
+            print(f'本輪原生 launch（PID {receipt["launch_pid"]}）已接受 SIGINT 並退出。', flush=True)
+            for bus, names in BUS.items():
+                receiver.disabled_after(names, receipt['signal_time'])
+                print(f'{bus} 8/8 顆馬達已回報未使能。', flush=True)
+        finally:
+            receiver.close()
+            snapshot(tag + '_after')
+        if owners():
+            raise RuntimeError('仍觀察到控制器，請維持支撐。')
+        print('本輪原生驅動已正常結束。請目視兩臂都轉紅後再交接。')
+
+
+if __name__ == '__main__':
+    try:
+        if len(sys.argv) == 5 and sys.argv[1] == '--signal':
+            signal_launch(int(sys.argv[2]), sys.argv[3], sys.argv[4])
+        else:
+            release()
+    except (OSError, ValueError, KeyError, StopIteration, RuntimeError, subprocess.SubprocessError) as exc:
+        sys.exit(f'卸力交接未確認完成。{exc}')
