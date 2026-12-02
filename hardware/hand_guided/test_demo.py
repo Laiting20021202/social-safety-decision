@@ -86,6 +86,28 @@ def inventory():
 
 
 class Signals(unittest.TestCase):
+    def test_known_camera_writer_survives_lost_ros_graph_names(self):
+        from camera_domains import CameraRelay
+        read, write = MagicMock(), MagicMock()
+        write.get_name.return_value = 'teach_rgbd_d415'
+        read.get_name.return_value = 'teach_read_camera1'
+        sensor = SimpleNamespace(node_name='camera1',node_namespace='/camera',endpoint_gid=[1,2,3])
+        out = SimpleNamespace(node_name='teach_rgbd_d415',node_namespace='/',endpoint_gid=[4,5,6])
+        read.get_publishers_info_by_topic.return_value = [sensor]
+        write.get_publishers_info_by_topic.return_value = [out]
+        relay = CameraRelay(read,write,'camera1','d415')
+        relay.check()
+        self.assertTrue(relay.good)
+        sensor.node_name, sensor.node_namespace = '_NODE_NAME_UNKNOWN_', '_NODE_NAMESPACE_UNKNOWN_'
+        relay.check()
+        self.assertTrue(relay.good)
+        sensor.endpoint_gid = [8,9,1]
+        relay.check()
+        self.assertFalse(relay.good)
+        read.get_publishers_info_by_topic.return_value = [sensor,sensor]
+        relay.check()
+        self.assertFalse(relay.good)
+
     def test_depth_assist_preserves_raw_images_and_handles_missing_depth(self):
         color = np.zeros((40, 60, 3), np.uint8)
         chest = np.zeros((40, 60), np.uint16)

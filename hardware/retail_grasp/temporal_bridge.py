@@ -1,0 +1,117 @@
+"""Forward verified Thor display frames from the teaching domain to the native RViz."""
+import json
+import zlib
+
+import numpy as np
+import os
+from pathlib import Path
+import time
+from xml.etree import ElementTree
+
+import rclpy
+from rclpy.node import Node
+from rclpy.time import Time
+from rclpy.qos import qos_profile_sensor_data
+from sensor_msgs.msg import PointCloud2, PointField
+from std_msgs.msg import Header
+
+from temporal_packet import LAYERS, decode
+from visualization_msgs.msg import Marker
+
+OUTPUT = '/cod_grasp/temporal/'
+BASE = 'openarm_body_link0'
+ENGINE = 'temporal_mast3r_thin_chest'
+FRESH_NS = 1_500_000_000
+
+
+def display_frame(xml):
+    # RViz can still show the static scene after the motor's TF publisher exits.
+    for joint in ElementTree.parse(xml).getroot().findall('joint'):
+        if (joint.get('type') == 'fixed' and joint.find('parent').get('link') == 'world'
+                and joint.find('child').get('link') == BASE):
+            origin = joint.find('origin')
+            if origin is None or all(float(x) == 0. for k in ('rpy', 'xyz') for x in origin.get(k, '0 0 0').split()):
+                return 'world'
+    return BASE
+
+
+class TemporalBridge:
+    def __init__(self, display, frame, directory):
+        self.node, self.frame = display, frame
+        self.path = Path(directory)/'latest'
+        self.file_stamp = 0
+        self.publishers = {key: display.create_publisher(PointCloud2, OUTPUT+key, qos_profile_sensor_data)
+                           for key in LAYERS}
+        self.marker = display.create_publisher(Marker, OUTPUT+'status', 1)
+        self.last_ns = self.last_report = 0
+        self.counts = {}
+        display.create_timer(.10, self.read)
+        display.create_timer(.45, self.status)
+
+    def read(self):
+        try:
+            with self.path.open('rb') as stream:
+                mark = os.fstat(stream.fileno()).st_mtime_ns
+                if mark == self.file_stamp:
+                    return
+                self.file_stamp = mark
+                self.receive(stream.read())
+        except FileNotFoundError:
+            return
+
+    def status(self):
+        current = bool(self.counts) and -.06e9 <= time.time_ns() - self.last_ns <= FRESH_NS
+        item = Marker(ns='thor_temporal', id=0, type=Marker.TEXT_VIEW_FACING)
+        item.header.frame_id = 'world'
+        item.pose.orientation.w = 1.
+        item.pose.position.x, item.pose.position.y, item.pose.position.z = .05, -.35, .77
+        item.scale.x, item.scale.z = .012, .025
+        item.color.r, item.color.g, item.color.b, item.color.a = ((.4,.95,.75,1.) if current else (1.,.78,.35,1.))
+        item.text = ('MASt3R  {surface} surface  {fixtures} fixture  {pouches} pouch'.format(**self.counts)
+                     if current else 'MASt3R awaiting Thor RGB-D')
+        self.marker.publish(item)
+
+    def receive(self, data):
+        try:
+            tick, layers, surface_rgb = decode(data)
+        except (ValueError, zlib.error) as exc:
+            self.node.get_logger().warning(str(exc), throttle_duration_sec=5.)
+            return
+        if tick <= self.last_ns or not -60_000_000 <= time.time_ns()-tick <= FRESH_NS:
+            return
+        header = Header(stamp=Time(nanoseconds=tick).to_msg(), frame_id=self.frame)
+        fields = [PointField(name=name, offset=i*4, datatype=PointField.FLOAT32, count=1)
+                  for i,name in enumerate(('x','y','z','rgb'))]
+        for key, xyz in zip(LAYERS, layers):
+            points = np.empty((len(xyz),4), dtype='<f4')
+            points[:,:3] = xyz
+            if key == 'surface':
+                r,g,b = surface_rgb.astype('<u4').T
+                points[:,3].view('<u4')[:] = (r << 16) | (g << 8) | b
+            else:
+                points[:,3].view('<u4')[:] = 0x7B9DAD if key == 'fixtures' else 0xDB773C
+            self.publishers[key].publish(PointCloud2(header=header, height=1, width=len(xyz), fields=fields,
+                                         point_step=16, row_step=len(xyz)*16, data=points.tobytes(), is_dense=True))
+        self.counts = dict(zip(LAYERS, map(len,layers)))
+        self.last_ns = tick
+        if time.monotonic() - self.last_report >= 15.:
+            self.node.get_logger().info(json.dumps(dict(engine=ENGINE, stamp_ns=tick,
+                                                         wire_bytes=len(data), **self.counts)))
+            self.last_report = time.monotonic()
+
+
+def main():
+    rclpy.init()
+    node = Node('retail_temporal_view')
+    bridge = TemporalBridge(node, display_frame(os.environ['OPENARM_RVIZ_MODEL']), '/run/retail-cloud')
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()
+
+
+if __name__ == '__main__':
+    main()

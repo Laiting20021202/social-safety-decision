@@ -4,6 +4,10 @@ here=$(cd -- "$(dirname -- "$0")" && pwd)
 name=laiting-openarm-cod-rviz
 domain=$(< "$here/ros-domain-id")
 [[ $domain =~ ^[0-9]+$ ]] || { echo 'Invalid physical ROS domain' >&2; exit 1; }
+# The camera and model services are independent of the actuator lifecycle.
+if ! timeout -k 2 45 "$here/../hand_guided/teach" rviz --sources-only; then
+    echo 'Thor RGB-D 來源尚未就緒。RViz 會持續等待即時點雲。' >&2
+fi
 # Transfer native link geometry separately from short-lived motor data.
 models=${XDG_STATE_HOME:-$HOME/.local/state}/openarm-cod-grasp/rviz-models
 mkdir -p "$models"
@@ -27,13 +31,31 @@ if [[ ! -e $model ]]; then mv "$urdf" "$model"; fi
 left_rgb=${OPENARM_LEFT_RGB_TOPIC:-/camera/fixed_left/color/image_raw}
 left_rgb=${left_rgb%/compressed}
 [[ $left_rgb =~ ^(/[a-zA-Z_][a-zA-Z0-9_]*)+$ ]] || { echo 'Invalid external camera image topic' >&2; exit 2; }
-version=$(cd "$here" && { printf '%s\n' "$left_rgb"; sha256sum ros-domain-id rviz.sh viewer.py kinematics.py live-encoders.rviz route.py shelf-route.json "$model"; } | sha256sum | cut -d' ' -f1)
+viewer_alive() {
+    docker exec "$name" sh -c 'pgrep -x rviz2 >/dev/null && pgrep -f "^python3 /trial/viewer.py$" >/dev/null && pgrep -f "^python3 /trial/temporal_bridge.py$" >/dev/null' 2>/dev/null
+}
+version=$(cd "$here" && { printf '%s\n' "$left_rgb"; sha256sum ros-domain-id rviz.sh temporal_bridge.py temporal_packet.py preview_receiver.py viewer.py kinematics.py live-encoders.rviz route.py shelf-route.json "$model"; } | sha256sum | cut -d' ' -f1)
+preview_dir="${XDG_RUNTIME_DIR:-/tmp}/openarm-retail-view-$(id -u)-$version"
+mkdir -p -m 700 "$preview_dir"
+connect_preview() {
+    local unit="openarm-retail-preview-${version:0:20}"
+    if systemctl --user show-environment >/dev/null 2>&1; then
+        systemctl --user is-active --quiet "$unit.service" && return 0
+        local env_args=()
+        if [[ -n ${SSH_AUTH_SOCK:-} ]]; then env_args=(--setenv="SSH_AUTH_SOCK=$SSH_AUTH_SOCK"); fi
+        systemd-run --user --quiet --collect --unit="$unit" "${env_args[@]}" \
+            /usr/bin/python3 "$here/preview_receiver.py" "$preview_dir" "$version"
+    else
+        setsid -f python3 "$here/preview_receiver.py" "$preview_dir" "$version" \
+            </dev/null >>"$preview_dir/receiver.log" 2>&1
+    fi
+}
 if docker container inspect "$name" >/dev/null 2>&1; then
     role=$(docker inspect -f '{{index .Config.Labels "org.openarm.trial.role"}}' "$name")
     [[ $role == cod-grasp-viewer ]] || { echo "$name is owned by another application" >&2; exit 1; }
     if [[ $(docker inspect -f '{{index .Config.Labels "org.openarm.trial.version"}}' "$name") == "$version" ]] &&
        [[ $(docker inspect -f '{{.State.Running}}' "$name") == true ]] &&
-       docker exec "$name" pgrep -x rviz2 >/dev/null; then exit 0; fi
+       viewer_alive; then connect_preview; exit 0; fi
     docker rm -f "$name" >/dev/null
 fi
 auth=${XAUTHORITY:-/run/user/$(id -u)/gdm/Xauthority}
@@ -53,15 +75,17 @@ docker run --rm -d --init --name "$name" --label org.openarm.trial.role=cod-gras
     -e "OPENARM_LEFT_RGB_TOPIC=$left_rgb" -e OPENARM_RVIZ_MODEL=/trial-native.urdf -v "$model:/trial-native.urdf:ro" -e ROS_DOMAIN_ID="$domain" -e ROS_LOCALHOST_ONLY=0 -e DISPLAY -e XAUTHORITY=/tmp/display.xauth \
     -e LIBGL_ALWAYS_SOFTWARE=1 -e QT_X11_NO_MITSHM=1 \
     -v "$auth:/tmp/display.xauth:ro" -v /tmp/.X11-unix:/tmp/.X11-unix:ro -v "$here:/trial:ro" \
-    -e VIEWER_ENV="$viewer_env" --entrypoint bash "$viewer_image" "${viewer_prefix[@]}" -ec '
+    -v "$preview_dir:/run/retail-cloud:ro" -e VIEWER_ENV="$viewer_env" --entrypoint bash "$viewer_image" "${viewer_prefix[@]}" -ec '
         if [[ $VIEWER_ENV == native ]]; then source /root/openarm/environment.sh "$ROS_DOMAIN_ID" >/dev/null; fi
+        unset FASTRTPS_DEFAULT_PROFILES_FILE FASTDDS_DEFAULT_PROFILES_FILE
+        python3 /trial/temporal_bridge.py & temporal=$!
         python3 /trial/viewer.py & viewer=$!
         rviz2 -d /trial/live-encoders.rviz --ros-args -r __node:=cod_grasp_rviz \
             -r "/camera/left_external/color/image_raw/compressed:=$OPENARM_LEFT_RGB_TOPIC/compressed" & window=$!
-        wait -n "$viewer" "$window"
+        wait -n "$viewer" "$window" "$temporal"
     ' >/dev/null
 for ((i=0; i<40; i++)); do
-    if docker exec "$name" pgrep -x rviz2 >/dev/null 2>&1; then exit 0; fi
+    if viewer_alive; then connect_preview; exit 0; fi
     sleep .15
 done
 echo 'RViz failed to start on the workstation' >&2

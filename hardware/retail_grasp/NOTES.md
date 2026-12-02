@@ -13,6 +13,10 @@ cd '/home/david/Desktop/laiting/碩論'
 ./hardware/retail_grasp/openarm-cod-test run --payload package --verify-led
 ```
 
+## 工作站的 temporal MASt3R 點雲
+
+單開取放視窗可執行 `./hardware/retail_grasp/openarm-cod-test rviz`。它依序核對胸口 D415 序號與對齊深度、NUC 的 RGB-D 轉送，以及 Thor 的 temporal 模型。取放時會自動執行同一個入口。工作站把同一次推論的實測表面、固定設施與包裝候選顯示在實機 domain 4 的 RViz。工作站透過 SSH 接收每幀壓縮資料，保留原始相機時間戳，座標以 1 mm 量化。點數為 0 代表該幀模型沒有辨識到該類別。等候來源時視窗會顯示等候狀態。點雲只供操作員觀察。
+
 ## 正常結束並確認紅燈
 
 由工作站自動啟動驅動時，取放成功回到支撐位會自動停用。若要在途中結束，先在工作站的取放終端按 `Ctrl+C`，讓後續軌跡停止。手臂此時可能仍在原處出力。由現場在目前高度獨立承接兩臂與手中物品的全重，確認動作已停、人員可及急停，再將當輪印出的「本次紀錄」目錄傳給下列指令。
