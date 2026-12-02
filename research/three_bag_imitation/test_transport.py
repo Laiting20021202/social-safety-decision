@@ -34,6 +34,8 @@ def test_a_missed_pick_counts_only_if_a_real_fault_was_observed_before_release()
     data = dict(seed=7, condition='miss', grip_policy='adaptive', passed=False, supply_events=[1],
                 disturbances=['missed_pickup'], grip_events=[dict(bag=1,event='pickup_hold')], phases=[])
     assert episode(data)['safe_hold_before_release']
+    assert episode({**data, 'row_y_spread_m': .18})['row_y_spread_m'] is None
+    assert episode(data)['placement_failures']['row'] == ['incomplete_three_pouches']
     assert not episode({**data,'disturbances':[]})['safe_hold_before_release']
     assert not episode({**data,'phases':[dict(bag=1,phase='open',takeup_per_finger_m=0.)]})['safe_hold_before_release']
 

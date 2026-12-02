@@ -37,6 +37,8 @@ for name, file in {"grip_response_sha256": grip_dir / "grip-response.json",
                    "response_code_sha256": Path(response_module), "grip_code_sha256": grip_dir / "grip.py",
                    "transport_sha256": Path(__file__).with_name("transport_feedback.py"),
                    "tracking_sha256": grip_dir / "tracking.py",
+                   "native_profile_sha256": grip_dir / "trajectory_profile.py",
+                   "native_export_sha256": Path(__file__).with_name("export_native.py"),
                    "trial_sha256": Path(__file__)}.items():
     fingerprints[name] = hashlib.sha256(file.read_bytes()).hexdigest()
 
@@ -73,6 +75,8 @@ from soft_packet import CENTRES, Packet, connect
 from assessment import placement, posture, receiving_clear
 from transport_feedback import TransportFeedback, drive_targets
 from tracking import TrackingProgress
+from trajectory_profile import FINGER_SPEED, Profile, taught_arm_rate
+from export_native import compact
 from policy import ARM, Arm, Policy, smooth
 from rollout import (
     SOURCE_Z,
@@ -780,6 +784,14 @@ class Trial:
                 start = float(self.q[self.grip[0]])
                 command = reference(path)
                 tracking = TrackingProgress()
+                if name == "withdraw":
+                    # The native player visits the same compacted joint knots and
+                    # enforces the measured robot's travel, acceleration and jerk limits.
+                    knots = compact(path)
+                    retreat = Profile([*knots[0], g], [[*q, g] for q in knots[1:]],
+                                      arm_rate=taught_arm_rate("withdraw_from_shelf"))
+                    duration = retreat.duration
+                    command = lambda u: retreat.curve(u * retreat.duration)[:-1]
                 if name == "open" and self.adaptive:
                     start = max(.0002, start - self.transport.extra_close)
                     desired = self.arm.fk(self.q[self.ri])
@@ -797,6 +809,9 @@ class Trial:
                         break
                     self.grip_events.append(dict(bag=i+1, event="release_at_shelf", tick=self.tick,
                                                  tool_error_m=distance, tool_error_rad=angle))
+                if name == "open":
+                    # Peak derivative of the zero-end-velocity finger quintic is 1.875.
+                    duration = max(duration, 1.875 * abs(g - start) / FINGER_SPEED)
                 for k in range(1, round(HZ * duration) + 1):
                     u = k / round(HZ * duration)
                     self.q[self.ri] = command(u)
@@ -820,6 +835,8 @@ class Trial:
                                 break
                 if self.failure_reason:
                     break
+                if name in ("open", "withdraw"):
+                    self.hold(1.0 if name == "open" else .80)
                 if name == "close" and self.adaptive:
                     if self.bilateral_streak < self.limits["minimum_bilateral_contact_ticks"]:
                         self.failure_reason = "Pickup has no measured bilateral contact"

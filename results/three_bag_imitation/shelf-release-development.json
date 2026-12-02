@@ -1,0 +1,577 @@
+{
+  "designs": {
+    "release": {
+      "hypothesis": "A gradual shelf opening at the actual native 5 mm/s limit reduces lateral spring-off or toppling compared with a 1.4 s simulated opening. Geometry and transport are held fixed.",
+      "decision": "Consider only if total three-bag stocked increases on 8 paired development scenes, no additional arm collisions, and all supplied bags still lift and open at the shelf. Confirm on disjoint prospective seeds.",
+      "development": {
+        "combined": [
+          21,
+          437,
+          871,
+          2029
+        ],
+        "compliance": [
+          35153,
+          35747,
+          36209,
+          69811
+        ]
+      },
+      "prospective": {
+        "nominal": [
+          50101,
+          50707,
+          51229
+        ],
+        "compliance": [
+          51721,
+          52237,
+          52747
+        ],
+        "lag": [
+          53231,
+          53759,
+          54311
+        ],
+        "combined": [
+          54829,
+          55331,
+          55921
+        ],
+        "drop": [
+          56431,
+          56921
+        ],
+        "miss": [
+          57413,
+          57917
+        ]
+      }
+    },
+    "dwell": {
+      "hypothesis": "Match both native measured 5 mm/s release and the existing one-second stationary finger and shelf dwell. Test if the free pouch settles before withdrawal.",
+      "decision": "Select the native cadence only if more of the eight scenes stock fully versus the 1.4 s baseline, without any unexpected arm or previous-pouch contact and with all supplied pouches lifted and opened.",
+      "development": {
+        "combined": [
+          21,
+          437,
+          871,
+          2029
+        ],
+        "compliance": [
+          35153,
+          35747,
+          36209,
+          69811
+        ]
+      },
+      "prospective": {
+        "nominal": [
+          50101,
+          50707,
+          51229
+        ],
+        "compliance": [
+          51721,
+          52237,
+          52747
+        ],
+        "lag": [
+          53231,
+          53759,
+          54311
+        ],
+        "combined": [
+          54829,
+          55331,
+          55921
+        ],
+        "drop": [
+          56431,
+          56921
+        ],
+        "miss": [
+          57413,
+          57917
+        ]
+      }
+    },
+    "withdraw": {
+      "hypothesis": "Match the existing native post-release withdrawal spline, joint limits and 0.8 s dwell in addition to the native opening and 1.0 s dwell. Slower measured withdrawal can reduce the tendency to drag the newly released facing.",
+      "decision": "Prefer the version matching both native phases if it improves the eight paired development scenes over the fast simulation, has no unexpected contacts, retains all supplied lower grips through opening and equals or exceeds stocked rows with measured opening dwell alone. Otherwise use the first previous variant that met its preset criteria.",
+      "development": {
+        "combined": [
+          21,
+          437,
+          871,
+          2029
+        ],
+        "compliance": [
+          35153,
+          35747,
+          36209,
+          69811
+        ]
+      },
+      "prospective": {
+        "nominal": [
+          50101,
+          50707,
+          51229
+        ],
+        "compliance": [
+          51721,
+          52237,
+          52747
+        ],
+        "lag": [
+          53231,
+          53759,
+          54311
+        ],
+        "combined": [
+          54829,
+          55331,
+          55921
+        ],
+        "drop": [
+          56431,
+          56921
+        ],
+        "miss": [
+          57413,
+          57917
+        ]
+      }
+    }
+  },
+  "totals": {
+    "v2": {
+      "scenes": 8,
+      "passed": 3,
+      "supplied": 19,
+      "lifted": 19,
+      "opened": 19,
+      "contacts": 0
+    },
+    "native": {
+      "scenes": 8,
+      "passed": 5,
+      "supplied": 24,
+      "lifted": 24,
+      "opened": 24,
+      "contacts": 29
+    },
+    "dwell": {
+      "scenes": 8,
+      "passed": 5,
+      "supplied": 19,
+      "lifted": 19,
+      "opened": 19,
+      "contacts": 0
+    },
+    "withdraw": {
+      "scenes": 8,
+      "passed": 5,
+      "supplied": 21,
+      "lifted": 21,
+      "opened": 21,
+      "contacts": 0
+    }
+  },
+  "paired": [
+    {
+      "condition": "combined",
+      "seed": 21,
+      "v2": {
+        "passed": false,
+        "supplied": 1,
+        "lifted": 1,
+        "opened": 1,
+        "contacts": 0,
+        "contact_stages": [],
+        "reason": "Previous packet did not settle square against its support",
+        "row_spread_m": 0.12776978639885783,
+        "raw_sha256": "7bcf642281a81d2a6da43c5e140f5d99e079436655a4f78f1ff19decc56c9214"
+      },
+      "native": {
+        "passed": true,
+        "supplied": 3,
+        "lifted": 3,
+        "opened": 3,
+        "contacts": 0,
+        "contact_stages": [],
+        "reason": null,
+        "row_spread_m": 0.010854370892047882,
+        "raw_sha256": "e5ac5860807bd68571044e21113b85655da6cd5391656cff628ced95804fa0cf"
+      },
+      "dwell": {
+        "passed": false,
+        "supplied": 1,
+        "lifted": 1,
+        "opened": 1,
+        "contacts": 0,
+        "contact_stages": [],
+        "reason": "Previous packet did not settle square against its support",
+        "row_spread_m": 0.1343153673224151,
+        "raw_sha256": "26cd49eba39aca43fcd59c4547608251f42b70dccc70935e94ed10ed2e2e4c08"
+      },
+      "withdraw": {
+        "passed": true,
+        "supplied": 3,
+        "lifted": 3,
+        "opened": 3,
+        "contacts": 0,
+        "contact_stages": [],
+        "reason": null,
+        "row_spread_m": 0.010375738143920898,
+        "raw_sha256": "b3013d846625641f50f3a731fd9e13c39f80b314d8b9b01028b6a5c419cb5eec"
+      }
+    },
+    {
+      "condition": "combined",
+      "seed": 437,
+      "v2": {
+        "passed": false,
+        "supplied": 1,
+        "lifted": 1,
+        "opened": 1,
+        "contacts": 0,
+        "contact_stages": [],
+        "reason": "Previous packet did not settle square against its support",
+        "row_spread_m": 0.13813126299646683,
+        "raw_sha256": "d4394f8bd22123419c176fe77524284c6da835e90d3c99d649e0ea0e76c0f1b7"
+      },
+      "native": {
+        "passed": true,
+        "supplied": 3,
+        "lifted": 3,
+        "opened": 3,
+        "contacts": 0,
+        "contact_stages": [],
+        "reason": null,
+        "row_spread_m": 0.011116519570350647,
+        "raw_sha256": "c05a731c65e6b204b9c4a5a54a28f2d36836862ce0679094e3eccde34a75fd6e"
+      },
+      "dwell": {
+        "passed": false,
+        "supplied": 1,
+        "lifted": 1,
+        "opened": 1,
+        "contacts": 0,
+        "contact_stages": [],
+        "reason": "Previous packet did not settle square against its support",
+        "row_spread_m": 0.13347895655897446,
+        "raw_sha256": "bd86f1be086a54e23d7a2f3071fdfb1bc3696682c7594c11828eb7bf665afecf"
+      },
+      "withdraw": {
+        "passed": false,
+        "supplied": 1,
+        "lifted": 1,
+        "opened": 1,
+        "contacts": 0,
+        "contact_stages": [],
+        "reason": "Previous packet did not settle square against its support",
+        "row_spread_m": 0.13419205162790604,
+        "raw_sha256": "293bcadce07377816a9efda8db3f7040c4b253a6256f9eeae3143ae8ae5400a5"
+      }
+    },
+    {
+      "condition": "combined",
+      "seed": 871,
+      "v2": {
+        "passed": true,
+        "supplied": 3,
+        "lifted": 3,
+        "opened": 3,
+        "contacts": 0,
+        "contact_stages": [],
+        "reason": null,
+        "row_spread_m": 0.009376302361488342,
+        "raw_sha256": "c7f27ff2360c1be3e8019a26336a41ccc8d0c914766d6951af5d3721f734de1f"
+      },
+      "native": {
+        "passed": false,
+        "supplied": 3,
+        "lifted": 3,
+        "opened": 3,
+        "contacts": 0,
+        "contact_stages": [],
+        "reason": null,
+        "row_spread_m": 0.021872475743293762,
+        "raw_sha256": "260817dff6413cc940cabba0b52ff5c018c6ab340f57d721d583ad60f6834ecd"
+      },
+      "dwell": {
+        "passed": true,
+        "supplied": 3,
+        "lifted": 3,
+        "opened": 3,
+        "contacts": 0,
+        "contact_stages": [],
+        "reason": null,
+        "row_spread_m": 0.014558270573616028,
+        "raw_sha256": "b93082b2992510d85f68efcf2cf25f6026e191b5882d480a396fc78b07452721"
+      },
+      "withdraw": {
+        "passed": true,
+        "supplied": 3,
+        "lifted": 3,
+        "opened": 3,
+        "contacts": 0,
+        "contact_stages": [],
+        "reason": null,
+        "row_spread_m": 0.0015431195497512817,
+        "raw_sha256": "32d77ae99e6ca69266ff9d2658c2b65f7945c077e46a313a8263aec8693c3abe"
+      }
+    },
+    {
+      "condition": "combined",
+      "seed": 2029,
+      "v2": {
+        "passed": true,
+        "supplied": 3,
+        "lifted": 3,
+        "opened": 3,
+        "contacts": 0,
+        "contact_stages": [],
+        "reason": null,
+        "row_spread_m": 0.008889153599739075,
+        "raw_sha256": "88df4c2450f9f4002d48387a15747f3bebd9b83e7691415d6e06608541602ddd"
+      },
+      "native": {
+        "passed": false,
+        "supplied": 3,
+        "lifted": 3,
+        "opened": 3,
+        "contacts": 29,
+        "contact_stages": [
+          "center_facing",
+          "clear_shelf",
+          "level_with_facing",
+          "release_lower_seam",
+          "seat_lower_seam",
+          "square_the_facing",
+          "straighten_lower_seam",
+          "unload_lower_seam"
+        ],
+        "reason": null,
+        "row_spread_m": 0.14228276908397675,
+        "raw_sha256": "fc0f858dc2b7bc9a4f84d888cf70bc2022d6a57e60d0697e3b18966cd370af9d"
+      },
+      "dwell": {
+        "passed": true,
+        "supplied": 3,
+        "lifted": 3,
+        "opened": 3,
+        "contacts": 0,
+        "contact_stages": [],
+        "reason": null,
+        "row_spread_m": 0.010323703289031982,
+        "raw_sha256": "86b4fa94d841dcc009d53df1647e3c4e292101f30584c53c7e9953df9d19d1c5"
+      },
+      "withdraw": {
+        "passed": true,
+        "supplied": 3,
+        "lifted": 3,
+        "opened": 3,
+        "contacts": 0,
+        "contact_stages": [],
+        "reason": null,
+        "row_spread_m": 0.008306518197059631,
+        "raw_sha256": "ff53ffbef269ca79f622a9aa586536cf23541d950170eb7ee112d1ef51d2a7d3"
+      }
+    },
+    {
+      "condition": "compliance",
+      "seed": 35153,
+      "v2": {
+        "passed": false,
+        "supplied": 3,
+        "lifted": 3,
+        "opened": 3,
+        "contacts": 0,
+        "contact_stages": [],
+        "reason": null,
+        "row_spread_m": 0.019479922950267792,
+        "raw_sha256": "7a542fa999a668adbdafd9644750a18216d32efa855acd3cf56272570f1ea14d"
+      },
+      "native": {
+        "passed": true,
+        "supplied": 3,
+        "lifted": 3,
+        "opened": 3,
+        "contacts": 0,
+        "contact_stages": [],
+        "reason": null,
+        "row_spread_m": 0.005651615560054779,
+        "raw_sha256": "5bdb4d67e9434033b7ff8911a44b7874d9beaa4e5e7823ed8e4f0208a7a77299"
+      },
+      "dwell": {
+        "passed": true,
+        "supplied": 3,
+        "lifted": 3,
+        "opened": 3,
+        "contacts": 0,
+        "contact_stages": [],
+        "reason": null,
+        "row_spread_m": 0.006477847695350647,
+        "raw_sha256": "fcdde3b72c06c0e0897936a3174c94d615e11e39c46083a17fd144975d678b46"
+      },
+      "withdraw": {
+        "passed": false,
+        "supplied": 3,
+        "lifted": 3,
+        "opened": 3,
+        "contacts": 0,
+        "contact_stages": [],
+        "reason": null,
+        "row_spread_m": 0.04112158715724945,
+        "raw_sha256": "12fe44cb5bcff34dfd98c713f012a2626a7faba2eb5df8555efbf9caad4d8945"
+      }
+    },
+    {
+      "condition": "compliance",
+      "seed": 35747,
+      "v2": {
+        "passed": false,
+        "supplied": 3,
+        "lifted": 3,
+        "opened": 3,
+        "contacts": 0,
+        "contact_stages": [],
+        "reason": null,
+        "row_spread_m": 0.03455992043018341,
+        "raw_sha256": "456f3ea783d722664bbcb22548106b5323522fa0c1409acafe1e3a75c5f6c8d4"
+      },
+      "native": {
+        "passed": false,
+        "supplied": 3,
+        "lifted": 3,
+        "opened": 3,
+        "contacts": 0,
+        "contact_stages": [],
+        "reason": null,
+        "row_spread_m": 0.04643240571022034,
+        "raw_sha256": "106db90792ff058669f657bf58003e0436a44041a2d6b4d137ecdc47af06b3aa"
+      },
+      "dwell": {
+        "passed": false,
+        "supplied": 2,
+        "lifted": 2,
+        "opened": 2,
+        "contacts": 0,
+        "contact_stages": [],
+        "reason": "Previous packet did not settle square against its support",
+        "row_spread_m": 0.16769268410280347,
+        "raw_sha256": "3e719657b82b72a2721d18930f5927450e61c58b8d377d5d180c3dca1903373c"
+      },
+      "withdraw": {
+        "passed": false,
+        "supplied": 2,
+        "lifted": 2,
+        "opened": 2,
+        "contacts": 0,
+        "contact_stages": [],
+        "reason": "Previous packet did not settle square against its support",
+        "row_spread_m": 0.16698696510866284,
+        "raw_sha256": "a6323ff98120479de3fa9e93fd5f26418f8c4fa6554ce33473931cf798e21db0"
+      }
+    },
+    {
+      "condition": "compliance",
+      "seed": 36209,
+      "v2": {
+        "passed": true,
+        "supplied": 3,
+        "lifted": 3,
+        "opened": 3,
+        "contacts": 0,
+        "contact_stages": [],
+        "reason": null,
+        "row_spread_m": 0.004795968532562256,
+        "raw_sha256": "ced2ec259ae65c2b50d9da6ad963862e9af10e0f0878e8998f3bd08ca2482bd7"
+      },
+      "native": {
+        "passed": true,
+        "supplied": 3,
+        "lifted": 3,
+        "opened": 3,
+        "contacts": 0,
+        "contact_stages": [],
+        "reason": null,
+        "row_spread_m": 0.003611743450164795,
+        "raw_sha256": "8f95d8400c65a8731db40b44cfcf15b3ef9b16b2faa7804786bce432dee73cfb"
+      },
+      "dwell": {
+        "passed": true,
+        "supplied": 3,
+        "lifted": 3,
+        "opened": 3,
+        "contacts": 0,
+        "contact_stages": [],
+        "reason": null,
+        "row_spread_m": 0.005765855312347412,
+        "raw_sha256": "86b5a56cd99b884af11c00e6ef5b7af2eea4faa0e695a62783e095fa5a157c2f"
+      },
+      "withdraw": {
+        "passed": true,
+        "supplied": 3,
+        "lifted": 3,
+        "opened": 3,
+        "contacts": 0,
+        "contact_stages": [],
+        "reason": null,
+        "row_spread_m": 0.014729820191860199,
+        "raw_sha256": "45a174e388b988bb6cb7d99b2188a723a42447c29bdfefa4bedc55db2bccff57"
+      }
+    },
+    {
+      "condition": "compliance",
+      "seed": 69811,
+      "v2": {
+        "passed": false,
+        "supplied": 2,
+        "lifted": 2,
+        "opened": 2,
+        "contacts": 0,
+        "contact_stages": [],
+        "reason": "Previous packet did not settle square against its support",
+        "row_spread_m": 0.12877079413738102,
+        "raw_sha256": "32e6e551b9e613b59c685f1279e5719f18da1f40130dc517d3b7aaa477448652"
+      },
+      "native": {
+        "passed": true,
+        "supplied": 3,
+        "lifted": 3,
+        "opened": 3,
+        "contacts": 0,
+        "contact_stages": [],
+        "reason": null,
+        "row_spread_m": 0.006844565272331238,
+        "raw_sha256": "9e55dd10a2a732cd69f1de78077e565d99939c61df222f11dee156d36ad5f6a7"
+      },
+      "dwell": {
+        "passed": true,
+        "supplied": 3,
+        "lifted": 3,
+        "opened": 3,
+        "contacts": 0,
+        "contact_stages": [],
+        "reason": null,
+        "row_spread_m": 0.007496632635593414,
+        "raw_sha256": "b34070fe7d33e742e8126546f2198ccc936558cc7ac4741713407e2dc847bd9f"
+      },
+      "withdraw": {
+        "passed": true,
+        "supplied": 3,
+        "lifted": 3,
+        "opened": 3,
+        "contacts": 0,
+        "contact_stages": [],
+        "reason": null,
+        "row_spread_m": 0.0035221874713897705,
+        "raw_sha256": "cc01330e440ecf0d6d59362596b223eedece8669fbb5a86942617a21c3b97fbf"
+      }
+    }
+  ]
+}

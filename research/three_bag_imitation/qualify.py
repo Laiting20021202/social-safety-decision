@@ -20,6 +20,8 @@ def verify_nominal_grip(data):
         "response_code_sha256": hardware / "grip_response.py",
         "grip_code_sha256": hardware / "grip.py",
         "tracking_sha256": hardware / "tracking.py",
+        "native_profile_sha256": hardware / "trajectory_profile.py",
+        "native_export_sha256": task / "export_native.py",
         "transport_sha256": task / "transport_feedback.py",
         "trial_sha256": task / "isaac_trial.py",
     }

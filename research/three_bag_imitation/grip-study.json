@@ -12,36 +12,40 @@
     21,
     437,
     871,
-    2029
+    2029,
+    35153,
+    35747,
+    36209,
+    69811
   ],
   "prospective_by_condition": {
     "nominal": [
-      42043,
-      42577,
-      43063
+      50101,
+      50707,
+      51229
     ],
     "compliance": [
-      43573,
-      44089,
-      44563
+      51721,
+      52237,
+      52747
     ],
     "lag": [
-      45053,
-      45613,
-      46103
+      53231,
+      53759,
+      54311
     ],
     "combined": [
-      46619,
-      47123,
-      47629
+      54829,
+      55331,
+      55921
     ],
     "drop": [
-      48109,
-      48611
+      56431,
+      56921
     ],
     "miss": [
-      49123,
-      49603
+      57413,
+      57917
     ]
   },
   "hypothesis": "Bounded correction of a correlated loss in measured grip load and elastic finger deflection distinguishes film settling from a displaced bag. A controller that waits for encoder response can recover a brief actuator lag. A missing or forcibly lost pouch must hold before shelf release.",
@@ -50,31 +54,47 @@
     "nominal": [
       33461,
       33911,
-      34607
+      34607,
+      42043,
+      42577,
+      43063
     ],
     "compliance": [
       35153,
       35747,
-      36209
+      36209,
+      43573,
+      44089,
+      44563
     ],
     "lag": [
       36809,
       37313,
-      37951
+      37951,
+      45053,
+      45613,
+      46103
     ],
     "combined": [
       38431,
       39019,
-      39607
+      39607,
+      46619,
+      47123,
+      47629
     ],
     "drop": [
       40111,
-      40343
+      40343,
+      48109,
+      48611
     ],
     "miss": [
       40933,
-      41149
+      41149,
+      49123,
+      49603
     ]
   },
-  "selection": "Keep the original shelf geometry. The first locked screen identified frequent waits during responsive tracking. Evaluate the revised encoder-progress rule on fresh paired seeds, with the same material, disturbances and full placement limits."
+  "selection": "Evaluate the actual native shelf release rate and stationary dwell, then the native withdrawal spline and dwell. Both comparison policies use the same shelf timing. Preserve failures and compare against the previously reported faster Isaac timing. No new physical shelf geometry or extra squeezing follows from a timing experiment."
 }

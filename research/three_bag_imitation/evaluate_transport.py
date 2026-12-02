@@ -20,10 +20,15 @@ def episode(data):
     verified = [row for row in events if row['event'] == 'opening_verified']
     holds = [row for row in events if row['event'] in NEGATIVES.values()]
     condition = data['condition']
-    limitations = {b['bag']: [n for n,v in b['checks'].items() if not v] for b in bags if not b['passed']}
-    if not data.get('row_order_and_spread_passed'):
+    supplied = len(data['supply_events'])
+    limitations = {b['bag']: [n for n,v in b['checks'].items() if not v]
+                   for b in bags if b['bag'] <= supplied and not b['passed']}
+    if len(opened) < 3:
+        limitations['row'] = ['incomplete_three_pouches']
+    elif not data.get('row_order_and_spread_passed'):
         limitations['row'] = ['ordering_or_lateral_spread']
     paused_as_required = None
+    release_ticks = []
     if condition in NEGATIVES:
         paused_as_required = (not opened and not verified and len(holds) == 1
                               and holds[0]['event'] == NEGATIVES[condition] and holds[0]['bag'] == 1
@@ -37,11 +42,13 @@ def episode(data):
                 raise ValueError('Release was not observed from the registered shelf pose')
             if opening['bag'] != measure['bag'] or max(abs(x-measure['target_m']) for x in measure['measured_m']) > .0017:
                 raise ValueError('A finger opening was counted outside tolerance')
+            release_ticks.append(measure['tick'] - seat['tick'])
     return dict(seed=data['seed'], complete_stocking=bool(data['passed']), safe_hold_before_release=paused_as_required,
-                supplied=len(data['supply_events']), lower_bilateral_lifts=sum(
+                supplied=supplied, lower_bilateral_lifts=sum(
                     b['checks']['lift'] and b['checks']['pinch'] and b['checks']['filled_lower_grip'] for b in bags),
                 shelf_openings=len(opened), verified_openings=len(verified), reason=data.get('failure_reason'),
-                placement_failures=limitations, row_y_spread_m=data.get('row_y_spread_m'),
+                measured_opening_elapsed_ticks=release_ticks, placement_failures=limitations,
+                row_y_spread_m=data.get('row_y_spread_m') if len(opened)==3 else None,
                 return_error_rad=data.get('return_joint_max_error_rad'), disturbances=data.get('disturbances',[]),
                 catchups=sum(max((r['catchups'] for r in phases if r['bag']==b['bag']), default=0) for b in bags),
                 max_takeup_m=max((r['takeup_per_finger_m'] for r in phases), default=0.),
