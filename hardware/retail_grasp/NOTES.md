@@ -13,6 +13,17 @@ cd '/home/david/Desktop/laiting/碩論'
 ./hardware/retail_grasp/openarm-cod-test run --payload package --verify-led
 ```
 
+## 更換實驗室 Wi-Fi 後的連線
+
+2026-12-02 在新 Wi-Fi 實測工作站為 `192.168.0.227/24`、Thor 為 `192.168.0.186`、OpenArm NUC 為 `192.168.0.218`。取放、示教與 RViz 從工作站使用 `~/.ssh/config` 的 `tidybot_openarm`、`thor` 別名。若 DHCP 重新配發位址，更新對應的 `HostName`，保留各主機的 `HostKeyAlias` 及已核對的主機公鑰。
+
+在工作站執行下列兩行可獨立驗證連線。Thor 會回報 `hrc`，NUC 會回報 `hrclab-NUC15CRSU9`。取放與工作站 RViz 使用 ROS domain 4，示教與 Thor 的 temporal MASt3R 使用 domain 88。
+
+```bash
+ssh -T -x -o BatchMode=yes thor hostname
+ssh -T -x -o BatchMode=yes tidybot_openarm hostname
+```
+
 ## 工作站的 temporal MASt3R 點雲
 
 單開取放視窗可執行 `./hardware/retail_grasp/openarm-cod-test rviz`。它依序核對胸口 D415 序號與對齊深度、NUC 的 RGB-D 轉送，以及 Thor 的 temporal 模型。取放時會自動執行同一個入口。工作站把同一次推論的實測表面、固定設施與包裝候選顯示在實機 domain 4 的 RViz。工作站透過 SSH 接收每幀壓縮資料，保留原始相機時間戳，座標以 1 mm 量化。點數為 0 代表該幀模型沒有辨識到該類別。等候來源時視窗會顯示等候狀態。點雲只供操作員觀察。
