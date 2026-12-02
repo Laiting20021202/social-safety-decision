@@ -71,6 +71,22 @@ class PackageResumeTests(unittest.TestCase):
             self.assertTrue(any(player.grip.acquire((i*.05-1., PICKUP_WIDTH, PICKUP_SHAFT), HOLD)
                                 for i in range(12)))
             player.pickup_hold = HOLD
+            first_token = None
+            if response in ('speed sample', 'physically displaced'):
+                base_state = plant.state
+                def state():
+                    nonlocal first_token
+                    stamp, q, v = base_state()
+                    prompt = plant.events.get('awaiting_package_resume')
+                    if prompt and first_token is None:
+                        first_token = prompt[1]['token']
+                    if prompt and prompt[1]['token'] == first_token and plant.clock.t-prompt[0] > .16:
+                        if response == 'physically displaced':
+                            return stamp, (q[0]+.04, *q[1:]), v
+                        player.lease.resume = first_token.encode()
+                        return stamp, q, (.080, *v[1:]) if 'package_resume_confirmation_revoked' not in plant.events else v
+                    return stamp, q, v
+                plant.state = state
             def operator():
                 if 'awaiting_package_resume' in plant.events:
                     when, event = plant.events['awaiting_package_resume']
@@ -93,6 +109,25 @@ class PackageResumeTests(unittest.TestCase):
                 with self.assertRaisesRegex(*expected_error):
                     player.follow([first, second])
         return plant, player
+
+    def test_single_velocity_sample_freezes_commands_and_requires_a_new_confirmation(self):
+        plant, player = self.carry('speed sample')
+        revoked = plant.events['package_resume_confirmation_revoked'][0]
+        new_prompt = plant.events['awaiting_package_resume'][0]
+        restored = plant.events['package_contact_restored'][0]
+        hold = plant.events['package_contact_hold'][0]
+        self.assertGreaterEqual(new_prompt-revoked,.30)
+        self.assertGreaterEqual(restored-new_prompt,.5)
+        self.assertFalse(any(hold <= t < restored for t,_ in plant.arm_commands))
+        self.assertFalse(any(hold <= t < new_prompt+.5 for t,_ in plant.width_commands))
+        self.assertEqual(player.grip_recoveries,1)
+
+    def test_measured_displacement_during_handover_remains_a_hard_stop(self):
+        plant, player = self.carry('physically displaced', (TrackingLag,'手臂確實偏移'))
+        self.assertEqual(player.grip_recoveries,0)
+        hold = plant.events['package_contact_hold'][0]
+        self.assertFalse(any(t >= hold for t,_ in plant.arm_commands))
+        self.assertFalse(any(t >= hold for t,_ in plant.width_commands))
 
     def test_soft_pouch_reverified_and_unvisited_turn_completed(self):
         plant, player = self.carry('retained')

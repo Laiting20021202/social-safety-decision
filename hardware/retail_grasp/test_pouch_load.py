@@ -28,6 +28,51 @@ def held():
 
 
 class PouchLoadTests(unittest.TestCase):
+    def test_supported_load_after_1645_take_up_is_accepted_at_fixed_width(self):
+        # Observed with the pouch visibly retained. The second take-up ended
+        # at 0.476 Nm, just under that pouch's 0.501 Nm pickup value.
+        pickup, original, final = .01085923, .00647913, .00369502
+        g = Grip([-.12454], min_width=.0045, closing_from=.021470)
+        for stamp in (-.6,-.5,-.4,-.3,-.2,-.1):
+            g.acquire((stamp,pickup,.50061), original)
+        g.hold, g.last_stamp, g.adjusting_since = final, 2.48, 0.
+        floor = original-.0045
+        for i in range(101):
+            stamp = 2.50+i*.02
+            width = max(.007718,.007878-i*.000004)
+            shaft = .47619 if i<25 else .46154
+            self.assertIsNone(g.check((stamp,width,shaft), takeup_floor=floor))
+            if i<19:
+                self.assertIsNotNone(g.adjusting_since)
+        self.assertIsNone(g.adjusting_since)
+        self.assertIsNone(g.lost)
+        self.assertEqual(g.hold, final)
+        # The same current width without matching commanded take-up is a slip.
+        g.hold = original
+        with self.assertRaises(GripContactLost):
+            for i in range(20):
+                g.check((5.+i*.02,.007718,.46154), takeup_floor=floor)
+
+    def test_a_brief_rebound_or_continuing_jaw_motion_cannot_clear_load_timeout(self):
+        for moving in (False, True):
+            g = held()
+            g.last_stamp, g.adjusting_since = 2.48, 0.
+            with self.assertRaises(GripContactLost):
+                for i in range(50):
+                    width = g.width-(i*.00004 if moving else 0.)
+                    shaft = .482 if moving or i<6 else .44
+                    self.assertIsNone(g.check((2.5+i*.02,width,shaft), takeup_floor=PINCH))
+
+    def test_commanded_compression_from_the_1650_carry_does_not_count_as_slip(self):
+        g = Grip([.08058608], min_width=.0045, closing_from=.02328123)
+        for i in range(12):
+            g.acquire((i*.05,.01432136,.59340659), .00917210)
+        g.hold = .00632420
+        for i in range(30):
+            self.assertIsNone(g.check((.60+i*.02,.01130803,.57387057), takeup_floor=.00467210))
+            self.assertIsNone(g.lost)
+        self.assertEqual(g.hold, .00632420)
+
     def test_recorded_creep_is_corrected_without_reopening_in_the_arm_spline(self):
         start = (0.,)*14 + (SAVED_COMMAND,)
         plant = CarryFixture('retained')

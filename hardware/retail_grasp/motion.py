@@ -158,7 +158,7 @@ class Player:
                 self.grip.hold = self.finger_command = command
                 self.command = (*self.command[:-1], command)
             if regulating and adjusting != (self.grip.adjusting_since is not None):
-                if self.grip.adjusting_since is not None or sample[2] >= self.grip.load_target:
+                if self.grip.adjusting_since is not None or (self.grip.lost is None and sample[2] >= self.grip.load_target - LOAD_BAND):
                     event = 'package_grip_takeup' if self.grip.adjusting_since is not None else 'package_grip_reloaded'
                     report(event, stage=self.node.stage, width_m=sample[1], shaft_nm=sample[2],
                            hold_m=self.grip.hold, target_shaft_nm=self.grip.load_target)
@@ -170,6 +170,7 @@ class Player:
         initial = self.grip
         started = time.monotonic()
         stopped_since = None
+        rest_anchor = None
         token = None
         _, width, shaft = self.node.finger_sample
         report('package_contact_hold', stage=self.node.stage, packet=self.packet, reason=reason,
@@ -177,16 +178,29 @@ class Player:
         while time.monotonic() - started < 60.:
             actual, velocity = self.feedback()
             now = time.monotonic()
-            stationary = (max(map(abs, velocity[:-1])) <= .075 and
-                          max(abs(a-b) for a, b in zip(actual[:-1], self.brake_pose)) <= MAX_LEAD)
+            joint_speed = max(map(abs, velocity[:-1]))
+            brake_error = max(abs(a-b) for a,b in zip(actual[:-1], self.brake_pose))
+            # Keep the first measured, stationary pose as a fixed reference
+            # across confirmations, so slow physical displacement cannot accumulate.
+            if rest_anchor is not None:
+                drift = max(abs(a-b) for a,b in zip(actual[:-1], rest_anchor))
+                if drift > ARM_TOL or brake_error > MAX_LEAD:
+                    raise TrackingLag(f'等待夾持確認時手臂確實偏移，已保持。相對停穩位置 {drift:.4f} rad，'
+                                      f'相對煞停目標 {brake_error:.4f} rad，速度 {joint_speed:.3f} rad/s。')
+            stationary = joint_speed <= .075 and brake_error <= MAX_LEAD
             if now - started < HORIZON + BRAKE or not stationary:
                 if token is not None:
-                    raise TrackingLag('等待夾持確認時手臂離開停留姿勢，已保持。')
+                    token = self.lease.resume = None
+                    report('package_resume_confirmation_revoked', stage=self.node.stage, speed_rad_s=joint_speed,
+                           brake_error_rad=brake_error, drift_rad=drift)
+                    print('停穩確認已重查，舊確認碼已取消。請等新提示。', flush=True)
                 stopped_since = None
             elif stopped_since is None:
                 stopped_since = now
             elif now - stopped_since >= .30:
                 if token is None:
+                    if rest_anchor is None:
+                        rest_anchor = actual[:-1]
                     token = 'RESUME-' + secrets.token_hex(2).upper()
                     self.lease.resume = None
                     report('awaiting_package_resume', stage=self.node.stage, packet=self.packet, token=token)

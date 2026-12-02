@@ -15,6 +15,7 @@ TAKEUP_BUDGET = .0045   # per finger, shared with supervised recovery for the en
 TAKEUP_SPEED = .0008
 MIN_ADJUST_SHAFT = .40  # below this, brake and verify the pouch instead of tightening
 LOAD_BAND = .045        # hysteresis below the observed pickup effort, Nm
+LOAD_SETTLE = .40       # verify a stationary, loaded finger at the final issued width
 CONTACT_TORQUE = .12  # Nm above open baseline, in the positive (closing) shaft direction
 
 
@@ -30,6 +31,7 @@ class Grip:
         self.since = self.anchor = self.width = self.hold = self.lost = None
         self.last_stamp = -math.inf
         self.load_target = self.low_since = self.adjusting_since = None
+        self.pickup_command = self.settling = None
 
     def acquire(self, sample, command):
         stamp, width, torque = sample
@@ -53,6 +55,7 @@ class Grip:
         if stamp - self.since < .40:
             return False
         self.width, self.hold = width, command
+        self.pickup_command = command
         if self.closing_from is not None:
             # The new tip pads change the mechanics. Maintain this pouch's own
             # verified effort and avoid using a high contact transient as a goal.
@@ -66,8 +69,13 @@ class Grip:
         elapsed = stamp - self.last_stamp
         self.last_stamp = stamp
         if elapsed > .25:
-            self.low_since = self.adjusting_since = None
-        retained = (abs(width - self.width) <= .003 and width - self.hold >= .0006
+            self.low_since = self.adjusting_since = self.settling = None
+        # Compare the measured change with the actual, bounded command travel.
+        # A pouch compressing under take-up should retain loaded deflection.
+        expected_width = self.width
+        if self.load_target is not None:
+            expected_width += self.hold - self.pickup_command
+        retained = (abs(width - expected_width) <= .003 and width - self.hold >= .0006
                     and torque - self.baseline >= .055)
         if self.closing_from is not None:
             if not math.isfinite(torque) or torque > MAX_CLOSING_SHAFT:
@@ -76,15 +84,15 @@ class Grip:
             retained = (retained and self.min_width <= width <= MAX_WIDTH and torque >= minimum
                         and torque - self.baseline >= .35 and width - self.hold >= .002)
         if not retained:
-            self.low_since = self.adjusting_since = None
+            self.low_since = self.adjusting_since = self.settling = None
             if self.lost is None:
                 self.lost = stamp
             elif stamp - self.lost >= .22:
                 raise GripContactLost('package contact lost during transport; holding the last short target')
             return None
         self.lost = None
-        if takeup_floor is None or self.load_target is None or torque >= self.load_target:
-            self.low_since = self.adjusting_since = None
+        if takeup_floor is None or self.load_target is None or (torque >= self.load_target and self.settling is None):
+            self.low_since = self.adjusting_since = self.settling = None
             return None
 
         if self.adjusting_since is None:
@@ -96,7 +104,17 @@ class Grip:
             if stamp - self.low_since < .16:
                 return None
             self.adjusting_since = stamp
-        if stamp - self.adjusting_since >= 2.5:
+        adjusting_for = stamp - self.adjusting_since
+        if adjusting_for >= 2.5:
+            # End commanded take-up on time. A compliant pouch may settle
+            # within the existing load band without returning to the exact peak.
+            if (adjusting_for <= 2.5 + .65 and torque >= self.load_target - LOAD_BAND
+                    and width - self.hold >= .0035):
+                if self.settling is None or abs(width - self.settling[1]) > .00045:
+                    self.settling = stamp, width
+                if stamp - self.settling[0] >= LOAD_SETTLE:
+                    self.low_since = self.adjusting_since = self.settling = None
+                return None
             raise GripContactLost('bounded take-up did not restore the measured pickup load')
         candidate = max(takeup_floor, width - FIRM_LEAD, self.hold - TAKEUP_SPEED * min(.04, elapsed))
         return candidate if candidate < self.hold else None
