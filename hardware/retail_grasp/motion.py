@@ -69,22 +69,51 @@ class Player:
         self.lease = Heartbeat(node.mock)
         self.arm = {s: node.create_publisher(JointTrajectory, TOPICS[s], 1) for s in SIDES}
         self.finger = node.create_publisher(Float64MultiArray, TOPICS['gripper'], 1)
+        self.startup_deadline = None
         self.next_check = 0.
         self.last_stamp = 0
         self.last_stamp_change = time.monotonic()
 
-    def monitor(self):
+    def check_control(self):
         self.lease.check()
-        now = time.monotonic()
-        if now >= self.next_check:
+        if time.monotonic() >= self.next_check:
             self.node.ready(True)
             self.node.bus.sample(SIDES)
-            self.next_check = now + .65
-        stamp, actual, velocity = self.node.state()
+            self.next_check = time.monotonic() + .65
+            self.lease.check()
+
+    def startup_interlock(self):
+        self.check_control()
+        if self.lease.lamp == b'RED':
+            raise RuntimeError('operator requested a hold at the supported start')
+
+    def wait_for_lamp(self):
+        self.lease.lamp = None
+        report('awaiting_lamp', expected='GREEN', drive_status='16 enabled, holding measured rest')
+        while self.lease.lamp is None and time.monotonic() < self.startup_deadline:
+            self.wait(.1)
+
+    def confirm_supported_start(self, rest):
+        _, pose, velocity = self.node.state(startup_deadline=self.startup_deadline,
+                                            poll=self.startup_interlock, require_pair=True)
+        if errors(pose, rest)[0] > .03 or max(map(abs, velocity[:-1])) > .12:
+            raise RuntimeError('arms must be stationary at the measured support pose before motion')
+        self.startup_interlock()
+        if time.monotonic() >= self.startup_deadline:
+            raise RuntimeError('supported startup confirmation expired')
+        self.startup_deadline = None
+
+    def monitor(self):
+        self.check_control()
+        if self.startup_deadline is None:
+            stamp, actual, velocity = self.node.state()
+        else:
+            stamp, actual, velocity = self.node.state(startup_deadline=self.startup_deadline, poll=self.startup_interlock)
+        now = time.monotonic()
         if stamp > self.last_stamp:
             self.last_stamp_change = now
             self.last_stamp = stamp
-        if now - self.last_stamp_change > .24:
+        if self.startup_deadline is None and now - self.last_stamp_change > .24:
             raise RuntimeError('encoder sequence stopped')
         a, g = errors(actual, self.command)
         if a > MAX_LEAD + .020 or g > .007:
@@ -282,18 +311,16 @@ def execute(node, rest, stages, payload):
         node.ready(True)
         player.next_check = time.monotonic() + .5
         # Let the gravity compensation ramp at the original measured hold.
+        player.startup_deadline = time.monotonic() + 120.
         player.wait(1.55)
         if not node.mock and os.environ.get('OPENARM_VERIFY_LED') == '1':
-            player.lease.lamp = None
-            report('awaiting_lamp', expected='GREEN', drive_status='16 enabled, holding measured rest')
-            until = time.monotonic() + 120.
-            while player.lease.lamp is None and time.monotonic() < until:
-                player.wait(.1)
+            player.wait_for_lamp()
             if player.lease.lamp != b'GREEN':
                 player.settled(rest)
                 release_at_rest(node, rest)
                 raise RuntimeError('operator lamp confirmation absent or red; released at support')
             report('operator_observed_green')
+        player.confirm_supported_start(rest)
         motion_started = True
         for stage in stages:
             stage_name = node.stage = stage.name
