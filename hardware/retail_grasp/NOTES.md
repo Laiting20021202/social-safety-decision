@@ -26,7 +26,9 @@ ssh -T -x -o BatchMode=yes tidybot_openarm hostname
 
 ## 工作站的 temporal MASt3R 點雲
 
-單開取放視窗可執行 `./hardware/retail_grasp/openarm-cod-test rviz`。它依序核對胸口 D415 序號與對齊深度、NUC 的 RGB-D 轉送，以及 Thor 的 temporal 模型。取放時會自動執行同一個入口。工作站把同一次推論的實測表面、固定設施與包裝候選顯示在實機 domain 4 的 RViz。工作站透過 SSH 接收每幀壓縮資料，保留原始相機時間戳，座標以 1 mm 量化。點數為 0 代表該幀模型沒有辨識到該類別。等候來源時視窗會顯示等候狀態。點雲只供操作員觀察。
+在工作站執行 `./hardware/retail_grasp/openarm-cod-test rviz` 即可開啟感知畫面。取放也會自動開啟同一個視窗。NUC 在 domain 88 對齊胸口 D415 的彩色、深度與相機內參，透過工作站的 SSH 連線把同一組原始訊息送到 Thor。Temporal MASt3R 使用胸口相機連續兩幀做推論。固定左側 D415 供側視與示教使用。
+
+Thor 回傳保有原始拍攝時間戳的實測表面、固定設施與包裝候選，工作站在 domain 4 的 RViz 顯示。綠色 `MASt3R … surface … fixture … pouch` 表示有新推論。橘色 `awaiting Thor RGB-D` 表示尚在等新資料。包裝候選為 0 時仍可看到環境點雲。更換 Wi-Fi 後可重跑同一條 `rviz` 指令，讓視窗使用目前的連線位址。
 
 ## 結束所有取放任務並確認紅燈
 

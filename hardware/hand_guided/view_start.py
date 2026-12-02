@@ -1,5 +1,9 @@
 """Reconnect the two camera domains, Thor's temporal model and the workstation RViz."""
+import hashlib
 import json
+import os
+from pathlib import Path
+import tempfile
 import subprocess
 import sys
 import time
@@ -23,6 +27,7 @@ version=$(sha256sum "$file" | cut -d' ' -f1)
 dest="/tmp/openarm-teach-rgbd-$version"
 docker exec openarm-dev mkdir -p "$dest"
 docker cp "$file" "openarm-dev:$dest/camera_domains.py"
+docker cp "$1/hardware/hand_guided/temporal_input.py" "openarm-dev:/tmp/openarm-temporal-input-$2.py"
 docker exec -i openarm-dev bash -se -- "$dest" <<'RELAY'
 set -eu
 set +u
@@ -69,19 +74,19 @@ codec="$PWD/$1/hardware/retail_grasp/temporal_packet.py"
 name=openarm-teach-temporal
 docker image inspect "$image" >/dev/null
 chmod 755 "$app"
-chmod 644 "$app/temporal_view.py" "$app/chest-survey.json" "$codec"
+chmod 644 "$app/temporal_input.py" "$app/temporal_view.py" "$app/chest-survey.json" "$codec"
 if docker container inspect "$name" >/dev/null 2>&1; then
     test "$(docker inspect -f '{{index .Config.Labels "org.openarm.role"}}' "$name")" = teach-temporal
     if test "$(docker inspect -f '{{.Image}}' "$name")" = "$image" &&
-        files=$(docker exec "$name" sh -ec 'test "$ROS_DOMAIN_ID" = 88; sha256sum /teach/temporal_view.py "$CHEST_SURVEY" /view/temporal_packet.py' 2>/dev/null | cut -d' ' -f1) &&
-        test "$files" = "$(sha256sum "$app/temporal_view.py" "$app/chest-survey.json" "$codec" | cut -d' ' -f1)"; then
+        files=$(docker exec "$name" sh -ec 'test "$ROS_DOMAIN_ID" = 88 && test "$OPENARM_TEMPORAL_INPUT_FILE" = /dev/shm/openarm-temporal-rgbd && sha256sum /teach/temporal_input.py /teach/temporal_view.py "$CHEST_SURVEY" /view/temporal_packet.py' 2>/dev/null | cut -d' ' -f1) &&
+        test "$files" = "$(sha256sum "$app/temporal_input.py" "$app/temporal_view.py" "$app/chest-survey.json" "$codec" | cut -d' ' -f1)"; then
         exit 0
     fi
     docker rm -f "$name" >/dev/null
 fi
 docker run -d --name "$name" --label org.openarm.role=teach-temporal --network host \
     --runtime=nvidia --cap-drop ALL --security-opt no-new-privileges \
-    -e ROS_DOMAIN_ID=88 -e RMW_IMPLEMENTATION=rmw_fastrtps_cpp -e CHEST_SURVEY=/teach/chest-survey.json \
+    -e OPENARM_TEMPORAL_INPUT_FILE=/dev/shm/openarm-temporal-rgbd -e ROS_DOMAIN_ID=88 -e RMW_IMPLEMENTATION=rmw_fastrtps_cpp -e CHEST_SURVEY=/teach/chest-survey.json \
     -v "$app:/teach:ro" -v "$codec:/view/temporal_packet.py:ro" --entrypoint bash "$image" -ec 'source /opt/ros/jazzy/setup.bash
     unset FASTRTPS_DEFAULT_PROFILES_FILE FASTDDS_DEFAULT_PROFILES_FILE
     export PYTHONPATH=/view:/opt/openarm-temporal/src:${PYTHONPATH:-}
@@ -114,7 +119,7 @@ def verify():
     try:
         for topic in (*layers, 'status'):
             node.create_subscription(String if topic == 'status' else PointCloud2,
-                     '/openarm_demo/temporal/' + topic, lambda m, key=topic: receive(key, m), qos_profile_sensor_data)
+                     '/openarm_demo/view/temporal/' + topic, lambda m, key=topic: receive(key, m), qos_profile_sensor_data)
         while time.monotonic() < deadline:
             rclpy.spin_once(node, timeout_sec=.2)
             for stamp, frame in samples.items():
@@ -130,20 +135,47 @@ def verify():
         rclpy.try_shutdown()
 
 
+def start_input_link(revision):
+    state = Path(os.environ.get('XDG_RUNTIME_DIR') or f'/tmp/openarm-view-{os.getuid()}')/'openarm-temporal-input'
+    state.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode='w', dir=state, delete=False) as output:
+        output.write(revision)
+    os.replace(output.name, state/'revision')
+    script = HERE/'temporal_input.py'
+    command = ['/usr/bin/python3', str(script), 'connect', f'/tmp/openarm-temporal-input-{revision}.py', str(state), revision]
+    start_worker(f'openarm-temporal-input-{revision[:20]}', command, state)
+
+
+def start_worker(unit, command, state):
+    if subprocess.run(['systemctl','--user','show-environment'], stdout=subprocess.DEVNULL,
+                      stderr=subprocess.DEVNULL).returncode == 0:
+        if subprocess.run(['systemctl','--user','is-active','--quiet',unit+'.service']).returncode:
+            args = ['systemd-run','--user','--quiet','--collect','--unit='+unit]
+            if os.environ.get('SSH_AUTH_SOCK'):
+                args.append('--setenv=SSH_AUTH_SOCK='+os.environ['SSH_AUTH_SOCK'])
+            subprocess.run([*args, *command], check=True)
+        return
+    with (state/'link.log').open('ab') as log:
+        subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+
+
 def sources():
     environment = ('source /root/openarm/environment.sh 4 >/dev/null; '
-                   'unset FASTRTPS_DEFAULT_PROFILES_FILE FASTDDS_DEFAULT_PROFILES_FILE; exec python3 -')
+                   'unset FASTRTPS_DEFAULT_PROFILES_FILE FASTDDS_DEFAULT_PROFILES_FILE; '
+                   'export ROS_LOCALHOST_ONLY=0 RMW_IMPLEMENTATION=rmw_fastrtps_cpp; exec python3 -')
     with (HERE / 'chest_depth.py').open('rb') as program:
         subprocess.run(remote('tidybot_openarm', ['docker', 'exec', '-i', 'openarm-dev', 'bash', '-ec', environment]),
                        stdin=program, check=True, timeout=32)
+    revision = hashlib.sha256((HERE/'temporal_input.py').read_bytes()).hexdigest()
     for host, program, names, extra in [
-            ('tidybot_openarm', CAMERA, ['camera_domains.py'], []),
-            ('thor', THOR, ['temporal_view.py', 'chest-survey.json'], [IMAGE])]:
+            ('tidybot_openarm', CAMERA, ['camera_domains.py', 'temporal_input.py'], [revision]),
+            ('thor', THOR, ['temporal_view.py', 'temporal_input.py', 'chest-survey.json'], [IMAGE])]:
         files = [SITE_DIR + name for name in names]
         if host == 'thor':
             files.append('hardware/retail_grasp/temporal_packet.py')
         code = stage(host, files)
         subprocess.run(remote(host, ['bash', '-ec', program, 'start', code, *extra]), check=True)
+    start_input_link(revision)
 
 
 def main():
@@ -151,6 +183,11 @@ def main():
     if sys.argv[1:] == ['--sources-only']:
         return
     subprocess.run([str(HERE / 'rviz.sh')], check=True)
+    config = subprocess.check_output(['docker','inspect','-f','{{index .Config.Labels "org.openarm.teach.config"}}',
+                                      'openarm-teach-rviz'], text=True).strip()
+    folder = Path(os.environ.get('XDG_RUNTIME_DIR') or '/tmp')/f'openarm-teach-view-{os.getuid()}-{config}'
+    start_worker('openarm-teach-preview-'+config[:20],
+                 ['/usr/bin/python3', str(HERE.parent/'retail_grasp/preview_receiver.py'), str(folder), config, '--teach'], folder)
     verify()
 
 

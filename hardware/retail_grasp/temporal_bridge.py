@@ -5,6 +5,7 @@ import zlib
 import numpy as np
 import os
 from pathlib import Path
+import sys
 import time
 from xml.etree import ElementTree
 
@@ -13,7 +14,7 @@ from rclpy.node import Node
 from rclpy.time import Time
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import PointCloud2, PointField
-from std_msgs.msg import Header
+from std_msgs.msg import Header, String
 
 from temporal_packet import LAYERS, decode
 from visualization_msgs.msg import Marker
@@ -36,13 +37,15 @@ def display_frame(xml):
 
 
 class TemporalBridge:
-    def __init__(self, display, frame, directory):
+    def __init__(self, display, frame, directory, teaching=False):
         self.node, self.frame = display, frame
         self.path = Path(directory)/'latest'
         self.file_stamp = 0
-        self.publishers = {key: display.create_publisher(PointCloud2, OUTPUT+key, qos_profile_sensor_data)
+        prefix = '/openarm_demo/view/temporal/' if teaching else OUTPUT
+        self.summary = display.create_publisher(String, prefix+'status', qos_profile_sensor_data) if teaching else None
+        self.publishers = {key: display.create_publisher(PointCloud2, prefix+key, qos_profile_sensor_data)
                            for key in LAYERS}
-        self.marker = display.create_publisher(Marker, OUTPUT+'status', 1)
+        self.marker = display.create_publisher(Marker, prefix+('label' if teaching else 'status'), 1)
         self.last_ns = self.last_report = 0
         self.counts = {}
         display.create_timer(.10, self.read)
@@ -62,7 +65,7 @@ class TemporalBridge:
     def status(self):
         current = bool(self.counts) and -.06e9 <= time.time_ns() - self.last_ns <= FRESH_NS
         item = Marker(ns='thor_temporal', id=0, type=Marker.TEXT_VIEW_FACING)
-        item.header.frame_id = 'world'
+        item.header.frame_id = self.frame
         item.pose.orientation.w = 1.
         item.pose.position.x, item.pose.position.y, item.pose.position.z = .05, -.35, .77
         item.scale.x, item.scale.z = .012, .025
@@ -94,6 +97,8 @@ class TemporalBridge:
                                          point_step=16, row_step=len(xyz)*16, data=points.tobytes(), is_dense=True))
         self.counts = dict(zip(LAYERS, map(len,layers)))
         self.last_ns = tick
+        if self.summary is not None:
+            self.summary.publish(String(data=json.dumps(dict(engine=ENGINE, stamp_ns=tick, **self.counts))))
         if time.monotonic() - self.last_report >= 15.:
             self.node.get_logger().info(json.dumps(dict(engine=ENGINE, stamp_ns=tick,
                                                          wire_bytes=len(data), **self.counts)))
@@ -102,8 +107,10 @@ class TemporalBridge:
 
 def main():
     rclpy.init()
-    node = Node('retail_temporal_view')
-    bridge = TemporalBridge(node, display_frame(os.environ['OPENARM_RVIZ_MODEL']), '/run/retail-cloud')
+    teaching = sys.argv[1:] == ['--teach']
+    node = Node('teach_temporal_display' if teaching else 'retail_temporal_view')
+    frame = BASE if teaching else display_frame(os.environ['OPENARM_RVIZ_MODEL'])
+    bridge = TemporalBridge(node, frame, '/run/retail-cloud', teaching=teaching)
     try:
         rclpy.spin(node)
     except KeyboardInterrupt:

@@ -18,7 +18,7 @@ hardware/hand_guided/teach check
 hardware/hand_guided/teach record --preview
 ```
 
-`teach rviz` 接上 NUC 的 D415 影像、Thor 的 GPU 推論與工作站的 `/teach/temporal.rviz`。它會沿用運行中的程序，在工作站收到來源時間戳相符的表面及兩種分類點雲後印出點數。彩色點來自胸口對齊深度，藍色是模型推定的貨架與固定障礙，橘色是包裝候選。OpenArm 模型使用示教 gateway 的即時關節與 TF。
+`teach rviz` 接上 NUC 的 D415 影像、Thor 的 GPU 推論與工作站的 `/teach/temporal.rviz`。它會沿用運行中的程序，在工作站收到來源時間戳相符的表面及兩種分類點雲後印出點數。工作站以 SSH 接收完整推論，再於示教 domain 88 發布到 `/openarm_demo/view/temporal/` 的三個顯示圖層。彩色點來自胸口對齊深度，藍色是模型推定的貨架與固定障礙，橘色是包裝候選。OpenArm 模型使用示教 gateway 的即時關節與 TF。
 
 現場胸口 D415 序號為 `319522065801`，固定左側 D415 為 `241222061342`。兩台都要先提供 RGB、對齊深度與內參。NUC 的 `openarm-dev` 在 domain 4 發布 `/camera/camera1` 與 `/camera/fixed_left`。影像轉送程序保留來源時間與光學座標框，在示教 domain 88 發布為 `/camera/d415` 與 `/camera/fixed_left`。若各機位本來就直接在 domain 88 發布，錄製可用 `--chest-camera`、`--left-camera` 指定前綴；兩台都有原始影像話題時可選 `--transport raw`。
 
