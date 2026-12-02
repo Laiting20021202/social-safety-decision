@@ -207,10 +207,15 @@ def claim_run(directory):
 
 def require_heartbeat():
     # Discard buffered data; require a new response from the connected launcher.
+    def receive():
+        chunk = os.read(0, 4096)
+        if b'STOP' in chunk or (HERE/'stop-requested').exists():
+            raise RuntimeError('stop-all 已取消本輪啟動。')
+        return chunk
     while select.select([0], [], [], 0)[0]:
-        if not os.read(0, 4096):
+        if not receive():
             raise RuntimeError('operator connection closed before native startup')
-    if not select.select([0], [], [], 1.8)[0] or not os.read(0, 4096):
+    if not select.select([0], [], [], 1.8)[0] or not receive():
         raise RuntimeError('operator heartbeat missing before native startup')
 
 

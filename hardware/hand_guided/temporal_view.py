@@ -15,6 +15,7 @@ from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import CameraInfo, CompressedImage, PointCloud2
 from std_msgs.msg import Header, String
 from temporal_packet import encode
+from temporal_input import load_frame
 
 # These modules ship as part of the pinned Thor thin-chest image.
 from live import CameraReconstructor
@@ -59,16 +60,31 @@ class TemporalView(Node):
                      for name in ('surface', 'fixtures', 'pouches')}
         self.status = self.create_publisher(String, PREFIX + '/status', qos_profile_sensor_data)
         self.last_preview = 0.
-        self.inputs = [message_filters.Subscriber(self, cls, SOURCE + topic, qos_profile=qos_profile_sensor_data)
-                       for cls, topic in ((CompressedImage, '/color/image_raw/compressed'),
-                                          (CompressedImage, '/aligned_depth_to_color/image_raw/compressedDepth'),
-                                          (CameraInfo, '/color/camera_info'))]
-        self.source_ready = False
-        self.create_timer(.5, self.check_source)
-        self.sync = message_filters.ApproximateTimeSynchronizer(self.inputs, queue_size=12, slop=.025)
-        self.sync.registerCallback(self.enqueue)
+        self.input_file = os.environ.get('OPENARM_TEMPORAL_INPUT_FILE')
+        self.source_ready = bool(self.input_file)
+        if self.input_file:
+            self.input_mark = 0
+            self.create_timer(.035, self.read_file)
+        else:
+            self.inputs = [message_filters.Subscriber(self, cls, SOURCE + topic, qos_profile=qos_profile_sensor_data)
+                           for cls, topic in ((CompressedImage, '/color/image_raw/compressed'),
+                                              (CompressedImage, '/aligned_depth_to_color/image_raw/compressedDepth'),
+                                              (CameraInfo, '/color/camera_info'))]
+            self.create_timer(.5, self.check_source)
+            self.sync = message_filters.ApproximateTimeSynchronizer(self.inputs, queue_size=12, slop=.025)
+            self.sync.registerCallback(self.enqueue)
         self.worker = threading.Thread(target=self.process, name='temporal-inference', daemon=True)
         self.worker.start()
+
+    def read_file(self):
+        try:
+            self.input_mark, messages = load_frame(Path(self.input_file), self.input_mark)
+            if messages is not None:
+                self.enqueue(*messages)
+        except FileNotFoundError:
+            return
+        except (EOFError, ValueError, RuntimeError) as exc:
+            self.get_logger().error(str(exc), throttle_duration_sec=5.)
 
     def check_source(self):
         for sub in self.inputs:

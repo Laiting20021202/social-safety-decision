@@ -8,7 +8,10 @@ auth=${XAUTHORITY:-/run/user/$(id -u)/gdm/Xauthority}
 [[ -r "$auth" ]] || auth="$HOME/.Xauthority"
 [[ -n ${DISPLAY:-} && -r "$auth" ]] || { echo 'RViz needs the workstation display and its X11 cookie.' >&2; exit 1; }
 image_id=$(docker image inspect -f '{{.Id}}' "$image")
-config=$(sha256sum "$here/temporal.rviz" | cut -d' ' -f1)
+view="$here/../retail_grasp"
+config=$({ sha256sum "$here/temporal.rviz" "$here/rviz.sh" "$view"/{temporal_bridge,temporal_packet,preview_receiver}.py; } | sha256sum | cut -d' ' -f1)
+preview="${XDG_RUNTIME_DIR:-/tmp}/openarm-teach-view-$(id -u)-$config"
+mkdir -p -m 700 "$preview"
 exec 9>"${XDG_RUNTIME_DIR:-/tmp}/openarm-teach-rviz-$(id -u).lock"
 flock 9
 if docker container inspect "$name" >/dev/null 2>&1; then
@@ -26,6 +29,9 @@ docker run --rm -d --init --name "$name" --label "$role=temporal" --label "org.o
   -e ROS_DOMAIN_ID=88 -e ROS_LOCALHOST_ONLY=0 -e RMW_IMPLEMENTATION=rmw_fastrtps_cpp \
   -e LIBGL_ALWAYS_SOFTWARE=1 -e QT_X11_NO_MITSHM=1 \
   -v "$auth:/tmp/teach.xauth:ro" -v /tmp/.X11-unix:/tmp/.X11-unix:ro \
-  -v "$here/temporal.rviz:/teach/temporal.rviz:ro" --entrypoint bash "$image_id" \
-  /opt/right-curl/app/env.sh bash -ec 'unset FASTRTPS_DEFAULT_PROFILES_FILE FASTDDS_DEFAULT_PROFILES_FILE; exec rviz2 -d /teach/temporal.rviz --ros-args -r __node:=teach_temporal_rviz' >/dev/null
+  -v "$view:/view:ro" -v "$preview:/run/retail-cloud:ro" -v "$here/temporal.rviz:/teach/temporal.rviz:ro" --entrypoint bash "$image_id" \
+  /opt/right-curl/app/env.sh bash -ec 'unset FASTRTPS_DEFAULT_PROFILES_FILE FASTDDS_DEFAULT_PROFILES_FILE
+    python3 /view/temporal_bridge.py --teach & bridge=$!
+    rviz2 -d /teach/temporal.rviz --ros-args -r __node:=teach_temporal_rviz & window=$!
+    wait -n "$bridge" "$window"' >/dev/null
 echo '已在工作站開啟示教 RViz temporal.rviz'

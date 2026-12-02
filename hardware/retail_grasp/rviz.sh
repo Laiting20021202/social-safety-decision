@@ -13,11 +13,14 @@ models=${XDG_STATE_HOME:-$HOME/.local/state}/openarm-cod-grasp/rviz-models
 mkdir -p "$models"
 urdf=$(mktemp "$models/native-XXXXXXXX")
 trap 'rm -f -- "$urdf"' EXIT
-LC_ALL=C.UTF-8 ssh -T -x -o BatchMode=yes -o ConnectTimeout=5 tidybot_openarm "docker exec -i openarm-dev bash -se -- $domain" > "$urdf" <<'MODEL'
+LC_ALL=C.UTF-8 ssh -T -x -o BatchMode=yes -o ConnectTimeout=5 tidybot_openarm "printf '%s\n' \"\$SSH_CONNECTION\"; exec docker exec -i openarm-dev bash -se -- $domain" > "$urdf" <<'MODEL'
 source /root/openarm/environment.sh "$1" >/dev/null
 file=$(ros2 pkg prefix --share openarm_description)/urdf/robot/v10.urdf.xacro
 exec xacro "$file" arm_type:=v10 bimanual:=true ros2_control:=true use_fake_hardware:=false right_can_interface:=can0 left_can_interface:=can1 gravity_compensation_scale:=0.6
 MODEL
+# Bind viewer reuse to the LAN endpoints of this actual SSH connection.
+read -r station_ip _ nuc_ip _ < "$urdf"
+sed -i '1d' "$urdf"
 python3 - "$urdf" <<'PYCHK'
 import sys
 from xml.etree import ElementTree
@@ -35,7 +38,7 @@ left_rgb=${left_rgb%/compressed}
 viewer_alive() {
     docker exec "$name" sh -c 'pgrep -x rviz2 >/dev/null && pgrep -f "^python3 /trial/viewer.py$" >/dev/null && pgrep -f "^python3 /trial/temporal_bridge.py$" >/dev/null' 2>/dev/null
 }
-version=$(cd "$here" && { printf '%s\n' "$route" "$left_rgb"; sha256sum ros-domain-id rviz.sh temporal_bridge.py temporal_packet.py preview_receiver.py viewer.py kinematics.py live-encoders.rviz route.py shelf-route.json taught.py taught_scene.py taught-route.json "$model"; } | sha256sum | cut -d' ' -f1)
+version=$(cd "$here" && { printf '%s\n' "$station_ip" "$nuc_ip" "$route" "$left_rgb"; sha256sum ros-domain-id rviz.sh temporal_bridge.py temporal_packet.py preview_receiver.py viewer.py kinematics.py live-encoders.rviz route.py shelf-route.json taught.py taught_scene.py taught-route.json "$model"; } | sha256sum | cut -d' ' -f1)
 preview_dir="${XDG_RUNTIME_DIR:-/tmp}/openarm-retail-view-$(id -u)-$version"
 mkdir -p -m 700 "$preview_dir"
 connect_preview() {

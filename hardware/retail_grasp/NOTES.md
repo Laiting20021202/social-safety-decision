@@ -23,19 +23,37 @@ cd '/home/david/Desktop/laiting/碩論'
 
 本輪最後的關節誤差 0.0171 rad 在關節容許值內。依實機 URDF 回算，指尖到目標仍差 7.11 mm，其中側向差 6.76 mm。新版對準取物或架面時會用實測指尖位置及方向做小幅逆運動學修正。放開仍要求架面誤差在 4 mm、2° 以內。若受阻，終端會列出剩餘的指尖距離和角度。
 
-## 工作站的 temporal MASt3R 點雲
+## 更換實驗室 Wi-Fi 後的連線
 
-單開取放視窗可執行 `./hardware/retail_grasp/openarm-cod-test rviz`。它依序核對胸口 D415 序號與對齊深度、NUC 的 RGB-D 轉送，以及 Thor 的 temporal 模型。取放時會自動執行同一個入口。工作站把同一次推論的實測表面、固定設施與包裝候選顯示在實機 domain 4 的 RViz。工作站透過 SSH 接收每幀壓縮資料，保留原始相機時間戳，座標以 1 mm 量化。點數為 0 代表該幀模型沒有辨識到該類別。等候來源時視窗會顯示等候狀態。點雲只供操作員觀察。
+2026-12-02 在新 Wi-Fi 實測工作站為 `192.168.0.227/24`、Thor 為 `192.168.0.186`、OpenArm NUC 為 `192.168.0.218`。取放、示教與 RViz 從工作站使用 `~/.ssh/config` 的 `tidybot_openarm`、`thor` 別名。若 DHCP 重新配發位址，更新對應的 `HostName`，保留各主機的 `HostKeyAlias` 及已核對的主機公鑰。
 
-## 正常結束並確認紅燈
-
-由工作站自動啟動驅動時，取放成功回到支撐位會自動停用。若要在途中結束，先在工作站的取放終端按 `Ctrl+C`，讓後續軌跡停止。手臂此時可能仍在原處出力。由現場在目前高度獨立承接兩臂與手中物品的全重，確認動作已停、人員可及急停，再將當輪印出的「本次紀錄」目錄傳給下列指令。
+在工作站執行下列兩行可獨立驗證連線。Thor 會回報 `hrc`，NUC 會回報 `hrclab-NUC15CRSU9`。取放與工作站 RViz 使用 ROS domain 4，示教與 Thor 的 temporal MASt3R 使用 domain 88。
 
 ```bash
-./hardware/retail_grasp/openarm-cod-test stop-supported '/當次工作站紀錄的完整路徑'
+ssh -T -x -o BatchMode=yes thor hostname
+ssh -T -x -o BatchMode=yes tidybot_openarm hostname
 ```
 
-輸入 `SUPPORTED` 後，程式核對這輪的容器、驅動、PID 與啟動時的 CAN 快照，正常中斷該 launch。看到兩路各 8/8 顆未使能、實體兩臂關節都亮紅燈後，維持支撐並由現場托回垂姿。若是自己在 NUC 終端手動 `ros2 launch` 的驅動，完成同樣的支撐交接後，在該 launch 的終端按 `Ctrl+C`。常駐的 `openarm-dev` 可繼續運行。
+## 工作站的 temporal MASt3R 點雲
+
+在工作站執行 `./hardware/retail_grasp/openarm-cod-test rviz` 即可開啟感知畫面。取放也會自動開啟同一個視窗。NUC 在 domain 88 對齊胸口 D415 的彩色、深度與相機內參，透過工作站的 SSH 連線把同一組原始訊息送到 Thor。Temporal MASt3R 使用胸口相機連續兩幀做推論。固定左側 D415 供側視與示教使用。
+
+Thor 回傳保有原始拍攝時間戳的實測表面、固定設施與包裝候選，工作站在 domain 4 的 RViz 顯示。綠色 `MASt3R … surface … fixture … pouch` 表示有新推論。橘色 `awaiting Thor RGB-D` 表示尚在等新資料。包裝候選為 0 時仍可看到環境點雲。更換 Wi-Fi 後可重跑同一條 `rviz` 指令，讓視窗使用目前的連線位址。
+
+## 結束所有取放任務並確認紅燈
+
+在工作站的另一個終端執行同一條指令，即使原本的取放終端已經關閉也可以使用。
+
+```bash
+cd '/home/david/Desktop/laiting/碩論'
+./hardware/retail_grasp/openarm-cod-test stop-all
+```
+
+1. 程式會取消本工作站等候啟動或正在執行的取放，並到 NUC 核對目前由 `openarm-dev` 管理的 V10 實機雙臂驅動。已在實驗室以標準指令手動啟動的雙臂也能辨識。
+2. 看到支撐提示，先目視動作已停，從目前高度獨立承接雙臂及物品的全重，急停保持可及，再輸入 `SUPPORTED`。程式會正常關閉已辨識的 launch，列出兩路馬達的停用回報。
+3. 看到 `can0 8/8` 與 `can1 8/8` 並目視左右關節都轉紅後，現場人員可托回自然垂下的支撐位，重新擺好第一包。若指令顯示目前沒有任務或控制器，請以現場燈號確認狀態。
+
+`stop-supported` 省略目錄時也會自動核對現況。指定紀錄目錄只適用於交接該紀錄所啟動的單一驅動。
 
 ## 2026-12-01 現場確認的啟動方式
 

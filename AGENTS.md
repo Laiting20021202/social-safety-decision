@@ -72,8 +72,8 @@ GitHub 帳號為 `laiting20021202`。本機 token 存在作業系統 Secret Serv
 
 | SSH 別名 | 遠端帳號與位址 | 連接埠 |
 | --- | --- | --- |
-| `thor` | `hrc@192.168.0.30` | 22 |
-| `tidybot_openarm` | `hrclab@192.168.0.9` | 22 |
+| `thor` | `hrc@192.168.0.186` | 22 |
+| `tidybot_openarm` | `hrclab@192.168.0.218` | 22 |
 
 ```bash
 ssh -T -x -o BatchMode=yes thor 'hostname; id -un'
