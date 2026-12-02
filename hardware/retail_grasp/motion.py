@@ -1,6 +1,7 @@
 """Replay synchronized smooth curves on the native JTCs with bounded stopping distance."""
 from math import degrees
 import os
+import secrets
 import select
 import time
 from pathlib import Path
@@ -10,9 +11,9 @@ from std_msgs.msg import Float64MultiArray
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from native import TOPICS, report
-from trajectory_profile import Profile, ARM_SPEED, FINGER_SPEED, BRAKE, TRAVEL_RATE, SEAT_RATE
+from trajectory_profile import Profile, ARM_SPEED, FINGER_SPEED, BRAKE, TRAVEL_RATE, SEAT_RATE, HORIZON
 from tracking import ARM_TOL, MAX_LEAD, PAUSE_LEAD, TRIM_STEP, EndpointCorrection
-from grip import Grip, PRELOAD, FIRM_LEAD, MAX_CLOSING_SHAFT, CLOSE_SPEED
+from grip import Grip, GripContactLost, MAX_WIDTH, PRELOAD, FIRM_LEAD, MAX_CLOSING_SHAFT, CLOSE_SPEED
 from kinematics import ToolCorrection
 from route import PINCH
 from route import ARM, CONTROLLER, GRIPPER, SIDES
@@ -38,7 +39,7 @@ class Heartbeat:
         self.mock = mock
         self.input = b""
         self.in_motion = False
-        self.lamp = self.refill = None
+        self.lamp = self.refill = self.resume = None
         self.last = time.monotonic()
 
     def check(self):
@@ -57,6 +58,8 @@ class Heartbeat:
                     self.lamp = key
                     if self.in_motion and key == b'RED':
                         raise RuntimeError('operator requested a hold')
+                elif key.startswith(b'RESUME-'):
+                    self.resume = key
                 elif key in (b'NEXT2', b'NEXT3'):
                     self.refill = key
             self.last = time.monotonic()
@@ -69,6 +72,9 @@ class Player:
         self.node = node
         self.command = rest
         self.grip = None
+        self.pickup_hold = None
+        self.grip_recoveries = 0
+        self.brake_pose = tuple(rest[:-1])
         self.taught = False
         self.seated = False
         self.seat_anchor = None
@@ -82,7 +88,7 @@ class Player:
         self.last_stamp = 0
         self.last_stamp_change = time.monotonic()
 
-    def monitor(self):
+    def feedback(self):
         self.lease.check()
         now = time.monotonic()
         if now >= self.next_check:
@@ -101,9 +107,95 @@ class Player:
         a, g = errors(actual, self.command)
         if g > .007:
             raise RuntimeError(f'tracking fault: arm={a:.4f}rad finger={g:.4f}m')
-        if self.grip is not None and self.grip.hold is not None:
-            self.grip.check(self.node.finger_sample)
         return actual, velocity
+
+    def monitor(self):
+        actual, velocity = self.feedback()
+        if self.grip is not None and self.grip.hold is not None:
+            try:
+                self.grip.check(self.node.finger_sample)
+            except GripContactLost:
+                if not self.taught or not self.packet:
+                    raise
+                self.recover_package()
+                return self.feedback()
+        return actual, velocity
+
+    def recover_package(self):
+        # The last published window already contains a finite, zero-speed tail.
+        # During the handover only observe the arms and maintain the issued width.
+        initial = self.grip
+        started = time.monotonic()
+        stopped_since = None
+        token = None
+        _, width, shaft = self.node.finger_sample
+        report('package_contact_hold', stage=self.node.stage, packet=self.packet,
+               width_m=width, hold_m=initial.hold, shaft_nm=shaft)
+        while time.monotonic() - started < 60.:
+            actual, velocity = self.feedback()
+            now = time.monotonic()
+            stationary = (max(map(abs, velocity[:-1])) <= .075 and
+                          max(abs(a-b) for a, b in zip(actual[:-1], self.brake_pose)) <= MAX_LEAD)
+            if now - started < HORIZON + BRAKE or not stationary:
+                if token is not None:
+                    raise TrackingLag('等待夾持確認時手臂離開停留姿勢，已保持。')
+                stopped_since = None
+            elif stopped_since is None:
+                stopped_since = now
+            elif now - stopped_since >= .30:
+                if token is None:
+                    token = 'RESUME-' + secrets.token_hex(2).upper()
+                    self.lease.resume = None
+                    report('awaiting_package_resume', stage=self.node.stage, packet=self.packet, token=token)
+                    print(f'手臂已停穩。請目視確認袋子仍在兩指間、人手已離開路徑。'
+                          f'確認後輸入 {token} 重新驗夾並繼續。若袋子已掉落，輸入 RED 結束本輪。', flush=True)
+                elif self.lease.resume == token.encode():
+                    self.lease.resume = None
+                    break
+            self.node.pump(.025)
+        else:
+            raise TrackingLag('夾持暫停 60 秒內未完成停穩與現場確認，已保持。')
+
+        self.retension_package(initial)
+
+    def retension_package(self, initial):
+        # Re-use the verified pickup criteria. Total extra take-up per packet
+        # is bounded relative to its first grasp, even after repeated pauses.
+        witness = Grip([initial.baseline], min_width=initial.min_width, closing_from=initial.closing_from)
+        floor = max(PINCH, self.pickup_hold - .0045)
+        command = initial.hold
+        last_stamp = self.node.finger_sample[0]
+        last = time.monotonic()
+        deadline = last + 7.
+        self.command = (*self.brake_pose, command)
+        while time.monotonic() < deadline:
+            actual, velocity = self.feedback()
+            if max(map(abs, velocity[:-1])) > .075 or errors(actual, self.command)[0] > MAX_LEAD:
+                raise TrackingLag('重新驗夾時手臂離開停留姿勢，已保持。')
+            sample = self.node.finger_sample
+            stamp, width, shaft = sample
+            if stamp > last_stamp:
+                now = time.monotonic()
+                step = .0015 * min(.04, now - last)
+                last, last_stamp = now, stamp
+                if (not initial.min_width <= width <= MAX_WIDTH or width-command < .0006
+                        or not 0. < shaft <= MAX_CLOSING_SHAFT):
+                    raise TrackingLag(f'重新驗夾時接觸不足或扭矩超限，已保持。單指 {width*1000:.2f} mm，軸扭矩 {shaft:.2f} Nm')
+                if witness.acquire(sample, command):
+                    self.grip = witness
+                    self.grip_recoveries += 1
+                    report('package_contact_restored', stage=self.node.stage, packet=self.packet,
+                           width_m=width, hold_m=command, shaft_nm=shaft)
+                    return
+                if witness.since is None and shaft < MAX_CLOSING_SHAFT:
+                    narrower = max(floor, width - FIRM_LEAD, command - step)
+                    if narrower < command:
+                        command = narrower
+                        self.finger.publish(Float64MultiArray(data=[command]))
+                        self.finger_command = command
+                        self.command = (*self.brake_pose, command)
+            self.node.pump(.025)
+        raise TrackingLag('重新驗夾未量到持續夾持，已在原處保持。')
 
     def wait(self, seconds):
         end = time.monotonic() + seconds
@@ -124,9 +216,12 @@ class Player:
                     positions=q[part].tolist(), velocities=v[part].tolist(), accelerations=a[part].tolist(),
                     time_from_start=Duration(sec=sec_t, nanosec=ns_t)))
             self.arm[side].publish(msg)
+        self.brake_pose = tuple(points[-1][1][:-1])
         return end
 
     def trimmed(self, target):
+        if self.grip is not None and self.grip.hold is not None:
+            target = (*target[:-1], self.grip.hold)
         return tuple(min(hi, max(lo, q + correction))
                      for q, correction, (lo, hi) in zip(target, self.trim, self.node.limits))
 
@@ -135,8 +230,13 @@ class Player:
         # reading encoders without sending another target while a drive catches up.
         start = last_progress = time.monotonic()
         best = float('inf')
+        recovery = self.grip_recoveries
         while True:
             actual, _ = self.monitor()
+            if recovery != self.grip_recoveries:
+                recovery = self.grip_recoveries
+                start = last_progress = time.monotonic()
+                best = float('inf')
             lead, _ = errors(actual, self.command)
             if lead <= MAX_LEAD - .010:
                 return
@@ -159,6 +259,7 @@ class Player:
             origin = self.node.get_clock().now().nanoseconds
             next_send = next_progress = 0.
             covered = None
+            recovery = self.grip_recoveries
             while True:
                 elapsed = (self.node.get_clock().now().nanoseconds - origin)*1e-9
                 if elapsed < 0.:
@@ -166,6 +267,14 @@ class Player:
                 t = min(elapsed, path.duration)
                 reference = tuple(path.sample(t)[0])
                 actual, _ = self.monitor()
+                if self.grip_recoveries != recovery:
+                    # Only the segment sent before the pause ran. Continue from
+                    # its held brake pose, with a new clock and zero initial speed.
+                    through = covered if covered is not None else 0.
+                    # The brake tail replaces the spline beyond 'covered'. A turn
+                    # inside that tail is still an unissued waypoint.
+                    remaining = [q for knot, q in zip(path.knots[1:], remaining) if knot > through + 1e-8]
+                    break
                 if self.seated and not correcting and not self.at_pose(actual, 'seat'):
                     # Freeze opening at the last published width while the arm
                     # re-establishes the registered support pose.
@@ -191,7 +300,7 @@ class Player:
                     finger = self.command[-1]
                     self.command = (*stop_ref[:-1], finger)
                     self.wait(max(0., finish - elapsed))
-                    waypoint = tuple(q - d for q, d in zip(self.command[:-1], self.trim)) + (finger,)
+                    waypoint = tuple(q - d for q, d in zip(self.command[:-1], self.trim)) + (self.command[-1],)
                     report('tracking_catch_up', stage=self.node.stage, max_error_rad=lag)
                     if correcting:
                         self.wait_for_response()
@@ -229,9 +338,15 @@ class Player:
         next_trim = started + .65
         since = first = quiet_since = None
         best = float('inf')
+        recovery = self.grip_recoveries
         while True:
             actual, velocity = self.monitor()
             now = time.monotonic()
+            if recovery != self.grip_recoveries:
+                recovery = self.grip_recoveries
+                started = last_progress = now
+                since = first = quiet_since = None
+                best = float('inf')
             arm, finger = errors(actual, target)
             stable = max(map(abs, velocity[:-1])) <= .075
             if self.grip is not None and self.grip.hold is not None:
@@ -340,6 +455,7 @@ class Player:
                     raise TrackingLag(f'空夾在單指 {sample[1]*1000:.2f} mm 處遇到持續阻力，已保持。'
                                       '請核對爪間物品與桌面。取用實物時選 --payload package。')
                 self.grip = contact
+                self.pickup_hold = contact.hold
                 report('package_contact', packet=self.packet, width_m=contact.width, hold_m=contact.hold,
                        shaft_nm=sample[2], open_baseline_nm=contact.baseline, opening_m=opening)
                 return contact.hold
@@ -444,15 +560,20 @@ def execute(node, rest, stages, payload, *, keep_driver=False):
                 if not grasped or (payload == 'package' and
                         (player.grip is None or player.grip.hold is None)):
                     raise TrackingLag('transport requires a verified pickup')
+            if player.grip is not None:
+                hold = player.grip.hold
             if stage.name == 'release_on_shelf':
                 if not completed or completed[-1] != 'seat_on_shelf':
                     raise RuntimeError('release requires a settled shelf pose')
                 actual, _ = player.monitor()
                 if not player.at_pose(actual, 'seat'):
                     actual = player.settled(seat_target, dwell=.30, precision='seat')
-                player.check_seat(actual)
                 if player.grip is not None and player.grip.lost is not None:
-                    raise TrackingLag('package contact unconfirmed at shelf')
+                    player.wait(.26)
+                    actual, _ = player.monitor()
+                    if player.grip.lost is not None:
+                        raise TrackingLag('package contact unconfirmed at shelf')
+                player.check_seat(actual)
                 player.seat_anchor = seat_target
                 player.seated = True
                 report('release_at_shelf', packet=stage.packet, tip_xyz=node.tip(actual)[:3, 3].tolist(),

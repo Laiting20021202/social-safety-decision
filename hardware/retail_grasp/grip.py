@@ -14,6 +14,10 @@ CLOSE_SPEED = .0035
 CONTACT_TORQUE = .12  # Nm above open baseline, in the positive (closing) shaft direction
 
 
+class GripContactLost(RuntimeError):
+    """A sustained change in width, deflection or shaft effort during transport."""
+
+
 class Grip:
     def __init__(self, baseline, min_width=MIN_WIDTH, *, closing_from=None):
         self.closing_from = closing_from
@@ -59,4 +63,4 @@ class Grip:
         elif self.lost is None:
             self.lost = stamp
         elif stamp - self.lost >= .22:
-            raise RuntimeError('package contact lost during transport; holding the last short target')
+            raise GripContactLost('package contact lost during transport; holding the last short target')

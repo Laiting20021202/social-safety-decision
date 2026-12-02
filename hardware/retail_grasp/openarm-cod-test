@@ -139,7 +139,7 @@ main() {
         if (( tokens )); then
             while still_requested; do
                 if IFS= read -r -t .35 key; then
-                    case "$key" in GREEN|RED|NEXT2|NEXT3) printf '%s\n' "$key" ;; esac
+                    case "$key" in GREEN|RED|NEXT2|NEXT3|RESUME-[0-9A-F][0-9A-F][0-9A-F][0-9A-F]) printf '%s\n' "$key" ;; esac
                 elif [[ ! -t 0 ]]; then return; fi
                 printf '.\n' || return
             done
