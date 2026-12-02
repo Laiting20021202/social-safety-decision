@@ -1,4 +1,5 @@
 """Relay the two physical D415 image triplets from the lab camera domain to the recorder."""
+import sys
 import time
 from contextlib import ExitStack
 
@@ -18,6 +19,8 @@ TOPICS = ((CompressedImage, '/color/image_raw/compressed'),
 class CameraRelay:
     def __init__(self, subscriber, publisher, source, target):
         self.good = False
+        self.writers = None
+        self.verified_gids = {}
         self.source, self.target = source, target
         self.subscriber, self.publisher = subscriber, publisher
         for cls, suffix in TOPICS:
@@ -27,11 +30,29 @@ class CameraRelay:
         subscriber.create_timer(.5, self.check)
 
     def check(self):
-        def names(node, topic):
-            return [(p.node_name, p.node_namespace) for p in node.get_publishers_info_by_topic(topic)]
-        self.good = all(names(self.subscriber, '/camera/'+self.source+s) == [(self.source, '/camera')]
-                        and names(self.publisher, '/camera/'+self.target+s) == [(self.publisher.get_name(), '/')]
-                        for _, s in TOPICS)
+        writers = []
+        ready = []
+        for _, suffix in TOPICS:
+            for node, topic, expected in (
+                    (self.subscriber, '/camera/'+self.source+suffix, (self.source, '/camera')),
+                    (self.publisher, '/camera/'+self.target+suffix, (self.publisher.get_name(), '/'))):
+                endpoints = node.get_publishers_info_by_topic(topic)
+                key = (node.get_name(),topic)
+                if len(endpoints) != 1:
+                    ready.append(False)
+                    writers.append(len(endpoints))
+                    continue
+                item = endpoints[0]
+                name, gid = (item.node_name,item.node_namespace), bytes(item.endpoint_gid)
+                if name == expected and any(gid):
+                    self.verified_gids[key] = gid
+                unknown = name == ('_NODE_NAME_UNKNOWN_', '_NODE_NAMESPACE_UNKNOWN_')
+                ready.append((name == expected or unknown) and self.verified_gids.get(key) == gid)
+                writers.append((name, gid.hex()))
+        self.good = all(ready)
+        if writers != self.writers:
+            self.subscriber.get_logger().info(f'{self.source} forwarding={self.good} writers={writers}')
+            self.writers = writers
 
     def forward(self, msg, output):
         tick = msg.header.stamp.sec*10**9 + msg.header.stamp.nanosec
@@ -62,5 +83,30 @@ def main():
             executor.shutdown()
 
 
+def chest_flowing():
+    """Require recent samples on every forwarded chest channel before reusing its process."""
+    rclpy.init(domain_id=88)
+    node = Node('teach_chest_relay_check')
+    samples = {}
+    def received(msg, suffix):
+        if msg.header.frame_id == 'camera1_color_optical_frame':
+            samples[suffix] = msg.header.stamp.sec*10**9 + msg.header.stamp.nanosec
+    for cls, suffix in TOPICS:
+        node.create_subscription(cls, '/camera/d415'+suffix,
+                                 lambda m,k=suffix: received(m,k), qos_profile_sensor_data)
+    try:
+        deadline = time.monotonic() + 5.
+        while time.monotonic() < deadline:
+            rclpy.spin_once(node, timeout_sec=.12)
+            if len(samples) == 3 and all(-50_000_000 <= time.time_ns()-s <= 700_000_000 for s in samples.values()):
+                return True
+        return False
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()
+
+
 if __name__ == '__main__':
+    if sys.argv[1:] == ['--check-chest']:
+        sys.exit(0 if chest_flowing() else 1)
     main()
