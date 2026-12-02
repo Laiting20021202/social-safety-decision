@@ -165,6 +165,100 @@ class NativeTrackingTests(unittest.TestCase):
             self.assertLess(np.ptp(widths), 1e-8)
             self.assertAlmostEqual(player.command[-1], .028)
 
+    def test_captured_seat_error_with_a_straight_elbow_converges_at_the_tool(self):
+        import xacro
+        from ament_index_python.packages import get_package_share_directory
+        from kinematics import Model, ToolCorrection, tip_error
+        from route import LEFT_FINGER, SHELF
+        from taught import load_route, stages_from_recording
+        from tracking import TRIM_STEP
+        from xml.etree import ElementTree
+        source = Path(get_package_share_directory('openarm_description')) / 'urdf/robot/v10.urdf.xacro'
+        xml = xacro.process_file(str(source), mappings={'arm_type':'v10','bimanual':'true'}).toxml()
+        root, model = ElementTree.fromstring(xml), Model(xml)
+        limits = [tuple(float(root.find(f"./joint[@name='{n}']/limit").get(k)) for k in ('lower','upper')) for n in JOINTS]
+        route = load_route()
+        stages = stages_from_recording(route, (0.,)*15)
+        target = np.array(next(s for s in stages if s.packet == 1 and s.name == 'seat_on_shelf').targets[-1])
+        actual = target.copy()
+        actual[7:14] = [.52853437,.22983902,-1.540589,.00858320,.81883726,.69600214,.46711681]
+        reference = [.5702303,.21806188,-1.5294118,.000002,.83866203,.68942669,.47131084]
+        trim = np.zeros(15)
+        trim[7:14] = np.array(reference) - target[7:14]
+        def tip(q):
+            return model.frames(dict(zip((*JOINTS,LEFT_FINGER), (*q,0.))))[SHELF['tip_link']]
+        goal = np.array(route['packets'][0]['precision']['seat'])
+        self.assertAlmostEqual(tip_error(tip(actual), goal)[0], .007109, places=5)
+        measured_start = actual.copy()
+        commanded_start = target + trim
+        servo = ToolCorrection()
+        for _ in range(5):
+            new = servo.step(tip, goal, target, actual, trim, limits, ARM_TOL, TRIM_STEP, MAX_LEAD)
+            delta = np.array(new) - trim
+            self.assertLessEqual(max(abs(delta)), TRIM_STEP+1e-8)
+            self.assertTrue(np.allclose(delta[:7],0.) and delta[-1] == 0.)
+            delta[10] = 0.  # elbow already at its lower stop
+            delta[8] *= .30
+            actual += .75 * delta
+            trim = np.array(new)
+            distance, angle = tip_error(tip(actual), goal)
+            if distance <= .004 and angle <= .03491:
+                break
+        self.assertLessEqual(distance, .004)
+        self.assertLessEqual(angle, .03491)
+        self.assertLessEqual(max(abs(actual[:14]-target[:14])), ARM_TOL)
+
+        # Exercise the same native endpoint loop and shelf dwell as the real run.
+        plant = Plant(measured_start, commanded_start-measured_start)
+        plant.mock, plant.stage = False, 'bag1/seat_on_shelf'
+        plant.limits, plant.tip, plant.precision_frames = limits, tip, {'seat': goal}
+        plant.tip_error = lambda q, key: tip_error(tip(q), plant.precision_frames[key])
+        response = np.full(15, .75)
+        response[10], response[8], response[-1] = 0., .225, 1.
+        pump = plant.pump
+
+        def partial_response(dt):
+            previous = plant.q.copy()
+            pump(dt)
+            equilibrium = measured_start + response * (plant.source-commanded_start)
+            delta = (equilibrium-previous)*min(1., 10.*dt)
+            plant.q = previous + delta
+            plant.v = delta / dt
+
+        plant.pump = partial_response
+        with patch('motion.Heartbeat'), patch('motion.time.monotonic', side_effect=lambda: plant.clock.t), patch('motion.report') as log:
+            player = Player(plant, tuple(commanded_start))
+            player.trim = (commanded_start-target).tolist()
+            result = player.settled(tuple(target), dwell=1.2, precision='seat')
+            distance, angle = plant.tip_error(result, 'seat')
+            self.assertLessEqual(distance, .004)
+            self.assertLessEqual(angle, .03491)
+            self.assertGreaterEqual(sum(c.args[0] == 'endpoint_trim' for c in log.call_args_list), 2)
+            self.assertAlmostEqual(plant.source[-1], commanded_start[-1])
+
+    def test_taught_retiming_preserves_waypoints_finger_limits_and_short_stop(self):
+        from taught import load_route, stages_from_recording
+        from trajectory_profile import (Profile, ARM_SPEED, ARM_ACCEL, ARM_JERK, FINGER_SPEED,
+                                        FINGER_ACCEL, FINGER_JERK, TRAVEL_RATE, SEAT_RATE, HORIZON, BRAKE)
+        start = (0.,)*14 + (.006,)
+        old = new = 0.
+        for stage in stages_from_recording(load_route(), start):
+            rate = SEAT_RATE if stage.name == 'seat_on_shelf' else TRAVEL_RATE
+            if stage.name == 'grasp':
+                rate = 1.
+            path = Profile(start, stage.targets, arm_rate=rate)
+            old += Profile(start, stage.targets).duration
+            new += path.duration
+            np.testing.assert_allclose(path.curve(path.knots), [start,*stage.targets], atol=1e-10)
+            ts = np.unique(np.r_[np.linspace(0.,path.duration,400),path.curve.x])
+            for i,(arm,finger) in enumerate(zip((ARM_SPEED,ARM_ACCEL,ARM_JERK),(FINGER_SPEED,FINGER_ACCEL,FINGER_JERK)),1):
+                derivative = abs(path.curve.derivative(i)(ts))
+                self.assertLessEqual(derivative[:,:14].max(), arm*rate**i + 1e-7)
+                self.assertLessEqual(derivative[:,-1].max(), finger+1e-7)
+            start = stage.targets[-1]
+        self.assertGreater(old/new, 3.)
+        self.assertLess(ARM_SPEED*TRAVEL_RATE*(HORIZON+BRAKE/2), .066)
+
     def test_missing_third_release_is_rejected_before_the_first_motion(self):
         from taught import load_route, stages_from_recording
         data = load_route()

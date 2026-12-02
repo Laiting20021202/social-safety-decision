@@ -9,7 +9,7 @@ from unittest.mock import Mock, patch
 import cycle as trial
 from host import claim_run, require_heartbeat
 from motion import Heartbeat, Player, TrackingLag, execute
-from grip import Grip
+from grip import Grip, FIRM_LEAD, PRELOAD, FIRM_SHAFT
 from trajectory_profile import Profile, ARM_SPEED, ARM_ACCEL, ARM_JERK, FINGER_SPEED, FINGER_ACCEL, FINGER_JERK, HORIZON, BRAKE
 import numpy as np
 from route import APPROACH, JOINTS, LEFT_FINGER, LEFT_START, LEFT_VIEW, OPEN, PINCH, RIGHT_START, RECORDED, CONTROLLER, GRIPPER, cycle
@@ -119,9 +119,9 @@ class TrialTests(unittest.TestCase):
                     deflection = width - command
                     torque = -.125 + 130.*deflection
                     player.node.finger_sample = (clock[0], width, torque)
-                    if deflection >= .0015:
+                    if (torque >= FIRM_SHAFT if payload == 'package' else deflection >= .0015):
                         stopped.append((clock[0], command))
-                    self.assertLessEqual(deflection, .002501)
+                    self.assertLessEqual(deflection, (FIRM_LEAD if payload == 'package' else PRELOAD) + 1e-9)
                     return (*player.command[:-1], width), (0.,)*15
 
                 player.node.pump.side_effect = pump
@@ -137,6 +137,15 @@ class TrialTests(unittest.TestCase):
                         self.assertIsNone(player.grip)
                 self.assertGreaterEqual(stopped[-1][0] - stopped[0][0], .40)
                 self.assertEqual(len({command for _, command in stopped}), 1)
+
+    def test_taught_pouch_rejects_the_operator_confirmed_missed_pickup(self):
+        contact = Grip([-.1245], min_width=.0045, closing_from=.0215)
+        self.assertFalse(any(contact.acquire((20 + i*.05, .02113, .1734), .019596) for i in range(40)))
+        self.assertFalse(any(contact.acquire((22 + i*.05, .021, .66), .0155) for i in range(20)))
+        self.assertTrue(any(contact.acquire((24 + i*.05, .005826, .6471), .0002) for i in range(20)))
+        contact.check((26., .005826, .149))
+        with self.assertRaisesRegex(RuntimeError, 'contact lost'):
+            contact.check((26.3, .005826, .149))
 
     def test_contact_confirmation_requires_contiguous_samples(self):
         grip = Grip([0.])

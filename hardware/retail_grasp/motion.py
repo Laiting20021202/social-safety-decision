@@ -10,9 +10,10 @@ from std_msgs.msg import Float64MultiArray
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from native import TOPICS, report
-from trajectory_profile import Profile, ARM_SPEED, FINGER_SPEED, BRAKE
-from tracking import ARM_TOL, MAX_LEAD, PAUSE_LEAD, EndpointCorrection
-from grip import Grip, PRELOAD
+from trajectory_profile import Profile, ARM_SPEED, FINGER_SPEED, BRAKE, TRAVEL_RATE, SEAT_RATE
+from tracking import ARM_TOL, MAX_LEAD, PAUSE_LEAD, TRIM_STEP, EndpointCorrection
+from grip import Grip, PRELOAD, FIRM_LEAD, MAX_CLOSING_SHAFT, CLOSE_SPEED
+from kinematics import ToolCorrection
 from route import PINCH
 from route import ARM, CONTROLLER, GRIPPER, SIDES
 
@@ -62,6 +63,7 @@ class Player:
         self.node = node
         self.command = rest
         self.grip = None
+        self.taught = False
         self.seated = False
         self.seat_anchor = None
         self.packet = 0
@@ -143,8 +145,11 @@ class Player:
         remaining = list(targets)
         smallest_overlap = None
         while remaining:
+            arm_rate = 1.
+            if self.taught and not correcting and speed == ARM_SPEED:
+                arm_rate = SEAT_RATE if self.node.stage.endswith('seat_on_shelf') else TRAVEL_RATE
             path = Profile(self.command, [self.trimmed(q) for q in remaining], speed, finger_speed,
-                           rate=4. if self.node.mock else 1.)
+                           rate=4. if self.node.mock else 1., arm_rate=arm_rate)
             origin = self.node.get_clock().now().nanoseconds
             next_send = next_progress = 0.
             covered = None
@@ -213,6 +218,7 @@ class Player:
 
     def settled(self, target, dwell=.80, precision=None, *, hold_width=False):
         correction = EndpointCorrection()
+        tool_correction = ToolCorrection()
         started = last_progress = time.monotonic()
         next_trim = started + .65
         since = first = quiet_since = None
@@ -242,17 +248,24 @@ class Player:
             if score < best - .06:
                 best, last_progress = score, now
             if now - last_progress > 9. or now - started > 55.:
-                raise TrackingLag(f'{self.node.stage}: tracking did not converge; arm={arm:.4f}rad finger={finger:.4f}m')
+                detail = f' TCP={distance*1000:.2f}mm/{degrees(angle):.2f}deg' if precision else ''
+                raise TrackingLag(f'{self.node.stage}: tracking did not converge; arm={arm:.4f}rad finger={finger:.4f}m{detail}')
             if not stable or (arm <= ARM_TOL and pose_ok):
                 quiet_since = None
             elif quiet_since is None:
                 quiet_since = now
             elif now >= next_trim and now - quiet_since >= .45:
-                offsets = correction.step(target, actual, self.trim, self.node.limits, bool(precision))
+                if precision and not pose_ok and arm <= ARM_TOL:
+                    offsets = tool_correction.step(self.node.tip, self.node.precision_frames[precision],
+                                 target, actual, self.trim, self.node.limits, ARM_TOL, TRIM_STEP, MAX_LEAD)
+                else:
+                    offsets = correction.step(target, actual, self.trim, self.node.limits, bool(precision))
                 if offsets != self.trim:
                     self.trim = offsets
                     self.follow([target], .014, FINGER_SPEED, correcting=True)
-                    report('endpoint_trim', stage=self.node.stage, offsets=self.trim[:-1], error_before_rad=arm)
+                    report('endpoint_trim', stage=self.node.stage, offsets=self.trim[:-1], error_before_rad=arm,
+                           tcp_error_before_mm=round(distance*1000, 2) if precision else None,
+                           tcp_error_before_deg=round(degrees(angle), 2) if precision else None)
                 next_trim = time.monotonic() + .65
                 quiet_since = None
             self.node.pump(.025)
@@ -300,40 +313,50 @@ class Player:
             self.node.pump(.022)
         if len(baseline) < 3:
             raise RuntimeError('not enough independent open-gripper effort samples')
-        contact = Grip(baseline.values(), min_width=.0045) if self.packet else Grip(baseline.values())
+        firm = payload == 'package' and bool(self.packet)
+        opening = self.node.finger_sample[1]
+        contact = Grip(baseline.values(), min_width=.0045 if self.packet else .008,
+                       closing_from=opening if firm else None)
         start = self.command
-        path = Profile(start, [(*start[:-1], PINCH)], finger_speed=.0035,
+        path = Profile(start, [(*start[:-1], PINCH)], finger_speed=CLOSE_SPEED,
                        rate=2. if self.node.mock else 1.)
-        began = time.monotonic()
-        while time.monotonic() - began < path.duration + 2.:
+        began = last = time.monotonic()
+        closure_rate = CLOSE_SPEED * (2. if self.node.mock else 1.)
+        while time.monotonic() - began < path.duration + 3.:
             actual, _ = self.monitor()
             sample = self.node.finger_sample
             previous = self.command[-1]
+            now = time.monotonic()
+            step = closure_rate * min(.08, max(0., now - last))
+            last = now
             if contact.acquire(sample, previous):
                 if payload == 'empty':
                     raise TrackingLag(f'空夾在單指 {sample[1]*1000:.2f} mm 處遇到持續阻力，已保持。'
                                       '請核對爪間物品與桌面。取用實物時選 --payload package。')
                 self.grip = contact
                 report('package_contact', packet=self.packet, width_m=contact.width, hold_m=contact.hold,
-                       shaft_nm=sample[2], open_baseline_nm=contact.baseline)
+                       shaft_nm=sample[2], open_baseline_nm=contact.baseline, opening_m=opening)
                 return contact.hold
             # Hold the issued width while confirming contact. If load disappears,
             # resume closing without sending more than PRELOAD ahead of the encoder.
-            if contact.since is None:
-                nominal = path.sample(time.monotonic() - began)[0][-1]
-                width = max(PINCH, min(previous, max(nominal, actual[-1] - PRELOAD)))
+            if contact.since is None and (not firm or sample[2] < MAX_CLOSING_SHAFT):
+                nominal = path.sample(now - began)[0][-1]
+                lead = FIRM_LEAD if firm else PRELOAD
+                width = max(PINCH, min(previous, max(nominal, actual[-1] - lead, previous - step)))
                 self.finger.publish(Float64MultiArray(data=[width]))
                 self.finger_command = width
                 self.command = (*start[:-1], width)
                 if payload == 'empty' and width == PINCH and abs(actual[-1] - PINCH) <= FINGER_TOL:
                     return PINCH
-                if payload == 'package' and actual[-1] < .004 and width < .003:
+                if payload == 'package' and width == PINCH and actual[-1] <= PINCH + FINGER_TOL:
                     break
             self.node.pump(.022)
         if payload == 'empty':
             raise TrackingLag(f'空夾未完成，最後回授單指 {self.node.finger_sample[1]*1000:.2f} mm。'
                               '請核對爪間與支撐面。取用實物時選 --payload package。')
-        raise TrackingLag('no sustained package contact at pickup; lift withheld')
+        _, width, shaft = self.node.finger_sample
+        raise TrackingLag(f'no sustained package contact at pickup; lift withheld. '
+                          f'單指 {width*1000:.2f} mm、目標 {self.command[-1]*1000:.2f} mm、軸扭矩 {shaft:.2f} Nm')
 
 
 def finish_at_rest(node, rest, *, keep_driver=False):
@@ -360,6 +383,7 @@ def execute(node, rest, stages, payload, *, keep_driver=False):
         if any(abs(rest[offset+i]) > bound for i, bound in ((0, .20), (1, .20), (3, .28))):
             raise RuntimeError('start with both arms supported in natural rest')
     player = Player(node, rest)
+    player.taught = any(stage.packet for stage in stages)
     node.pump(.5)
     for key, controller in (*CONTROLLER.items(), ('gripper', GRIPPER)):
         subscribers = node.get_subscriptions_info_by_topic(TOPICS[key])

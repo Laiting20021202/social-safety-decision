@@ -5,6 +5,7 @@ from scipy.interpolate import BPoly
 ARM_SPEED, ARM_ACCEL, ARM_JERK = .035, .014, .025  # rad and seconds
 FINGER_SPEED, FINGER_ACCEL, FINGER_JERK = .005, .010, .035  # metres and seconds
 HORIZON, BRAKE = .32, .36
+TRAVEL_RATE, SEAT_RATE = 3.5, 2.0  # taught arm motion only; finger limits stay in metres/s
 
 
 def segment_bounds(curve):
@@ -75,12 +76,12 @@ def retime_straight_spans(curve, limits):
 
 
 class Profile:
-    def __init__(self, start, targets, arm_speed=ARM_SPEED, finger_speed=FINGER_SPEED, rate=1.):
+    def __init__(self, start, targets, arm_speed=ARM_SPEED, finger_speed=FINGER_SPEED, rate=1., arm_rate=1.):
         poses = np.asarray((tuple(start), *targets), dtype=float)
         delta = np.diff(poses, axis=0)
-        limits = [np.r_[np.full(len(start)-1, arm), finger]
-                  for arm, finger in ((arm_speed, finger_speed), (ARM_ACCEL, FINGER_ACCEL),
-                                      (ARM_JERK, FINGER_JERK))]
+        limits = [np.r_[np.full(len(start)-1, arm * arm_rate**order), finger]
+                  for order, (arm, finger) in enumerate(((arm_speed, finger_speed), (ARM_ACCEL, FINGER_ACCEL),
+                                                         (ARM_JERK, FINGER_JERK)), 1)]
         # Through-knots retain their velocity. Only lengthen intervals whose
         # actual quintic derivatives exceed a limit, including stops and reversals.
         durations = np.maximum(.55, np.max(abs(delta) / limits[0], axis=1))
