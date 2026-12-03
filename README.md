@@ -17,6 +17,8 @@
 
 ### 貨架取放的感知與回授
 
+工作站的 `./hardware/retail_grasp/openarm-cod-test stop-all` 可辨識 NUC `openarm-dev` 在 domain 4 手動啟動、載入 `fe99c8d3458d` 診斷版外掛的雙臂驅動。雙臂及手中物品的全重在目前高度由獨立支撐承接後，依提示輸入 `SUPPORTED`，再以兩路各 8/8 個停用回報及左右關節紅燈確認卸力。[貨架取放的卸力步驟](hardware/retail_grasp/NOTES.md#結束所有取放任務並確認紅燈)
+
 胸口 D415 的連續影格供 Thor 重建，固定左側 D415 供側視和示教。實機雙臂與取放 RViz 使用 ROS domain 4，胸口影像轉送使用 domain 88。工作站將同一次推論發布到 `surface`、`fixtures` 和 `pouches` 三個點雲 topic。[雙機位與示教介面](hardware/hand_guided/README.md) · [工作站顯示介面](hardware/retail_grasp/temporal_bridge.py)
 
 ```mermaid

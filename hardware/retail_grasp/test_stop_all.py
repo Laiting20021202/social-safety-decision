@@ -1,4 +1,5 @@
 import contextlib
+import hashlib
 import io
 import os
 from pathlib import Path
@@ -17,6 +18,12 @@ import stop_all
 import supported_stop
 
 HERE = Path(__file__).resolve().parent
+
+
+def mapping(library, perms='r-xp'):
+    st = library.stat()
+    device = f'{os.major(st.st_dev):02x}:{os.minor(st.st_dev):02x}'
+    return f'aaa-bbb {perms} 000000 {device} {st.st_ino} {library.resolve()}\n'
 
 
 class StopAllTest(unittest.TestCase):
@@ -127,8 +134,8 @@ class StopAllTest(unittest.TestCase):
                 stop_all.inventory(host)
             signal.assert_not_called()
 
-    def test_stock_manual_driver_must_match_hardware_domain_and_can_sides(self):
-        with tempfile.TemporaryDirectory() as tmp:
+    def test_manual_driver_must_match_loaded_plugin_domain_and_can_sides(self):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as stack:
             proc = Path(tmp)
             manager, parent = proc/'10',proc/'7'
             manager.mkdir()
@@ -137,19 +144,60 @@ class StopAllTest(unittest.TestCase):
             (manager/'status').write_text('PPid: 7\n')
             for folder in (manager,parent):
                 (folder/'environ').write_bytes(b'ROS_DOMAIN_ID=4\0')
-            binary = Path('/root/openarm/ros2_ws/install/openarm_hardware/lib/libopenarm_hardware.so')
-            (manager/'maps').write_text('aaa-bbb r--p 000000 00:00 0 '+str(binary.resolve())+'\n')
+            binary = proc/'libopenarm_hardware.so'
+            binary.write_bytes(b'stock build')
+            stock_link = proc/'install'/binary.name
+            stock_link.parent.mkdir()
+            stock_link.symlink_to(binary)
+            stack.enter_context(patch.object(supported_stop, 'STOCK_LIBRARY', stock_link))
+            stack.enter_context(patch.object(supported_stop, 'STOCK_BUILD_LIBRARY', binary))
+            (manager/'maps').write_text(mapping(binary, 'r--p') + mapping(binary))
             args = [b'/usr/bin/python3', b'/opt/ros/humble/bin/ros2',b'launch',b'openarm_bringup',
                     b'openarm.bimanual.launch.py', b'arm_type:=v10',b'use_fake_hardware:=false']
             (parent/'cmdline').write_bytes(b'\0'.join(args))
             self.assertEqual(supported_stop.launch_identity(proc,10,'4',allow_lab=True),(7,'lab'))
-            for extra in (b'left_can_interface:=can0',b'right_can_interface:=can1'):
+            for extra in (b'left_can_interface:=can0', b'right_can_interface:=can1',
+                          b'arm_type:=v9', b'use_fake_hardware:=true'):
                 (parent/'cmdline').write_bytes(b'\0'.join([*args,extra]))
                 with self.assertRaises(RuntimeError):
                     supported_stop.launch_identity(proc,10,'4',allow_lab=True)
             (parent/'cmdline').write_bytes(b'\0'.join(args))
-            (manager/'maps').write_text('')
+            for folder in (parent, manager):
+                (folder/'environ').write_bytes(b'ROS_DOMAIN_ID=88\0')
+                with self.assertRaisesRegex(RuntimeError, 'domain'):
+                    supported_stop.launch_identity(proc,10,'4',allow_lab=True)
+                (folder/'environ').write_bytes(b'ROS_DOMAIN_ID=4\0')
+
+            overlay = proc/'diagnostic_versions'/'fe99c8d3458d'/'install'/'lib'/binary.name
+            overlay.parent.mkdir(parents=True)
+            overlay.write_bytes(b'diagnostic build')
+            digest = hashlib.sha256(overlay.read_bytes()).hexdigest()
+            stack.enter_context(patch.object(supported_stop, 'DIAGNOSTIC_LIBRARY', overlay))
+            stack.enter_context(patch.object(supported_stop, 'DIAGNOSTIC_SHA256', digest))
+            (manager/'maps').write_text(mapping(overlay, 'r--p') + mapping(overlay))
+            self.assertEqual(supported_stop.launch_identity(proc,10,'4',allow_lab=True), (7,'lab:'+digest))
             with self.assertRaises(RuntimeError):
+                supported_stop.verified_launch(proc,10,digest,'4')
+            foreign = proc/'foreign'/binary.name
+            foreign.parent.mkdir()
+            foreign.write_bytes(overlay.read_bytes())
+            for maps in ('', mapping(overlay,'r--p'), mapping(binary) + mapping(overlay),
+                         mapping(foreign), mapping(overlay).rstrip('\n') + ' (deleted)\n'):
+                (manager/'maps').write_text(maps)
+                with self.subTest(maps=maps), self.assertRaises(RuntimeError):
+                    supported_stop.launch_identity(proc,10,'4',allow_lab=True)
+            stock_link.unlink()
+            stock_link.symlink_to(foreign)
+            (manager/'maps').write_text(mapping(foreign))
+            with self.assertRaisesRegex(RuntimeError, '路徑'):
+                supported_stop.launch_identity(proc,10,'4',allow_lab=True)
+            (manager/'maps').write_text(mapping(overlay))
+            foreign.replace(overlay)
+            with self.assertRaisesRegex(RuntimeError, '替換'):
+                supported_stop.launch_identity(proc,10,'4',allow_lab=True)
+            (manager/'maps').write_text(mapping(overlay))
+            overlay.write_bytes(b'a different build at the approved path')
+            with self.assertRaisesRegex(RuntimeError, 'SHA-256'):
                 supported_stop.launch_identity(proc,10,'4',allow_lab=True)
 
     def test_stop_multiple_verified_launches_and_reject_changed_identity(self):
