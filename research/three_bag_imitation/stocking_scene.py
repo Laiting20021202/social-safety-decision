@@ -15,6 +15,7 @@ from sensor_msgs.msg import JointState
 from shape_msgs.msg import SolidPrimitive
 
 from stocking_planner import publish
+from pouch_envelope import measured_sections
 
 BASE = 'openarm_body_link0'
 TIP = 'openarm_right_fingertip_center'
@@ -55,6 +56,7 @@ class Planner(Node):
         self.limits = np.array([[float(root.find(f"joint[@name='{n}']/limit").get(k))
                                  for k in ('lower', 'upper')] for n in NAMES])
         self.previous = set()
+        self.contact_details = []
 
     def call(self, service, request):
         future = service.call_async(request)
@@ -78,18 +80,51 @@ class Planner(Node):
         if req['packet'] > 1:
             width = .040 + .026*(req['packet']-2)
             items.append(collision_box('previous_pouches',[board-width/2,-.135,deck+.092],[width,.15,.184]))
+        # Keep the human envelope at least as large when the registered thin
+        # film replaces the legacy rectangular payload model.
+        hand_dilation = .12 if req.get("measured_film") else .10
+        if req.get('measured_film'):
+            # Cover the largest removed cuboid corner in every human bound.
+            # sqrt(2)-1 times the largest (9 mm) pose allowance is <4 mm.
+            hand_dilation += .008
+            if req.get('full_welds') or req.get('lateral_welds') or req.get('recent_welds'):
+                hand_dilation += .006
         if req['last_hand_bounds'] is not None:
             lo, hi = vector(req['last_hand_bounds'], (2,3))
             if np.any(hi < lo):
                 raise ValueError('invalid hand bounds')
-            items.append(collision_box('withdrawn_hand',(lo+hi)/2,hi-lo+.10))
+            items.append(collision_box('withdrawn_hand',(lo+hi)/2,hi-lo+hand_dilation))
+        boxes = req.get('unresolved_boxes',[])
+        if len(boxes) > 180:
+            raise ValueError('unbounded hand space')
+        if boxes:
+            obstacles = CollisionObject(id='unresolved_hand_space',operation=CollisionObject.ADD)
+            obstacles.header.frame_id = BASE
+            for box in boxes:
+                lo,hi = vector(box,(6,)).reshape(2,3)
+                if np.any(hi<=lo) or np.any(hi-lo>.040):
+                    raise ValueError('invalid unresolved hand cell bounds')
+                shape = collision_box('block',(lo+hi)/2,hi-lo+hand_dilation)
+                obstacles.primitives.extend(shape.primitives)
+                obstacles.primitive_poses.extend(shape.primitive_poses)
+            items.append(obstacles)
         tip = vector(req['tool_from_bag'], (4,4))
         rot = tip[:3,:3]
         if (not np.allclose(tip[3], [0,0,0,1]) or not np.allclose(rot.T@rot, np.eye(3), atol=1e-5)
                 or not np.isclose(np.linalg.det(rot),1.,atol=1e-5)):
             raise ValueError('invalid measured payload pose')
-        self.payload = AttachedCollisionObject(link_name=TIP, touch_links=TOUCH,
-            object=collision_box('carried_pouch',tip[:3,3],[.040,.15,.20],TIP,Rotation.from_matrix(rot).as_quat()))
+        quat = Rotation.from_matrix(rot).as_quat()
+        size = [.14,.24,.27] if req.get('uncertain_payload') else [.040,.15,.20]
+        if req.get('measured_film') and not req.get('uncertain_payload'):
+            sections = iter(measured_sections(req.get('full_welds') or req.get('lateral_welds'), req.get('recent_welds')))
+            obj = collision_box('carried_pouch',tip[:3,3],next(sections),TIP,quat)
+            for size in sections:
+                section = collision_box('film_section',tip[:3,3],size,TIP,quat)
+                obj.primitives.extend(section.primitives)
+                obj.primitive_poses.extend(section.primitive_poses)
+        else:
+            obj = collision_box('carried_pouch',tip[:3,3],size,TIP,quat)
+        self.payload = [] if req.get('empty_grip') else [AttachedCollisionObject(link_name=TIP, touch_links=TOUCH,object=obj)]
         change = ApplyPlanningScene.Request()
         change.scene.is_diff = True
         change.scene.robot_state.is_diff = True
@@ -102,7 +137,7 @@ class Planner(Node):
 
     def state(self, q):
         return RobotState(joint_state=JointState(name=NAMES,position=[*map(float,q),*self.other]),
-                          is_diff=False,attached_collision_objects=[self.payload])
+                          is_diff=False,attached_collision_objects=self.payload)
 
     def valid(self, q, group='right_arm'):
         positions = np.r_[q,self.other]
@@ -118,6 +153,8 @@ class Planner(Node):
             self.active_request.with_suffix('.progress').touch()
         if not result.valid:
             self.contact = ','.join(f'{c.contact_body_1}/{c.contact_body_2}' for c in result.contacts)
+            self.contact_details = [dict(bodies=[c.contact_body_1,c.contact_body_2],depth_m=c.depth,
+                                         point_m=[c.position.x,c.position.y,c.position.z]) for c in result.contacts]
         return result.valid
 
     def validate_path(self, path):
@@ -158,6 +195,22 @@ class Planner(Node):
             raise ValueError('OMPL interpolated path obstructed: '+self.contact)
         return path
 
+    def smooth_detour(self, path):
+        """Try small endpoint-preserving bends around localized occupied cells."""
+        arc = np.r_[0., np.cumsum(np.linalg.norm(np.diff(path,axis=0),axis=1))]
+        if arc[-1] < .01:
+            return None
+        phase = arc/arc[-1]
+        for amplitude in (.08,-.08,.16,-.16,.24,-.24):
+            for axis in (2,0,1):
+                for finish in (.60,1.0):
+                    bend = np.sin(np.pi*np.minimum(phase/finish,1.))**2
+                    proposal = path.copy()
+                    proposal[:,axis] += amplitude*bend
+                    if self.validate_path(proposal):
+                        return proposal
+        return None
+
     def plan(self, req):
         self.scene(req)
         start = vector(req['start'],(7,))
@@ -165,18 +218,23 @@ class Planner(Node):
         knots = np.asarray(req['knots'],dtype=float)
         if knots.ndim != 2 or knots.shape[1] != 7 or not 1 <= len(knots) <= 256 or not np.isfinite(knots).all():
             raise ValueError('invalid policy knots')
-        self.samples, self.contact = 0, ''
+        self.samples, self.contact, self.contact_details = 0, '', []
         discarded = []
-        if req['last_hand_bounds'] is not None and not self.valid(start, 'left_arm'):
+        if (req['last_hand_bounds'] is not None or req.get('unresolved_boxes')) and not self.valid(start, 'left_arm'):
             raise ValueError('obstructed stationary arm: '+self.contact)
         path = np.vstack((start,knots))
         if self.validate_path(path):
             method = 'verified_policy'
         else:
             if not self.valid(start) or not self.valid(knots[-1]):
+                publish(self.directory/'last-blocked.json',dict(request=req,contacts=self.contact_details))
                 raise ValueError('obstructed planning endpoint: '+self.contact)
             # OMPL's own discretization may accept an edge that the denser
             # payload check rejects. Try independent plans with the same scene.
+            smooth_path = self.smooth_detour(path) if req.get('unresolved_boxes') else None
+            if smooth_path is not None:
+                return dict(accepted=True,method='verified_smooth_detour',samples=self.samples,
+                            discarded_plans=discarded,path=smooth_path.tolist())
             for _ in range(3):
                 try:
                     path = self.alternate(start,knots[-1])

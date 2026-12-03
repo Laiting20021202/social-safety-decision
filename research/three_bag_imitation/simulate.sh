@@ -63,7 +63,11 @@ docker run --rm --init --network none --gpus all --shm-size=1g \
 # Kit 4.5 can exit cleanly during extension teardown after a Python exception.
 # Require a complete per-seed artifact, including an explicit hold/failure report.
 fresh_report() { [[ -s "$1" && "$1" -nt "$marker" ]]; }
-if [[ " ${options[*]} " == *" --effort-probe "* ]]; then
+if [[ " ${options[*]} " == *" --standing-probe "* ]]; then
+    fresh_report "$out/standing-probe.json"
+elif [[ " ${options[*]} " == *" --visual-pose-bench "* ]]; then
+    fresh_report "$out/visual-pose-bench.json"
+elif [[ " ${options[*]} " == *" --effort-probe "* ]]; then
     fresh_report "$out/effort-probe.json"
 elif [[ " ${options[*]} " == *" --sensor-probe "* ]]; then
     fresh_report "$out/sensor-probe.npz"

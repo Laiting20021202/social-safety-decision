@@ -16,6 +16,30 @@ class HandSpace:
         self.projection = {}
         self.background = {}
 
+    def obstacle_boxes(self):
+        """A bounded conservative cover of unresolved cells, in base metres."""
+        indices = np.rint((self.points[self.occupied]-self.lo)/self.spacing).astype(int)
+        # Merge only complete contiguous runs of occupied cells. Empty cells
+        # inside an aligned cubic bin need no inflation a second time.
+        cells = set(map(tuple,indices))
+        boxes = []
+        for x,y,z in sorted(cells):
+            if (x,y,z) not in cells:
+                continue
+            end_z = z+1
+            while end_z-z<3 and (x,y,end_z) in cells:
+                end_z += 1
+            end_y = y+1
+            while end_y-y<3 and all((x,end_y,k) in cells for k in range(z,end_z)):
+                end_y += 1
+            end_x = x+1
+            while end_x-x<3 and all((end_x,j,k) in cells for j in range(y,end_y) for k in range(z,end_z)):
+                end_x += 1
+            cells.difference_update((i,j,k) for i in range(x,end_x) for j in range(y,end_y) for k in range(z,end_z))
+            bounds = self.lo + (np.array([[x,y,z],[end_x,end_y,end_z]])-.5)*self.spacing
+            boxes.append(bounds.round(6).tolist())
+        return boxes
+
     def rays(self, name, k, pose, shape):
         key = (k.tobytes(),pose.tobytes(),shape)
         if name in self.projection:
@@ -34,6 +58,7 @@ class HandSpace:
 
     def update(self, frames):
         possible = np.zeros_like(self.occupied)
+        metric_hand = np.zeros_like(self.occupied)
         clear = np.zeros_like(self.occupied)
         current = []
         seen_masks = False
@@ -61,10 +86,12 @@ class HandSpace:
             # covered pixel into a new positive depth observation of the hand.
             for fresh in fresh_masks:
                 masked = fresh[v,u] & changed
-                possible[inside] |= masked & (~valid | (np.abs(depth-z)<=22.))
+                observed = masked & valid & (np.abs(depth-z)<=22.)
+                metric_hand[inside] |= observed
+                possible[inside] |= observed | (masked & ~valid)
             current.append((name,rgb,mm))
         # Two-view empty-space evidence can disambiguate one camera's missing depth.
-        self.occupied = (self.occupied | possible) & ~clear
+        self.occupied = metric_hand | ((self.occupied | possible) & ~clear)
         active = self.points[self.occupied]
         if not seen_masks and not len(active):
             self.background = {n:(im.copy(),depth.copy()) for n,im,depth in current}

@@ -39,7 +39,7 @@ Isaac Sim、相機驅動與 OpenArm 驅動提供 ROS 2 I/O。控制容器依相�
 
 ## 三包上架的模擬規劃
 
-在工作站執行 `run_planned.sh` 時，Isaac 與 Humble MoveIt 各使用停用網路的容器，透過工作站掛載目錄交付帶識別碼的請求及結果。MoveIt 關閉軌跡執行，只回傳通過碰撞檢查的關節路徑。胸口時序重建和雙視角人手觀測在工作站處理。啟動與模型準備步驟見[多模態研究手冊](../research/three_bag_imitation/MULTIMODAL.md)。
+在工作站執行 `run_planned.sh` 時，Isaac 與 Humble MoveIt 各使用停用網路的容器，透過工作站掛載目錄交付帶識別碼的請求及結果。MoveIt 關閉軌跡執行，只回傳通過碰撞檢查的關節路徑。胸口時序重建和雙視角人手觀測在工作站處理。`run_visual.sh` 將這些程序一起啟動。持袋時，它還將底座座標中的袋子點雲送到 Isaac 的雙機估姿程序，無法確認淨空的格子保存在 MoveIt 搬運場景。[持袋視覺伺服與工作站指令](../research/three_bag_imitation/MULTIMODAL.md#夾住後的視覺伺服)
 
 ```mermaid
 flowchart TB
@@ -54,6 +54,13 @@ flowchart TB
         Plant -->|"Two RGB views, joints and drive feedback"| Policy
         Policy -->|"Eight samples at 10 Hz"| Propose
         Plant -->|"Per-finger normal force when contact refinement is enabled"| Propose
+        Plant -->|"Registered dual RGB-D and measured joints"| Film["Visual servo · pouch pose relative to tool"]
+        Plant -->|"Jaw-to-pouch and pouch-to-pouch contacts, 30 Hz pose and final shelf support"| Audit["Shelf audit · falls and final row alignment reported separately"]
+        Film -->|"Measured payload pose and visible seal edges"| Propose
+        Film -->|"Shelf alignment and seating targets from IK"| Action
+        Film -->|"Observed standing pouch and measured shelf centers"| Refill["Admit next pouch when receiving table clears"]
+        Plant -->|"Tool position from measured joints"| Refill
+        Refill -->|"Next single-pouch supply"| Plant
         Action["Simulated arm and contact-controlled gripper"] --> Plant
     end
     subgraph Planner["ROS 2 Humble MoveIt Docker · domain 189 · network disabled"]
@@ -65,9 +72,12 @@ flowchart TB
     end
     Plant -->|"Chest RGB-D and previous RGB · *.request.npz"| Temporal
     Temporal -->|"Pouch and fixture grids · *.response.npz"| Policy
+    Temporal -->|"Base-frame pouch_xyz_m · *.response.npz"| Film
     Plant -->|"Both RGB-D views · *.images"| Watch
-    Watch -->|"Occupancy and observed hand bounds · *.detection"| Propose
-    Propose -->|"Carrying knots and payload pose · *.request"| Scene
-    Propose -->|"Bounded empty return"| Action
+    Watch -->|"Observed hand bounds and unresolved boxes · *.detection"| Propose
+    Propose -->|"Carrying knots, pouch collision envelope and unresolved boxes · *.request"| Scene
+    Film -->|"Optional observation pose · straight joint path check"| Scene
+    Propose -->|"Visual servo empty return · *.request with empty_grip"| Scene
+    Propose -->|"Baseline bounded empty return"| Action
     Scene -->|"Approved path or hold · *.reply"| Action
 ```

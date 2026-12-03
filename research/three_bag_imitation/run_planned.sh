@@ -25,7 +25,9 @@ for ((i=0; i<300; i++)); do
     sleep 0.1
 done
 [[ -e "$channel/ready" ]] || { echo "MoveIt unavailable. See $channel/move_group.log" >&2; exit 1; }
-if [[ ${1:-} == --check-planner ]]; then
+if [[ ${1:-} == --check-withdrawal ]]; then
+    python3 "$here/check_visual_detour.py" "$channel" "$root/hardware/retail_grasp/taught-route.json" "$TRIAL_OUTPUT"
+elif [[ ${1:-} == --check-planner ]]; then
     python3 "$here/check_stocking_planner.py" "$channel" "$root/hardware/retail_grasp/taught-route.json" "$TRIAL_OUTPUT"
 else
     PYTHONPATH="$root/src/realtime_3d_safety_decision:$root/hardware/retail_grasp" OPENBLAS_NUM_THREADS=1 \

@@ -40,6 +40,14 @@ class HandObservationTest(unittest.TestCase):
         # A second calibrated view sees beyond the occupied location.
         self.assertFalse(self.space.update([self.frame(0), self.frame(800, view="left")])[0])
 
+    def test_current_metric_hand_survives_contradictory_clear_ray(self):
+        self.space.update([self.frame(800), self.frame(800,view="left")])
+        hit = self.frame(400,(14,))
+        blocked,_,count = self.space.update([hit,self.frame(800,view="left")])
+        self.assertTrue(blocked)
+        self.assertEqual(count,1)
+        self.assertFalse(self.space.update([self.frame(800),self.frame(800,view="left")])[0])
+
     def test_optical_flow_holds_but_cannot_add_new_range_samples(self):
         self.space.update([self.frame(800)])
         blocked, bounds, count = self.space.update([self.frame(400, (14, 18), fresh=False)])

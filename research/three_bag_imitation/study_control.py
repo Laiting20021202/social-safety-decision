@@ -14,13 +14,13 @@ class GeometryExchange:
         self.directory.mkdir(parents=True, exist_ok=True)
         self.stream = uuid4().hex
 
-    def predict(self, observations):
+    def predict(self, observations, *, pouch_cloud=False):
         key = self.stream + "-" + str(observations["tick"])
         request = self.directory / (key + ".request.npz")
         response = self.directory / (key + ".response.npz")
         temporary = self.directory / (key + ".tmp")
         with temporary.open("wb") as out:
-            np.savez_compressed(out, **observations, stream=self.stream)
+            np.savez_compressed(out, **observations, stream=self.stream, include_pouch_cloud=pouch_cloud)
         os.replace(temporary, request)
         try:
             deadline = time.monotonic() + 90.
@@ -31,12 +31,16 @@ class GeometryExchange:
             with np.load(response, allow_pickle=False) as result:
                 if "error" in result and str(result["error"]):
                     raise RuntimeError(str(result["error"]))
-                if int(result["tick"]) != observations["tick"]:
+                if int(result["tick"]) != observations["tick"] or str(result["stream"]) != self.stream:
                     raise ValueError("Temporal MASt3R returned a different observation")
                 grid = np.asarray(result["geometry"], dtype=np.float32)
+                if pouch_cloud:
+                    points = np.asarray(result["pouch_xyz_m"], dtype=np.float32)
+                    if points.ndim != 2 or points.shape[1] != 3 or not np.isfinite(points).all():
+                        raise ValueError("Invalid base-frame temporal pouch cloud")
             if grid.shape != (2,4,4,4) or not np.isfinite(grid).all():
                 raise ValueError("Temporal MASt3R did not return a valid occupancy grid")
-            return grid
+            return (grid, points) if pouch_cloud else grid
         finally:
             request.unlink(missing_ok=True)
             response.unlink(missing_ok=True)

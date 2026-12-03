@@ -51,6 +51,7 @@ class Vision:
         blocked = False
         frames = []
         reasons = set()
+        unlocated = False
         for view,detector in zip(('chest','left'),self.detectors):
             mm = data[view+'_mm']
             k = data[view+'_K']
@@ -67,6 +68,9 @@ class Vision:
                 raise ValueError('insufficient workspace depth in '+view)
             if any(mask is None or mask.shape!=mm.shape for mask in masks):
                 raise ValueError('missing semantic hand mask')
+            if any(np.count_nonzero(mask & (mm>150) & (mm<1800))<4 for mask in fresh_masks):
+                unlocated = True
+                reasons.add('unlocated_hand')
             frames.append((view,rgb,mm,k,pose,masks,fresh_masks))
             summary[view] = dict(mask_count=len(masks), fresh=len(fresh_masks))
             if masks:
@@ -89,12 +93,13 @@ class Vision:
             blocked = True
             reasons.add('opening_occluded')
         bounds = [np.min(boxes,axis=0).tolist(),np.max(boxes,axis=0).tolist()] if boxes else None
-        return dict(blocked=blocked,unlocated=False,bounds=bounds,causes=sorted(reasons),
+        return dict(blocked=blocked,unlocated=unlocated,bounds=bounds,causes=sorted(reasons),
+                    residual_boxes=self.memory.obstacle_boxes(),
                     visible_rays=int(visible.sum()),total_rays=len(visible),views=summary)
 
 
 class Watch:
-    def __init__(self, directory, hz):
+    def __init__(self, directory, hz, *, allow_residual_plan=False):
         self.directory = Path(directory)
         self.directory.mkdir(parents=True,exist_ok=True)
         self.stream = uuid4().hex
@@ -109,6 +114,19 @@ class Watch:
         self.events = []
         self.max_wall_latency = 0.
         self.reason = []
+        self.allow_residual_plan = allow_residual_plan
+        self.residual_since = None
+        self.residual_boxes = set()
+        self.checked_boxes = frozenset()
+
+    def can_plan_around_unknown(self):
+        return bool(self.allow_residual_plan and not self.unlocated and self.residual_boxes
+                    and self.residual_since is not None and self.last_tick is not None
+                    and self.last_tick-self.residual_since >= .65*self.hz)
+
+    def checked_carry(self, phase):
+        return (phase == "carry" and self.can_plan_around_unknown()
+                and self.residual_boxes.issubset(self.checked_boxes))
 
     def poll(self, tick, phase, camera):
         if self.last_tick is not None and tick < self.last_tick:
@@ -116,6 +134,8 @@ class Watch:
         if self.last_tick is not None and tick-self.last_tick > self.hz*.25:
             self.clear_since = None
             self.clear = False
+            self.residual_since = None
+            self.checked_boxes = frozenset()
         if tick < self.next_tick:
             return self.clear
         before = time.monotonic()
@@ -130,6 +150,20 @@ class Watch:
         latency = time.monotonic()-before
         self.max_wall_latency = max(self.max_wall_latency,latency)
         self.reason = result['causes']
+        boxes = result.get("residual_boxes",[])
+        residual_only = (self.allow_residual_plan and result['blocked'] and self.reason == ["hand_volume_not_yet_clear"]
+                         and not result["unlocated"] and 0 < len(boxes) <= 180
+                         and 0 < result["visible_rays"] == result.get("total_rays", -1))
+        if residual_only:
+            current = {tuple(np.asarray(box).ravel().tolist()) for box in boxes}
+            if self.residual_since is None or not current.issubset(self.residual_boxes):
+                self.residual_since = tick
+                self.checked_boxes = frozenset()
+            self.residual_boxes = current
+        else:
+            self.residual_since = None
+            self.residual_boxes = set()
+            self.checked_boxes = frozenset()
         if result['blocked']:
             self.clear_since = None
             self.unlocated |= result['unlocated']

@@ -63,7 +63,7 @@ class Temporal:
         self.model.reset()
 
     @torch.inference_mode()
-    def infer(self, rgb, depth_m, k, pose, previous=None, distortion=()):
+    def infer(self, rgb, depth_m, k, pose, previous=None, distortion=(), *, return_points=False):
         from rectify import K, rectify
         rgb, depth_m = np.asarray(rgb), np.asarray(depth_m)
         pose, k = np.asarray(pose), np.asarray(k)
@@ -92,8 +92,12 @@ class Temporal:
         if not torch.isfinite(scores).all():
             raise ValueError("Invalid reconstruction")
         labels = scores.argmax(0).cpu().numpy()
-        return np.stack([(labels == channel).reshape(4, 12, 4, 16, 4, 8).mean((1, 3, 5))
+        grid = np.stack([(labels == channel).reshape(4, 12, 4, 16, 4, 8).mean((1, 3, 5))
                          for channel in (1, 2)]).astype(np.float32)
+        if return_points:
+            from volume import GRID
+            return grid, GRID[labels.ravel() == 2]
+        return grid
 
 
 def records(model, args):
@@ -156,11 +160,15 @@ def serve(model, directory):
                     if "previous_chest_rgb" in f and not 0 < stamp-float(f["previous_time_s"]) <= 1.:
                         raise ValueError("Preceding RGB exceeds the one-second temporal window")
                     k = f["chest_K"].reshape(3, 3)
-                    grid = model.infer(f["chest_rgb"], f["chest_depth_m"], k,
-                                       f["base_from_chest"], f.get("previous_chest_rgb"))
+                    want_points = bool(f.get("include_pouch_cloud", False))
+                    result = model.infer(f["chest_rgb"], f["chest_depth_m"], k,
+                                         f["base_from_chest"], f.get("previous_chest_rgb"),
+                                         return_points=want_points)
+                    grid, points = result if want_points and result is not None else (result, None)
                     history = stream, stamp
                     write_npz(dest, geometry=np.empty(0, np.float32) if grid is None else grid,
-                              tick=tick, head=model.head_hash)
+                              tick=tick, stream=stream, head=model.head_hash,
+                              **({"pouch_xyz_m": points} if points is not None else {}))
             except FileNotFoundError:
                 # The planner may cancel a request while the worker scans the exchange.
                 continue

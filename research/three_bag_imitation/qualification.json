@@ -115,6 +115,7 @@
     "max_grip_height_m": 0.08,
     "min_grip_side_inset_m": 0.015
   },
+  "visual_previous_contact": "For post-grasp visual control, evaluate previously shelved soft pouches with shelf_stability.py. The zero-other-packet condition in success applies to the original qualification. Visitor, fixture, and not-yet-shelved contacts remain disallowed.",
   "task": "Supply one free seven-band printed pouch at a time, long edge on white tabletop and broad face supported by a passive edge. Stand all three in a single square facing against the backing and one another.",
   "support_measurement": "One second of reported PhysX contact impulses. Each of ten 100 ms windows must have a positive projected impulse. Thresholds chosen below the independently verified material balance experiment (deck 0.046–0.062 N s, rear 0.010–0.019 N s). Contact reports measure a subset of solver impulses."
 }

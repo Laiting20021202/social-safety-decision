@@ -20,17 +20,23 @@ p.add_argument("--continuous-carry", action="store_true", help="Test a through-v
 p.add_argument("--contact-refinement", action="store_true", help="Enable calibrated per-pad load refinement on the first loaded chunk")
 p.add_argument("--verify-transfer", action="store_true", help="Verify stationary bilateral grip and fresh views after liftoff, then replan the carry")
 p.add_argument("--geometry-dir", type=Path)
+p.add_argument("--visual-servo", action="store_true", help="Use the registered hand-feed pose, then track the gripped pouch with RGB-D")
+p.add_argument("--save-visual-frames", action="store_true", help="Archive registered camera observations and pose priors in the trial output")
 p.add_argument("--planner-dir", type=Path)
 p.add_argument("--empty-scene-physics", action="store_true", help="Study only: use a human-free simulated scene for the controller ablation")
 p.add_argument("--visitor", choices=("withdraw","entry_withdraw","persistent","depth_gap"))
 p.add_argument("--depth-backdrop", action="store_true", help="Add a distant matte background to the simulated camera layout")
 p.add_argument("--effort-probe", action="store_true", help="Record projected jaw efforts through the first pickup and release")
 p.add_argument("--sensor-probe", action="store_true", help="Capture a policy RGB-D observation then exit")
+p.add_argument("--standing-probe", action="store_true", help="Compare a small nudge and a toppling impulse on a freely standing shelved bag")
+p.add_argument("--visual-pose-bench", action="store_true", help="Render controlled in-grip offsets at identical encoder positions")
 
 p.add_argument("--motion-policy", choices=("recorded","measured","centered","seam","supported","indexed"), default="recorded")
 p.add_argument("--condition", choices=("nominal", "compliance", "lag", "combined", "drop", "miss"), default="nominal")
 p.add_argument("--grip-policy", choices=("adaptive", "reference"), default="adaptive")
 args = p.parse_args()
+if args.visual_servo and not (args.chunk_policy and args.planner_dir and args.motion_policy in ("seam", "supported", "indexed")):
+    p.error("Visual placement needs a multimodal policy, MoveIt, and a seam-aware motion policy")
 if args.verify_transfer and (args.empty_scene_physics or not args.planner_dir or not args.chunk_policy):
     p.error("Transfer verification needs the active RGB-D guard, learned policy and MoveIt")
 if args.empty_scene_physics and (args.visitor or not args.planner_dir or not args.chunk_policy):
@@ -43,6 +49,8 @@ if args.contact_refinement and not args.chunk_policy:
     p.error("Contact refinement needs a learned policy")
 if args.chunk_policy and not args.geometry_dir:
     p.error("A chunk policy needs an active temporal MASt3R exchange")
+if args.visual_pose_bench and not args.geometry_dir:
+    p.error("The pose benchmark needs the temporal MASt3R exchange")
 
 fingerprints = {
     "rollout_sha256": hashlib.sha256(Path(__file__).with_name("rollout.py").read_bytes()).hexdigest(),
@@ -65,6 +73,14 @@ if args.chunk_policy:
         **({"contact_calibration_sha256":args.model.parent/"contact-head.json"} if args.contact_refinement else {})
     }.items():
         fingerprints[label] = hashlib.sha256(file.read_bytes()).hexdigest()
+if args.visual_servo:
+    for filename in ("visual_pouch.py","visual_release.py","jaw-clearance.json","study_temporal.py","shelf_stability.py","cod_snack_reference.jpg"):
+        fingerprints[filename + "_sha256"] = hashlib.sha256(Path(__file__).with_name(filename).read_bytes()).hexdigest()
+if args.visual_servo:
+    hull_meta = json.loads(Path(__file__).with_name("jaw-clearance.json").read_text())
+    if hull_meta["urdf_sha256"] != fingerprints["urdf_sha256"]:
+        p.error("Measured jaw envelope belongs to a different V10 URDF")
+from shelf_stability import StandingAudit, contact_outcome, previous_contact, supported_shelf_pose, supporting_pouch
 from grip_response import __file__ as response_module
 
 grip_dir = Path(response_module).parent
@@ -205,6 +221,9 @@ class Trial:
         self.support_impulse = [{"deck": 0.0, "rear": 0.0} for _ in range(3)]
         self.maximum_bend = np.zeros(3)
         self.wrong_contacts = set()
+        self.previous_contacts = set()
+        self.pouch_support_contacts = set()
+        self.standing = None
         self.bilateral = {}
         self.shadow_captures = []
         self.lift_contacts = [dict(left=[], right=[]) for _ in range(3)]
@@ -212,6 +231,19 @@ class Trial:
         self.transport = TransportFeedback()
         self.geometry = self.predictor = self.planner = None
         self.query_log = []
+        self.camera_poses = []
+        self.fully_observed_welds = False
+        self.observed_side_welds = False
+        self.recent_welds = False
+        self.on_shelf = []
+        self.shelf_handoffs = []
+        self.last_film = self.tool_from_film = None
+        self.film_measured_in_grip = False
+        self.carry_pose_uncertain = False
+        self.film_observer = None
+        if args.visual_servo:
+            from visual_pouch import FilmObserver
+            self.film_observer = FilmObserver()
         self.planning_log = []
         self.gripper_effort_samples = []
         self.history = None
@@ -239,8 +271,17 @@ class Trial:
         self.fixture = json.loads(args.fixture.read_text())
         rng = np.random.default_rng(seed)
         offsets = rng.uniform([-0.003, -0.006, -0.04], [0.003, 0.006, 0.04], (3, 3))
+        if self.film_observer:
+            self.standing = StandingAudit(self.fixture,HZ)
         self.src, self.dest = targets(self.fixture, offsets)
         self.nominal, _ = targets(self.fixture, np.zeros((3, 3)))
+        if self.film_observer:
+            # Study the interval after one operator-registered handoff. The
+            # pouch still settles freely and its material/contacts vary by seed.
+            self.src = self.nominal
+            feed_record = json.loads((grip_dir/"taught-route.json").read_text())["packets"][0]
+            self.feed_mark = Target(np.asarray(feed_record["feed_center_m"]),
+                                    np.asarray(feed_record["feed_rotation"]))
         # Reserve the original material draw so archived seed-to-pad settings replay exactly.
         rng.bit_generator.advance(1)
         self.parameters = dict(
@@ -512,12 +553,18 @@ class Trial:
                 self.contact
             )
         )
-        if self.video or args.chunk_policy or args.sensor_probe or args.planner_dir:
+        if self.video or args.chunk_policy or args.sensor_probe or args.planner_dir or args.visual_pose_bench:
             for c in ((self.over,self.side,self.chest,self.top) if self.video else (self.side,self.chest)):
                 c.initialize()
-            if args.chunk_policy or args.sensor_probe or args.planner_dir:
+            if args.chunk_policy or args.sensor_probe or args.planner_dir or args.visual_pose_bench:
                 for cam in (self.chest,self.side):
                     cam.add_distance_to_image_plane_to_frame()
+                import omni.replicator.core as rep
+                self.axial_depth = {}
+                for cam in (self.chest, self.side):
+                    annotator = rep.AnnotatorRegistry.get_annotator("distance_to_image_plane")
+                    annotator.attach([cam.get_render_product_path()])
+                    self.axial_depth[cam.prim_path] = annotator
             for _ in range(12):
                 world.render()
         if self.video:
@@ -531,19 +578,33 @@ class Trial:
                 raise RuntimeError("Video writer failed")
         if args.planner_dir and not args.empty_scene_physics:
             from stocking_watch import Watch
-            self.watch = Watch(args.planner_dir,HZ)
+            self.watch = Watch(args.planner_dir,HZ,allow_residual_plan=args.visual_servo)
         self.hold(0.7)
         if self.video:
             stage.GetRootLayer().Export(str(args.out / "three-bag.usda"))
 
-    def observe_cameras(self):
+    def observe_cameras(self, *, settle_render=False):
+        if settle_render:
+            # A stationary authored point array can leave the preceding mesh in
+            # one RTX vertex buffer. Refresh both buffers of the visible skin
+            # around the exact pose; the colliders and simulation time stand still.
+            for obj in self.packets:
+                centers, rotations = obj.state()
+                obj.asset.update_visual(centers+[0.,0.,1.e-6], rotations)
+            self.world.render()
         for obj in self.packets:
             obj.update_skin()
-        self.world.render()
-        self.world.render()
+        return self.read_cameras(settle_render=settle_render)
+
+    def read_cameras(self, *, settle_render=False):
+        # Fetch both channels from one completed sensor frame. In Kit 4.5
+        # raw annotator RGB and the camera's cached depth can be one capture
+        # apart after a change of the deforming mesh.
+        for _ in range(6 if settle_render else 2):
+            self.world.render()
         def read(cam):
             rgba = cam.get_rgba()
-            axial = cam.get_current_frame().get("distance_to_image_plane")
+            axial = self.axial_depth[cam.prim_path].get_data()
             if rgba is None or axial is None or rgba.ndim!=3:
                 raise RuntimeError("Waiting for first rendered RGB-D pair")
             rgb = rgba[:,:,:3].copy()
@@ -572,12 +633,45 @@ class Trial:
         planned[0] = right[:7]
         if self.predictor:
             from study_control import predict_knots
-            view = self.observe_cameras()
+            view = self.observe_cameras(settle_render=bool(self.film_observer and phase == "carry"))
             history = [(im,t) for im,t in self.history or [] if .08 <= view["time_s"]-t <= 1.]
             if not history:
                 raise RuntimeError("Missing causal previous chest frame")
             view["previous_chest_rgb"],view["previous_time_s"] = history[-1]
-            grid = self.geometry.predict(view)
+            if self.film_observer and phase == "carry":
+                from visual_pouch import PouchPose, UnseenPouch, carry_update_consistent, full_welds, lateral_welds, pose_error
+                grid, cloud = self.geometry.predict(view, pouch_cloud=True)
+                tip = self.arm.fk(right[:7])
+                prior = PouchPose.from_matrix(tip @ self.tool_from_film)
+                pad_load = HZ * min(self.finger_impulses.get(side,0.) for side in ("left","right"))
+                self.recent_welds = False
+                try:
+                    film, evidence = self.film_observer.measure(view,prior,cloud)
+                    if not carry_update_consistent(evidence):
+                        self.carry_pose_uncertain = True
+                        raise UnseenPouch("Large apparent slip from an uncorroborated reverse face")
+                except UnseenPouch as exc:
+                    self.fully_observed_welds = False
+                    self.observed_side_welds = False
+                    self.recent_welds = (not self.carry_pose_uncertain and self.held_welds.available(
+                        self.tick/HZ, right[-1], pad_load, self.bilateral_streak/HZ))
+                    self.camera_poses.append(dict(tick=self.tick,bag=self.bag+1,phase="carry_update",usable=False,
+                                                  retained_side_width=self.recent_welds,reason=str(exc)))
+                else:
+                    # Score against the simulated body only after selecting the sensor estimate.
+                    centers, rotations = self.packets[self.bag].state()
+                    error, angle = pose_error(film, PouchPose(centers.mean(axis=0),rotations[len(rotations)//2]))
+                    self.camera_poses.append(dict(tick=self.tick,bag=self.bag+1,phase="carry_update",usable=True,
+                                                  audit_center_error_mm=1000*error,audit_angle_error_deg=angle,**evidence))
+                    self.carry_pose_uncertain = False
+                    self.fully_observed_welds = full_welds(evidence)
+                    self.observed_side_welds = lateral_welds(evidence)
+                    self.held_welds.observe(self.tick/HZ, evidence, right[-1], pad_load)
+                    self.last_film = film
+                    self.tool_from_film = np.linalg.solve(tip,film.matrix())
+                    self.film_measured_in_grip = True
+            else:
+                grid = self.geometry.predict(view)
             pair = np.asarray(self.robot.get_measured_joint_efforts(joint_indices=np.asarray(self.grip)))
             # Both slider coordinates increase on opening. Their work-conjugate
             # force for common finger displacement is F_left + F_right (N).
@@ -612,11 +706,23 @@ class Trial:
             ahead = np.flatnonzero((planned[1:]-through_target) @ advance >= 0)
             next_knot = 1+int(ahead[0]) if len(ahead) else len(planned)-1
             planned = np.vstack([right[:7],through_target,planned[next_knot:]])
-        if self.planner and phase=="carry":
+        if self.planner and (phase=="carry" or (phase=="return" and self.film_observer)):
+            residual = sorted(self.watch.residual_boxes) if phase=="carry" and self.watch and self.watch.can_plan_around_unknown() else []
+            bounds = self.watch.bounds if self.watch and not residual else None
+            if phase=="return":
+                held = np.eye(4)
+            elif self.film_observer and self.tool_from_film is not None:
+                held = self.tool_from_film
             planned = np.asarray(self.planner.plan(right[:7],planned,measured[self.li],float(right[-1]),
-                                 self.bag+1,held,clear=self.watch.clear if self.watch else args.empty_scene_physics,
-                                 last_hand_bounds=self.watch.bounds if self.watch else None,left_finger=float(measured[self.lgrip].mean())))
-            self.planning_log.append(dict(tick=self.tick,bag=self.bag+1,
+                                 self.bag+1,held,clear=(self.watch.clear or bool(residual)) if self.watch else args.empty_scene_physics,
+                                 last_hand_bounds=bounds,unresolved_boxes=residual,
+                                 uncertain_payload=bool(self.film_observer and (not self.film_measured_in_grip or self.carry_pose_uncertain)),
+                                 measured_film=bool(self.film_observer and self.film_measured_in_grip),
+                                 full_welds=bool(self.fully_observed_welds), lateral_welds=self.observed_side_welds, recent_welds=self.recent_welds, empty_grip=(phase=="return"),
+                                 left_finger=float(measured[self.lgrip].mean())))
+            if residual:
+                self.watch.checked_boxes = frozenset(residual)
+            self.planning_log.append(dict(tick=self.tick,bag=self.bag+1,phase=phase,unknown_boxes=len(residual),
                 **{k:v for k,v in self.planner.last_result.items() if k!="path"}))
         if (planned.ndim != 2 or planned.shape[1] != 7 or len(planned)<2 or not np.isfinite(planned).all()
                 or np.max(abs(planned[0]-right[:7]))>.002):
@@ -627,6 +733,101 @@ class Trial:
                 raise RuntimeError("Validated route requires a stationary replan at the chunk join")
             planned = planned[matches[-1]:]
         return planned
+
+    def locate_film(self, prior, phase):
+        from visual_pouch import UnseenPouch, pose_error, PouchPose
+        # The D415 render products deliver at successive physics stamps. Let
+        # fresh exposures arrive at the existing endpoint before registering
+        # the print. No trajectory advances during these exposures.
+        for _ in range(round(.12*HZ)):
+            self.step()
+        view = self.observe_cameras(settle_render=True)
+        history = [(im,t) for im,t in self.history if .08 <= view["time_s"]-t <= 1.]
+        if not history:
+            raise UnseenPouch("No advancing chest frame for visual placement")
+        view["previous_chest_rgb"], view["previous_time_s"] = history[-1]
+        _, cloud = self.geometry.predict(view, pouch_cloud=True)
+        entry = dict(tick=self.tick, bag=self.bag+1, phase=phase)
+        if args.save_visual_frames:
+            folder = args.out / ("vision-" + str(self.seed))
+            folder.mkdir(exist_ok=True)
+            np.savez_compressed(folder/f"{self.tick:07}-{phase}.npz", **view, prior=prior.matrix(), pouch_xyz_m=cloud)
+        released_support = None
+        if phase == "after_withdrawal":
+            from visual_pouch import ReleasedSupport
+            normal, plane = np.array([1.,0.,0.]), self.fixture["board_x_m"]
+            if self.on_shelf:
+                previous = self.on_shelf[-1]
+                normal = previous.rotation[:,0]
+                plane = float(np.quantile(previous.boundary() @ normal, .04))
+            released_support = ReleasedSupport(self.fixture["deck_z_m"],normal,plane)
+        try:
+            film, evidence = self.film_observer.measure(view, prior, cloud, released_support=released_support)
+        except UnseenPouch as exc:
+            self.camera_poses.append(dict(**entry, usable=False, reason=str(exc)))
+            raise
+        # Ground truth is recorded only after estimation for independent scoring.
+        centers, rotations = self.packets[self.bag].state()
+        error, angle = pose_error(film,PouchPose(centers.mean(axis=0),rotations[len(rotations)//2]))
+        self.camera_poses.append(dict(**entry, **evidence, usable=True, center_m=film.center.tolist(),
+                                      rotation=film.rotation.tolist(), audit_center_error_mm=1000*error,
+                                      audit_angle_error_deg=angle))
+        from visual_pouch import full_welds, lateral_welds
+        self.fully_observed_welds = full_welds(evidence)
+        self.observed_side_welds = lateral_welds(evidence)
+        self.recent_welds = False
+        self.last_film = film
+        return film
+
+    def observe_from_free_space(self, phase_name):
+        """Seek a view of the gripped film above the rack, on a checked short path."""
+        from stocking_planner import MoveItRejected
+        from visual_pouch import PouchPose, UnseenPouch
+        if not self.film_measured_in_grip or self.bilateral_streak < self.limits["minimum_bilateral_contact_ticks"]:
+            raise UnseenPouch("No verified held-film transform for a new viewpoint")
+        origin = self.arm.fk(self.robot.get_joint_positions()[self.ri])
+        previous_phase = self.phase
+        self.phase = "inspect_held_pouch"
+        try:
+            for delta in ([0.,0.,-.025],[-.020,-.012,-.030]):
+                measured = self.robot.get_joint_positions()
+                q = measured[self.ri]
+                target = origin[:3,3]+delta
+                goal = self.arm.ik(target,origin[:3,:3],q)
+                pose = self.arm.fk(goal)
+                prior = PouchPose.from_matrix(pose @ self.tool_from_film)
+                if (np.linalg.norm(pose[:3,3]-target)>.003 or max(abs(goal-q))>.24 or
+                        prior.boundary()[:,2].min()<self.fixture["deck_z_m"]+.060):
+                    continue
+                self.await_clear()
+                clear = self.watch.clear if self.watch else args.empty_scene_physics
+                try:
+                    self.planner.plan(q,[goal],measured[self.li],float(measured[self.grip].mean()),
+                        self.bag+1,self.tool_from_film,clear=clear,measured_film=True,uncertain_payload=self.carry_pose_uncertain,
+                        full_welds=self.fully_observed_welds,lateral_welds=self.observed_side_welds,left_finger=float(measured[self.lgrip].mean()),
+                        last_hand_bounds=self.watch.bounds if self.watch else None)
+                except MoveItRejected:
+                    continue
+                result = self.planner.last_result
+                if result["method"] != "verified_policy":
+                    continue
+                self.planning_log.append(dict(tick=self.tick,bag=self.bag+1,phase=self.phase,
+                                              method=result["method"],samples=result["samples"]))
+                duration = max(.8,1.875*max(abs(goal-q))/.35)
+                steps = int(np.ceil(HZ*duration))
+                for k in range(1,steps+1):
+                    self.q[self.ri] = q+(goal-q)*smooth(k/steps)
+                    self.step()
+                    if self.failure_reason or self.bilateral_streak==0:
+                        raise UnseenPouch(self.failure_reason or "Lost grip while seeking a viewpoint")
+                tip = self.arm.fk(self.robot.get_joint_positions()[self.ri])
+                try:
+                    return self.locate_film(PouchPose.from_matrix(tip@self.tool_from_film),phase_name+"_new_view")
+                except UnseenPouch:
+                    continue
+            raise UnseenPouch("No verified free-space viewpoint resolved the gripped pouch")
+        finally:
+            self.phase = previous_phase
 
     def contact(self, headers, data):
         for head in headers:
@@ -648,6 +849,10 @@ class Trial:
             key = a + "|" + b
             if "/VisitorHand" in key and ("/OpenArm/" in key or "/Pouch" in key):
                 self.visitor_contacts.add(key)
+                if self.failure_reason is None:
+                    self.failure_reason = "Simulated visitor contact, holding"
+            if self.film_observer and "/OpenArm/" in key and "/Pouch" not in key and self.failure_reason is None:
+                self.failure_reason = "Simulated arm contact, holding: " + key
             self.contacts[key] = self.contacts.get(key, 0) + 1
             self.phase_contacts[key] = self.phase_contacts.get(key, 0) + 1
             if (
@@ -655,7 +860,18 @@ class Trial:
                 and "/Pouch" in key
                 and f"/Pouch{self.bag + 1}/" not in key
             ):
-                self.wrong_contacts.add((self.bag + 1, self.phase, key))
+                record = (self.bag+1,self.phase,key)
+                earlier = previous_contact(self.bag+1,key)
+                if self.film_observer and earlier is not None and earlier <= len(self.on_shelf):
+                    self.previous_contacts.add(record)
+                else:
+                    self.wrong_contacts.add(record)
+                    if self.film_observer and self.failure_reason is None:
+                        self.failure_reason = "Contact with a pouch outside the active stocking task"
+            if self.film_observer and "/Pouch" in a and "/Pouch" in b:
+                earlier = supporting_pouch(self.bag+1, key)
+                if earlier is not None and earlier <= len(self.on_shelf):
+                    self.pouch_support_contacts.add((self.bag+1,self.phase,earlier))
             if self.audit_start is not None and self.tick >= self.audit_start:
                 for i, load in enumerate(self.support):
                     pouch = f"/Pouch{i + 1}/"
@@ -720,7 +936,7 @@ class Trial:
 
     def await_clear(self):
         """Advance only the stationary plant during an interruption."""
-        if self.watch is None or self.hand_observed_clear():
+        if self.watch is None or self.hand_observed_clear() or self.watch.checked_carry(self.phase):
             return False
         pending = self.q.copy()
         stopped = self.robot.get_joint_positions().copy()
@@ -740,7 +956,7 @@ class Trial:
                 event['stationary_tick'] = self.tick
             if self.visitor_contacts:
                 raise RuntimeError('Visitor contact during hold')
-            if (self.hand_observed_clear() and
+            if ((self.hand_observed_clear() or (self.phase=="carry" and self.watch.can_plan_around_unknown())) and
                     np.max(np.abs(self.robot.get_joint_velocities()[self.ri+self.li]))<=.045):
                 break
             if self.tick-start>=10*HZ:
@@ -789,9 +1005,31 @@ class Trial:
     def finish_interrupted_carry(self, remaining, held, progress, remaining_seconds, event=None):
         # New plans start from encoders after both arms have stopped. Retain the
         # observed occupied region, and execute only the line segments MoveIt checked.
+        from stocking_planner import MoveItRejected
+        deadline = self.tick+10*HZ
         while True:
-            planned = self.condition_chunk(remaining,"carry",progress,held,remaining_seconds)
             record = self.withdrawal_events[-1] if event is None else event
+            try:
+                planned = self.condition_chunk(remaining,"carry",progress,held,remaining_seconds)
+            except MoveItRejected as exc:
+                if not self.watch or not self.watch.can_plan_around_unknown():
+                    raise
+                refused = self.watch.residual_boxes.copy()
+                self.watch.checked_boxes = frozenset()
+                stopped = self.robot.get_joint_positions()
+                self.q[self.ri], self.q[self.li] = stopped[self.ri], stopped[self.li]
+                record.setdefault("rejected_plans",[]).append(str(exc))
+                while self.tick < deadline:
+                    self.plant_step()
+                    clear = self.hand_observed_clear()
+                    if self.failure_reason or self.visitor_contacts:
+                        raise RuntimeError(self.failure_reason or 'Visitor contact during hold')
+                    changed = self.watch.can_plan_around_unknown() and self.watch.residual_boxes!=refused
+                    if (clear or changed) and np.max(abs(self.robot.get_joint_velocities()[self.ri+self.li]))<=.045:
+                        break
+                else:
+                    raise
+                continue
             record.update(moveit_method=self.planner.last_result["method"],checked_states=self.planner.last_result["samples"])
             for a,b in zip(planned,planned[1:]):
                 size = float(np.max(np.abs(b-a)))
@@ -876,14 +1114,16 @@ class Trial:
         if self.predictor and not self.watch and self.tick % (HZ//3)==0:
             self.observe_cameras()
         if self.tick % 4 == 0:
-            poses = [obj.get_world_pose() for obj in self.packets]
+            poses = [np.r_[p,q].tolist() for p,q in (obj.get_world_pose() for obj in self.packets)]
+            if self.standing and self.standing.sample(self.tick,self.bag,poses) and self.failure_reason is None:
+                self.failure_reason = "Previously shelved pouch fell or left the deck"
             self.trace.append(
                 [
                     self.tick,
                     self.bag,
                     self.phase,
                     self.robot.get_joint_positions()[self.ri].tolist(),
-                    [np.r_[p, q].tolist() for p, q in poses],
+                    poses,
                     self.robot.get_joint_positions()[self.grip].tolist(),
                 ]
             )
@@ -944,22 +1184,28 @@ class Trial:
             if i:
                 self.phase = "wait_for_refill"
                 self.hold(0.8)
-                centers = [x.get_world_pose()[0] for x in self.packets[:i]]
+                centers = ([x.center for x in self.on_shelf] if self.film_observer else
+                           [x.get_world_pose()[0] for x in self.packets[:i]])
                 tcp = self.arm.fk(self.robot.get_joint_positions()[self.ri])[:3, 3]
-                previous_pts, previous_rot = self.packets[i - 1].state()
-                previous_pose = posture(previous_pts, previous_rot)
-                if not (
-                    abs(previous_pose["face_yaw_deg"])
-                    <= self.limits["maximum_face_yaw_error_deg"]
-                    and -1.0
-                    <= previous_pose["backward_lean_deg"]
-                    <= self.limits["maximum_backward_lean_deg"]
-                    and abs(previous_pose["side_tilt_deg"])
-                    <= self.limits["maximum_side_tilt_deg"]
-                ):
-                    self.failure_reason = (
-                        "Previous packet did not settle square against its support"
-                    )
+                if self.film_observer:
+                    previous = self.on_shelf[-1]
+                    ends = previous.center + np.array([[-.084],[.084]]) * previous.rotation[:,2]
+                    previous_pose = posture(ends, previous.rotation[None])
+                else:
+                    previous_pts, previous_rot = self.packets[i - 1].state()
+                    previous_pose = posture(previous_pts, previous_rot)
+                square = (abs(previous_pose["face_yaw_deg"]) <= self.limits["maximum_face_yaw_error_deg"]
+                          and self.limits["minimum_backward_lean_deg"] <= previous_pose["backward_lean_deg"] <= self.limits["maximum_backward_lean_deg"]
+                          and abs(previous_pose["side_tilt_deg"]) <= self.limits["maximum_side_tilt_deg"])
+                if self.film_observer:
+                    standing = supported_shelf_pose(previous.center, previous.rotation, self.fixture["deck_z_m"],
+                                                    self.fixture["board_x_m"], d.centre[1])
+                    self.shelf_handoffs.append(dict(bag=i, tick=self.tick, standing=standing, square=bool(square)))
+                    if not standing or self.failure_reason:
+                        self.failure_reason = self.failure_reason or "Previously shelved pouch could not be confirmed standing on the deck"
+                        break
+                elif not square:
+                    self.failure_reason = "Previous packet did not settle square against its support"
                     break
                 if not receiving_clear(tcp, self.src[i].centre, centers):
                     self.failure_reason = (
@@ -981,9 +1227,8 @@ class Trial:
                     )
                 )
                 self.hold(0.65)
-            slot = observed_slot(
-                d, [packet.get_world_pose()[0] for packet in self.packets[:i]]
-            )
+            slot = observed_slot(d, [x.center for x in self.on_shelf] if self.film_observer else
+                                 [packet.get_world_pose()[0] for packet in self.packets[:i]], visual=bool(self.film_observer))
             self.supply_events[-1]["commanded_slot_y_m"] = float(slot.centre[1])
             pts, rot = self.packets[i].state()
             observed = Target(pts.mean(axis=0), rot[len(rot) // 2])
@@ -1000,6 +1245,21 @@ class Trial:
                 settled_face_normal=observed.rotation[:, 0].tolist(),
                 long_edge_on_table=bool(source_ok),
             )
+            if self.film_observer:
+                from visual_pouch import PouchPose, UnseenPouch
+                self.tool_from_film = None
+                self.film_measured_in_grip = False
+                self.carry_pose_uncertain = False
+                self.fully_observed_welds = False
+                self.observed_side_welds = False
+                self.recent_welds = False
+                from visual_pouch import HeldWelds
+                self.held_welds = HeldWelds()
+                # The operator registers each single bag on the same white
+                # table. Do not require the chest camera to see this location.
+                observed = self.feed_mark
+                self.last_film = PouchPose(observed.centre, observed.rotation)
+                source_ok = True
             if not source_ok:
                 self.failure_reason = "Presented packet did not settle on its long edge against the feeder"
                 break
@@ -1025,6 +1285,38 @@ class Trial:
                 )
 
             def surface(phase_name):
+                if self.film_observer:
+                    tip = self.arm.fk(self.robot.get_joint_positions()[self.ri])
+                    if phase_name == "after_opening":
+                        self.tool_from_film = None
+                    prior = (self.last_film if self.tool_from_film is None else
+                             PouchPose.from_matrix(tip @ self.tool_from_film))
+                    try:
+                        film = self.locate_film(prior,phase_name)
+                    except UnseenPouch:
+                        if phase_name == "hover":
+                            film = self.observe_from_free_space(phase_name)
+                            self.film_measured_in_grip = True
+                        elif phase_name == "after_lift" and self.bilateral_streak >= self.limits["minimum_bilateral_contact_ticks"]:
+                            # Reach a visible waypoint under an enlarged payload;
+                            # the precision approach still needs a fresh fit.
+                            film = prior
+                        else:
+                            raise
+                    else:
+                        self.carry_pose_uncertain = False
+                        self.film_measured_in_grip = self.tool_from_film is not None
+                    if self.tool_from_film is not None:
+                        tip = self.arm.fk(self.robot.get_joint_positions()[self.ri])
+                        self.tool_from_film = np.linalg.solve(tip,film.matrix())
+                    normal = np.array([1.,0.,0.])
+                    offset = self.fixture["board_x_m"]
+                    if self.on_shelf:
+                        supporting = self.on_shelf[-1]
+                        normal = supporting.rotation[:,0]
+                        offset = float(np.quantile(supporting.boundary() @ normal,.04))
+                    return (film.boundary(),film.center,film.rotation,normal,offset,
+                            self.fixture["deck_z_m"], self.fixture["board_x_m"])
                 body = self.packets[i]
                 centers, rotations = body.state()
                 shell = body.asset.boundary(centers, rotations)
@@ -1073,6 +1365,8 @@ class Trial:
                 seam_retreat=args.motion_policy in ("seam","supported","indexed"),
                 supported=args.motion_policy in ("supported","indexed"),
                 indexed=args.motion_policy=="indexed",
+                registered_row_y=float(d.centre[1]) if self.film_observer else None,
+                measured_joints=(lambda: self.robot.get_joint_positions()[self.ri].copy()) if self.film_observer else None,
             ):
                 self.phase = name
                 self.phase_start = self.tick
@@ -1189,6 +1483,8 @@ class Trial:
                     source_tf = np.eye(4)
                     source_tf[:3,:3],source_tf[:3,3] = observed.rotation,observed.centre
                     held = np.linalg.solve(self.arm.fk(self.robot.get_joint_positions()[self.ri]), source_tf)
+                    if self.film_observer:
+                        self.tool_from_film = held.copy()
                 if name == "close" and self.adaptive:
                     if self.bilateral_streak < self.limits["minimum_bilateral_contact_ticks"]:
                         self.failure_reason = "Pickup has no measured bilateral contact"
@@ -1243,7 +1539,7 @@ class Trial:
                     self.close()
                     return
                 if name == "lift" and (
-                    pos[2] - observed.centre[2] < self.limits["minimum_lift_m"]
+                    (not self.film_observer and pos[2] - observed.centre[2] < self.limits["minimum_lift_m"])
                     or self.bilateral.get(i, 0)
                     < self.limits["minimum_bilateral_contact_ticks"]
                 ):
@@ -1253,6 +1549,8 @@ class Trial:
                     break
             if self.failure_reason:
                 break
+            if self.film_observer:
+                self.on_shelf.append(self.locate_film(self.last_film, "row_inspection"))
         if self.failure_reason and self.adaptive:
             self.q = self.robot.get_joint_positions().copy()
         self.phase = "hold_at_failure" if self.failure_reason else "return_to_start"
@@ -1358,7 +1656,7 @@ class Trial:
             ) as file:
                 json.dump(self.shadow_captures, file, allow_nan=False)
         report = dict(
-            inputs=fingerprints, chunk_policy=args.chunk_policy, continuous_carry=args.continuous_carry, carry_dynamics=self.carry_dynamics, contact_refinement=args.contact_refinement, empty_scene_physics=args.empty_scene_physics, moveit_planning=bool(self.planner),
+            inputs=fingerprints, chunk_policy=args.chunk_policy, visual_servo=args.visual_servo, visual_observations=self.camera_poses, continuous_carry=args.continuous_carry, carry_dynamics=self.carry_dynamics, contact_refinement=args.contact_refinement, empty_scene_physics=args.empty_scene_physics, moveit_planning=bool(self.planner),
             hand_observer=self.watch.report() if self.watch else None, verify_transfer=args.verify_transfer,
             visitor=args.visitor,depth_backdrop=args.depth_backdrop,
             visitor_contacts=sorted(self.visitor_contacts),withdrawal_events=self.withdrawal_events,
@@ -1383,11 +1681,18 @@ class Trial:
                 and return_error < self.limits["maximum_return_joint_error_rad"]
             ),
             return_joint_max_error_rad=return_error,
+            previous_pouch_contacts=sorted(self.previous_contacts),
+            shelved_bag_support_contacts=sorted(self.pouch_support_contacts),
+            shelf_handoffs=self.shelf_handoffs,
+            earlier_pouches_standing=self.standing.report() if self.standing else None,
             unexpected_packet_contacts=unrelated,
             arm_fixture_or_self_contacts=arm_contacts,
             phases=self.log,
             contact_pairs=self.contacts,
         )
+        if self.standing:
+            report.update(contact_outcome(report, self.standing, self.dest[0].centre[1], self.limits))
+            report["passed"] = report["task_completed"]
         (args.out / f"seed-{self.seed}.json").write_text(json.dumps(report, indent=2))
         print(
             "RESULT",
@@ -1421,7 +1726,15 @@ def main():
         world = World(stage_units_in_meters=1.0, physics_dt=1 / HZ, rendering_dt=1 / HZ)
         trial = Trial(world, seed, args.video and index == 0)
         try:
-            if args.sensor_probe:
+            if args.standing_probe:
+                from standing_probe import evaluate
+                evaluate(trial,args.out,HZ)
+                trial.close()
+            elif args.visual_pose_bench:
+                from visual_pose_bench import evaluate
+                evaluate(trial,args.out,args.geometry_dir,grip_dir/"taught-route.json",HZ)
+                trial.close()
+            elif args.sensor_probe:
                 view = trial.observe_cameras()
                 np.savez_compressed(args.out/"sensor-probe.npz", **view)
                 trial.close()
@@ -1433,12 +1746,17 @@ def main():
             (args.out / f"seed-{seed}.json").write_text(
                 json.dumps(
                     dict(
-                        seed=seed, chunk_policy=args.chunk_policy, learned_queries=trial.query_log, planning=trial.planning_log, jaw_effort_samples=trial.gripper_effort_samples,
+                        seed=seed, chunk_policy=args.chunk_policy, visual_servo=args.visual_servo, visual_observations=trial.camera_poses, learned_queries=trial.query_log, planning=trial.planning_log, jaw_effort_samples=trial.gripper_effort_samples,
                         moveit_planning=bool(trial.planner), inputs=fingerprints, continuous_carry=args.continuous_carry, carry_dynamics=getattr(trial,"carry_dynamics",[]),
                         hand_observer=trial.watch.report() if trial.watch else None, verify_transfer=args.verify_transfer,
                         visitor=args.visitor,depth_backdrop=args.depth_backdrop,
                         visitor_contacts=sorted(trial.visitor_contacts), withdrawal_events=trial.withdrawal_events,
-                        passed=False, motion_policy=args.motion_policy, grip_policy=args.grip_policy, condition=args.condition,
+                        previous_pouch_contacts=sorted(trial.previous_contacts),
+                        shelved_bag_support_contacts=sorted(trial.pouch_support_contacts),
+                        shelf_handoffs=trial.shelf_handoffs,
+                        earlier_pouches_standing=trial.standing.report() if trial.standing else None,
+                        unexpected_packet_contacts=sorted(trial.wrong_contacts),
+                        task_completed=False, display_quality_passed=None, passed=False, motion_policy=args.motion_policy, grip_policy=args.grip_policy, condition=args.condition,
                         disturbances=sorted(trial.disturbance_observed), grip_events=trial.grip_events,
                         failure_reason=str(exc),
                         phases=trial.log,

@@ -2,6 +2,69 @@
 
 在工作站的 Linux 環境執行。以下流程讀取檔案與 GPU，手臂及兩台 D415 可以保持關閉。兩份學習權重皆以純數值 NPZ 發布。訓練、測試與模擬提案的架構由 [multimodal_policy.py](multimodal_policy.py) 定義。
 
+## 夾住後的視覺伺服
+
+Isaac 的 `--visual-servo` 模擬由人把袋子逐包放在白桌上同一個已登錄的位置，長邊著桌、封口方向固定。右爪依登錄位置接近，以雙側指腹接觸確認夾持。本實驗從持袋開始評估。胸口與固定左側的模擬 D415 提供 RGB 與對齊深度。胸口 temporal MASt3R 從相鄰彩色畫面、當前深度與外參產生兩種輸出。以底座為座標系、公尺為單位的袋子點雲輔助袋身定位。袋子與工位各一份 4×4×4 網格，連同雙機 RGB、關節位置、指位及驅動回授送入示教 ACT 或 RBF，預測八個短期動作。[時序重建](study_temporal.py) · [示教模型與資料切分](../../results/three_bag_imitation/multimodal-training.json)
+
+編碼器提供持袋的大致位置。演算法在兩幅影像中找包裝印花、紅封口或背面輪廓，以相機內外參和有效深度把特徵對到已知尺寸的軟袋。背面缺乏圖案時，已知的進料方向協助判別朝向。若搬運時側封邊暫時被擋，先前兩次量測一致、兩指持續受力且指距穩定時，規劃可以沿用量得的袋寬最多 1.55 秒。無法確認袋寬時，規劃採用較大的持袋碰撞範圍。若在架前自由空間看不清袋面，先前已有持袋相對姿態量測且兩指持續接觸時，可嘗試最多兩個近距離觀測位置。移動前 MoveIt 須確認直線關節路徑可通行。正式放開包裝前須重新量到袋底深度。
+
+控制器用袋身相對指尖的姿態重算手腕，轉腕後再取像修正落架高度。架高與背板位置來自登錄工位。放置後續袋子時，控制器依前一包的實測袋面與兩指的 URDF 碰撞凸包決定張爪寬度。退爪後若仍量到偏航，可從當下看得見的袋角做限幅修正。估姿用一組中心和方向近似會彎曲的袋身。七段袋體的模擬真值另存，供事後比對估姿與上架驗收。實體軟袋的反光、變形與相機外參誤差仍需現場量測。[雙機估姿](visual_pouch.py) · [落架與放手流程](rollout.py)
+
+輕觸的條件只適用於已上架的袋子。右爪擦到前包、後一包靠著前包，這兩類接觸分別記錄。補料前，雙機量到的袋身輪廓若顯示前包仍站在架上，且手爪與前包都已離開收料區，才進入下一包。偏航與排面整齊度另行評分。例如以場景 99317 的同一筆量測重播，第二包偏航 −8.2°、後傾 33.4°，仍符合架上站姿，可以補第三包。操作後續袋子期間，模擬以 30 Hz 檢查前包的傾角、中心高度及中心是否仍在架面範圍內。持續倒下或滑出架面會記為倒落，即使後來又豎起也保留這筆紀錄。對已在正確位置放開、後來被擦動的袋子，驗收還會檢查其最終架面承重與穩定度。提前停留而沒有最終量測的回合，排面標為未驗收。人手、機身與架板碰撞仍有各自的檢查。[前包站姿與上架驗收](shelf_stability.py)
+
+用這些條件重查場景 83911 先前的原始軌跡，第三包張爪與退爪時都擦到第二包。第二包有 2,337 次站姿量測，最大傾角 27.61°，袋身中心最低仍高於架面 72.24 mm，三包在最後十個量測時窗都有架面承重。這次重判通過三包任務和最終排面驗收。另用同款自由軟袋測試倒落判定，輕推後最終傾角 12.13°，仍站在架上。推倒後最終傾角 88.99°，判為倒落。[觀看接觸片段](../../results/three_bag_imitation/shelf-brush.mp4) · [獨立軟袋測試](standing_probe.py) · [回放與量測結果](../../results/three_bag_imitation/visual-servo-study.json)
+
+要重算擦袋的這一回，可在專案根目錄解開同輪物理報告與 5,890 筆姿態紀錄，再執行以下命令。[下載這一回的原始資料](../../results/three_bag_imitation/shelf-brush-trial.zip)
+
+```bash
+trial_dir=$(mktemp -d)
+unzip -q results/three_bag_imitation/shelf-brush-trial.zip -d "$trial_dir"
+python3 research/three_bag_imitation/regrade_shelf_contact.py \
+    "$trial_dir/seed-83911.json" "$trial_dir/seed-83911-trace.json"
+```
+
+搬運中，若相機仍看見手、影像過期或入口被擋，雙臂先停穩。若只剩小範圍無法確認的舊佔用，且入口可見、範圍連續穩定至少 0.65 秒，規劃器會把這些格子保留為碰撞物。辨認到袋側封邊後，MoveIt 用多個碰撞盒涵蓋較厚的袋身中央、較薄的外緣，以及袋角定位誤差。它一併檢查兩臂外殼、貨架與人手的空間，空手回程則取下持袋模型後再檢查路徑。離線重播中，相機殘留 271 個未確認體素的一段路徑通過 580 次狀態檢查。另一段因終點被擋而停留。在受控的路中阻擋案例，MoveIt 檢查 2,166 個狀態後找到一條平滑繞道。實際人員與手臂共域時的偵測涵蓋與停止距離尚未驗證。[觀測條件](stocking_watch.py) · [袋身碰撞形狀](pouch_envelope.py) · [MoveIt 碰撞場景](stocking_scene.py)
+
+方法設計參考 ReKep 以可觀測的物體關係作為分階段控制目標，以及 Diffusion Policy 依新觀測反覆產生短期動作序列的做法。此次以已知包裝特徵和幾何計算目標，短期動作由既有 ACT／RBF 權重產生。[ReKep 原作者說明](https://rekep-robot.github.io/) · [Diffusion Policy 原作者說明](https://diffusion-policy.cs.columbia.edu/)
+
+**完整影片**由下方工作站的模擬啟動器錄製，使用 ACT 和回歸場景 83911，關閉獨立人手觀測器，保留雙機袋身估姿、temporal MASt3R 與 MoveIt。三包都放妥，手臂回到起點。每包放開時的單指張開量依序為 40.00、39.68、24.73 mm。這一回沒有手指擦前包，依當前袋、動作階段與前袋編號記錄到 23 組袋間接觸，前兩包都保持站立。最終三包的水平偏航角為 −0.10°、−0.51°、−2.11°，中心橫向跨度 17.60 mm，通過整列驗收。影片以原模擬速度播放，全長 190.60 秒，共 2,859 幀。[觀看三包完整影片](../../results/three_bag_imitation/visual-servo.mp4) · [情境、量測與完整驗收](../../results/three_bag_imitation/visual-servo-study.json)
+
+最終比較讓 ACT 和 RBF 在相同的兩組材料條件下各執行一次三包任務。兩組都採用無人力學對照，保留 MoveIt 與雙機袋身估姿。場景 99317 曾用於重播補料判定。這四次執行中，RBF 完成一輪，ACT 完成零輪，三個提前停留的回合均未取得最終排面量測。[逐回報告的 `paired_final_handoff`](../../results/three_bag_imitation/visual-servo-study.json)
+
+| 場景 | ACT | RBF |
+| --- | --- | --- |
+| 99317 | 放妥兩包。第三包放開前，袋面 RGB-D 可見範圍不足，停在 `brace_before_open`。 | 三包均確認放手並回位，任務與最終排面都通過。 |
+| 99623 | 首包抬起時，MoveIt 偵測腕部第七連桿與持袋模型在目標姿勢重疊，停留。 | 同一姿勢出現相同干涉，首包尚未放開。 |
+
+本工作站可在專案根目錄直接執行下列一行。啟動器會尋找已安裝的 V10 USD、示教 URDF、MASt3R 原始碼和權重，再啟動時序推論、雙機人手觀測及隔離的 MoveIt。其他工作站可用下節的 `ISAAC_ROBOT_USD`、`DEMO_URDF`、`MAST3R_ROOT`、`MAST3R_WEIGHTS` 覆寫路徑。預設使用 ACT、`supported` 放置流程與連續搬運時序。命令加上 `--chunk-policy rbf` 可比較多模態 RBF。終端會列出當回合輸出目錄，內有影片、逐包量測與停留原因。[V10 模型路徑](README.md#在工作站重跑) · [MASt3R 環境](#準備視覺模型) · [模擬啟動器](run_visual.sh)
+
+```bash
+ACCEPT_EULA=Y research/three_bag_imitation/run_visual.sh --seeds 81223 --video
+```
+
+影片中的配置使用原架距與原渲染背景。要重跑這個已知場內無人的力學對照，可在同一啟動器加上 `--empty-scene-physics`，由它開啟雙機袋身估姿並關閉人手觀測器。
+
+```bash
+ACCEPT_EULA=Y research/three_bag_imitation/run_visual.sh --empty-scene-physics --seeds 83911 --video
+```
+
+要重跑表中的兩組材料，用同一個啟動器對每個模型指定相同的場景編號。
+
+```bash
+for policy in act rbf
+do
+    ACCEPT_EULA=Y research/three_bag_imitation/run_visual.sh \
+        --empty-scene-physics --chunk-policy "$policy" --seeds 99317 99623
+done
+```
+
+持袋錯位測試固定編碼器、貨架目標與相機，比較同一包原本對準、或改變角度和高度後的手腕命令，兩者都以當回合的袋姿真值評分。八種刻意錯位的案例中，相機重算使手腕目標的位置誤差中位數由 6.01 mm 降至 1.52 mm，角度誤差由 10.85° 降至 1.28°。原本對準的一例，固定解的誤差是零，相機重算後為 1.44 mm、1.44°。這九例的 MASt3R 袋子體素都未與印花配對點重合，觀察到的改善來自 RGB-D 重新定位。要重跑，先在另一個終端啟動時序服務，再執行下列指令產生 `visual-pose-bench.json`。[逐案例量測](../../results/three_bag_imitation/visual-servo-study.json) · [固定編碼器的視覺對照](visual_pose_bench.py) · [時序推論服務](#isaac-推論服務)
+
+```bash
+STUDY_EXCHANGE="$OPENARM_STUDY_CACHE/exchange" TRIAL_OUTPUT="$(mktemp -d "$HOME/openarm-visual-pose.XXXXXXXX")" ACCEPT_EULA=Y \
+    research/three_bag_imitation/simulate.sh --visual-pose-bench --geometry-dir /exchange --seeds 83911
+```
+
 ## 準備視覺模型
 
 專案附有本次使用的 [thin-chest runtime](../../results/three_bag_imitation/thin-chest-runtime.zip)，內容包含實驗室的時序解碼頭、推論來源、相機設定、關節網格取樣及原授權說明。[來源與權重指紋](../../results/three_bag_imitation/temporal-runtime.json) 記錄每個檔案的 SHA-256。上游 2.6 GiB 的 metric backbone 請依 MASt3R 使用條款個別取得。[上游 checkpoint 與授權](https://github.com/naver/mast3r#checkpoints)
