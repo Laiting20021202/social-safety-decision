@@ -1,0 +1,458 @@
+{
+  "seeds": [
+    81223,
+    81421,
+    81637,
+    81839
+  ],
+  "role": "development regressions",
+  "comparisons": {
+    "original-rack": {
+      "full_success": 2,
+      "trials": 4,
+      "scenes_with_final_audit": 4,
+      "qualified_bags": 7,
+      "bag_denominator": 12,
+      "verified_releases": 10,
+      "runs": [
+        {
+          "seed": 81223,
+          "source_sha256": "ee63d70b005296e580031ba7923f3e44d66a4bc855217e52ad4ac3e9c232ae3b",
+          "passed": true,
+          "bags_issued": 3,
+          "final_audit_present": true,
+          "bags_qualified": 3,
+          "verified_releases": 3,
+          "failure": null,
+          "failed_checks": {
+            "1": [],
+            "2": [],
+            "3": []
+          },
+          "arm_contacts": [],
+          "wrong_packet_contacts": [],
+          "planning_methods": {},
+          "planning_checks": 0,
+          "query_count": 0,
+          "nonempty_geometry_queries": 0,
+          "minimum_mean_RGB_by_camera": null,
+          "observer": null,
+          "visitor_contacts": [],
+          "max_applied_joint_residual_rad": null,
+          "carry_per_finger_normal_force_N_range": null,
+          "first_carry": {
+            "duration_s": 4.466666666666666,
+            "max_speed_rad_s": 0.9204840660095247,
+            "rms_joint_acceleration_rad_s2": 0.7383930279572689
+          },
+          "inputs": {
+            "rollout_sha256": "09af3750da7d21f0b28250859a819db6fc87209a7de21a0718f9ad8dd32926e0",
+            "policy_sha256": "add8233999799e1e246dfc50454e050659ff0d7431ec947fa3e8fc5b51a50f4a",
+            "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+            "limits_sha256": "98d37cda5681167a18b4a396fc2040e0b01ab6d019461023c7d3a84dd44fd97a",
+            "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+            "fixture_sha256": "8a338e485ab2cc3af27df4858671b918a5d5f18a9af79cc24baf10049b9744e6",
+            "grip_response_sha256": "67e4bd56ca980614efcd62066610ce5c4d8796a2d574107f22363fd75d296c64",
+            "response_code_sha256": "ad37e331f2d4739e65566460d1df928931a711fef037ec5e1c43030be6b6e565",
+            "grip_code_sha256": "a951751200850b4028443dba521c94dda5f264d635b62baa8b5d220d629bfbb0",
+            "transport_sha256": "eab1e6bf2f7b073e9fd06e93407526c947e4dc0fba2b5a34f73a4dce4b3fabd4",
+            "tracking_sha256": "f1455133c7dea412076220e01fc418284bab99ba042e819d23dcb60568e279a6",
+            "native_profile_sha256": "837454edcdf4f8c412f45a10dcdab70e57a5b1f48383c816fdf4ee85fd44a29a",
+            "native_export_sha256": "4646bc0ab66d94793df7f509f0581c0cc2d084caad7ce93de4c50baadfdb7a44",
+            "pouch_body_sha256": "6066bb50f526520b6efb5d9fe161369614fd7d13ce2dfa0bfc8f946214d04fc3",
+            "pouch_profile_sha256": "950bb8ee8d7ed6330a9cf7f39f0c54660f4f3ea99d8611c90f74e04045c26d66",
+            "trial_sha256": "3bbbbaf8c7918ec0eea012886c14624e64321f1388f738517cf5713d26b5dfa3"
+          }
+        },
+        {
+          "seed": 81421,
+          "source_sha256": "bceca6eba56b03bed8fcafb427b5f7fb3fc39e34a6a6963ff2c65ead7baa6f76",
+          "passed": false,
+          "bags_issued": 2,
+          "final_audit_present": true,
+          "bags_qualified": 1,
+          "verified_releases": 2,
+          "failure": "Previous packet did not settle square against its support",
+          "failed_checks": {
+            "1": [],
+            "2": [
+              "lean"
+            ],
+            "3": [
+              "lift",
+              "pinch",
+              "facing",
+              "row_y",
+              "lean",
+              "side_tilt",
+              "bottom",
+              "deck_load",
+              "rear_load",
+              "filled_lower_grip"
+            ]
+          },
+          "arm_contacts": [],
+          "wrong_packet_contacts": [],
+          "planning_methods": {},
+          "planning_checks": 0,
+          "query_count": 0,
+          "nonempty_geometry_queries": 0,
+          "minimum_mean_RGB_by_camera": null,
+          "observer": null,
+          "visitor_contacts": [],
+          "max_applied_joint_residual_rad": null,
+          "carry_per_finger_normal_force_N_range": null,
+          "first_carry": {
+            "duration_s": 4.466666666666667,
+            "max_speed_rad_s": 0.9312915802001986,
+            "rms_joint_acceleration_rad_s2": 0.7532696551153039
+          },
+          "inputs": {
+            "rollout_sha256": "09af3750da7d21f0b28250859a819db6fc87209a7de21a0718f9ad8dd32926e0",
+            "policy_sha256": "add8233999799e1e246dfc50454e050659ff0d7431ec947fa3e8fc5b51a50f4a",
+            "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+            "limits_sha256": "98d37cda5681167a18b4a396fc2040e0b01ab6d019461023c7d3a84dd44fd97a",
+            "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+            "fixture_sha256": "8a338e485ab2cc3af27df4858671b918a5d5f18a9af79cc24baf10049b9744e6",
+            "grip_response_sha256": "67e4bd56ca980614efcd62066610ce5c4d8796a2d574107f22363fd75d296c64",
+            "response_code_sha256": "ad37e331f2d4739e65566460d1df928931a711fef037ec5e1c43030be6b6e565",
+            "grip_code_sha256": "a951751200850b4028443dba521c94dda5f264d635b62baa8b5d220d629bfbb0",
+            "transport_sha256": "eab1e6bf2f7b073e9fd06e93407526c947e4dc0fba2b5a34f73a4dce4b3fabd4",
+            "tracking_sha256": "f1455133c7dea412076220e01fc418284bab99ba042e819d23dcb60568e279a6",
+            "native_profile_sha256": "837454edcdf4f8c412f45a10dcdab70e57a5b1f48383c816fdf4ee85fd44a29a",
+            "native_export_sha256": "4646bc0ab66d94793df7f509f0581c0cc2d084caad7ce93de4c50baadfdb7a44",
+            "pouch_body_sha256": "6066bb50f526520b6efb5d9fe161369614fd7d13ce2dfa0bfc8f946214d04fc3",
+            "pouch_profile_sha256": "950bb8ee8d7ed6330a9cf7f39f0c54660f4f3ea99d8611c90f74e04045c26d66",
+            "trial_sha256": "3bbbbaf8c7918ec0eea012886c14624e64321f1388f738517cf5713d26b5dfa3"
+          }
+        },
+        {
+          "seed": 81637,
+          "source_sha256": "902b6940ce3ca0190436b30e39c074a91eb30021d165f591b0777c031111d084",
+          "passed": false,
+          "bags_issued": 2,
+          "final_audit_present": true,
+          "bags_qualified": 0,
+          "verified_releases": 2,
+          "failure": "Previous packet did not settle square against its support",
+          "failed_checks": {
+            "1": [
+              "rear_load"
+            ],
+            "2": [
+              "facing",
+              "lean",
+              "side_tilt",
+              "rear_load"
+            ],
+            "3": [
+              "lift",
+              "pinch",
+              "facing",
+              "row_y",
+              "lean",
+              "side_tilt",
+              "bottom",
+              "deck_load",
+              "rear_load",
+              "filled_lower_grip"
+            ]
+          },
+          "arm_contacts": [],
+          "wrong_packet_contacts": [],
+          "planning_methods": {},
+          "planning_checks": 0,
+          "query_count": 0,
+          "nonempty_geometry_queries": 0,
+          "minimum_mean_RGB_by_camera": null,
+          "observer": null,
+          "visitor_contacts": [],
+          "max_applied_joint_residual_rad": null,
+          "carry_per_finger_normal_force_N_range": null,
+          "first_carry": {
+            "duration_s": 4.466666666666667,
+            "max_speed_rad_s": 0.8860838413238556,
+            "rms_joint_acceleration_rad_s2": 0.6991878512545981
+          },
+          "inputs": {
+            "rollout_sha256": "09af3750da7d21f0b28250859a819db6fc87209a7de21a0718f9ad8dd32926e0",
+            "policy_sha256": "add8233999799e1e246dfc50454e050659ff0d7431ec947fa3e8fc5b51a50f4a",
+            "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+            "limits_sha256": "98d37cda5681167a18b4a396fc2040e0b01ab6d019461023c7d3a84dd44fd97a",
+            "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+            "fixture_sha256": "8a338e485ab2cc3af27df4858671b918a5d5f18a9af79cc24baf10049b9744e6",
+            "grip_response_sha256": "67e4bd56ca980614efcd62066610ce5c4d8796a2d574107f22363fd75d296c64",
+            "response_code_sha256": "ad37e331f2d4739e65566460d1df928931a711fef037ec5e1c43030be6b6e565",
+            "grip_code_sha256": "a951751200850b4028443dba521c94dda5f264d635b62baa8b5d220d629bfbb0",
+            "transport_sha256": "eab1e6bf2f7b073e9fd06e93407526c947e4dc0fba2b5a34f73a4dce4b3fabd4",
+            "tracking_sha256": "f1455133c7dea412076220e01fc418284bab99ba042e819d23dcb60568e279a6",
+            "native_profile_sha256": "837454edcdf4f8c412f45a10dcdab70e57a5b1f48383c816fdf4ee85fd44a29a",
+            "native_export_sha256": "4646bc0ab66d94793df7f509f0581c0cc2d084caad7ce93de4c50baadfdb7a44",
+            "pouch_body_sha256": "6066bb50f526520b6efb5d9fe161369614fd7d13ce2dfa0bfc8f946214d04fc3",
+            "pouch_profile_sha256": "950bb8ee8d7ed6330a9cf7f39f0c54660f4f3ea99d8611c90f74e04045c26d66",
+            "trial_sha256": "3bbbbaf8c7918ec0eea012886c14624e64321f1388f738517cf5713d26b5dfa3"
+          }
+        },
+        {
+          "seed": 81839,
+          "source_sha256": "67f7e0ebe79b645f2d3c764ebb4bb6860289de1e1bbd12bc739e628cb57887c6",
+          "passed": true,
+          "bags_issued": 3,
+          "final_audit_present": true,
+          "bags_qualified": 3,
+          "verified_releases": 3,
+          "failure": null,
+          "failed_checks": {
+            "1": [],
+            "2": [],
+            "3": []
+          },
+          "arm_contacts": [],
+          "wrong_packet_contacts": [],
+          "planning_methods": {},
+          "planning_checks": 0,
+          "query_count": 0,
+          "nonempty_geometry_queries": 0,
+          "minimum_mean_RGB_by_camera": null,
+          "observer": null,
+          "visitor_contacts": [],
+          "max_applied_joint_residual_rad": null,
+          "carry_per_finger_normal_force_N_range": null,
+          "first_carry": {
+            "duration_s": 4.466666666666667,
+            "max_speed_rad_s": 0.9327435493469272,
+            "rms_joint_acceleration_rad_s2": 0.7538787810976911
+          },
+          "inputs": {
+            "rollout_sha256": "09af3750da7d21f0b28250859a819db6fc87209a7de21a0718f9ad8dd32926e0",
+            "policy_sha256": "add8233999799e1e246dfc50454e050659ff0d7431ec947fa3e8fc5b51a50f4a",
+            "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+            "limits_sha256": "98d37cda5681167a18b4a396fc2040e0b01ab6d019461023c7d3a84dd44fd97a",
+            "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+            "fixture_sha256": "8a338e485ab2cc3af27df4858671b918a5d5f18a9af79cc24baf10049b9744e6",
+            "grip_response_sha256": "67e4bd56ca980614efcd62066610ce5c4d8796a2d574107f22363fd75d296c64",
+            "response_code_sha256": "ad37e331f2d4739e65566460d1df928931a711fef037ec5e1c43030be6b6e565",
+            "grip_code_sha256": "a951751200850b4028443dba521c94dda5f264d635b62baa8b5d220d629bfbb0",
+            "transport_sha256": "eab1e6bf2f7b073e9fd06e93407526c947e4dc0fba2b5a34f73a4dce4b3fabd4",
+            "tracking_sha256": "f1455133c7dea412076220e01fc418284bab99ba042e819d23dcb60568e279a6",
+            "native_profile_sha256": "837454edcdf4f8c412f45a10dcdab70e57a5b1f48383c816fdf4ee85fd44a29a",
+            "native_export_sha256": "4646bc0ab66d94793df7f509f0581c0cc2d084caad7ce93de4c50baadfdb7a44",
+            "pouch_body_sha256": "6066bb50f526520b6efb5d9fe161369614fd7d13ce2dfa0bfc8f946214d04fc3",
+            "pouch_profile_sha256": "950bb8ee8d7ed6330a9cf7f39f0c54660f4f3ea99d8611c90f74e04045c26d66",
+            "trial_sha256": "3bbbbaf8c7918ec0eea012886c14624e64321f1388f738517cf5713d26b5dfa3"
+          }
+        }
+      ]
+    },
+    "rack-35mm-closer": {
+      "full_success": 3,
+      "trials": 4,
+      "scenes_with_final_audit": 4,
+      "qualified_bags": 10,
+      "bag_denominator": 12,
+      "verified_releases": 12,
+      "runs": [
+        {
+          "seed": 81223,
+          "source_sha256": "31cc4e7d65b955593ba25dd0af830d3c689fd4b145b62f95a8f569bd1285f308",
+          "passed": true,
+          "bags_issued": 3,
+          "final_audit_present": true,
+          "bags_qualified": 3,
+          "verified_releases": 3,
+          "failure": null,
+          "failed_checks": {
+            "1": [],
+            "2": [],
+            "3": []
+          },
+          "arm_contacts": [],
+          "wrong_packet_contacts": [],
+          "planning_methods": {},
+          "planning_checks": 0,
+          "query_count": 0,
+          "nonempty_geometry_queries": 0,
+          "minimum_mean_RGB_by_camera": null,
+          "observer": null,
+          "visitor_contacts": [],
+          "max_applied_joint_residual_rad": null,
+          "carry_per_finger_normal_force_N_range": null,
+          "first_carry": {
+            "duration_s": 4.466666666666666,
+            "max_speed_rad_s": 0.8094267547130614,
+            "rms_joint_acceleration_rad_s2": 0.6671448980831073
+          },
+          "inputs": {
+            "rollout_sha256": "9b5042bb22d4c768286c94ff8a8364b7047bf9c1c0485141c01a5315308ccdc4",
+            "policy_sha256": "add8233999799e1e246dfc50454e050659ff0d7431ec947fa3e8fc5b51a50f4a",
+            "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+            "limits_sha256": "98d37cda5681167a18b4a396fc2040e0b01ab6d019461023c7d3a84dd44fd97a",
+            "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+            "fixture_sha256": "e1ab6e337b04dca3c14a34cde4e937a20347d7a601ed210a1fce19c76b2ee7a7",
+            "grip_response_sha256": "67e4bd56ca980614efcd62066610ce5c4d8796a2d574107f22363fd75d296c64",
+            "response_code_sha256": "ad37e331f2d4739e65566460d1df928931a711fef037ec5e1c43030be6b6e565",
+            "grip_code_sha256": "a951751200850b4028443dba521c94dda5f264d635b62baa8b5d220d629bfbb0",
+            "transport_sha256": "eab1e6bf2f7b073e9fd06e93407526c947e4dc0fba2b5a34f73a4dce4b3fabd4",
+            "tracking_sha256": "f1455133c7dea412076220e01fc418284bab99ba042e819d23dcb60568e279a6",
+            "native_profile_sha256": "837454edcdf4f8c412f45a10dcdab70e57a5b1f48383c816fdf4ee85fd44a29a",
+            "native_export_sha256": "4646bc0ab66d94793df7f509f0581c0cc2d084caad7ce93de4c50baadfdb7a44",
+            "pouch_body_sha256": "6066bb50f526520b6efb5d9fe161369614fd7d13ce2dfa0bfc8f946214d04fc3",
+            "pouch_profile_sha256": "950bb8ee8d7ed6330a9cf7f39f0c54660f4f3ea99d8611c90f74e04045c26d66",
+            "trial_sha256": "d5e00263ee434ce4e9ab53dd57893790a68833a1dcb923076ebd7ed3e9b7a840"
+          }
+        },
+        {
+          "seed": 81421,
+          "source_sha256": "585180b2523b6e161be72c46c7fc201f871cf326fb6f36b44a528ff909322657",
+          "passed": true,
+          "bags_issued": 3,
+          "final_audit_present": true,
+          "bags_qualified": 3,
+          "verified_releases": 3,
+          "failure": null,
+          "failed_checks": {
+            "1": [],
+            "2": [],
+            "3": []
+          },
+          "arm_contacts": [],
+          "wrong_packet_contacts": [],
+          "planning_methods": {},
+          "planning_checks": 0,
+          "query_count": 0,
+          "nonempty_geometry_queries": 0,
+          "minimum_mean_RGB_by_camera": null,
+          "observer": null,
+          "visitor_contacts": [],
+          "max_applied_joint_residual_rad": null,
+          "carry_per_finger_normal_force_N_range": null,
+          "first_carry": {
+            "duration_s": 4.466666666666667,
+            "max_speed_rad_s": 0.8405770361423522,
+            "rms_joint_acceleration_rad_s2": 0.6869367344741221
+          },
+          "inputs": {
+            "rollout_sha256": "9b5042bb22d4c768286c94ff8a8364b7047bf9c1c0485141c01a5315308ccdc4",
+            "policy_sha256": "add8233999799e1e246dfc50454e050659ff0d7431ec947fa3e8fc5b51a50f4a",
+            "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+            "limits_sha256": "98d37cda5681167a18b4a396fc2040e0b01ab6d019461023c7d3a84dd44fd97a",
+            "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+            "fixture_sha256": "e1ab6e337b04dca3c14a34cde4e937a20347d7a601ed210a1fce19c76b2ee7a7",
+            "grip_response_sha256": "67e4bd56ca980614efcd62066610ce5c4d8796a2d574107f22363fd75d296c64",
+            "response_code_sha256": "ad37e331f2d4739e65566460d1df928931a711fef037ec5e1c43030be6b6e565",
+            "grip_code_sha256": "a951751200850b4028443dba521c94dda5f264d635b62baa8b5d220d629bfbb0",
+            "transport_sha256": "eab1e6bf2f7b073e9fd06e93407526c947e4dc0fba2b5a34f73a4dce4b3fabd4",
+            "tracking_sha256": "f1455133c7dea412076220e01fc418284bab99ba042e819d23dcb60568e279a6",
+            "native_profile_sha256": "837454edcdf4f8c412f45a10dcdab70e57a5b1f48383c816fdf4ee85fd44a29a",
+            "native_export_sha256": "4646bc0ab66d94793df7f509f0581c0cc2d084caad7ce93de4c50baadfdb7a44",
+            "pouch_body_sha256": "6066bb50f526520b6efb5d9fe161369614fd7d13ce2dfa0bfc8f946214d04fc3",
+            "pouch_profile_sha256": "950bb8ee8d7ed6330a9cf7f39f0c54660f4f3ea99d8611c90f74e04045c26d66",
+            "trial_sha256": "d5e00263ee434ce4e9ab53dd57893790a68833a1dcb923076ebd7ed3e9b7a840"
+          }
+        },
+        {
+          "seed": 81637,
+          "source_sha256": "a077ee0cad65fbc7feccb30e9cefaf3157731f51ddc3dda7f76d5e5eb1ccefbc",
+          "passed": false,
+          "bags_issued": 3,
+          "final_audit_present": true,
+          "bags_qualified": 1,
+          "verified_releases": 3,
+          "failure": null,
+          "failed_checks": {
+            "1": [],
+            "2": [
+              "lean"
+            ],
+            "3": [
+              "lean"
+            ]
+          },
+          "arm_contacts": [],
+          "wrong_packet_contacts": [],
+          "planning_methods": {},
+          "planning_checks": 0,
+          "query_count": 0,
+          "nonempty_geometry_queries": 0,
+          "minimum_mean_RGB_by_camera": null,
+          "observer": null,
+          "visitor_contacts": [],
+          "max_applied_joint_residual_rad": null,
+          "carry_per_finger_normal_force_N_range": null,
+          "first_carry": {
+            "duration_s": 4.466666666666667,
+            "max_speed_rad_s": 0.8305393159389526,
+            "rms_joint_acceleration_rad_s2": 0.6868357157694772
+          },
+          "inputs": {
+            "rollout_sha256": "9b5042bb22d4c768286c94ff8a8364b7047bf9c1c0485141c01a5315308ccdc4",
+            "policy_sha256": "add8233999799e1e246dfc50454e050659ff0d7431ec947fa3e8fc5b51a50f4a",
+            "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+            "limits_sha256": "98d37cda5681167a18b4a396fc2040e0b01ab6d019461023c7d3a84dd44fd97a",
+            "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+            "fixture_sha256": "e1ab6e337b04dca3c14a34cde4e937a20347d7a601ed210a1fce19c76b2ee7a7",
+            "grip_response_sha256": "67e4bd56ca980614efcd62066610ce5c4d8796a2d574107f22363fd75d296c64",
+            "response_code_sha256": "ad37e331f2d4739e65566460d1df928931a711fef037ec5e1c43030be6b6e565",
+            "grip_code_sha256": "a951751200850b4028443dba521c94dda5f264d635b62baa8b5d220d629bfbb0",
+            "transport_sha256": "eab1e6bf2f7b073e9fd06e93407526c947e4dc0fba2b5a34f73a4dce4b3fabd4",
+            "tracking_sha256": "f1455133c7dea412076220e01fc418284bab99ba042e819d23dcb60568e279a6",
+            "native_profile_sha256": "837454edcdf4f8c412f45a10dcdab70e57a5b1f48383c816fdf4ee85fd44a29a",
+            "native_export_sha256": "4646bc0ab66d94793df7f509f0581c0cc2d084caad7ce93de4c50baadfdb7a44",
+            "pouch_body_sha256": "6066bb50f526520b6efb5d9fe161369614fd7d13ce2dfa0bfc8f946214d04fc3",
+            "pouch_profile_sha256": "950bb8ee8d7ed6330a9cf7f39f0c54660f4f3ea99d8611c90f74e04045c26d66",
+            "trial_sha256": "d5e00263ee434ce4e9ab53dd57893790a68833a1dcb923076ebd7ed3e9b7a840"
+          }
+        },
+        {
+          "seed": 81839,
+          "source_sha256": "9cb9c2502ca03e85cb9a1706db1e02f8fa2c3b215cdb243b13064ca4383e3545",
+          "passed": true,
+          "bags_issued": 3,
+          "final_audit_present": true,
+          "bags_qualified": 3,
+          "verified_releases": 3,
+          "failure": null,
+          "failed_checks": {
+            "1": [],
+            "2": [],
+            "3": []
+          },
+          "arm_contacts": [],
+          "wrong_packet_contacts": [],
+          "planning_methods": {},
+          "planning_checks": 0,
+          "query_count": 0,
+          "nonempty_geometry_queries": 0,
+          "minimum_mean_RGB_by_camera": null,
+          "observer": null,
+          "visitor_contacts": [],
+          "max_applied_joint_residual_rad": null,
+          "carry_per_finger_normal_force_N_range": null,
+          "first_carry": {
+            "duration_s": 4.466666666666667,
+            "max_speed_rad_s": 0.8337727189064056,
+            "rms_joint_acceleration_rad_s2": 0.6815648866389361
+          },
+          "inputs": {
+            "rollout_sha256": "9b5042bb22d4c768286c94ff8a8364b7047bf9c1c0485141c01a5315308ccdc4",
+            "policy_sha256": "add8233999799e1e246dfc50454e050659ff0d7431ec947fa3e8fc5b51a50f4a",
+            "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+            "limits_sha256": "98d37cda5681167a18b4a396fc2040e0b01ab6d019461023c7d3a84dd44fd97a",
+            "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+            "fixture_sha256": "e1ab6e337b04dca3c14a34cde4e937a20347d7a601ed210a1fce19c76b2ee7a7",
+            "grip_response_sha256": "67e4bd56ca980614efcd62066610ce5c4d8796a2d574107f22363fd75d296c64",
+            "response_code_sha256": "ad37e331f2d4739e65566460d1df928931a711fef037ec5e1c43030be6b6e565",
+            "grip_code_sha256": "a951751200850b4028443dba521c94dda5f264d635b62baa8b5d220d629bfbb0",
+            "transport_sha256": "eab1e6bf2f7b073e9fd06e93407526c947e4dc0fba2b5a34f73a4dce4b3fabd4",
+            "tracking_sha256": "f1455133c7dea412076220e01fc418284bab99ba042e819d23dcb60568e279a6",
+            "native_profile_sha256": "837454edcdf4f8c412f45a10dcdab70e57a5b1f48383c816fdf4ee85fd44a29a",
+            "native_export_sha256": "4646bc0ab66d94793df7f509f0581c0cc2d084caad7ce93de4c50baadfdb7a44",
+            "pouch_body_sha256": "6066bb50f526520b6efb5d9fe161369614fd7d13ce2dfa0bfc8f946214d04fc3",
+            "pouch_profile_sha256": "950bb8ee8d7ed6330a9cf7f39f0c54660f4f3ea99d8611c90f74e04045c26d66",
+            "trial_sha256": "d5e00263ee434ce4e9ab53dd57893790a68833a1dcb923076ebd7ed3e9b7a840"
+          }
+        }
+      ]
+    }
+  }
+}

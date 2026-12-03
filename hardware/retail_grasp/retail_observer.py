@@ -131,6 +131,22 @@ class HandRegion:
         return bool(masks) or np.count_nonzero((self.occupied > 0) | self.unmeasured) >= 12
 
 
+def load_hand_detectors():
+    """Each optical view has its own landmark and optical-flow history."""
+    from realtime_safety.edgetam_tracker.hand_semantic_gate import MediaPipeHandDetector, MediaPipeHandDetectorConfig
+    detectors = []
+    try:
+        for _ in CAMERAS:
+            detector = MediaPipeHandDetector(MediaPipeHandDetectorConfig(maximum_hands=4, static_image_mode=True))
+            detectors.append(detector)
+            detector.load()
+    except BaseException:
+        for detector in detectors:
+            detector.close()
+        raise
+    return detectors
+
+
 def main():
     import message_filters
     import rclpy
@@ -138,7 +154,6 @@ def main():
     from rclpy.qos import qos_profile_sensor_data as qos
     from sensor_msgs.msg import CameraInfo, CompressedImage
     from std_msgs.msg import String
-    from realtime_safety.edgetam_tracker.hand_semantic_gate import MediaPipeHandDetector, MediaPipeHandDetectorConfig
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--calibration', required=True, type=Path)
     args = parser.parse_args()
@@ -146,7 +161,7 @@ def main():
     digest = hashlib.sha256(args.calibration.read_bytes()).hexdigest()
     route = json.loads(Path(__file__).with_name('taught-route.json').read_text())
     packet = route['packets'][0]
-    detector = MediaPipeHandDetector(MediaPipeHandDetectorConfig(maximum_hands=4,static_image_mode=True))
+    detectors = load_hand_detectors()
     rclpy.init()
     node = Node('retail_rgbd_observer')
     pub = node.create_publisher(String,TOPIC,1)
@@ -187,7 +202,7 @@ def main():
                         not np.allclose(k[2], [0.,0.,1.]) or
                         not np.allclose(np.asarray(info.d), 0., atol=1e-8)):
                     raise ValueError('expected calibrated rectilinear D415 color intrinsics for aligned depth')
-                masks = [h.mask for h in detector.infer_rgb(cv2.cvtColor(bgr,cv2.COLOR_BGR2RGB))]
+                masks = [h.mask for h in detectors[i].infer_rgb(cv2.cvtColor(bgr,cv2.COLOR_BGR2RGB))]
                 detected.append(bool(masks))
                 try:
                     blocked |= regions[i].update(masks,mm)
@@ -233,6 +248,8 @@ def main():
     try:
         rclpy.spin(node)
     finally:
+        for detector in detectors:
+            detector.close()
         node.destroy_node()
         rclpy.try_shutdown()
 

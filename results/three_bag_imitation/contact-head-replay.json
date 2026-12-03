@@ -1,0 +1,39 @@
+{
+  "tick": 955,
+  "bag": 1,
+  "phase": "carry",
+  "policy": "act",
+  "camera_mean_rgb": [
+    138.75077835648148,
+    178.51958622685186
+  ],
+  "common_opening_force_n": -19.953256607055664,
+  "jaw_axis_forces_n": [
+    -10.00000286102295,
+    -9.953253746032715
+  ],
+  "normal_force_n": [
+    9.90010382863456,
+    9.920570840760675
+  ],
+  "geometry_occupancy": 1.6093748807907104,
+  "contact_head": {
+    "available": true,
+    "applied": true,
+    "predicted_radial_drift_mm": 0.8821135055007197,
+    "trust_ratio": 0.77947162362482,
+    "features": [
+      1.0,
+      11.995464097708464,
+      14.515758492052555,
+      9.97010257300958,
+      9.97010257300958,
+      0.0
+    ]
+  },
+  "seed": 75253,
+  "complete": false,
+  "stop_reason": "Independent RGB-D guard holding: ['hand_volume_not_yet_clear']",
+  "run_sha256": "14a0aced2134eca1b3e0200976b0e65047c7a1852b0579dfcbdab18fe2b22fd7",
+  "test": "Known-development smoke run. Uses independently measured pad contact history for the optional auxiliary head at the first loaded transfer."
+}

@@ -27,15 +27,18 @@ def surface(vertices,faces):
 
 
 class Geometry:
-    def __init__(self,folder):
-        root=ET.parse(folder/'assets/openarm.urdf').getroot()
+    def __init__(self,folder,*,robot_file=None,hand_file=None,description=None):
+        root=ET.parse(robot_file or folder/'assets/openarm.urdf').getroot()
         self.links=[]
         for link in root.findall('link'):
             for col in link.findall('collision'):
                 mesh=col.find('geometry/mesh')
                 if mesh is None:
                     raise ValueError('unsupported collider on '+link.get('name'))
-                geom=trimesh.load_mesh(mesh.get('filename'),process=False)
+                filename=mesh.get('filename')
+                if description is not None and filename.startswith('package://openarm_description/'):
+                    filename=description/filename.removeprefix('package://openarm_description/')
+                geom=trimesh.load_mesh(filename,process=False)
                 verts=np.asarray(geom.vertices)*np.fromstring(mesh.get('scale','1 1 1'),sep=' ')
                 tr=transform(col.find('origin')); verts=verts@tr[:3,:3].T+tr[:3,3]
                 self.links.append((link.get('name'),surface(verts,np.asarray(geom.faces)),verts.min(0),verts.max(0)))
@@ -48,7 +51,7 @@ class Geometry:
         def visit(p):
             for j in joints.get(p,[]):self.order.append((p,*j));visit(j[2])
         visit('world')
-        hand=np.load(folder/'assets/hand_geometry.npz')
+        hand=np.load(hand_file or folder/'assets/hand_geometry.npz')
         v=hand['vertices'];self.hand=surface(v,hand['faces']);self.hmin=v.min(0);self.hmax=v.max(0)
         self.request=fcl.DistanceRequest(enable_nearest_points=False)
         self.creq=fcl.CollisionRequest(num_max_contacts=1)

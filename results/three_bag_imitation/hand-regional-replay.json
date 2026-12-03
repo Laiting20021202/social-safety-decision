@@ -1,0 +1,221 @@
+{
+  "purpose": "Retrospective diagnostic on the same prelabelled real pairs where the baseline misses were identified. No deployment changes.",
+  "source_sha256": "d07c204e0ce04c12b803e1d25b8a53bd5832f91539cd5faa2b6181c2e648fbee",
+  "version": "0.10.21",
+  "configuration": {
+    "static_image_mode": true,
+    "maximum_hands": 4,
+    "minimum_detection_confidence": 0.5,
+    "temporal_hold_frames": 0,
+    "model_complexity": 1
+  },
+  "methods": {
+    "rotate": "full image at 0, +90, -90 and 180 degrees",
+    "regional": "four fixed overlapping 2/3-width by 3/4-height tiles, unrotated",
+    "base": "archived temporal/flow baseline"
+  },
+  "depth": "secondary detections are image-presence only, without depth or base-frame certification",
+  "seconds_per_two_secondary_methods_per_view_p50": 0.09641781898972113,
+  "metrics": {
+    "all_reviewed": {
+      "temporal_detection": {
+        "images": {
+          "tp": 20,
+          "fn": 7,
+          "fp": 0,
+          "tn": 43
+        },
+        "either_view_pair": {
+          "tp": 17,
+          "fn": 3,
+          "fp": 0,
+          "tn": 16
+        }
+      },
+      "rotate": {
+        "images": {
+          "tp": 18,
+          "fn": 9,
+          "fp": 0,
+          "tn": 43
+        },
+        "either_view_pair": {
+          "tp": 18,
+          "fn": 2,
+          "fp": 0,
+          "tn": 16
+        }
+      },
+      "regional": {
+        "images": {
+          "tp": 17,
+          "fn": 10,
+          "fp": 0,
+          "tn": 43
+        },
+        "either_view_pair": {
+          "tp": 17,
+          "fn": 3,
+          "fp": 0,
+          "tn": 16
+        }
+      },
+      "either": {
+        "images": {
+          "tp": 19,
+          "fn": 8,
+          "fp": 0,
+          "tn": 43
+        },
+        "either_view_pair": {
+          "tp": 19,
+          "fn": 1,
+          "fp": 0,
+          "tn": 16
+        }
+      },
+      "base_rotate": {
+        "images": {
+          "tp": 21,
+          "fn": 6,
+          "fp": 0,
+          "tn": 43
+        },
+        "either_view_pair": {
+          "tp": 18,
+          "fn": 2,
+          "fp": 0,
+          "tn": 16
+        }
+      },
+      "base_region": {
+        "images": {
+          "tp": 22,
+          "fn": 5,
+          "fp": 0,
+          "tn": 43
+        },
+        "either_view_pair": {
+          "tp": 19,
+          "fn": 1,
+          "fp": 0,
+          "tn": 16
+        }
+      },
+      "base_either": {
+        "images": {
+          "tp": 22,
+          "fn": 5,
+          "fp": 0,
+          "tn": 43
+        },
+        "either_view_pair": {
+          "tp": 19,
+          "fn": 1,
+          "fp": 0,
+          "tn": 16
+        }
+      }
+    },
+    "fourth_policy_holdout": {
+      "temporal_detection": {
+        "images": {
+          "tp": 5,
+          "fn": 2,
+          "fp": 0,
+          "tn": 11
+        },
+        "either_view_pair": {
+          "tp": 5,
+          "fn": 0,
+          "fp": 0,
+          "tn": 4
+        }
+      },
+      "rotate": {
+        "images": {
+          "tp": 5,
+          "fn": 2,
+          "fp": 0,
+          "tn": 11
+        },
+        "either_view_pair": {
+          "tp": 5,
+          "fn": 0,
+          "fp": 0,
+          "tn": 4
+        }
+      },
+      "regional": {
+        "images": {
+          "tp": 4,
+          "fn": 3,
+          "fp": 0,
+          "tn": 11
+        },
+        "either_view_pair": {
+          "tp": 4,
+          "fn": 1,
+          "fp": 0,
+          "tn": 4
+        }
+      },
+      "either": {
+        "images": {
+          "tp": 5,
+          "fn": 2,
+          "fp": 0,
+          "tn": 11
+        },
+        "either_view_pair": {
+          "tp": 5,
+          "fn": 0,
+          "fp": 0,
+          "tn": 4
+        }
+      },
+      "base_rotate": {
+        "images": {
+          "tp": 5,
+          "fn": 2,
+          "fp": 0,
+          "tn": 11
+        },
+        "either_view_pair": {
+          "tp": 5,
+          "fn": 0,
+          "fp": 0,
+          "tn": 4
+        }
+      },
+      "base_region": {
+        "images": {
+          "tp": 5,
+          "fn": 2,
+          "fp": 0,
+          "tn": 11
+        },
+        "either_view_pair": {
+          "tp": 5,
+          "fn": 0,
+          "fp": 0,
+          "tn": 4
+        }
+      },
+      "base_either": {
+        "images": {
+          "tp": 5,
+          "fn": 2,
+          "fp": 0,
+          "tn": 11
+        },
+        "either_view_pair": {
+          "tp": 5,
+          "fn": 0,
+          "fp": 0,
+          "tn": 4
+        }
+      }
+    }
+  }
+}

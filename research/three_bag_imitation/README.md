@@ -8,6 +8,57 @@
 
 固定抓法與控制參數後，另測 12 組未參與調整的 Isaac 場景，預計 36 包。33 包實際進料，33 包全部量到雙指在下半填充區接觸並抬離白桌，接觸高度為距直立袋底 60.5–72.9 mm、最近側邊距離 26.5–50.6 mm。10 組執行完三次取放與回位，6 組通過完整三包驗收，含最後一秒的持續承重、袋面角度、單包橫移與全列 20 mm 跨度限制。兩組因前一包未站穩而提前結束。其餘四組完成動作後仍有橫移超標或支撐不穩。12 組均未記錄到手臂撞擊固定物、自碰或碰到其他袋子。這次的下半部深夾與上架後排齊分別記錄。實機使用固定工位參考，模擬則在放置時可讀取三維袋形與支撐面。[逐回合驗證](../../results/three_bag_imitation/qualification.json) · [Isaac 場景](../../results/three_bag_imitation/ThreeBagOpenArm.zip) · [示教權重](../../results/three_bag_imitation/three-bag-bc.npz)
 
+## 多模態搬運與空手回程
+
+動作分段 Transformer（ACT）和多模態徑向基底模型（RBF）使用相同的三回示教訓練，第四回整段留出。輸入包括胸口與固定左側的彩色畫面、胸口 temporal MASt3R 的袋子與設施網格、七軸角度、指位及驅動回授。每次預測接下來 0.1–0.8 秒的八組右臂關節及指位。示教的標籤來自手帶操作時實測的從臂動作。七軸力矩與單指關節力估計值可用，專家送出的馬達命令與指腹壓力分布均無紀錄。[多模態 ACT 權重](../../results/three_bag_imitation/multimodal-act.npz) · [多模態 RBF 權重](../../results/three_bag_imitation/multimodal-rbf.npz) · [示教資料與訓練方法](MULTIMODAL.md)
+
+在保留回合的 417 個重疊視窗中，兩個模型根據當下與之前的觀測預測未來。0.8 秒後指尖位置的均方根誤差為 ACT **59.14 mm**、多模態 RBF **74.79 mm**、保持當前姿勢 **96.21 mm**。推論時遮住 MASt3R 幾何網格，兩者的誤差反而降至 **56.46 mm** 和 **59.88 mm**。加入幾何在這次獨立示教中未改善短期預測。417 個視窗都取自同一次示教，跨場景上架須另看三包物理驗收。[資料切分、訓練與消融](../../results/three_bag_imitation/multimodal-training.json) · [動作投影比較](../../results/three_bag_imitation/multimodal-projection.json)
+
+Isaac Sim 4.5 在持袋搬運與空手回程使用模型建議的七軸動作，把每次修正的向量長度限制在 0.04 rad，保留各段終點。抓取與落架使用模擬器提供的袋姿和支撐面，夾爪由接觸回授控制。模擬輸入使用七軸力矩，並將兩指滑軸沿開口方向的量測力相加，取得共同開口力（N）。缺少有效軸力量測時會遮罩該輸入。評估夾持時另由 PhysX 接觸衝量換算每指法向力。持袋搬運段由隔離在 ROS domain 189 的 MoveIt 逐段檢查手臂、包裝、工位與手部區域，必要時重新規劃。空手回程執行有界的七軸修正，兩種動作皆由 PhysX 執行。[隔離規劃啟動器](run_planned.sh) · [三包比較程式](compare_stocking.py)
+
+### 三包上架與架距
+
+第一批在原工位比較，兩個學習模型使用 MoveIt。第二批將貨架移近 35 mm，以另外四組場景重測，並在兩個學習模型加上獨立的雙機位人手觀測器。同四組近架場景另做無人力學消融，停用該觀測器並保留時序幾何、MoveIt 與夾持控制。每格依次列出通過整輪數、通過單包驗收數及確認張爪次數。[原工位逐場結果](../../results/three_bag_imitation/multimodal-isaac-first.json) · [近架含觀測器](../../results/three_bag_imitation/multimodal-isaac-final.json) · [近架無人力學消融](../../results/three_bag_imitation/multimodal-mechanics.json)
+
+| 四組配對場景，每組三包 | 原 `seam` | 多模態 RBF | ACT |
+|---|---|---|---|
+| 第一批，原工位 | 0/4 輪，5/12 包，8 次張爪 | 0/4 輪，0/12 包，8 次張爪 | 0/4 輪，1/12 包，8 次張爪 |
+| 第二批，近架，學習組啟用觀測器 | 3/4 輪，10/12 包，12 次張爪 | 0/4 輪，0/12 包，5 次張爪 | 0/4 輪，0/12 包，3 次張爪 |
+| 同四組近架，無人力學消融 | 3/4 輪，10/12 包，12 次張爪 | 1/4 輪，6/12 包，8 次張爪 | 2/4 輪，8/12 包，11 次張爪 |
+
+第二批場景中沒有放入訪客。啟用觀測器的八個模型回合都因疑似人手、遮蔽或手部深度不足而提前停留。表中的單包欄只計通過驗收的袋子，提前停留仍以原訂 12 包為分母，無法由此推算掉袋數。原 `seam` 各列都沿用既有的示教及接觸控制，完整通過率包含各組加入觀測器及規劃器的差異。在無人力學消融中，RBF 還有兩回因 MoveIt 回覆逾時停留，ACT 有一回因搬運終點的右腕連桿與持袋幾何重疊而停留。
+
+另在四個未參與調整的原架場景加入搬運前的夾持核對。控制器在搬運初段停穩，連續 0.5 秒以兩指法向力、雙機位和關節回授核對持袋後，再從實測姿勢規劃。ACT 與 RBF 都是 **0/4 輪**，各只確認一次張爪，八回都提前停止，沒有最終單包驗收。七回因相機無法確認疑似手部空間已淨空，一回 ACT 在觀測時限內未穩定。兩種候選仍限於模擬研究。[四組新場景與每次停留原因](../../results/three_bag_imitation/multimodal-verified-transfer.json)
+
+為量測架距的影響，另用第二批相同的四個種子在兩種架距重跑 `seam`。原架距通過 **2/4 輪、7/12 包、10 次張爪**，貨架移近 35 mm 後為 **3/4 輪、10/12 包、12 次張爪**。架距在模擬中調整，實體工位仍須獨立量測。近架參考影片記錄原 `seam` 在場景 81223 完成三包，片長 2 分 47 秒，三包中心的橫向跨度為 6.43 mm。[同四種子的架距比較](../../results/three_bag_imitation/multimodal-rack-study.json) · [原策略近架參考影片](../../results/three_bag_imitation/near-rack-reference.mp4) · [該片的逐包驗收](../../results/three_bag_imitation/near-rack-reference.json)
+
+**ACT 三包影片**採用同一近架場景 81223，在已知無人的模擬中單獨驗證力學與搬運軌跡，關閉獨立觀測器。片中記錄 15 次含 temporal MASt3R 幾何的模型查詢、9 段 MoveIt 搬運檢查。三包分別抬高 116.4、115.3、114.2 mm，在架上通過各項驗收，三包中心的橫向跨度為 2.69 mm，手臂回到起點。影片長 2 分 52 秒。使用完整觀測器的同場景結果另列於上表。[觀看 ACT 三包模擬](../../results/three_bag_imitation/multimodal-act-stock.mp4) · [錄影回合的接觸、軌跡及規劃紀錄](../../results/three_bag_imitation/multimodal-act-stock.json)
+
+近架場景 81223 另比較兩種搬運時序。ACT 在段落間延續上一個指令（`--continuous-carry`）時，第一包的搬運由 4.467 秒縮至 4.100 秒，七軸加速度的均方根由 1.157 降至 0.878 rad/s²。兩種時序都通過三包驗收，完整任務的模擬時間由 172.50 秒縮至 170.63 秒，約少 1.1%。計時排除推論與規劃耗時。這項比較限於一組無人模擬。[三段搬運與每物理步的限值檢查](../../results/three_bag_imitation/multimodal-timing.json)
+
+### 人手漏檢與中斷恢復
+
+胸口時序重建使用前後兩張胸口 RGB 與當下對齊深度。固定左側提供另一視角。兩機位的人手偵測各自追蹤影像中的關鍵點與光流。模型封存檔附原訓練相機設定，示教回放採胸口相機的實測位姿，模擬採當次場景相機的位姿。重跑時需另備與清單相符、已取得使用權的 MASt3R backbone。[時序解碼頭與推論程式](../../results/three_bag_imitation/thin-chest-runtime.zip) · [檔案指紋](../../results/three_bag_imitation/temporal-runtime.json) · [各程序與介面](../../docs/ARCHITECTURE.md#三包上架的模擬規劃)
+
+真實示教影像離線抽查 36 對畫面，其中 20 對可見人手。合用雙視角的時序偵測找到 17 對，餘下三對漏檢。進一步要求手部區域有足夠深度，只剩 12/20 對。在同批已看過的畫面補做旋轉與分區偵測，合計找到 19/20 對，仍漏一對。此指標以畫面中找到任一隻手計分。有兩個案例雖找到後方的手，前景的手仍漏檢。這項事後檢查只判讀二維影像中是否有手。[真實 RGB-D 手部抽查](../../results/three_bag_imitation/hand-observer-replay.json) · [旋轉與分區重播](../../results/three_bag_imitation/hand-regional-replay.json)
+
+模擬在偵測到手、入口遮蔽或資料過期時停留。攝影機須重新看清疑似有人手的空間，並連續淨空 0.65 秒。搬運時還需確認雙臂靜止，從當下姿勢重新通過 MoveIt 檢查才繼續。單獨重播規劃時，淨空原路通過 267 個狀態檢查，只有靜止左臂受阻也會停留。確認人手撤出後，MoveIt 拒絕一條持袋擦到背板的路徑，找到另一條可通行的繞道，兩條候選共查 1,116 個狀態。進入人機共域實機前，仍需有安全等級的防護裝置，並在現場量測該工位的偵測涵蓋範圍、停臂距離與時間。[MoveIt 停留與重規劃重播](../../results/three_bag_imitation/moveit-hand-replay.json)
+
+**四種遮蔽與人手情境共五回測試**，皆使用原架距、場景 81223、ACT 與獨立雙機位觀測器。左相機失去深度 1.5 秒的情境重跑兩次。兩回都於物理步 1005 進入停留，1007 確認雙臂靜止。深度恢復後，兩回都在第 1275 步以當下姿勢通過 MoveIt 的 546 個狀態檢查並續行。未錄影的一回完成三包，橫向跨度為 6.18 mm。錄影的一回在模擬時間 18.375 秒時，左機位回報可能有人手，未能確認淨空而再次停留，沒有完成第一次放貨。影片長 28.4 秒。[觀看深度恢復、續行與再次停留](../../results/three_bag_imitation/multimodal-depth-recovery.mp4)
+
+另外三回讓虛擬訪客伸手後撤回、只伸入指尖再撤回，或讓手持續留在工位。三回均維持停留。FCL 以量得的關節位置和訪客表面獨立重算，最近間距分別為 112.08、112.07、112.08 mm。兩個撤手回合仍有相機無法看清的空間，持續留手回合後續有觀測逾時。[五回模擬事件、規劃回覆與獨立間距](../../results/three_bag_imitation/multimodal-hand-challenge.json)
+
+### 在隔離環境重播 ACT
+
+要在原架距重播 ACT，先啟動時序推論服務，再於第二個工作站終端設定同一個 `OPENARM_STUDY_CACHE`，以及下節的 `ISAAC_ROBOT_USD` 與 `DEMO_URDF`。`DEMO_DESCRIPTION` 指向含 `meshes/` 的 V10 描述套件，預設為專案下的 `.openarm-vendor/nuc-v10-description`。下列指令在新目錄記錄一組有觀測器及 MoveIt 的模擬。將 `act` 改為 `rbf` 可另跑對照。[時序服務啟動步驟](MULTIMODAL.md#isaac-推論服務) · [工作站模型路徑](#在工作站重跑)
+
+```bash
+export STUDY_EXCHANGE="$OPENARM_STUDY_CACHE/exchange"
+export TRIAL_OUTPUT="$(mktemp -d "$HOME/openarm-stock-sim.XXXXXXXX")"
+ACCEPT_EULA=Y research/three_bag_imitation/run_planned.sh \
+    --motion-policy seam --chunk-policy act --geometry-dir /exchange --seeds 81223
+```
+
 ## 以實機紀錄校正軟袋夾持
 
 抓點沿用示教的下半部填充區。使用 15:14、15:46 兩次實機搬運中爪位指令固定的資料，各自估計指位和馬達軸扭矩的關係，兩輪等權合併後為每指 1 mm 對應 0.113 Nm。持物時依量到的扭矩下降和指位變化提早補夾，並從指位變化扣除已下達的收爪行程。補夾速度最高每指 0.8 mm/s，每指累計最多 4.5 mm，到 0.75 Nm 即暫停加壓。另取三輪未參與估計的紀錄回放，12:01 袋子留在桌上的量測會被擋在抬升前。16:45 有操作員目視確認持袋，16:50 僅有控制器量測。[夾爪校正值](../../hardware/retail_grasp/grip-response.json) · [紀錄回放](../../results/three_bag_imitation/grip-replay.json)

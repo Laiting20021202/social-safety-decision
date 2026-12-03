@@ -15,10 +15,35 @@ p.add_argument("--fixture", type=Path, required=True)
 p.add_argument("--out", type=Path, required=True)
 p.add_argument("--seeds", nargs="+", type=int, default=[21])
 p.add_argument("--video", action="store_true")
-p.add_argument("--motion-policy", choices=("recorded","measured","centered","seam"), default="recorded")
+p.add_argument("--chunk-policy", choices=("rbf","act"))
+p.add_argument("--continuous-carry", action="store_true", help="Test a through-velocity simulation clock for the three loaded carry chunks")
+p.add_argument("--contact-refinement", action="store_true", help="Enable calibrated per-pad load refinement on the first loaded chunk")
+p.add_argument("--verify-transfer", action="store_true", help="Verify stationary bilateral grip and fresh views after liftoff, then replan the carry")
+p.add_argument("--geometry-dir", type=Path)
+p.add_argument("--planner-dir", type=Path)
+p.add_argument("--empty-scene-physics", action="store_true", help="Study only: use a human-free simulated scene for the controller ablation")
+p.add_argument("--visitor", choices=("withdraw","entry_withdraw","persistent","depth_gap"))
+p.add_argument("--depth-backdrop", action="store_true", help="Add a distant matte background to the simulated camera layout")
+p.add_argument("--effort-probe", action="store_true", help="Record projected jaw efforts through the first pickup and release")
+p.add_argument("--sensor-probe", action="store_true", help="Capture a policy RGB-D observation then exit")
+
+p.add_argument("--motion-policy", choices=("recorded","measured","centered","seam","supported","indexed"), default="recorded")
 p.add_argument("--condition", choices=("nominal", "compliance", "lag", "combined", "drop", "miss"), default="nominal")
 p.add_argument("--grip-policy", choices=("adaptive", "reference"), default="adaptive")
 args = p.parse_args()
+if args.verify_transfer and (args.empty_scene_physics or not args.planner_dir or not args.chunk_policy):
+    p.error("Transfer verification needs the active RGB-D guard, learned policy and MoveIt")
+if args.empty_scene_physics and (args.visitor or not args.planner_dir or not args.chunk_policy):
+    p.error("Empty-scene ablation requires learned chunks and MoveIt in an Isaac scene with no visitor")
+if args.visitor and not args.planner_dir:
+    p.error("Visitor challenge requires the planning service and dual-camera watcher")
+if args.continuous_carry and not (args.chunk_policy and args.planner_dir):
+    p.error("Continuous carry requires the learned trajectory and the planning service")
+if args.contact_refinement and not args.chunk_policy:
+    p.error("Contact refinement needs a learned policy")
+if args.chunk_policy and not args.geometry_dir:
+    p.error("A chunk policy needs an active temporal MASt3R exchange")
+
 fingerprints = {
     "rollout_sha256": hashlib.sha256(Path(__file__).with_name("rollout.py").read_bytes()).hexdigest(),
     "policy_sha256": hashlib.sha256(args.model.read_bytes()).hexdigest(),
@@ -31,6 +56,15 @@ fingerprints = {
     "urdf_sha256": hashlib.sha256(args.urdf.read_bytes()).hexdigest(),
     "fixture_sha256": hashlib.sha256(args.fixture.read_bytes()).hexdigest(),
 }
+if args.chunk_policy:
+    for label, file in {
+        "chunk_policy_code_sha256": Path(__file__).with_name("multimodal_policy.py"),
+        "chunk_projection_sha256": Path(__file__).with_name("study_control.py"),
+        "multimodal_rbf_sha256": args.model.parent/"multimodal-rbf.npz",
+        **({"multimodal_act_sha256":args.model.parent/"multimodal-act.npz"} if args.chunk_policy=="act" else {}),
+        **({"contact_calibration_sha256":args.model.parent/"contact-head.json"} if args.contact_refinement else {})
+    }.items():
+        fingerprints[label] = hashlib.sha256(file.read_bytes()).hexdigest()
 from grip_response import __file__ as response_module
 
 grip_dir = Path(response_module).parent
@@ -150,6 +184,12 @@ class Trial:
         self.world, self.seed, self.video = world, seed, video
         stage = world.stage
         self.phase = "settle"
+        self.watch = self.visitor = None
+        self.visitor_contacts = set()
+        self.hand_trace = []
+        self.first_carry_tick = None
+        self.withdrawal_events = []
+        self.last_gripper = None
         self.tick = 0
         self.bag = 0
         self.contacts = {}
@@ -170,6 +210,19 @@ class Trial:
         self.lift_contacts = [dict(left=[], right=[]) for _ in range(3)]
         self.contact_points = []
         self.transport = TransportFeedback()
+        self.geometry = self.predictor = self.planner = None
+        self.query_log = []
+        self.planning_log = []
+        self.gripper_effort_samples = []
+        self.history = None
+        if args.chunk_policy:
+            from multimodal_policy import Predictor
+            from study_control import GeometryExchange
+            self.predictor = Predictor(args.model.parent, args.chunk_policy)
+            self.geometry = GeometryExchange(args.geometry_dir)
+        if args.planner_dir:
+            from stocking_planner import MoveItSession
+            self.planner = MoveItSession(args.planner_dir)
         self.finger_impulses = {}
         self.bilateral_streak = 0
         self.disturbance_observed = set()
@@ -406,6 +459,17 @@ class Trial:
         lens.CreateVerticalApertureAttr(11.25)
         lens.CreateFocalLengthAttr(20.0 * 454.66 / 640)
         lens.CreateClippingRangeAttr((0.02, 5.0))
+        if args.depth_backdrop:
+            # Positive depth behind the hand is needed to distinguish withdrawal
+            # from an occluded gesture. The panels have no contact geometry.
+            from isaacsim.core.api.objects import VisualCuboid
+            for name, center, scale in (("FarDepthPanel",[.98,.0,.22],[.02,2.0,1.5]),
+                                        ("SideDepthPanel",[.18,-.83,.22],[1.8,.02,1.5])):
+                world.scene.add(VisualCuboid("/World/"+name,name=name,position=color(center),
+                                             scale=color(scale),size=1.,color=color([.49,.52,.57])))
+        if args.visitor in ("withdraw","entry_withdraw","persistent"):
+            from visitor import Visitor
+            self.visitor = Visitor(stage,args.out,args.visitor,HZ)
         context = world.get_physics_context()
         context.set_solver_type("TGS")
         world.reset()
@@ -448,11 +512,15 @@ class Trial:
                 self.contact
             )
         )
-        if self.video:
-            for c in (self.over, self.side, self.chest, self.top):
+        if self.video or args.chunk_policy or args.sensor_probe or args.planner_dir:
+            for c in ((self.over,self.side,self.chest,self.top) if self.video else (self.side,self.chest)):
                 c.initialize()
+            if args.chunk_policy or args.sensor_probe or args.planner_dir:
+                for cam in (self.chest,self.side):
+                    cam.add_distance_to_image_plane_to_frame()
             for _ in range(12):
                 world.render()
+        if self.video:
             self.film = cv2.VideoWriter(
                 str(args.out / f"seed-{seed}-raw.mp4"),
                 cv2.VideoWriter_fourcc(*"mp4v"),
@@ -461,9 +529,104 @@ class Trial:
             )
             if not self.film.isOpened():
                 raise RuntimeError("Video writer failed")
+        if args.planner_dir and not args.empty_scene_physics:
+            from stocking_watch import Watch
+            self.watch = Watch(args.planner_dir,HZ)
         self.hold(0.7)
         if self.video:
             stage.GetRootLayer().Export(str(args.out / "three-bag.usda"))
+
+    def observe_cameras(self):
+        for obj in self.packets:
+            obj.update_skin()
+        self.world.render()
+        self.world.render()
+        def read(cam):
+            rgba = cam.get_rgba()
+            axial = cam.get_current_frame().get("distance_to_image_plane")
+            if rgba is None or axial is None or rgba.ndim!=3:
+                raise RuntimeError("Waiting for first rendered RGB-D pair")
+            rgb = rgba[:,:,:3].copy()
+            depth = axial.copy()
+            if rgb.shape != (360,640,3) or rgb.std() < 1 or depth.shape != rgb.shape[:2]:
+                raise RuntimeError("Invalid RGB-D frame from the research camera")
+            depth = np.where(np.isfinite(depth) & (depth > 0) & (depth <= 5.),depth,0.)
+            if np.count_nonzero(depth) < 128:
+                raise RuntimeError("No optical-axis depth from research camera")
+            return rgb,depth,cam.get_intrinsics_matrix()
+        chest,cz,ck = read(self.chest)
+        left,lz,lk = read(self.side)
+        stamp = self.tick/HZ
+        if self.predictor and (not self.history or self.history[-1][1] < stamp):
+            self.history = (self.history or [])[-15:]+[(chest,stamp)]
+        return dict(chest_rgb=chest,left_rgb=left,chest_depth_m=cz,left_depth_m=lz,
+                    chest_K=ck,left_K=lk,
+                    base_from_chest=np.array(self.fixture["chest_base_from_optical"]),
+                    base_from_left=np.array(self.fixture["left_base_from_optical"]),
+                    tick=self.tick,time_s=self.tick/HZ,seed=self.seed)
+
+    def condition_chunk(self, path, phase, progress, held, remaining_seconds, clock="quintic"):
+        measured = self.robot.get_joint_positions()
+        right = np.r_[measured[self.ri], measured[self.grip].mean()]
+        planned = np.asarray(path).copy()
+        planned[0] = right[:7]
+        if self.predictor:
+            from study_control import predict_knots
+            view = self.observe_cameras()
+            history = [(im,t) for im,t in self.history or [] if .08 <= view["time_s"]-t <= 1.]
+            if not history:
+                raise RuntimeError("Missing causal previous chest frame")
+            view["previous_chest_rgb"],view["previous_time_s"] = history[-1]
+            grid = self.geometry.predict(view)
+            pair = np.asarray(self.robot.get_measured_joint_efforts(joint_indices=np.asarray(self.grip)))
+            # Both slider coordinates increase on opening. Their work-conjugate
+            # force for common finger displacement is F_left + F_right (N).
+            finger_effort = float(pair.sum()) if pair.shape == (2,) and np.isfinite(pair).all() else np.nan
+            effort = np.r_[self.robot.get_measured_joint_efforts(joint_indices=np.asarray(self.ri)), finger_effort]
+            contact = None
+            if args.contact_refinement and phase=="carry" and progress==0 and self.transport.lift_loads:
+                reference_n = float(np.median(self.transport.lift_loads))
+                contact = dict(phase_name="lift",jaws_m=measured[self.grip],reference_n=reference_n,
+                               filtered_n=reference_n)
+            planned, entry = predict_knots(self.predictor,view,grid,right,effort,
+                                            planned,phase,progress,self.arm,
+                                            remaining_seconds=remaining_seconds,contact=contact,clock=clock)
+            self.query_log.append(dict(**entry,tick=self.tick,bag=self.bag+1,phase=phase,
+                                  phase_fraction=progress,policy=args.chunk_policy,
+                                  prior_rgb_age_s=view["time_s"]-view["previous_time_s"],
+                                  jaw_axis_forces_n=pair.tolist(),
+                                  common_opening_force_n=(finger_effort if np.isfinite(finger_effort) else None),
+                                  camera_mean_rgb=[float(view[k].mean()) for k in ("chest_rgb","left_rgb")],
+                                  camera_depth_fraction=[float(np.mean(view[k]>0)) for k in ("chest_depth_m","left_depth_m")],
+                                  normal_force_n=[HZ*self.finger_impulses.get(side,0.) for side in ("left","right")]))
+        through = clock in ("cruise", "exit")
+        if through:
+            # The servo follows the last issued target with a finite phase lag.
+            # Validate the encoder-to-command span and the continued task path
+            # together. Jumping the issued setpoint backwards to the encoder
+            # every time a sensor chunk starts creates an artificial impulse.
+            through_target = self.q[self.ri].copy()
+            advance = through_target-right[:7]
+            if np.max(abs(advance)) > .05:
+                raise RuntimeError("A through-velocity join exceeds the tracking envelope")
+            ahead = np.flatnonzero((planned[1:]-through_target) @ advance >= 0)
+            next_knot = 1+int(ahead[0]) if len(ahead) else len(planned)-1
+            planned = np.vstack([right[:7],through_target,planned[next_knot:]])
+        if self.planner and phase=="carry":
+            planned = np.asarray(self.planner.plan(right[:7],planned,measured[self.li],float(right[-1]),
+                                 self.bag+1,held,clear=self.watch.clear if self.watch else args.empty_scene_physics,
+                                 last_hand_bounds=self.watch.bounds if self.watch else None,left_finger=float(measured[self.lgrip].mean())))
+            self.planning_log.append(dict(tick=self.tick,bag=self.bag+1,
+                **{k:v for k,v in self.planner.last_result.items() if k!="path"}))
+        if (planned.ndim != 2 or planned.shape[1] != 7 or len(planned)<2 or not np.isfinite(planned).all()
+                or np.max(abs(planned[0]-right[:7]))>.002):
+            raise ValueError("Invalid planned joint path")
+        if through:
+            matches = np.flatnonzero(np.max(abs(planned-through_target),axis=1)<1e-9)
+            if not len(matches) or matches[-1] >= len(planned)-1:
+                raise RuntimeError("Validated route requires a stationary replan at the chunk join")
+            planned = planned[matches[-1]:]
+        return planned
 
     def contact(self, headers, data):
         for head in headers:
@@ -483,6 +646,8 @@ class Trial:
             if impulse < 1e-8:
                 continue
             key = a + "|" + b
+            if "/VisitorHand" in key and ("/OpenArm/" in key or "/Pouch" in key):
+                self.visitor_contacts.add(key)
             self.contacts[key] = self.contacts.get(key, 0) + 1
             self.phase_contacts[key] = self.phase_contacts.get(key, 0) + 1
             if (
@@ -540,7 +705,116 @@ class Trial:
         ):
             self.bilateral[self.bag] = self.bilateral.get(self.bag, 0) + 1
 
+    def hand_observed_clear(self):
+        if self.visitor:
+            self.visitor.update(self.tick,self.bag,self.phase)
+        if self.phase=="carry" and self.first_carry_tick is None:
+            self.first_carry_tick = self.tick
+        def frames():
+            view = self.observe_cameras()
+            if (args.visitor=="depth_gap" and self.bag==0 and self.phase=="carry" and
+                    .3 <= (self.tick-self.first_carry_tick)/HZ < 1.8):
+                view["left_depth_m"] = np.zeros_like(view["left_depth_m"])
+            return view
+        return self.watch.poll(self.tick,self.phase,frames)
+
+    def await_clear(self):
+        """Advance only the stationary plant during an interruption."""
+        if self.watch is None or self.hand_observed_clear():
+            return False
+        pending = self.q.copy()
+        stopped = self.robot.get_joint_positions().copy()
+        grip = pending[self.grip] if self.last_gripper is None else self.last_gripper
+        self.q[self.ri],self.q[self.li],self.q[self.grip] = stopped[self.ri],stopped[self.li],grip
+        start = self.tick
+        event = dict(phase=self.phase,hold_from_tick=start,stationary_tick=None,
+                     maximum_right_excursion_rad=0.,causes=list(self.watch.reason))
+        self.withdrawal_events.append(event)
+        while True:
+            self.plant_step()
+            arm_q = self.robot.get_joint_positions()[self.ri]
+            event['maximum_right_excursion_rad'] = max(event['maximum_right_excursion_rad'],
+                                                       float(np.max(abs(arm_q-stopped[self.ri]))))
+            if (event['stationary_tick'] is None and
+                    np.max(np.abs(self.robot.get_joint_velocities()[self.ri+self.li]))<=.045):
+                event['stationary_tick'] = self.tick
+            if self.visitor_contacts:
+                raise RuntimeError('Visitor contact during hold')
+            if (self.hand_observed_clear() and
+                    np.max(np.abs(self.robot.get_joint_velocities()[self.ri+self.li]))<=.045):
+                break
+            if self.tick-start>=10*HZ:
+                raise RuntimeError('Independent RGB-D guard holding: '+str(self.watch.reason))
+        event["stationary_clear_tick"] = self.tick
+        self.phase_start += self.tick-start
+        if self.phase not in ('settle','carry','wait_for_refill','inspect_row_from_above'):
+            raise RuntimeError('Hand cleared during a contact or unverified phase; holding current position')
+        self.q[:] = pending
+        return True
+
     def step(self):
+        if self.await_clear() and self.phase=='carry':
+            raise RuntimeError('Interrupted stationary transfer requires a new MoveIt plan')
+        self.plant_step()
+        if self.visitor_contacts:
+            raise RuntimeError('Visitor contact in physics')
+
+    def verify_loaded_transfer(self):
+        """Hold measured joints and require steady pad contact and fresh views."""
+        measured = self.robot.get_joint_positions()
+        self.q[self.ri], self.q[self.li] = measured[self.ri], measured[self.li]
+        start = self.tick
+        samples = self.watch.samples
+        settled = 0
+        reference = float(np.median(self.transport.lift_loads)) if self.transport.lift_loads else 0.
+        if not np.isfinite(reference) or reference <= 0.:
+            raise RuntimeError('No measured bilateral load on lifting the pouch')
+        while self.tick-start < 3*HZ:
+            self.await_clear()
+            self.plant_step()
+            force = HZ*min(self.finger_impulses.get(side,0.) for side in ('left','right'))
+            velocity = self.robot.get_joint_velocities()[self.ri+self.li]
+            if self.failure_reason or self.visitor_contacts:
+                raise RuntimeError(self.failure_reason or 'Visitor contact during transfer verification')
+            settled = settled+1 if (np.max(abs(velocity)) <= .045 and
+                                    .7*reference <= force <= 1.3*reference) else 0
+            if settled >= HZ//2 and self.watch.samples-samples >= 4 and self.hand_observed_clear():
+                self.grip_events.append(dict(bag=self.bag+1,event='verified_loaded_transfer',tick=self.tick,
+                    hold_s=(self.tick-start)/HZ,stable_s=settled/HZ,pad_force_n=force,reference_n=reference,
+                    fresh_observations=self.watch.samples-samples))
+                self.phase_start += self.tick-start
+                return
+        raise RuntimeError('Loaded transfer did not settle within the simulated observation window')
+
+    def finish_interrupted_carry(self, remaining, held, progress, remaining_seconds, event=None):
+        # New plans start from encoders after both arms have stopped. Retain the
+        # observed occupied region, and execute only the line segments MoveIt checked.
+        while True:
+            planned = self.condition_chunk(remaining,"carry",progress,held,remaining_seconds)
+            record = self.withdrawal_events[-1] if event is None else event
+            record.update(moveit_method=self.planner.last_result["method"],checked_states=self.planner.last_result["samples"])
+            for a,b in zip(planned,planned[1:]):
+                size = float(np.max(np.abs(b-a)))
+                if size<1e-6:
+                    continue
+                seconds = max(.10,1.875*size/.55,np.sqrt(5.78*size/1.5),(60.*size/18.)**(1./3.))
+                steps = max(1,int(np.ceil(HZ*seconds)))
+                for k in range(1,steps+1):
+                    if self.await_clear():
+                        break
+                    self.q[self.ri] = a+(b-a)*smooth(k/steps)
+                    self.step()
+                    if self.failure_reason:
+                        return
+                else:
+                    continue
+                remaining = np.array([self.robot.get_joint_positions()[self.ri],planned[-1]])
+                event = None
+                break
+            else:
+                return
+
+    def plant_step(self):
         elapsed = (self.tick - self.phase_start) / HZ
         if self.phase == "carry" and self.bag == 0 and args.condition in ("lag", "combined") and .7 <= elapsed < 1.25:
             if self.paused_drive is None:
@@ -558,13 +832,23 @@ class Trial:
                 self.disturbance_observed.add("forced_loss")
         if self.bag == 0 and self.phase == "close" and args.condition == "miss":
             self.disturbance_observed.add("missed_pickup")
+        self.last_gripper = self.q[self.grip].copy()
         self.robot.apply_action(ArticulationAction(joint_positions=issued))
         capture = self.video and self.tick % 8 == 0
         self.finger_impulses.clear()
         self.world.step(render=False)
+        if self.visitor and self.visitor.entry is not None and self.tick-self.visitor.entry <= 12*HZ:
+            q = self.robot.get_joint_positions()
+            self.hand_trace.append([self.tick,*map(float,self.visitor.translation.Get()),*q.tolist()])
         loaded = all(self.tick - self.touched.get(side, -1000) <= 2 for side in ("left", "right"))
         self.bilateral_streak = self.bilateral_streak + 1 if loaded else 0
         measured_force = HZ * min(self.finger_impulses.get(side, 0.) for side in ("left", "right"))
+        if self.phase in ("close","open","lift") and self.tick % (HZ//5) == 0:
+            pair = self.robot.get_measured_joint_efforts(joint_indices=np.asarray(self.grip))
+            self.gripper_effort_samples.append(dict(tick=self.tick,bag=self.bag+1,phase=self.phase,
+                projected_jaw_effort_n=np.asarray(pair).tolist(),requested_width_m=float(self.q[self.grip].mean()),
+                measured_width_m=float(self.robot.get_joint_positions()[self.grip].mean()),
+                normal_force_n=[HZ*self.finger_impulses.get(side,0.) for side in ("left","right")]))
         if self.phase == "lift" and loaded:
             self.transport.lift_loads.append(measured_force)
         if self.adaptive and self.phase in ("carry", "align") and self.failure_reason is None:
@@ -589,6 +873,8 @@ class Trial:
             self.world.render()
             self.world.render()
         self.tick += 1
+        if self.predictor and not self.watch and self.tick % (HZ//3)==0:
+            self.observe_cameras()
         if self.tick % 4 == 0:
             poses = [obj.get_world_pose() for obj in self.packets]
             self.trace.append(
@@ -649,6 +935,7 @@ class Trial:
 
     def run(self):
         self.failure_reason = None
+        self.carry_dynamics = []
         for i, d in enumerate(self.dest):
             self.bag = i
             self.transport = TransportFeedback()
@@ -771,6 +1058,7 @@ class Trial:
                     self.fixture["board_x_m"],
                 )
 
+            held = None
             for name, path, g, duration in phases(
                 self.policy,
                 self.arm,
@@ -779,14 +1067,29 @@ class Trial:
                 slot,
                 i,
                 surface,
-                self.release_model, measured_carry=args.motion_policy != "recorded", centered=args.motion_policy in ("centered","seam"), seam_retreat=args.motion_policy=="seam",
+                self.release_model,
+                measured_carry=args.motion_policy != "recorded",
+                centered=args.motion_policy in ("centered","seam","supported","indexed"),
+                seam_retreat=args.motion_policy in ("seam","supported","indexed"),
+                supported=args.motion_policy in ("supported","indexed"),
+                indexed=args.motion_policy=="indexed",
             ):
                 self.phase = name
                 self.phase_start = self.tick
                 self.phase_contacts = {}
                 start = float(self.q[self.grip[0]])
                 command = reference(path)
+                learned_phase = ("carry" if name == "carry" else "return" if name == "approach" and i else None)
+                conditioning = (learned_phase and (self.predictor or (self.planner and learned_phase=="carry")))
                 tracking = TrackingProgress()
+                continuous = args.continuous_carry and learned_phase == "carry"
+                if continuous:
+                    from study_control import chunk_progress
+                    duration *= .92
+                    previous_velocity = self.robot.get_joint_velocities()[self.ri].copy()
+                    dynamics = dict(bag=i+1, speed_limit_rad_s=1.5, acceleration_limit_rad_s2=25.,
+                                    peak_speed_rad_s=0., peak_acceleration_rad_s2=0.)
+                    self.carry_dynamics.append(dynamics)
                 if name == "withdraw":
                     # The native player visits the same compacted joint knots and
                     # enforces the measured robot's travel, acceleration and jerk limits.
@@ -817,9 +1120,49 @@ class Trial:
                     duration = max(duration, 1.875 * abs(g - start) / FINGER_SPEED)
                 for k in range(1, round(HZ * duration) + 1):
                     u = k / round(HZ * duration)
-                    self.q[self.ri] = command(u)
+                    if conditioning and self.watch:
+                        if self.await_clear() and name=="carry":
+                            index = min(int(u*(len(path)-1)),len(path)-2)
+                            self.finish_interrupted_carry(path[index:],held,u,max(.1,duration*(1-u)))
+                            break
+                        if args.verify_transfer and name=="carry" and k==round(.35*HZ):
+                            self.verify_loaded_transfer()
+                            index = min(int(u*(len(path)-1)),len(path)-2)
+                            self.finish_interrupted_carry(path[index:],held,u,max(.1,duration*(1-u)),
+                                                          event=self.grip_events[-1])
+                            break
+                    if conditioning:
+                        # Each chunk starts with new feedback. Interpolate along the
+                        # exact linear segments returned by planning-scene validation.
+                        chunks = 3
+                        n = round(HZ*duration)
+                        cut = (k-1)*chunks//n
+                        k0,k1 = (cut*n+chunks-1)//chunks, ((cut+1)*n+chunks-1)//chunks
+                        if k == k0+1:
+                            begin,end = cut*(len(path)-1)//chunks, (cut+1)*(len(path)-1)//chunks
+                            clock = ("enter","cruise","exit")[cut] if continuous else "quintic"
+                            ordered = self.condition_chunk(path[begin:end+1],learned_phase,cut/chunks,held,(k1-k0)/HZ,clock)
+                            arc = np.r_[0.,np.cumsum(np.linalg.norm(np.diff(ordered,axis=0),axis=1))]
+                            if arc[-1] < 1e-9:
+                                arc = np.linspace(0,1,len(ordered))
+                            else:
+                                arc /= arc[-1]
+                        fraction = (k-k0)/(k1-k0)
+                        local_phase = chunk_progress(fraction,clock) if continuous else smooth(fraction)
+                        self.q[self.ri] = [np.interp(local_phase,arc,ordered[:,j]) for j in range(7)]
+                    else:
+                        self.q[self.ri] = command(u)
                     self.q[self.grip] = start + (g - start) * smooth(u)
                     self.step()
+                    if continuous:
+                        velocity = self.robot.get_joint_velocities()[self.ri]
+                        peak_speed = float(np.max(abs(velocity)))
+                        peak_acceleration = float(np.max(abs(velocity-previous_velocity)))*HZ
+                        dynamics["peak_speed_rad_s"] = max(peak_speed,dynamics["peak_speed_rad_s"])
+                        dynamics["peak_acceleration_rad_s2"] = max(peak_acceleration,dynamics["peak_acceleration_rad_s2"])
+                        if peak_speed > dynamics["speed_limit_rad_s"] or peak_acceleration > dynamics["acceleration_limit_rad_s2"]:
+                            self.failure_reason = "Continuous carry exceeded its simulated joint dynamics envelope"
+                        previous_velocity = velocity.copy()
                     if self.failure_reason:
                         break
                     if self.adaptive and name in ("lift", "carry", "align", "seat", "press") and k % 4 == 0:
@@ -840,6 +1183,12 @@ class Trial:
                     break
                 if name in ("open", "withdraw"):
                     self.hold(1.0 if name == "open" else .80)
+                if name == "close":
+                    # Use the registered pickup pose common to the baseline for
+                    # the collision envelope. Never supply object state to the network.
+                    source_tf = np.eye(4)
+                    source_tf[:3,:3],source_tf[:3,3] = observed.rotation,observed.centre
+                    held = np.linalg.solve(self.arm.fk(self.robot.get_joint_positions()[self.ri]), source_tf)
                 if name == "close" and self.adaptive:
                     if self.bilateral_streak < self.limits["minimum_bilateral_contact_ticks"]:
                         self.failure_reason = "Pickup has no measured bilateral contact"
@@ -889,6 +1238,10 @@ class Trial:
                     flush=True,
                 )
                 self.log.append(row)
+                if args.effort_probe and name=="open":
+                    (args.out/"effort-probe.json").write_text(json.dumps(self.gripper_effort_samples,indent=2))
+                    self.close()
+                    return
                 if name == "lift" and (
                     pos[2] - observed.centre[2] < self.limits["minimum_lift_m"]
                     or self.bilateral.get(i, 0)
@@ -1005,7 +1358,11 @@ class Trial:
             ) as file:
                 json.dump(self.shadow_captures, file, allow_nan=False)
         report = dict(
-            inputs=fingerprints,
+            inputs=fingerprints, chunk_policy=args.chunk_policy, continuous_carry=args.continuous_carry, carry_dynamics=self.carry_dynamics, contact_refinement=args.contact_refinement, empty_scene_physics=args.empty_scene_physics, moveit_planning=bool(self.planner),
+            hand_observer=self.watch.report() if self.watch else None, verify_transfer=args.verify_transfer,
+            visitor=args.visitor,depth_backdrop=args.depth_backdrop,
+            visitor_contacts=sorted(self.visitor_contacts),withdrawal_events=self.withdrawal_events,
+            learned_queries=self.query_log, planning=self.planning_log, jaw_effort_samples=self.gripper_effort_samples,
             motion_policy=args.motion_policy, grip_policy=args.grip_policy, condition=args.condition, grip_events=self.grip_events,
             disturbances=sorted(self.disturbance_observed),
             seed=self.seed,
@@ -1041,6 +1398,9 @@ class Trial:
         )
 
     def close(self):
+        if self.hand_trace:
+            np.savez_compressed(args.out/f"seed-{self.seed}-visitor.npz", samples=np.asarray(self.hand_trace),
+                                names=np.asarray(self.names), hz=HZ)
         if self.film is not None:
             self.film.release()
         self.sub = None
@@ -1061,14 +1421,23 @@ def main():
         world = World(stage_units_in_meters=1.0, physics_dt=1 / HZ, rendering_dt=1 / HZ)
         trial = Trial(world, seed, args.video and index == 0)
         try:
-            trial.run()
-        except ValueError as exc:
+            if args.sensor_probe:
+                view = trial.observe_cameras()
+                np.savez_compressed(args.out/"sensor-probe.npz", **view)
+                trial.close()
+            else:
+                trial.run()
+        except (ValueError, RuntimeError, TimeoutError) as exc:
             trial.close()
+            (args.out/f"seed-{seed}-trace.json").write_text(json.dumps(trial.trace))
             (args.out / f"seed-{seed}.json").write_text(
                 json.dumps(
                     dict(
-                        seed=seed,
-                        inputs=fingerprints,
+                        seed=seed, chunk_policy=args.chunk_policy, learned_queries=trial.query_log, planning=trial.planning_log, jaw_effort_samples=trial.gripper_effort_samples,
+                        moveit_planning=bool(trial.planner), inputs=fingerprints, continuous_carry=args.continuous_carry, carry_dynamics=getattr(trial,"carry_dynamics",[]),
+                        hand_observer=trial.watch.report() if trial.watch else None, verify_transfer=args.verify_transfer,
+                        visitor=args.visitor,depth_backdrop=args.depth_backdrop,
+                        visitor_contacts=sorted(trial.visitor_contacts), withdrawal_events=trial.withdrawal_events,
                         passed=False, motion_policy=args.motion_policy, grip_policy=args.grip_policy, condition=args.condition,
                         disturbances=sorted(trial.disturbance_observed), grip_events=trial.grip_events,
                         failure_reason=str(exc),
@@ -1084,5 +1453,9 @@ def main():
 
 try:
     main()
+except Exception:
+    import traceback
+    traceback.print_exc()
+    raise
 finally:
     simulation_app.close()

@@ -36,3 +36,38 @@ Isaac Sim、相機驅動與 OpenArm 驅動提供 ROS 2 I/O。控制容器依相�
 ## Isaac 場景模組
 
 `src/openarm_sim/config/scene.yaml` 描述環境與物件，`camera.yaml` 描述相機，`openarm.yaml` 描述機器人與控制介面，`hand_scenarios.yaml` 描述入侵位置與時序。場景由 `isaac_scene.py` 組裝，`hand_runtime.py` 以與 Isaac 無關的方式處理腳本及手動命令，`openarm_isaac_bridge` 專責感測與控制 I/O。硬體接入步驟見 [Docker 與 Sim-to-Real](DOCKER.md)。
+
+## 三包上架的模擬規劃
+
+在工作站執行 `run_planned.sh` 時，Isaac 與 Humble MoveIt 各使用停用網路的容器，透過工作站掛載目錄交付帶識別碼的請求及結果。MoveIt 關閉軌跡執行，只回傳通過碰撞檢查的關節路徑。胸口時序重建和雙視角人手觀測在工作站處理。啟動與模型準備步驟見[多模態研究手冊](../research/three_bag_imitation/MULTIMODAL.md)。
+
+```mermaid
+flowchart TB
+    subgraph Host["Workstation processes"]
+        Temporal["CUDA Python · temporal MASt3R"]
+        Watch["CPU · dual RGB-D hand observer"]
+    end
+    subgraph Isaac["Isaac Sim 4.5 Docker · network disabled"]
+        Plant["PhysX · dual RGB-D, arm and pouch contacts"]
+        Policy["ACT or multimodal RBF"]
+        Propose["Bounded arm proposal and scene hold"]
+        Plant -->|"Two RGB views, joints and drive feedback"| Policy
+        Policy -->|"Eight samples at 10 Hz"| Propose
+        Plant -->|"Per-finger normal force when contact refinement is enabled"| Propose
+        Action["Simulated arm and contact-controlled gripper"] --> Plant
+    end
+    subgraph Planner["ROS 2 Humble MoveIt Docker · domain 189 · network disabled"]
+        Scene["Stocking scene · moving arm, stationary arm and payload"]
+        MoveGroup["move_group · OMPL RRTConnect"]
+        Scene -->|"/apply_planning_scene and /check_state_validity"| MoveGroup
+        Scene -->|"/plan_kinematic_path if obstructed"| MoveGroup
+        MoveGroup -->|"State validity or RRT trajectory"| Scene
+    end
+    Plant -->|"Chest RGB-D and previous RGB · *.request.npz"| Temporal
+    Temporal -->|"Pouch and fixture grids · *.response.npz"| Policy
+    Plant -->|"Both RGB-D views · *.images"| Watch
+    Watch -->|"Occupancy and observed hand bounds · *.detection"| Propose
+    Propose -->|"Carrying knots and payload pose · *.request"| Scene
+    Propose -->|"Bounded empty return"| Action
+    Scene -->|"Approved path or hold · *.reply"| Action
+```

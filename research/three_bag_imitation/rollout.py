@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.spatial.transform import Rotation, Slerp
 from scipy.interpolate import PchipInterpolator
+from scipy.optimize import least_squares
 
 from policy import smooth
 from release_calibration import film_features, release_bias
@@ -147,7 +148,7 @@ def cartesian(arm, q, positions, rotation):
     return np.asarray(path)
 
 
-def observed_seat(arm, q, surface, slot, index, release_model):
+def observed_seat(arm, q, surface, slot, index, release_model, supported=False):
     """Seat a measured held film against the observed backplate or preceding film plane."""
     shell, centroid, film, support_n, support_d, deck, board = surface("hover")
     tip = arm.fk(q)
@@ -156,10 +157,10 @@ def observed_seat(arm, q, surface, slot, index, release_model):
     offset = tip[:3, :3].T @ (centroid - tip[:3, 3])
     held_yaw = np.rad2deg(np.arctan2(film[1, 0], film[0, 0]))
     # Reserve room for the rear jaw. After release the two free fingers square the facing.
-    yaw = np.clip(held_yaw, -35.0, -31.0)
+    yaw = np.clip(held_yaw, -27.0, -23.0) if supported else np.clip(held_yaw, -35.0, -31.0)
     facing = (
         Rotation.from_euler("z", yaw, degrees=True).as_matrix()
-        @ Rotation.from_euler("y", 21.0, degrees=True).as_matrix()
+        @ Rotation.from_euler("y", 29.0 if supported else 21.0, degrees=True).as_matrix()
     )
     rel = local @ facing.T
     features = film_features(index, tip[:3, 3], centroid, film, support_n)
@@ -187,7 +188,37 @@ def observed_seat(arm, q, surface, slot, index, release_model):
     return np.array([q, top]), seat
 
 
-def phases(policy, arm, current_q, source, destination, index, surface, release_model, *, measured_carry=False, centered=False, seam_retreat=False):
+def brace_before_open(arm, q, surface, target_y):
+    """Fit the measured held outline to the deck and backing before unloading the jaws."""
+    shell, center, film, normal, plane, deck, board = surface("before_bracing")
+    mount = arm.fk(q)
+    local = (shell - mount[:3, 3]) @ mount[:3, :3]
+    held = mount[:3, :3].T @ film
+    front = normal / np.linalg.norm(normal)
+    home_y = float(np.clip(target_y, center[1]-.010, center[1]+.010))
+    def residual(joints):
+        T = arm.fk(joints)
+        points = local @ T[:3,:3].T + T[:3,3]
+        R = T[:3,:3] @ held
+        axis = R[:,2]
+        # Leave the seam on the deck and give the back plane a small load.
+        # A modest lean supplies a restoring gravity moment once the fingers leave.
+        return np.r_[2.*(np.quantile(points @ front,.965)-plane-.001),
+                     2.*(np.min(points[:,2])-deck-.0006),
+                     1.6*(np.mean(points[:,1])-home_y),
+                     .045*(axis[0]-.30), .045*axis[1], .025*R[1,0],
+                     .0018*(joints-q)]
+    fit = least_squares(residual, np.clip(q,arm.lower,arm.upper), bounds=(arm.lower,arm.upper),
+                        max_nfev=90)
+    return np.linspace(q,fit.x,16)
+
+
+def phases(policy, arm, current_q, source, destination, index, surface, release_model, *, measured_carry=False, centered=False, seam_retreat=False, supported=False, indexed=False):
+    # The simulated first release slides toward the robot's negative Y side. A
+    # rigid backing and a preceding compliant pouch impose different jaw clearance.
+    row_center = destination.centre.copy()
+    if indexed and index == 0:
+        destination = Target(destination.centre + [0.,.035,0.], destination.rotation)
     errors = []
     for roll in [0.0, 5.0, -5.0, 10.0, -10.0, 15.0, -15.0]:
         jaw = Target(source.centre, source.rotation, roll, centered)
@@ -232,7 +263,7 @@ def phases(policy, arm, current_q, source, destination, index, surface, release_
                 Rotation.from_matrix(settled[:3,:3].T @ desired_R).magnitude() < .035):
             high = trial
     yield "carry", carry_above_deck(policy, arm, rise[-1], high), CLOSED, 4.5
-    align, seat = observed_seat(arm, high, surface, destination, index, release_model)
+    align, seat = observed_seat(arm, high, surface, destination, index, release_model, supported)
     yield "align", align, CLOSED, 1.35
     yield "seat", seat, CLOSED, 2.0
     # Use fresh seam height after loading the compliant pack.
@@ -251,8 +282,15 @@ def phases(policy, arm, current_q, source, destination, index, surface, release_
     )
     yield "press", press, CLOSED, 0.85
     qb = press[-1]
+    if supported and (not indexed or index == 0):
+        for _ in range(2):
+            braced = brace_before_open(arm, qb, surface, destination.centre[1])
+            yield "brace_before_open", braced, CLOSED, 1.4
+            qb = braced[-1]
     tip = arm.fk(qb)
     opening = .034 if seam_retreat else .028
+    if supported and (not indexed or index == 0):
+        opening = .035 if indexed else .040
     yield "open", qb[None, :], opening, 1.4
     out = -0.115 * tip[:3, 2]
     exit_points = [tip[:3, 3] + u * out for u in np.linspace(0, 1, 14)[1:]]
@@ -268,6 +306,16 @@ def phases(policy, arm, current_q, source, destination, index, surface, release_
         clear = .055*tangent/np.linalg.norm(tangent)
         exit_points = [tip[:3,3]+u*clear for u in np.linspace(0,1,9)[1:]]
         exit_points += [tip[:3,3]+clear+u*(out-clear) for u in np.linspace(0,1,11)[1:]]
+    if supported and (not indexed or index == 0):
+        # Release the palm load along the longitudinal direction of the film,
+        # then return to the free-space corridor after passing its upper weld.
+        clear = .125*tangent/np.linalg.norm(tangent)
+        if indexed:
+            # A raised finger alongside the weld must leave the backing as it
+            # rises. Advancing towards the board can scrape it with an open jaw.
+            clear[0] = min(clear[0],-.006)
+        exit_points = [tip[:3,3]+u*clear for u in np.linspace(0,1,20)[1:]]
+        exit_points += [tip[:3,3]+clear+u*(out-clear) for u in np.linspace(0,1,15)[1:]]
     retreat = cartesian(arm, qb, exit_points, tip[:3, :3])
     yield "withdraw", retreat, opening, 2.2
     # A wide square-facing stroke seats both edges with equal depth.
@@ -275,7 +323,9 @@ def phases(policy, arm, current_q, source, destination, index, surface, release_
     facing = Rotation.from_euler("y", 43, degrees=True).as_matrix() @ np.array(
         [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]]
     )
-    y = destination.centre[1]
+    # Use the physical row center for the open-hand facing stroke. The loaded
+    # release offset would put the empty wrist too close to the trunk.
+    y = row_center[1]
 
     def square_points(height, gap):
         z = deck + height
@@ -285,8 +335,8 @@ def phases(policy, arm, current_q, source, destination, index, surface, release_
         far[0] = max(0.234, far[0])
         return far, goal
 
-    low, low_goal = square_points(0.041, 0.029)
-    upper, upper_goal = square_points(0.112, 0.034)
+    low, low_goal = square_points(0.041, 0.043 if supported and (not indexed or index == 0) else 0.029)
+    upper, upper_goal = square_points(0.112, 0.038 if supported and (not indexed or index == 0) else 0.034)
     high_tip = low + [0.0, 0.0, 0.16]
     wrist = arm.ik(high_tip, facing, retreat[-1])
     above = arm.fk(retreat[-1])[:3, 3]
@@ -319,6 +369,26 @@ def phases(policy, arm, current_q, source, destination, index, surface, release_
         yaw = np.rad2deg(np.arctan2(film[1, 0], film[0, 0]))
         lean = np.rad2deg(np.arctan2(film[0, 2], film[2, 2]))
         side = np.rad2deg(np.arctan2(film[1, 2], film[2, 2]))
+    if indexed and index and 30. < lean < 60.:
+        # The upper facing already rests on the preceding pouch. Correct the
+        # lower edge at a lower height while keeping the stroke in front of it.
+        # Re-observe after unloading. Stop pulsing if the edge does not respond.
+        far, goal = square_points(.029,.018)
+        reposition = cartesian(arm,base[0],np.linspace(low,far,9)[1:],facing)
+        yield "lower_to_leaning_foot",reposition,.040,1.0
+        origin = reposition[-1]
+        for _ in range(2):
+            push = cartesian(arm,origin,np.linspace(far,goal,17)[1:],facing)
+            yield "seat_leaning_foot",push,.040,1.7
+            yield "unload_leaning_foot",push[::-1],.040,1.25
+            _, center, film, _, _, _, _ = surface("after_foot_correction")
+            yaw = np.rad2deg(np.arctan2(film[1,0],film[0,0]))
+            revised = np.rad2deg(np.arctan2(film[0,2],film[2,2]))
+            side = np.rad2deg(np.arctan2(film[1,2],film[2,2]))
+            improvement, lean = lean-revised,revised
+            if lean <= 28. or improvement < 2.:
+                break
+        yield "clear_leaning_foot",reposition[::-1],.040,1.0
     if (
         abs(yaw) <= 4.0
         and 2.0 <= lean <= 22.0
@@ -335,7 +405,7 @@ def phases(policy, arm, current_q, source, destination, index, surface, release_
     yield "square_the_facing", reach, 0.040, 2.0
     # Move the loaded front pads laterally while the rear support fixes the facing.
     _, center, _, _, _, _, _ = surface("after_squaring")
-    error = destination.centre[1] - center[1]
+    error = row_center[1] - center[1]
     if abs(error) > 0.005:
         stroke = np.clip(0.9 * error, -0.014, 0.014)
         lateral = cartesian(

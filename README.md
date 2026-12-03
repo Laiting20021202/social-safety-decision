@@ -9,6 +9,7 @@
 | 選研究基準、重跑實驗、查驗收證據 | [研究索引與資料位置](research/README.md) |
 | 錄製雙 RGB-D 與關節示範、檢查同步、取回回合 | [示教採集與回看](hardware/hand_guided/README.md) |
 | 下載 OpenArm 三包取放權重、原生控制參考、新版軟袋 USD 與示範影片 | [OpenArm 夾取模型](results/three_bag_imitation/README.md) |
+| 比較 ACT 與 RBF 如何用雙機位、袋面幾何及關節回授搬貨 | [多模態三包研究](research/three_bag_imitation/README.md#多模態搬運與空手回程) · [工作站模擬架構](docs/ARCHITECTURE.md#三包上架的模擬規劃) |
 | 查實體貨架取放、隔離演練與現場條件 | [取放程式](hardware/retail_grasp/README.md) · [實機啟動與驗證紀錄](hardware/retail_grasp/NOTES.md) |
 | 提交變更、更新 README、合併與清理分支 | [版本控制與歷史分支](docs/BRANCHES_AND_PROGRESS.md) |
 
