@@ -72,7 +72,7 @@ Visualization Manager:
       Enabled: true
       Value: true
       Topic:
-        Value: /camera/camera1/color/image_raw/compressed
+        Value: /cod_grasp/preview/chest/image_raw/compressed
         Depth: 1
         Reliability Policy: Best Effort
         Durability Policy: Volatile
@@ -82,7 +82,7 @@ Visualization Manager:
       Enabled: true
       Value: true
       Topic:
-        Value: /camera/left_external/color/image_raw/compressed
+        Value: /cod_grasp/preview/left/image_raw/compressed
         Depth: 1
         Reliability Policy: Best Effort
         Durability Policy: Volatile

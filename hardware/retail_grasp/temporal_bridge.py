@@ -13,7 +13,8 @@ import rclpy
 from rclpy.node import Node
 from rclpy.time import Time
 from rclpy.qos import qos_profile_sensor_data
-from sensor_msgs.msg import PointCloud2, PointField
+from rclpy.serialization import deserialize_message
+from sensor_msgs.msg import CompressedImage, PointCloud2, PointField
 from std_msgs.msg import Header, String
 
 from temporal_packet import LAYERS, decode
@@ -105,6 +106,36 @@ class TemporalBridge:
             self.last_report = time.monotonic()
 
 
+class RGBDisplay:
+    def __init__(self, node, directory):
+        self.node = node
+        self.directory = Path(directory)
+        self.seen = {}
+        self.last_stamp = {}
+        self.publishers = {name: node.create_publisher(CompressedImage,
+                           '/cod_grasp/preview/'+name+'/image_raw/compressed', qos_profile_sensor_data)
+                           for name in ('chest','left')}
+        node.create_timer(.08, self.read)
+
+    def read(self):
+        for name, publisher in self.publishers.items():
+            try:
+                with (self.directory/(name+'-rgb')).open('rb') as file:
+                    modified = os.fstat(file.fileno()).st_mtime_ns
+                    if modified == self.seen.get(name):
+                        continue
+                    self.seen[name] = modified
+                    msg = deserialize_message(file.read(), CompressedImage)
+                tick = msg.header.stamp.sec*10**9 + msg.header.stamp.nanosec
+                if tick > self.last_stamp.get(name,0) and -60_000_000 <= time.time_ns()-tick <= FRESH_NS:
+                    publisher.publish(msg)
+                    self.last_stamp[name] = tick
+            except FileNotFoundError:
+                continue
+            except (RuntimeError, ValueError) as exc:
+                self.node.get_logger().warning(str(exc), throttle_duration_sec=5.)
+
+
 def verify_teaching():
     rclpy.init(args=[])
     node = rclpy.create_node('teach_cloud_check')
@@ -152,6 +183,8 @@ def main():
     node = Node('teach_temporal_display' if teaching else 'retail_temporal_view')
     frame = BASE if teaching else display_frame(os.environ['OPENARM_RVIZ_MODEL'])
     bridge = TemporalBridge(node, frame, '/run/retail-cloud', teaching=teaching)
+    if not teaching:
+        RGBDisplay(node, '/run/retail-cloud')
     try:
         rclpy.spin(node)
     except KeyboardInterrupt:

@@ -21,6 +21,7 @@ dest="/tmp/openarm-teach-rgbd-$version"
 docker exec openarm-dev mkdir -p "$dest"
 docker cp "$file" "openarm-dev:$dest/camera_domains.py"
 docker cp "$1/hardware/hand_guided/temporal_input.py" "openarm-dev:/tmp/openarm-temporal-input-$2.py"
+docker cp "$1/hardware/hand_guided/temporal_input.py" "openarm-dev:$dest/temporal_input.py"
 docker exec -i openarm-dev bash -se -- "$dest" <<'RELAY'
 set -eu
 set +u
@@ -112,22 +113,28 @@ def start_worker(unit, command, state):
 
 
 def sources():
+    revision = hashlib.sha256((HERE/'temporal_input.py').read_bytes()).hexdigest()
+    camera_files = [SITE_DIR + name for name in ('camera_domains.py', 'temporal_input.py')]
+    camera_code = stage('tidybot_openarm', camera_files)
+    subprocess.run(remote('tidybot_openarm', ['bash', '-ec', CAMERA, 'start', camera_code, revision]), check=True)
+    relay = hashlib.sha256((HERE/'camera_domains.py').read_bytes()).hexdigest()
     environment = ('source /root/openarm/environment.sh 4 >/dev/null; '
                    'unset FASTRTPS_DEFAULT_PROFILES_FILE FASTDDS_DEFAULT_PROFILES_FILE; '
-                   'export ROS_LOCALHOST_ONLY=0 RMW_IMPLEMENTATION=rmw_fastrtps_cpp; exec python3 -')
-    with (HERE / 'chest_depth.py').open('rb') as program:
-        subprocess.run(remote('tidybot_openarm', ['docker', 'exec', '-i', 'openarm-dev', 'bash', '-ec', environment]),
-                       stdin=program, check=True, timeout=32)
-    revision = hashlib.sha256((HERE/'temporal_input.py').read_bytes()).hexdigest()
-    for host, program, names, extra in [
-            ('tidybot_openarm', CAMERA, ['camera_domains.py', 'temporal_input.py'], [revision]),
-            ('thor', THOR, ['temporal_view.py', 'temporal_input.py', 'chest-survey.json'], [IMAGE])]:
-        files = [SITE_DIR + name for name in names]
-        if host == 'thor':
-            files.append('hardware/retail_grasp/temporal_packet.py')
-        code = stage(host, files)
-        subprocess.run(remote(host, ['bash', '-ec', program, 'start', code, *extra]), check=True)
+                   f'export PYTHONPATH="/tmp/openarm-teach-rgbd-{relay}:$PYTHONPATH"; '
+                   'export ROS_LOCALHOST_ONLY=0 RMW_IMPLEMENTATION=rmw_fastrtps_cpp; exec python3 -u -')
+    camera_error = None
+    try:
+        with (HERE/'chest_depth.py').open('rb') as program:
+            subprocess.run(remote('tidybot_openarm', ['docker','exec','-i','openarm-dev','bash','-ec',environment]),
+                           stdin=program, check=True, timeout=110)
+    except (OSError, subprocess.SubprocessError) as exc:
+        camera_error = exc
+    thor_files = [SITE_DIR + name for name in ('temporal_view.py', 'temporal_input.py', 'chest-survey.json')]
+    thor_code = stage('thor', [*thor_files, 'hardware/retail_grasp/temporal_packet.py'])
+    subprocess.run(remote('thor', ['bash','-ec',THOR,'start',thor_code,IMAGE]), check=True)
     start_input_link(revision)
+    if camera_error:
+        raise RuntimeError('Thor 已準備接收，胸口 D415 尚未確認就緒。') from camera_error
 
 
 def main():

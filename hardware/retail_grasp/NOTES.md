@@ -26,9 +26,22 @@ ssh -T -x -o BatchMode=yes tidybot_openarm hostname
 
 ## 工作站的 temporal MASt3R 點雲
 
-在工作站執行 `./hardware/retail_grasp/openarm-cod-test rviz` 即可開啟感知畫面。取放也會自動開啟同一個視窗。NUC 在 domain 88 對齊胸口 D415 的彩色、深度與相機內參，透過工作站的 SSH 連線把同一組原始訊息送到 Thor。Temporal MASt3R 使用胸口相機連續兩幀做推論。固定左側 D415 供側視與示教使用。
+在工作站的專案根目錄執行下列指令，即可準備兩台相機並開啟 RViz。取放也會開啟同一個視窗。
 
-Thor 回傳保有原始拍攝時間戳的實測表面、固定設施與包裝候選，工作站在 domain 4 的 RViz 顯示。綠色 `MASt3R … surface … fixture … pouch` 表示有新推論。橘色 `awaiting Thor RGB-D` 表示尚在等新資料。包裝候選為 0 時仍可看到環境點雲。更換 Wi-Fi 後可重跑同一條 `rviz` 指令，讓視窗使用目前的連線位址。
+```bash
+./hardware/retail_grasp/openarm-cod-test rviz
+```
+
+| 機位與 D415 序號 | NUC 原生 RGB-D 前綴（domain 4） | 工作站 RViz 彩色影像（domain 4） |
+|---|---|---|
+| 胸口 `319522065801` | `/camera/camera1` | `/cod_grasp/preview/chest/image_raw/compressed` |
+| 固定左側 `241222061342` | `/camera/fixed_left` | `/cod_grasp/preview/left/image_raw/compressed` |
+
+2026-12-03 胸口相機仍有新的彩色影格，切換深度時卡住。固定左側相機雖已接上 USB，當時沒有原生相機節點。現在程式在 NUC 的 `openarm-dev` 以機位和序號辨識來源，對彩色、對齊深度及內參各檢查至少兩個遞增且新鮮的拍攝時戳。已接上而閒置的相機會按序號啟動。資料停滯時，程式核實相機專用的 launch 和子程序後，正常關閉並重新啟動該機位。終端會分別列出兩個序號的就緒狀態。
+
+兩台相機的 RViz 彩色預覽從 NUC 經 SSH 傳到工作站，沿用原 JPEG 與拍攝時戳，每台最多 5 fps。點雲另走胸口 RGB-D 的路徑。NUC 在 domain 88 轉送到 `/camera/d415`，工作站經 SSH 將胸口的彩色、對齊深度與內參送往 Thor。Temporal MASt3R 用胸口連續兩幀推論，固定左側供側視與示教。這次恢復後工作站已收到 `surface`、`fixtures` 與 `pouches` 三層點雲。
+
+RViz 綠色 `MASt3R … surface … fixture … pouch` 表示有新點雲。即使包裝候選為 0，仍可看到環境。出現橘色 `awaiting Thor RGB-D` 時，先看胸口序號是否已回報資料連續更新。更換 Wi-Fi 後，依上節核對 `tidybot_openarm` 和 `thor` 的 SSH 連線，重跑上述 `rviz` 指令。若胸口 RGB-D 已就緒、Thor 可連線且確認推論程序卡住，可在工作站執行 `ssh thor 'docker restart openarm-teach-temporal'`，再重跑 `rviz` 確認點雲更新。
 
 ## 結束所有取放任務並確認紅燈
 
@@ -119,7 +132,7 @@ cd "/home/david/Desktop/laiting/碩論"
 
 ## Wi-Fi 操作與斷線紀錄
 
-工作站 RViz 使用 D415 已發布的 JPEG 彩色影像。胸口預設為 `/camera/camera1/color/image_raw/compressed`，左側預設為 `/camera/fixed_left/color/image_raw/compressed`。換左側機位時，可用 `OPENARM_LEFT_RGB_TOPIC` 指定該相機的彩色話題。相機保留原有的資料擷取設定。
+若固定左側相機的原生彩色話題改名，可用 `OPENARM_LEFT_RGB_TOPIC` 指定 NUC 上的來源，例如 `/camera/fixed_left/color/image_raw`。工作站 RViz 訂閱上表中的 `/cod_grasp/preview/left/image_raw/compressed`。
 
 操作心跳由工作站透過 SSH 傳往 NUC。超過 1.8 秒沒有新心跳或輸入連線關閉，取放程式會停止送出後續短軌跡。雙臂可能在中途出力保持。先核對實體姿態及原驅動，支撐承接兩臂全重後再進行卸力交接。下一輪從已確認的垂下起點開始。
 
