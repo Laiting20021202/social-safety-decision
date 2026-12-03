@@ -27,7 +27,7 @@ python3 hardware/retail_grasp/camera_registration.py /absolute/path/to/point-pai
 ./hardware/retail_grasp/openarm-cod-test check-scene
 ```
 
-實機啟動前，先在手臂靜止時分別驗證胸口及左側單獨看見手、手被遮住、相機資料中斷和背板移位時的結果，再確認雙視野看得到手已撤離、背板已歸位。另在白桌登錄位置核對實物的紅封口及指尖，抓取和抬離白桌時都須看得到同一袋的紅封口，讓程式能以多筆深度估計握點及滑移。候選仍需通過獨立模擬場景的回程防碰與上架驗收。待模擬與上述現場條件完成驗證並取得該回合授權後，候選入口是 `./hardware/retail_grasp/openarm-cod-test run --route adaptive --payload package --verify-led`。`--route taught` 仍供人工監督下重現原示教路線。
+實機啟動前，先在手臂靜止時分別驗證胸口及左側單獨看見手、手被遮住、相機資料中斷和背板移位時的結果，再確認雙視野看得到手已撤離、背板已歸位。另在白桌登錄位置核對實物的紅封口及指尖，抓取和抬離白桌時都要能看到同一袋的紅封口。封口暫時被遮住時，手臂保持靜止夾持，等多筆新深度一致再估計握點及滑移。候選仍需通過獨立模擬場景的回程防碰與上架驗收。待模擬與上述現場條件完成驗證並取得該回合授權後，候選入口是 `./hardware/retail_grasp/openarm-cod-test run --route adaptive --payload package --verify-led`。`--route taught` 仍供人工監督下重現原示教路線。
 
 NUC 的 `openarm-dev` 會在執行 `adaptive` 前檢查繞路套件。若提示缺少依賴，可在停機維護時於該容器執行 `python3 -m pip install --only-binary=:all: python-fcl==0.7.0.8 trimesh==4.10.0`。專案的新建測試映像已固定這兩個版本。[測試映像設定](image/Dockerfile)
 

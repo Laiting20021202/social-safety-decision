@@ -35,6 +35,22 @@ def test_open_finger_return_keeps_endpoints_and_clears_torso():
         protect(arm,path[10:],.014)
 
 
+def test_field_release_weights_reproduce_from_development_transfers():
+    from release_calibration import calibrate
+    root = Path(__file__).resolve().parents[2] / 'results/three_bag_imitation'
+    samples = json.loads((root/'field-release-samples.json').read_text())['transfers']
+    actual = calibrate([(s['seed'],np.array(s['hover_features']),s['row_drift_mm']) for s in samples])
+    exported = json.loads((root/'field-release-ridge.json').read_text())
+    for key,value in exported.items():
+        if isinstance(value,str):
+            assert value == actual[key]
+        else:
+            np.testing.assert_allclose(value,actual[key],rtol=1e-9,atol=1e-9)
+    study=json.loads(Path(__file__).with_name('field-study.json').read_text())
+    for key in ('paired_seeds','centered_validation_seeds','seam_validation_seeds','return_validation_seeds'):
+        assert set(actual['simulation_training_seeds']).isdisjoint(study[key])
+
+
 def test_one_feeder_and_square_depth_lane():
     f = dict(board_x_m=0.368, deck_z_m=0.127, pickup_center_m=[0.048, -0.243, 0.096])
     feed, shelf = targets(f, np.zeros((3, 3)))

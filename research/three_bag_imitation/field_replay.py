@@ -108,6 +108,8 @@ def score(path):
     data=json.loads(path.read_text())
     bags=data.get('bag_results',[])
     out=dict(seed=data['seed'],full=data['passed'],lifted=sum(b['checks']['lift'] for b in bags),
+             motion_policy=data.get('motion_policy','recorded'),
+             inputs={k:data['inputs'][k] for k in ('policy_sha256','release_calibration_sha256','urdf_sha256','rollout_sha256')},
              verified_open=sum(x['event']=='opening_verified' for x in data.get('grip_events',[])),
              qualified_bags=sum(b['passed'] for b in bags), failure=data['failure_reason'],
              failed_checks={str(b['bag']):[k for k,v in b['checks'].items() if not v] for b in bags},
@@ -178,6 +180,9 @@ if __name__=='__main__':
                    ('seam','seam_validation_seeds',{'recorded':'seam-comparison','seam':'seam-validation'}),
                    ('empty_return','return_validation_seeds',{'seam':'return-comparison','clear_return':'guarded-return'})]
         report['isaac'] = {k:paired_cohort(args.study, study[seed_key], dirs) for k,seed_key,dirs in cohorts}
+        report['diagnosed_return_replay'] = paired_cohort(
+            args.study, study['seam_validation_seeds'],
+            {'original':'seam-validation','revised':'return-regression'})
         calibration = json.loads((args.study/'refit-inputs/release-calibration.json').read_text())
         report['release_calibration'] = calibration
         if calibration['selected'] == 'ridge':

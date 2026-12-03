@@ -5,7 +5,7 @@ import time
 
 import numpy as np
 
-from pouch_pose import observed_height, seat_shift, shifted_joints
+from pouch_pose import ObservationPending, observed_height, seat_shift, shifted_joints
 from trajectory_profile import Profile
 
 
@@ -94,7 +94,7 @@ class SceneGuard:
                 if xyz.ndim == 2 and xyz.shape[1] == 3 and len(xyz) >= 16 and np.isfinite(xyz).all():
                     centers.append(np.median(xyz, axis=0))
         if len(centers) < 3 or np.linalg.norm(np.ptp(centers[-3:], axis=0)) > .006:
-            raise ValueError('待右爪靜止後取得三筆一致的紅封口深度')
+            raise ObservationPending('待右爪靜止後取得三筆一致的紅封口深度')
         return tip[:3,:3].T @ (np.median(centers[-3:],axis=0) - tip[:3,3])
 
 

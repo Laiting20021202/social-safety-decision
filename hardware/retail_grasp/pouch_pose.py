@@ -9,6 +9,10 @@ LENGTH_M = .168
 MAX_OFFSET_M = .016
 
 
+class ObservationPending(ValueError):
+    """Another stationary RGB-D observation can resolve the current ambiguity."""
+
+
 def lift_slip(before, after):
     """Estimate seal movement relative to the gripper during a straight lift."""
     a, b = np.asarray(before), np.asarray(after)
@@ -28,7 +32,7 @@ def observed_height(cap_points, tip, long_axis):
     pts = np.asarray(cap_points, dtype=float)
     axis = np.asarray(long_axis, dtype=float)
     if pts.ndim != 2 or pts.shape[1] != 3 or len(pts) < 16 or not np.isfinite(pts).all():
-        raise ValueError('insufficient measured red cap surface')
+        raise ObservationPending('紅封口深度點不足')
     if not np.isclose(np.linalg.norm(axis), 1., atol=1e-4):
         raise ValueError('invalid long axis')
     along = (pts - np.asarray(tip)) @ axis
@@ -39,7 +43,7 @@ def seat_shift(packet, nominal_offset, samples):
     """Map a longitudinal grasp error to all three coordinates on the leaning shelf."""
     values = np.asarray(samples, dtype=float)
     if len(values) < 3 or not np.isfinite(values).all() or np.ptp(values) > .004:
-        raise ValueError('grasp height requires three consistent advancing RGB-D samples')
+        raise ObservationPending('夾取高度需要三筆一致的紅封口深度')
     nominal = LENGTH_M/2 + nominal_offset[2]
     delta = float(np.median(values)) - nominal
     if abs(delta) > MAX_OFFSET_M:

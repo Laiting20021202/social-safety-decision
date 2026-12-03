@@ -365,6 +365,23 @@ class Player:
         return tuple(min(hi, max(lo, q + correction))
                      for q, correction, (lo, hi) in zip(target, self.trim, self.node.limits))
 
+    def read_stationary_seal(self, read):
+        from pouch_pose import ObservationPending
+        anchor, _ = self.monitor()
+        next_notice = time.monotonic()+2.
+        while True:
+            actual, velocity = self.monitor()
+            if max(abs(a-b) for a,b in zip(anchor[:-1],actual[:-1])) > .065:
+                raise TrackingLag('等待袋面量測時手臂超出靜止位置，維持夾持')
+            if max(map(abs,velocity[:-1])) <= .045:
+                try:
+                    return read(self.node.base_from_world @ self.node.tip(actual), time.time_ns())
+                except ObservationPending as exc:
+                    if time.monotonic() >= next_notice:
+                        report('waiting_for_visible_seal', stage=self.node.stage, reason=str(exc))
+                        next_notice = time.monotonic()+5.
+            self.node.pump(.04)
+
     def wait_for_response(self):
         # The native controller holds the endpoint of its buffered segment. Keep
         # reading encoders without sending another target while a drive catches up.
@@ -822,20 +839,11 @@ def execute(node, rest, stages, payload, *, keep_driver=False, initial_command=N
                 if getattr(node,'scene_protected',False) is True and payload == 'package':
                     from pouch_pose import adjust_stages
                     route = node.measured_route
-                    deadline = time.monotonic() + 3.
-                    while True:
-                        actual,_ = player.monitor()
-                        try:
-                            tip_in_base = node.base_from_world @ node.tip(actual)
-                            stamp = time.time_ns()
-                            delta = node.scene_guard.grasp_shift(route,stage.packet,tip_in_base[:3,3],stamp)
-                            player.pickup_seal = node.scene_guard.seal_in_gripper(tip_in_base,stamp)
-                            player.loaded_scale = 1.
-                            break
-                        except ValueError:
-                            if time.monotonic() >= deadline:
-                                raise
-                            node.pump(.04)
+                    def read_pickup(pose,stamp):
+                        return (node.scene_guard.grasp_shift(route,stage.packet,pose[:3,3],stamp),
+                                node.scene_guard.seal_in_gripper(pose,stamp))
+                    delta, player.pickup_seal = player.read_stationary_seal(read_pickup)
+                    player.loaded_scale = 1.
                     end = next((j for j in range(stage_idx,len(stages)) if stages[j].packet != stage.packet),len(stages))
                     next_poll = 0.
                     def live_tip(q):
@@ -868,17 +876,8 @@ def execute(node, rest, stages, payload, *, keep_driver=False, initial_command=N
                 total_grips += 1
             if stage.name == 'lift' and getattr(node,'scene_protected',False) is True and payload == 'package':
                 from pouch_pose import lift_slip
-                deadline = time.monotonic() + 3.
-                while True:
-                    measured, _ = player.monitor()
-                    try:
-                        pose = node.base_from_world @ node.tip(measured)
-                        raised_seal = node.scene_guard.seal_in_gripper(pose,time.time_ns(),raised=True)
-                        break
-                    except ValueError:
-                        if time.monotonic() >= deadline:
-                            raise
-                        node.pump(.04)
+                raised_seal = player.read_stationary_seal(
+                    lambda pose, stamp: node.scene_guard.seal_in_gripper(pose,stamp,raised=True))
                 angle, radial, player.loaded_scale = lift_slip(player.pickup_seal,raised_seal)
                 report('observed_lift_slip',packet=stage.packet,seal_angle_deg=angle,
                        radial_change_m=radial,carry_speed_scale=player.loaded_scale)

@@ -150,3 +150,38 @@ class SceneTests(unittest.TestCase):
                 lift_slip(seal,box)
         with self.assertRaises(ValueError):
             guard.seal_in_gripper(np.eye(4),10**9,raised=True)
+
+    def test_seal_is_associated_separately_at_pickup_and_after_lift(self):
+        from retail_observer import cap_surfaces
+        packet = load_route()['packets'][0]
+        center = np.asarray(packet['feed_center_m']) + .072*np.asarray(packet['feed_rotation'])[:,2]
+        k = np.array([[300.,0.,160.],[0.,300.,120.],[0.,0.,1.]])
+        base = np.eye(4)
+        base[:3,:3] = [[0,0,1],[-1,0,0],[0,-1,0]]
+        base[:3,3] = center - [.5,0.,0.]
+        image = np.zeros((240,320,3),np.uint8)
+        depth = np.full(image.shape[:2],500,np.uint16)
+        image[105:136,156:164,2] = 220
+        low,high = cap_surfaces(image,depth,k,base,packet)
+        self.assertGreater(len(low),22)
+        self.assertEqual(high,[])
+        image[33:64,156:164,2] = 220
+        low,high = cap_surfaces(image,depth,k,base,packet)
+        diff = np.median(high,axis=0) - np.median(low,axis=0)
+        np.testing.assert_allclose(diff,[0.,0.,.12],atol=.001)
+
+    def test_temporary_seal_occlusion_resumes_at_a_stationary_grip(self):
+        from unittest.mock import patch
+        from motion import Player
+        from pouch_pose import ObservationPending
+        clock=[0.]
+        node=SimpleNamespace(base_from_world=np.eye(4),tip=lambda q:np.eye(4),stage='bag1/lift')
+        node.pump=lambda seconds:clock.__setitem__(0,clock[0]+seconds)
+        fake=SimpleNamespace(node=node,monitor=lambda:([0.]*15,[0.]*15))
+        def observe(tip,stamp):
+            if clock[0] < 4.:
+                raise ObservationPending('red seal occluded')
+            return 'measured'
+        with patch('motion.time.monotonic',side_effect=lambda:clock[0]),patch('motion.report') as notice:
+            self.assertEqual(Player.read_stationary_seal(fake,observe),'measured')
+            self.assertTrue(notice.called)
