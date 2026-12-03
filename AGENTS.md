@@ -1,83 +1,29 @@
-# OpenArm 碩論研究
+# OpenArm 碩論工作規則
 
-收到任務時，依下表自行選用技能並先讀各自的 `SKILL.md`。若任務同時涵蓋數項工作，選用各階段所需的技能。Open Paper Skills、NVIDIA 技能與 Excalidraw 統一存放於本專案的 `.agents/skills/`，在 Codex 的 Skills 頁面歸入「碩論」專案。
+## 任務分工
 
-## 每個子任務自動分派技能
+每個新任務由主代理啟動一個 `research_scout`，給它問題、範圍和已知入口。在它查核時可並行進行可逆的盤點。決定新方法、介面或耗時實驗前，先讀它的結論。簡單維護查本地實作和官方文件即可；涉及研究方法、基線或「最佳」時，查當期一手文獻並比較資料、指標及部署條件。沿用同一任務的查核結果。
 
-- 在開始每個子任務、切換工作種類或從模擬轉實機時，重新依下表選技能；不要只在整個對話開始時選一次。同一技能已讀且未更新時可沿用內容，第一次使用時簡短告知使用者。
-- 修改程式、設定或技能文件時，開始與收尾都搭配 `git-safe-sync`；只讀問答不建立空提交。技能調整另外使用系統 `skill-creator`，搜尋或安裝技能使用系統 `skill-installer`。
-- 實機子任務一定先讀 `openarm-hardware` 與 `openarm-can-diagnostics`，執行當次主機的唯讀 CAN 預檢；介面、供電、控制程序或控制器狀態變動後重做。純離線程式修改或模擬不用連接實機，交付時明確標記尚未做實機驗證。
-- 自動分派指選用與執行技能流程，不代表每次都建立子代理。需要子代理時遵循當次使用者授權與適用技能指示。
-- 專案技能位於 `.agents/skills/<name>/SKILL.md`。先檢查路徑是否存在；缺失時搜尋已安裝位置，必要時補裝，不得宣稱未讀取的技能已執行。外部技能的通用範例不取代本檔及現場已驗證設定。
+每批編輯完成後、提交前，主代理啟動或續用 `project_steward`。它負責整理此次檔案、同步 README／架構圖、檢查驗證證據與差異。主代理再檢查它的改動、跑測試及處理 Git。兩個角色配置位於 `.codex/agents/`。介面只有 `task_name` 時，將相應 TOML 的 `developer_instructions` 連同精簡任務交給子代理。只有主代理負責分派。若角色無法執行，說明原因與實際完成的查核。
 
-| 任務 | 技能 |
-| --- | --- |
-| 程式／設定／技能變更的備份、測試、commit、push、PR 與復原 | `git-safe-sync` |
-| Git 分支、worktree、衝突、bisect、reflog 或復原調查 | `git-safe-sync`、`git-advanced-workflows` |
-| GitHub Actions 檢查失敗 | `gh-fix-ci`，修復後接 `git-safe-sync` |
-| 處理本次 PR 的審查意見 | `gh-address-comments`，修復後接 `git-safe-sync` |
-| OpenArm 實機、CAN-FD、馬達、編碼器、控制器或「手臂不動」 | `openarm-hardware`、`openarm-can-diagnostics` |
-| 找文獻、相關方法或原始出處 | `paper-search` |
-| 擬定研究問題、基線、消融、評估指標或實驗流程 | `research-bible` |
-| 製作論文方法圖、架構圖或圖文摘要 | `codex-paper-figure-skill` |
-| 製作 draw.io 學術圖或依實驗資料繪製統計圖 | `drawio-paper` |
-| 製作或更新 Excalidraw 圖 | `excalidraw-diagram` |
-| 整理論文知識庫、閱讀紀錄或比較筆記 | `paper-wiki-manager` |
-| 製作有原文證據定位的互動式論文導讀 | `explain-paper-html` |
-| 維護採用 OpenPaper 專案模板的研究專案 | `research-project-manager` |
-| 交接跨對話的工作或接續既有交接 | `session-handoff` |
-| 胸口或腕上 RGB-D、相機內外參、深度或合成資料 | `isaac-camera`、`isaac-sim-sensor`、`spatial-reasoning`、`data-collection-sim` |
-| 模擬 ROS 2 橋接、影像、點雲或關節狀態話題 | `isaac-sim-ros2-bridge` |
-| URDF/USD 匯入、雙臂關節、碰撞或接觸 | `urdf-mjcf-to-usd-conversion`、`usd-articulation`、`physics-simulation` |
-| 抓取姿態、IK、避障或運動規劃 | `manipulation-ik`、`motion-generation` |
-| Headless Docker、出圖、故障排查或驗證 | `isaac-sim-headless-deployment`、`isaac-sim-rendering`、`isaac-sim-troubleshooting`、`isaac-sim-validator` |
+## 技能與研究資料
 
-依使用者指定的成果選擇格式。若只要求論文插圖，優先使用 `codex-paper-figure-skill`。若只要求實驗結果統計圖，優先使用 `drawio-paper`。以 `research/` 和 `results/` 中的現有材料核對方法與數值，保留其目錄結構。
+- 修改程式、設定或技能前後使用 `git-safe-sync`。工作樹、衝突或歷史調查搭配 `git-advanced-workflows`。調整與安裝技能分別使用系統 `skill-creator`、`skill-installer`。切換工作類型時重新選用，已讀且未變的技能可沿用。
+- 找論文用 `paper-search`（腳本以 `uv run` 執行），設計基線、消融與評估用 `research-bible`。論文圖用 `codex-paper-figure-skill`，統計圖或 draw.io 用 `drawio-paper`，跨對話交接用 `session-handoff`。
+- RGB-D 與合成資料依問題選 `isaac-camera`、`isaac-sim-sensor`、`spatial-reasoning`、`data-collection-sim`。ROS 2 模擬橋接用 `isaac-sim-ros2-bridge`。模型、關節與物理用 `urdf-mjcf-to-usd-conversion`、`usd-articulation`、`physics-simulation`。抓取與避障用 `manipulation-ik`、`motion-generation`。無視窗執行、渲染、排障、驗證各用對應的 `isaac-sim-*` 技能。
+- 研究入口見 [研究索引](research/README.md)。方法與重跑入口放在 `research/`，可核對的精選結果放在 `results/`，原始錄影、權重、建置產物留在既有忽略目錄。維持資料與重播程式的相對路徑。圖內的節點、群組、連線與圖例使用英文。
 
-流程圖、系統架構圖與模型結構圖的圖內文字統一使用英文，包含圖名、圖例、節點與連線標註。
+## Git 交付
 
-文獻搜尋腳本使用 `uv run`。研究專案管理及論文知識庫的 Python 腳本需要 Python 3.11 以上，可用 `uv run --python '>=3.11'` 執行。
+- 每個可交付變更共用一個範圍明確的 PR。先對照遠端與既有 PR；同一項工作的修正繼續推到原分支。只有新的獨立交付才從最新 `origin/main` 開短期分支，以類型和子系統命名，如 `fix/retail-grasp-feedback`。本地暫存 worktree 可用 detached HEAD。
+- 每個更新提交同步修改根 `README.md` 內相應的入口、行為、驗證結果或文件連結。改介面、部署或資料流時同步英文流程圖，標出主機、容器、資料方向與實際介面名稱。提交主旨寫子系統和具體改變，內文交代原因與測試。
+- 使用者已授權備份、隔離修改、正常推送、PR 驗證與合併。提交前執行 `python3 scripts/check_delivery.py --staged` 與對應套件測試。合併前核對最新 head、base、必要 CI／審查、未解決意見及復原點。使用一般 PR squash merge 綁定已測 head。
+- 使用者已授權清理已驗證合併的任務分支。先確認 GitHub merged、合併 SHA 已進遠端 main、分支仍是已驗證 head、其他開啟的 PR 未使用它，再保存可還原的來源 SHA 並以普通 Git 刪除該遠端引用。保留歷史線、草稿及未發表提交。詳見 `git-safe-sync`。
 
-## Git 與 GitHub 自動收尾
+## 平台與實機
 
-使用者已授權本專案每次完成程式或設定變更後，自動檢查、整理本次提交、推送 `origin` 的工作分支，建立或更新 PR，並在下述驗證通過後直接合併到 `main`。不必為這些例行步驟重複確認。以現有 remote 為準，新增分支用 `codex/` 前綴；未完成時可保留草稿。
+[Dockerfile](Dockerfile) 固定 Isaac Sim 4.5.0，ROS 2 Humble 與 MoveIt。NVIDIA 技能來自 6.2，必須對照 4.5 API、擴充與 CLI。停臂模擬見 [Isaac Curl](hardware/isaac_curl/README.md)，避障與貨架研究使用該工作區已驗證的入口。
 
-先保留 dirty worktree 與 staging 狀態，建立並實際驗證可還原的 checkpoint。只提交本次負責的檔案／差異，不能使用 `git add .` 把既有研究資料或他人修改混入。若工作區混有既有變更，優先用獨立 worktree 整理交付。GitHub 連接工具優先，`gh` 可用時作備援；本機沒有 `gh` 不代表 GitHub 連接失效。
+實機子任務先讀 `openarm-hardware` 和 `openarm-can-diagnostics`，在真正連 CAN 的主機／namespace 做本次唯讀預檢，保存介面、計數前後差、訂閱者、控制程序和 ROS 狀態。供電、介面、gateway 或控制器變動後重做。右臂 can0、左臂 can1，CAN-FD 仲裁 1 Mbit/s、資料 5 Mbit/s。NUC 常駐 openarm-dev 與貨架 RViz 使用 domain 4，舊 detour gateway 使用 88。以[實機啟動筆記](hardware/retail_grasp/NOTES.md)及當次紀錄為準。
 
-檢查通過後做原子提交、正常 push、核對遠端 commit，PR 說明記錄行為、測試與復原方式。合併前再次核對本次 diff、測試對應的最新 head SHA、base 為 `main`、可合併狀態及審查結果。必要檢查與必要審查必須完成且通過；有失敗、待完成檢查、未解決的阻擋意見或衝突時先處理。若確實未設定 CI，記錄此事並以相關本機測試、差異檢查與已驗證復原點作為依據，不把沒有 CI 說成 CI 通過。
-
-條件滿足時將草稿轉 ready，透過一般 PR merge API 合併，預設採 squash 並綁定已驗證的 expected head SHA；若 head 改變就重新檢查。不得略過分支保護或審查要求。合併後驗證 GitHub 的 merged 狀態、merge commit 與遠端 `main`，保留可 revert 的 commit。檢查失敗時保留 checkpoint，修復本次範圍內的問題；若缺憑證、網路、必要授權或外部依賴，保留本機成果並具體報告未完成項目。自動合併不包含刪除遠端分支、force push、改寫共享歷史或部署到實機，也不覆蓋其他 worktree 的未提交修改。
-
-GitHub 帳號為 `laiting20021202`。本機 token 存在作業系統 Secret Service 鑰匙圈，透過僅限此 repository 的 Git credential helper 取用；專案只記錄帳號、取得方式與權限規則。不得將 token、密碼或含憑證 URL 寫入專案、Git 歷史、PR 或輸出紀錄。維護方式見 `.agents/skills/git-safe-sync/references/github-auth.md`。
-
-復原用隔離目錄驗證的 bundle、staged/unstaged patch 與未追蹤檔案備份；已分享提交用 revert。不得以 reset --hard、clean -fd 或覆蓋現有目錄作例行清理。忽略檔、獨立巢狀倉庫、外部資料及硬體狀態不會因 Git checkpoint 自動受保護，須在 manifest 與交付中記錄範圍，不能承諾不存在的備份。
-
-## 實機 CAN 與故障定位
-
-唯讀檢查可隨已授權的硬體診斷自動執行，先確認真正連接 CAN 的主機及 namespace；不能在沒有 CAN 的工作站檢查後推論 NUC 故障。實機基線：右臂 `can0`、左臂 `can1`，CAN-FD 1 Mbit/s 仲裁、5 Mbit/s 資料，ROS 2 Humble。NUC 常駐 `openarm-dev` 的原生雙臂與貨架取放使用 `ROS_DOMAIN_ID=4`，工作站 RViz 同為 4，詳見[實機啟動筆記](hardware/retail_grasp/NOTES.md)。舊 detour gateway 與其流程使用 domain 88。以當次程式、設定與現場回報核對，不能套用別台 OpenArm 的零點、夾爪行程或增益。
-
-每次先保存介面狀態、錯誤計數的前後差、既有 CAN 訂閱者、控制程序及 gateway/ROS 狀態。診斷依「主機／USB → CAN link → 馬達 ID 與回授 → ros2_control → 軌跡／MoveIt／安全條件 → 負載與增益」逐層定位，列出確定證據、候選原因與下一個區分測試。無流量不等於馬達壞掉；已有 gateway 的 CAN 訂閱者不等於重複控制器；`inactive` 軌跡控制器可能是預設安全狀態。
-
-本次技能設定授權不等於實機動作授權。重設 CAN、發送 CAN query/control frame、recover-feedback、改馬達參數、控制器切換、重啟 gateway、斷電或動作測試，須有當次涵蓋該動作的實機授權及現場支撐／淨空條件；既有授權若已涵蓋，不重複詢問。不能為了診斷搶占運行中的 CAN，也不能停用承重手臂。詳細步驟與紀錄格式見 `openarm-can-diagnostics`。
-
-## Isaac Sim 版本與驗證
-
-專案基線是根目錄 [Dockerfile](Dockerfile) 固定的 Isaac Sim 4.5.0，避障工作流使用 ROS 2 Humble 與 MoveIt。已安裝的 NVIDIA 技能取自 Isaac Sim 6.2.0，適合參考工作流程與驗證方法。實作前核對範例中的 API、擴充套件、ROS 2 介面與 CLI 參數是否適用 4.5.0。修改版本、物理後端或規劃器屬於明確的遷移任務。
-
-依任務先讀專案現有的啟動與驗證說明。避障看 [hardware/isaac_detour/README.md](hardware/isaac_detour/README.md)，停臂與恢復看 [hardware/isaac_curl/README.md](hardware/isaac_curl/README.md)，貨架補貨看 [research/retail/README.md](research/retail/README.md)。模擬任務使用對應的本機模擬入口與驗證腳本。實體設備操作需要獨立授權。
-
-## SSH 測試主機
-
-本機的 `~/.ssh/config` 已設定下列別名，Codex 可用 SSH 公鑰執行非互動式指令。
-
-| SSH 別名 | 遠端帳號與位址 | 連接埠 |
-| --- | --- | --- |
-| `thor` | `hrc@192.168.0.186` | 22 |
-| `tidybot_openarm` | `hrclab@192.168.0.218` | 22 |
-
-```bash
-ssh -T -x -o BatchMode=yes thor 'hostname; id -un'
-ssh -T -x -o BatchMode=yes tidybot_openarm 'hostname; id -un'
-```
-
-`thor` 的別名已啟用信任的 X11 轉送。執行純命令列工作時可用 `-x` 關閉轉送。
+CAN 發送／重設、改參數、控制器切換、重啟、斷電與動作須有本次授權和現場支撐／淨空。保留承重手臂與既有控制器的狀態。離線修改交代實機驗證範圍。CLI 測試透過本機 SSH 別名 `thor`、`tidybot_openarm`，用 `-T -x -o BatchMode=yes`；位址以使用者的 SSH 設定為準。

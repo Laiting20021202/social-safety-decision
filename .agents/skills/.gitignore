@@ -1,0 +1,20 @@
+# These pinned packages are restored by scripts/install_research_skills.py.
+/codex-paper-figure-skill/
+/data-collection-sim/
+/drawio-paper/
+/isaac-camera/
+/isaac-sim-headless-deployment/
+/isaac-sim-rendering/
+/isaac-sim-ros2-bridge/
+/isaac-sim-sensor/
+/isaac-sim-troubleshooting/
+/isaac-sim-validator/
+/manipulation-ik/
+/motion-generation/
+/paper-search/
+/physics-simulation/
+/research-bible/
+/session-handoff/
+/spatial-reasoning/
+/urdf-mjcf-to-usd-conversion/
+/usd-articulation/
