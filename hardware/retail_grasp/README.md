@@ -5,6 +5,32 @@
 取放 RViz 顯示新版 temporal MASt3R 的量測表面、固定設施及包裝候選。Thor 使用胸口 RGB-D 與前一幀重建，預覽從 domain 88 轉入實機 domain 4。左側固定相機另供 RGB 觀察。工作站使用相機拍攝時間淘汰過期資料，三層皆為同一次推論。顯示及啟動方式見[實機筆記](NOTES.md)。
 三包示教路線的夾持回授條件、指尖修正與名義軌跡時間見[實機操作筆記](NOTES.md#三包路線的閉爪速度與架面修正)。
 
+## 自適應候選的待機驗證
+
+先固定貨架背板，量測胸口 D415（序號 `319522065801`）到 `openarm_body_link0` 的外參。用至少四個已知底座座標的點擬合，再用至少三個未參與擬合的點檢核。兩組標點都須涵蓋工位的兩個方向，所有點的最大誤差須在 15 mm 內。現有胸口勘測檔來自同一標靶，仍缺跨位置的獨立檢核。[現有外參與左側相機的量測誤差](../../research/three_bag_imitation/README.md#相機與實機邊界)
+
+將量得的點對寫入 JSON。`serial` 填字串 `"319522065801"`，`parent` 填 `openarm_body_link0`，`frame` 填 `camera1_color_optical_frame`。`fit` 及 `holdout` 分別裝入擬合與檢核點，每一點都有以公尺表示的 `camera_m`、`base_m` 三維向量。在專案根目錄執行下列離線指令計算外參。
+
+```bash
+python3 hardware/retail_grasp/camera_registration.py /absolute/path/to/point-pairs.json /absolute/path/to/validated-d415.json
+```
+
+保持手臂靜止。工作站第一個終端以前景執行以下指令，讀取上一步產生的外參 JSON。程式在 ROS domain 4 讀取胸口與固定左側（序號 `241222061342`）的彩色、對齊深度及內參，發布 `/cod_grasp/observations`。
+
+```bash
+./hardware/retail_grasp/openarm-cod-test observe /absolute/path/to/validated-d415.json
+```
+
+在第二個工作站終端執行唯讀檢查。背板須落在原登錄平面，兩機位畫面須持續更新。報告淨空表示有一個觀測發布者，兩機位連續淨空至少 0.65 秒，且最新畫面的年齡在 0.5 秒內。
+
+```bash
+./hardware/retail_grasp/openarm-cod-test check-scene
+```
+
+實機啟動前，先在手臂靜止時分別驗證胸口及左側單獨看見手、手被遮住、相機資料中斷和背板移位時的結果，再確認雙視野看得到手已撤離、背板已歸位。另在白桌登錄位置核對實物的紅封口及指尖，抓取和抬離白桌時都須看得到同一袋的紅封口，讓程式能以多筆深度估計握點及滑移。候選仍需通過獨立模擬場景的回程防碰與上架驗收。待模擬與上述現場條件完成驗證並取得該回合授權後，候選入口是 `./hardware/retail_grasp/openarm-cod-test run --route adaptive --payload package --verify-led`。`--route taught` 仍供人工監督下重現原示教路線。
+
+NUC 的 `openarm-dev` 會在執行 `adaptive` 前檢查繞路套件。若提示缺少依賴，可在停機維護時於該容器執行 `python3 -m pip install --only-binary=:all: python-fcl==0.7.0.8 trimesh==4.10.0`。專案的新建測試映像已固定這兩個版本。[測試映像設定](image/Dockerfile)
+
 ## 舊收貨盤的一包路線
 
 下列收貨盤座標與單包重播使用 `--route legacy`。
@@ -67,6 +93,6 @@ test_arm=./hardware/retail_grasp/openarm-cod-test
 
 ## 紀錄與驗收
 
-工作站會印出該次 `~/.local/state/openarm-cod-grasp/` 目錄。`events.log` 記錄各階段到位、接觸開度／扭矩、放置時指尖位置和回程結果。`tracking.jsonl` 約以每側 25 Hz 記錄 JTC 參考位置、速度、加速度、編碼器回授、右夾爪狀態與階段。成功實機回合須同時看到 `package_contact`（有包裝模式）、一次 `release_at_shelf`、兩側各八個 `motor_disable_acknowledged` 回覆、`cycle_complete`、`returned_to_rest=true` 及最終 CAN 預檢。`cycle_complete` 驗證機器人的動作與回程；實品是否直立留在架上由現場觀察。
+工作站會印出該次 `~/.local/state/openarm-cod-grasp/` 目錄。`events.log` 記錄各階段到位、接觸開度／扭矩、放置時指尖位置和回程結果。`tracking.jsonl` 約以每側 25 Hz 記錄 JTC 參考位置、速度、加速度、編碼器回授、右夾爪狀態與階段。有包裝時，每包各核對一次 `package_contact`、`release_at_shelf` 及 `gripper_open_verified`，三包回合應看見三次架面張爪。最後核對 `cycle_complete`、`returned_to_rest=true` 及最終 CAN 預檢。自行啟動的驅動會留下左右各一筆 `motor_disable_acknowledged`，每筆列出該臂八顆馬達的回覆，沿用手動驅動則會記錄 `existing_driver_holding_at_rest` 和 `existing_driver_retained=true`。實品驗收需逐包確認退手後仍站穩、背板直立，並註記人工介入。
 
 11 月 30 日晚間的驗證全在工作站進行。以既有成功的 Isaac 接觸紀錄重建路徑，在 3,367 個路徑姿勢檢查自碰及 36 個固定場景物件；已放置包裝的網格亦用於撤手及回程抽樣。在該模型中，離架時手臂與包裝最近約 6 mm，離架後跨回收貨盤最近約 26 mm。這是模擬場景的名義間隙，對位偏差會改變實機間隙。

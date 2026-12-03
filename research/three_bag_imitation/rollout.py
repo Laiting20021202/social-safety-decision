@@ -15,6 +15,7 @@ class Target:
     centre: np.ndarray
     rotation: np.ndarray
     jaw_roll_deg: float = 0.0
+    face_grip: bool = False
 
 
 # Printed packet coordinates: thickness X, width Y, length Z.
@@ -28,6 +29,13 @@ TOOL_IN_PACKET = (
     np.column_stack([TOOL_X, JAW_AXIS, np.cross(TOOL_X, JAW_AXIS)])
     @ Rotation.from_euler("y", -32.0, degrees=True).as_matrix()
 )
+# Keep a small component along the film for the V10 wrist, while making
+# the opposing pads meet the filled faces closer to their normal.
+FACE_AXIS = np.array([np.sqrt(1.-.37**2-.22**2),-.37,.22])
+FACE_X = np.array([0.,0.,1.]) - FACE_AXIS*FACE_AXIS[2]
+FACE_X /= np.linalg.norm(FACE_X)
+FACE_TOOL = np.column_stack([FACE_X, FACE_AXIS, np.cross(FACE_X,FACE_AXIS)]) @ Rotation.from_euler("y",-32.,degrees=True).as_matrix()
+CENTERED_GRIP = np.array([0.,-.006,-.020])
 # Coordinates in the upright printed film. The filled lower third is accessible
 # while the long edge rests on the white table. Keep the transfer waypoint separate.
 LOWER_GRIP = np.array([0.0, -0.018, -0.026])
@@ -83,7 +91,7 @@ def observed_slot(nominal, previous_centers):
 def grip_pose(target, lift=0.0, offset=LOWER_GRIP):
     centre = target.centre + target.rotation @ offset + np.array([0.0, 0.0, lift])
     roll = Rotation.from_euler("y", target.jaw_roll_deg, degrees=True).as_matrix()
-    return centre, target.rotation @ TOOL_IN_PACKET @ roll
+    return centre, target.rotation @ (FACE_TOOL if target.face_grip else TOOL_IN_PACKET) @ roll
 
 
 def solve(arm, target, lift, seed, offset=LOWER_GRIP):
@@ -111,10 +119,10 @@ def solve(arm, target, lift, seed, offset=LOWER_GRIP):
     return best[1]
 
 
-def cartesian_line(arm, target, begin, end, seed, n=10):
+def cartesian_line(arm, target, begin, end, seed, n=10, offset=LOWER_GRIP):
     path = [seed]
     for z in np.linspace(begin, end, n)[1:]:
-        path.append(solve(arm, target, z, path[-1]))
+        path.append(solve(arm, target, z, path[-1],offset))
     return np.array(path)
 
 
@@ -179,13 +187,14 @@ def observed_seat(arm, q, surface, slot, index, release_model):
     return np.array([q, top]), seat
 
 
-def phases(policy, arm, current_q, source, destination, index, surface, release_model):
+def phases(policy, arm, current_q, source, destination, index, surface, release_model, *, measured_carry=False, centered=False, seam_retreat=False):
     errors = []
     for roll in [0.0, 5.0, -5.0, 10.0, -10.0, 15.0, -15.0]:
-        jaw = Target(source.centre, source.rotation, roll)
+        jaw = Target(source.centre, source.rotation, roll, centered)
+        offset = CENTERED_GRIP if centered else LOWER_GRIP
         try:
-            qa = solve(arm, jaw, 0.0, policy.learned("carry", 0.0)[0, :7])
-            rise = cartesian_line(arm, jaw, 0.0, 0.12, qa)
+            qa = solve(arm, jaw, 0.0, policy.learned("carry", 0.0)[0, :7],offset)
+            rise = cartesian_line(arm, jaw, 0.0, 0.12, qa,offset=offset)
             break
         except ValueError as exc:
             errors.append(str(exc))
@@ -204,6 +213,24 @@ def phases(policy, arm, current_q, source, destination, index, surface, release_
     yield "close", qa[None, :], CLOSED, 0.75
     yield "lift", rise, CLOSED, 1.8
     high = solve(arm, destination, 0.09, policy.learned("carry", 1.0)[0, :7], TRANSFER_OFFSET)
+    if measured_carry:
+        # Set the final wrist orientation while the pouch is clear of both supports.
+        # The rigid transform comes from the held film after lift, so a change in
+        # pinch height/pad seating changes this waypoint before the shelf approach.
+        _, _, film, _, _, _, _ = surface("after_lift")
+        lift_tip = arm.fk(rise[-1])
+        held_R = lift_tip[:3,:3].T @ film
+        facing = Rotation.from_euler("z", -33, degrees=True).as_matrix() @ Rotation.from_euler("y", 21, degrees=True).as_matrix()
+        desired_R = facing @ held_R.T
+        high_tip = arm.fk(high)
+        turn = Rotation.from_matrix(desired_R @ high_tip[:3,:3].T).magnitude()
+        weight = min(1., np.deg2rad(7.) / max(turn, 1e-8))
+        desired_R = Slerp([0,1], Rotation.from_matrix([high_tip[:3,:3],desired_R]))(weight).as_matrix()
+        trial = arm.ik(high_tip[:3,3], desired_R, high)
+        settled = arm.fk(trial)
+        if (np.linalg.norm(settled[:3,3]-high_tip[:3,3]) < .003 and
+                Rotation.from_matrix(settled[:3,:3].T @ desired_R).magnitude() < .035):
+            high = trial
     yield "carry", carry_above_deck(policy, arm, rise[-1], high), CLOSED, 4.5
     align, seat = observed_seat(arm, high, surface, destination, index, release_model)
     yield "align", align, CLOSED, 1.35
@@ -225,11 +252,24 @@ def phases(policy, arm, current_q, source, destination, index, surface, release_
     yield "press", press, CLOSED, 0.85
     qb = press[-1]
     tip = arm.fk(qb)
-    yield "open", qb[None, :], 0.028, 1.4
+    opening = .034 if seam_retreat else .028
+    yield "open", qb[None, :], opening, 1.4
     out = -0.115 * tip[:3, 2]
     exit_points = [tip[:3, 3] + u * out for u in np.linspace(0, 1, 14)[1:]]
+    if seam_retreat:
+        # An oblique pull can sweep the loose welded flange sideways. Leave
+        # along the measured film first, then rejoin the open-hand route.
+        _, _, released_film, _, _, _, _ = surface("after_opening")
+        normal = released_film[:,0]
+        upward = np.array([0.,0.,1.])
+        tangent = upward - normal*np.dot(normal,upward)
+        if np.linalg.norm(tangent) < .65:
+            raise ValueError("Released film tipped before withdrawal")
+        clear = .055*tangent/np.linalg.norm(tangent)
+        exit_points = [tip[:3,3]+u*clear for u in np.linspace(0,1,9)[1:]]
+        exit_points += [tip[:3,3]+clear+u*(out-clear) for u in np.linspace(0,1,11)[1:]]
     retreat = cartesian(arm, qb, exit_points, tip[:3, :3])
-    yield "withdraw", retreat, 0.028, 2.2
+    yield "withdraw", retreat, opening, 2.2
     # A wide square-facing stroke seats both edges with equal depth.
     shell, centroid, film, n, d, deck, board = surface("after_withdrawal")
     facing = Rotation.from_euler("y", 43, degrees=True).as_matrix() @ np.array(

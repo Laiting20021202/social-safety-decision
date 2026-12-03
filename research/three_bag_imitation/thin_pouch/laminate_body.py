@@ -13,31 +13,42 @@ CENTRES=(EDGES[1:]+EDGES[:-1])/2
 LENGTH=float(EDGES[1]-EDGES[0])
 
 
+def hull_for_patch(front, back, centre):
+    points = np.unique(np.vstack((front.reshape(-1, 3), back.reshape(-1, 3))), axis=0)
+    hull = ConvexHull(points)
+    tri = hull.simplices.copy()
+    normals = np.cross(points[tri[:,1]] - points[tri[:,0]], points[tri[:,2]] - points[tri[:,0]])
+    flip = np.einsum('ij,ij->i', normals, hull.equations[:,:3]) < 0
+    tri[flip] = tri[flip][:,[0,2,1]]
+    return points - [0,0,centre], tri, hull.volume
+
+
 def shell_parts(spec):
-    skin,_,_=exterior(spec)
-    _,front,back=exterior(spec,ny=10,nz=BANDS*4)
-    parts=[]
-    for i,centre in enumerate(CENTRES):
-        rows=slice(4*i,4*i+5)
-        points=np.concatenate([front[rows].reshape(-1,3),back[rows].reshape(-1,3)])
-        points=np.unique(points,axis=0)
-        hull=ConvexHull(points)
-        tris=hull.simplices.copy()
-        inside=np.einsum('ij,ij->i',np.cross(points[tris[:,1]]-points[tris[:,0]],points[tris[:,2]]-points[tris[:,0]]),
-                          hull.equations[:,:3])<0
-        tris[inside]=tris[inside][:,[0,2,1]]
-        parts.append((points-[0,0,centre],tris,hull.volume))
-    return skin,parts
+    skin, _, _ = exterior(spec)
+    _, front, back = exterior(spec, ny=32, nz=BANDS*4)
+    # A single convex hull bridges the crown and makes the flat film edge
+    # falsely grippable. Give every spring-linked band a compound collider.
+    parts = []
+    for i, centre in enumerate(CENTRES):
+        rows = [4*i, 4*i+4]
+        if i in (0, BANDS-1):
+            rows.insert(1, 4*i + (1 if i == 0 else 3))
+        strips = []
+        for begin, end in zip(rows, rows[1:]):
+            for lo, hi in ((0,2), (2,6), (6,26), (26,30), (30,32)):
+                section = np.s_[begin:end+1, lo:hi+1]
+                strips.append(hull_for_patch(front[section], back[section], centre))
+        parts.append(strips)
+    return skin, parts
 
 
 class Laminate:
     def __init__(self,stage,name,spec,pos,rot,prepared,insert=True):
         self.name=name
         self.rest,parts=prepared
-        self.parts=parts
-        self.local=np.concatenate([s[0] for s in parts])
-        self.band_ids=np.repeat(np.arange(BANDS),[len(s[0]) for s in parts])
-        self.faces=np.concatenate([s[1]+sum(len(p[0]) for p in parts[:i]) for i,s in enumerate(parts)])
+        surfaces = [np.unique(np.vstack([patch[0] for patch in band]), axis=0) for band in parts]
+        self.local = np.vstack(surfaces)
+        self.band_ids = np.repeat(np.arange(BANDS), [len(points) for points in surfaces])
         self.root='/World/'+name
         UsdGeom.Xform.Define(stage,self.root)
         self.mesh=visual(stage,self.root+'/Film')
@@ -49,9 +60,10 @@ class Laminate:
         friction.CreateRestitutionAttr(0.)
         self.band_paths=[]
         self.spring_Nm_per_rad=[]
-        volume=sum(p[2] for p in parts)
+        volumes = [sum(patch[2] for patch in band) for band in parts]
+        volume = sum(volumes)
         _,f,b=exterior(spec,ny=20,nz=28)
-        for i,(local,tri,vol) in enumerate(parts):
+        for i, band in enumerate(parts):
             path=self.root+'/Band'+str(i)
             body=UsdGeom.Xform.Define(stage,path)
             body.AddTranslateOp().Set(Gf.Vec3d(*(pos+rot.apply([0,0,CENTRES[i]]))))
@@ -61,18 +73,19 @@ class Laminate:
             rb.CreateSleepThresholdAttr(0.)
             rb.CreateSolverPositionIterationCountAttr(32)
             rb.CreateSolverVelocityIterationCountAttr(8)
-            UsdPhysics.MassAPI.Apply(body.GetPrim()).CreateMassAttr(spec['mass_kg']*vol/volume)
+            UsdPhysics.MassAPI.Apply(body.GetPrim()).CreateMassAttr(spec['mass_kg']*volumes[i]/volume)
             PhysxSchema.PhysxContactReportAPI.Apply(body.GetPrim()).CreateThresholdAttr(0.)
-            mesh=UsdGeom.Mesh.Define(stage,path+'/Collision')
-            mesh.CreatePointsAttr(Vt.Vec3fArray.FromNumpy(local.astype(np.float32)))
-            mesh.CreateFaceVertexCountsAttr(Vt.IntArray.FromNumpy(np.full(len(tri),3,np.int32)))
-            mesh.CreateFaceVertexIndicesAttr(Vt.IntArray.FromNumpy(tri.astype(np.int32).ravel()))
-            mesh.CreateVisibilityAttr('invisible')
-            UsdPhysics.CollisionAPI.Apply(mesh.GetPrim())
-            UsdPhysics.MeshCollisionAPI.Apply(mesh.GetPrim()).CreateApproximationAttr('convexHull')
-            collision=PhysxSchema.PhysxCollisionAPI.Apply(mesh.GetPrim())
-            collision.CreateContactOffsetAttr(.0006);collision.CreateRestOffsetAttr(0.)
-            UsdShade.MaterialBindingAPI.Apply(mesh.GetPrim()).Bind(mat,UsdShade.Tokens.strongerThanDescendants,'physics')
+            for j, (local, tri, _) in enumerate(band):
+                mesh=UsdGeom.Mesh.Define(stage,path+f'/Collision{j}')
+                mesh.CreatePointsAttr(Vt.Vec3fArray.FromNumpy(local.astype(np.float32)))
+                mesh.CreateFaceVertexCountsAttr(Vt.IntArray.FromNumpy(np.full(len(tri),3,np.int32)))
+                mesh.CreateFaceVertexIndicesAttr(Vt.IntArray.FromNumpy(tri.astype(np.int32).ravel()))
+                mesh.CreateVisibilityAttr('invisible')
+                UsdPhysics.CollisionAPI.Apply(mesh.GetPrim())
+                UsdPhysics.MeshCollisionAPI.Apply(mesh.GetPrim()).CreateApproximationAttr('convexHull')
+                collision=PhysxSchema.PhysxCollisionAPI.Apply(mesh.GetPrim())
+                collision.CreateContactOffsetAttr(.0006);collision.CreateRestOffsetAttr(0.)
+                UsdShade.MaterialBindingAPI.Apply(mesh.GetPrim()).Bind(mat,UsdShade.Tokens.strongerThanDescendants,'physics')
             self.band_paths.append(path)
             if i:
                 joint=UsdPhysics.RevoluteJoint.Define(stage,self.root+'/Fold'+str(i))

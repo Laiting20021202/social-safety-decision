@@ -88,6 +88,7 @@ def infer(capture, model, arm, release_model):
         capture["packet"] - 1,
         observe,
         release_model,
+        measured_carry=capture.get("motion_policy","recorded") != "recorded", centered=capture.get("motion_policy") in ("centered","seam"), seam_retreat=capture.get("motion_policy")=="seam",
     )
     segments = []
     pending = None

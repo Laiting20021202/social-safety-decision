@@ -25,7 +25,7 @@ docker run --rm --init --user "0:$(id -g)" --network none --cap-drop ALL --secur
     source /root/openarm/environment.sh 189 >/dev/null
     test ! -e /sys/class/net/can0 && test ! -e /sys/class/net/can1
     python3 image/verify_runtime.py
-    python3 -m unittest discover -s . -p "test_*.py"
+    env -u OPENARM_ROUTE python3 -m unittest discover -s . -p "test_*.py"
     ros2 launch "$PWD/native.launch.py" arm_type:=v10 use_fake_hardware:=true robot_controller:=joint_trajectory_controller > /tmp/cod-launch.log 2>&1 &
     launch=$!
     trap "kill -INT $launch 2>/dev/null || true" EXIT

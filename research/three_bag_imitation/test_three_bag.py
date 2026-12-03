@@ -14,6 +14,27 @@ from qualify import summarize, verify_nominal_grip
 CONFIG = Path(__file__).with_name("qualification.json")
 
 
+def test_open_finger_return_keeps_endpoints_and_clears_torso():
+    from empty_return import gaps, protect
+    class CartesianArm:
+        def fk(self,q):
+            pose = np.eye(4)
+            pose[:3,3] = q[:3]
+            return pose
+        def ik(self,xyz,rotation,seed):
+            return np.r_[xyz,seed[3:]]
+    arm = CartesianArm()
+    path = np.zeros((21,7))
+    u = np.linspace(0.,1.,21)
+    path[:,:3] = np.column_stack([.17-.10*np.sin(np.pi*u)**2,-.19+.06*np.sin(np.pi*u)**2,.35+0.*u])
+    assert min(max(gaps(arm.fk(q))) for q in path)<0.
+    fixed = protect(arm,path,.014)
+    np.testing.assert_allclose(fixed[[0,-1]],path[[0,-1]])
+    assert min(max(gaps(arm.fk(q))) for q in fixed)>=.014
+    with pytest.raises(ValueError,match='endpoint'):
+        protect(arm,path[10:],.014)
+
+
 def test_one_feeder_and_square_depth_lane():
     f = dict(board_x_m=0.368, deck_z_m=0.127, pickup_center_m=[0.048, -0.243, 0.096])
     feed, shelf = targets(f, np.zeros((3, 3)))

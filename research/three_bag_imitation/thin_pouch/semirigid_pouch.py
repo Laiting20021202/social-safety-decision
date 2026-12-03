@@ -17,7 +17,9 @@ def sample_material(seed):
                 insert_rigidity_Nm=float(rng.uniform(.0118,.0409)),
                 insert_width_m=.088, insert_length_m=.132,
                 friction=float(rng.uniform(.34,.66)), fill_poisson=.32,
-                filled_thickness_m=float(rng.uniform(.012,.016)))
+                filled_thickness_m=float(rng.uniform(.012,.016)),
+                seal_width_m=float(rng.uniform(.004,.007)),
+                sealed_thickness_m=float(rng.uniform(.00045,.00085)))
 
 
 def exterior(material,ny=32,nz=44):
@@ -25,12 +27,14 @@ def exterior(material,ny=32,nz=44):
     _,_,_,_,front,back=shell(ny=ny,nz=nz)
     mid=(front+back)*.5
     u,v=np.meshgrid(np.linspace(0,1,ny+1),np.linspace(0,1,nz+1))
-    rim=np.minimum.reduce([u,1-u,v,1-v])
-    shoulder=np.clip(rim/.098,0,1)
+    # Model the welded margin in metres. Fill tapers across the shoulders
+    # before reaching the empty film. Values are simulation priors.
+    edge=np.minimum(.118*np.minimum(u,1-u), .168*np.minimum(v,1-v))
+    shoulder=np.clip((edge-material['seal_width_m'])/.018,0,1)
     shoulder=shoulder**2*(3-2*shoulder)
     centre=np.maximum(np.sin(np.pi*u)*np.sin(np.pi*v),0.)
-    # A shallow fill crown and longitudinal creases remain on the broad faces.
-    half=.5*material['filled_thickness_m']*shoulder*(.88+.12*centre)
+    weld=material['sealed_thickness_m']*np.clip(edge/.001,0,1)
+    half=.5*(weld+(material['filled_thickness_m']-weld)*shoulder*(.72+.28*centre))
     wave=.00055*shoulder*centre*np.sin(23*u+10*v)
     front=mid.copy();back=mid.copy()
     front[...,0]-=half+wave

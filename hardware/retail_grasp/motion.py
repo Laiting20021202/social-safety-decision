@@ -69,6 +69,8 @@ class Heartbeat:
 
 
 class Player:
+    scene_resumes = 0
+
     def __init__(self, node, rest):
         self.node = node
         self.command = rest
@@ -77,6 +79,9 @@ class Player:
         self.grip_recoveries = 0
         self.brake_pose = tuple(rest[:-1])
         self.taught = False
+        self.scene_generation = self.scene_resumes = 0
+        self.loaded_scale = 1.
+        self.pickup_seal = None
         self.seated = False
         self.seat_anchor = None
         self.packet = 0
@@ -171,7 +176,7 @@ class Player:
         self.startup_deadline = None
         return pose
 
-    def feedback(self):
+    def feedback(self, *, observe=True):
         self.check_control()
         if self.startup_deadline is None:
             stamp, actual, velocity = self.node.state()
@@ -189,7 +194,32 @@ class Player:
         a, g = errors(actual, self.command)
         if g > .007:
             raise RuntimeError(f'tracking fault: arm={a:.4f}rad finger={g:.4f}m')
+        if observe and getattr(self.node,'scene_protected',False) is True:
+            if (not self.node.scene_guard.clear() or self.node.scene_guard.generation != self.scene_generation
+                    or self.node.count_publishers(self.node.scene_topic) != 1):
+                return self.wait_scene()
         return actual, velocity
+
+    def wait_scene(self):
+        guard = self.node.scene_guard
+        report('scene_hold', stage=self.node.stage, stamp_ns=guard.stamp)
+        stationary = None
+        while True:
+            actual, velocity = self.feedback(observe=False)
+            now = time.monotonic()
+            if (max(map(abs,velocity[:-1])) > .045 or not guard.clear() or
+                    self.node.count_publishers(self.node.scene_topic) != 1):
+                stationary = None
+            elif stationary is None:
+                stationary = now
+            elif now-stationary >= .30:
+                self.command = (*actual[:-1], self.command[-1])
+                self.brake_pose = tuple(actual[:-1])
+                self.scene_generation = guard.generation
+                self.scene_resumes += 1
+                report('scene_clear_stationary', stage=self.node.stage)
+                return actual,velocity
+            self.node.pump(.025)
 
     def monitor(self):
         actual, velocity = self.feedback()
@@ -340,11 +370,11 @@ class Player:
         # reading encoders without sending another target while a drive catches up.
         start = last_progress = time.monotonic()
         best = float('inf')
-        recovery = self.grip_recoveries
+        recovery = (self.grip_recoveries, self.scene_resumes)
         while True:
             actual, _ = self.monitor()
-            if recovery != self.grip_recoveries:
-                recovery = self.grip_recoveries
+            if recovery != (self.grip_recoveries, self.scene_resumes):
+                recovery = (self.grip_recoveries, self.scene_resumes)
                 start = last_progress = time.monotonic()
                 best = float('inf')
             lead, _ = errors(actual, self.command)
@@ -360,26 +390,79 @@ class Player:
     def follow(self, targets, speed=ARM_SPEED, finger_speed=FINGER_SPEED, *, correcting=False):
         remaining = list(targets)
         smallest_overlap = None
+        continuation = []
+        detour_check = None
         nominal_rate = 1.
         if self.taught and not correcting and speed == ARM_SPEED:
-            nominal_rate = taught_arm_rate(self.node.stage.rsplit('/', 1)[-1])
+            phase = self.node.stage.rsplit('/', 1)[-1]
+            nominal_rate = taught_arm_rate(phase)
+            if getattr(self.node,'scene_protected',False) is True:
+                from taught import adaptive_stage_rate
+                nominal_rate = adaptive_stage_rate(phase, self.packet, self.grip is not None, self.node.free_turns)
+                if phase == 'carry_to_shelf' and self.grip is not None:
+                    nominal_rate *= self.loaded_scale
+        blend = getattr(self.node,'scene_protected',False) is True and not correcting and nominal_rate > 4.5
         slowdowns = 0
         missed_windows = 0
         while remaining:
             arm_rate = max(1., nominal_rate * .75**slowdowns)
             velocity_limit = min(speed, .025) if slowdowns and arm_rate == 1. else speed
             path = Profile(self.command, [self.trimmed(q) for q in remaining], velocity_limit, finger_speed,
-                           rate=4. if self.node.mock else 1., arm_rate=arm_rate)
+                           rate=4. if self.node.mock else 1., arm_rate=arm_rate, **({'blend':True} if blend else {}))
+            if detour_check is not None and not detour_check(path):
+                raise TrackingLag('修正後的繞路曲線已離開允許區域，維持停留')
             origin = self.node.get_clock().now().nanoseconds
             next_send = next_progress = 0.
             covered = None
             response = TrackingProgress()
             recovery = self.grip_recoveries
+            scene_epoch = self.scene_resumes
             while True:
                 actual, _ = self.monitor()
                 elapsed = (self.node.get_clock().now().nanoseconds - origin)*1e-9
                 if elapsed < 0.:
                     raise RuntimeError('ROS clock moved backward')
+                if self.scene_resumes != scene_epoch:
+                    through = covered if covered is not None else 0.
+                    remaining = [q for knot,q in zip(path.knots[1:],remaining) if knot>through+1e-8]
+                    guard = self.node.scene_guard
+                    if remaining and self.node.stage.endswith('/carry_to_shelf') and guard.unlocated_hand:
+                        raise TrackingLag('固定左側看到人手但沒有已登錄的三維位置，帶袋繞路保持停留')
+                    if remaining and guard.bounds is not None and self.node.stage.endswith('/carry_to_shelf') and not correcting:
+                        from scene_guard import detour
+                        geometry = self.node.transfer_clearance
+                        epoch = guard.generation
+                        bounds = guard.bounds.copy()
+                        next_poll = 0.
+                        def live():
+                            nonlocal next_poll
+                            if time.monotonic() >= next_poll:
+                                self.node.pump(.002)
+                                self.feedback(observe=False)
+                                next_poll = time.monotonic()+.04
+                                if not guard.clear() or guard.generation != epoch:
+                                    raise TrackingLag('繞路核對時視野改變，已停留')
+                        def build(start,points):
+                            return Profile(start,points,speed,finger_speed,arm_rate=arm_rate,blend=blend)
+                        def verified(proposal):
+                            live()
+                            return geometry.verified(proposal,self.packet,bounds,live)
+                        # Rejoin the demonstrated path in free transfer, retaining any later seating knots.
+                        n = min(9,len(remaining))
+                        physical = [self.trimmed(q) for q in remaining[:n]]
+                        def checked_tip(q):
+                            live()
+                            return self.node.base_from_world @ self.node.tip(q)
+                        revised = detour(self.command,physical,checked_tip,self.node.limits,verified,build)
+                        if revised is None:
+                            raise TrackingLag('帶袋繞路未通過全臂、貨架及包裝間隙檢查，維持停留')
+                        continuation = remaining[n:] + continuation
+                        remaining = [tuple(v-d for v,d in zip(q,self.trim)) for q in revised]
+                        detour_check = verified
+                        report('carry_detour_verified',packet=self.packet,knots=len(revised))
+                    guard.bounds = None
+                    guard.unlocated_hand = False
+                    break
                 if self.grip_recoveries != recovery:
                     # Only the segment sent before the pause ran. Continue from
                     # its held brake pose, with a new clock and zero initial speed.
@@ -425,6 +508,8 @@ class Player:
                     finish = path.duration if covered == path.duration else covered + path.brake
                     self.command = (*self.brake_pose, self.command[-1])
                     self.wait(max(0., finish - elapsed))
+                    if detour_check is not None:
+                        raise TrackingLag('繞路追蹤或時序偏差，維持制動終點')
                     if expired:
                         missed_windows += 1
                         if missed_windows >= 3:
@@ -457,6 +542,10 @@ class Player:
                     self.finger_command = reference[-1]
                 self.command = reference
                 if t >= path.duration:
+                    if continuation:
+                        remaining, continuation = continuation, []
+                        detour_check = None
+                        break
                     return smallest_overlap
                 self.node.pump(.018)
         return smallest_overlap
@@ -468,12 +557,12 @@ class Player:
         next_trim = started + .65
         since = first = quiet_since = None
         best = float('inf')
-        recovery = self.grip_recoveries
+        recovery = (self.grip_recoveries,self.scene_resumes)
         while True:
             actual, velocity = self.monitor()
             now = time.monotonic()
-            if recovery != self.grip_recoveries:
-                recovery = self.grip_recoveries
+            if recovery != (self.grip_recoveries,self.scene_resumes):
+                recovery = (self.grip_recoveries,self.scene_resumes)
                 started = last_progress = now
                 since = first = quiet_since = None
                 best = float('inf')
@@ -581,12 +670,17 @@ class Player:
         path = Profile(start, [(*start[:-1], PINCH)], finger_speed=CLOSE_SPEED,
                        rate=2. if self.node.mock else 1.)
         began = last = time.monotonic()
+        scene_epoch = self.scene_resumes
         closure_rate = CLOSE_SPEED * (2. if self.node.mock else 1.)
         while time.monotonic() - began < path.duration + 3.:
             actual, _ = self.monitor()
             sample = self.node.finger_sample
             previous = self.command[-1]
             now = time.monotonic()
+            if self.scene_resumes != scene_epoch:
+                began += now-last
+                scene_epoch = self.scene_resumes
+                last = now
             step = closure_rate * min(.08, max(0., now - last))
             last = now
             if contact.acquire(sample, previous):
@@ -685,7 +779,8 @@ def execute(node, rest, stages, payload, *, keep_driver=False, initial_command=N
         active_packet = 0
         grasped = False
         total_grips = releases = 0
-        for stage in stages:
+        stages = list(stages)
+        for stage_idx, stage in enumerate(stages):
             if stage.packet and stage.packet != active_packet:
                 if active_packet and (releases != active_packet or player.grip is not None):
                     raise TrackingLag('previous packet did not complete its measured release')
@@ -724,6 +819,37 @@ def execute(node, rest, stages, payload, *, keep_driver=False, initial_command=N
                 if node.mock and payload == 'package':
                     node.fixture_width = .009 if stage.packet else .027  # offline fixture, per finger
                 hold = player.close_at_pickup(payload)
+                if getattr(node,'scene_protected',False) is True and payload == 'package':
+                    from pouch_pose import adjust_stages
+                    route = node.measured_route
+                    deadline = time.monotonic() + 3.
+                    while True:
+                        actual,_ = player.monitor()
+                        try:
+                            tip_in_base = node.base_from_world @ node.tip(actual)
+                            stamp = time.time_ns()
+                            delta = node.scene_guard.grasp_shift(route,stage.packet,tip_in_base[:3,3],stamp)
+                            player.pickup_seal = node.scene_guard.seal_in_gripper(tip_in_base,stamp)
+                            player.loaded_scale = 1.
+                            break
+                        except ValueError:
+                            if time.monotonic() >= deadline:
+                                raise
+                            node.pump(.04)
+                    end = next((j for j in range(stage_idx,len(stages)) if stages[j].packet != stage.packet),len(stages))
+                    next_poll = 0.
+                    def live_tip(q):
+                        nonlocal next_poll
+                        if time.monotonic() >= next_poll:
+                            node.pump(.002)
+                            player.monitor()
+                            next_poll = time.monotonic()+.08
+                        return node.tip(q)
+                    delta_world = node.base_from_world[:3, :3].T @ delta
+                    stages[stage_idx:end] = adjust_stages(stages[stage_idx:end],delta_world,live_tip,node.limits)
+                    new_seat = next(st for st in stages[stage_idx:end] if st.name=='seat_on_shelf')
+                    node.precision_frames['seat'] = node.tip(new_seat.targets[-1])
+                    report('measured_seat_shift',packet=stage.packet,delta_m=delta.tolist())
                 overlap = None
             else:
                 targets = [(*q[:-1], hold if q[-1] == PINCH else q[-1]) for q in stage.targets]
@@ -740,6 +866,22 @@ def execute(node, rest, stages, payload, *, keep_driver=False, initial_command=N
             if stage.name == 'grasp':
                 grasped = True
                 total_grips += 1
+            if stage.name == 'lift' and getattr(node,'scene_protected',False) is True and payload == 'package':
+                from pouch_pose import lift_slip
+                deadline = time.monotonic() + 3.
+                while True:
+                    measured, _ = player.monitor()
+                    try:
+                        pose = node.base_from_world @ node.tip(measured)
+                        raised_seal = node.scene_guard.seal_in_gripper(pose,time.time_ns(),raised=True)
+                        break
+                    except ValueError:
+                        if time.monotonic() >= deadline:
+                            raise
+                        node.pump(.04)
+                angle, radial, player.loaded_scale = lift_slip(player.pickup_seal,raised_seal)
+                report('observed_lift_slip',packet=stage.packet,seal_angle_deg=angle,
+                       radial_change_m=radial,carry_speed_scale=player.loaded_scale)
             if stage.name == 'release_on_shelf':
                 if abs(actual[-1] - target[-1]) > FINGER_TOL:
                     raise TrackingLag('架面張爪尚未到位，已保持。')

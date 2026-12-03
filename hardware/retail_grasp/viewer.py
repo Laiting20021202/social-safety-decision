@@ -46,7 +46,7 @@ class LiveView(Node):
         self.model = Model(Path(os.environ["OPENARM_RVIZ_MODEL"]).read_text())
         self.sample = None
         self.pub = self.create_publisher(MarkerArray, '/cod_grasp/live_robot', 1)
-        if os.getenv('OPENARM_ROUTE', 'taught') == 'taught':
+        if os.getenv('OPENARM_ROUTE', 'taught') in ('taught', 'adaptive'):
             fixtures = self.create_publisher(MarkerArray, '/cod_grasp/view/scene', 1)
             scene = MarkerArray(markers=taught_markers())
             self.create_timer(.3, lambda: fixtures.publish(scene))

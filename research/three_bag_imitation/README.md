@@ -14,7 +14,7 @@
 
 模擬比較使用七段可彎折軟袋，每回合隨機變動袋重、厚度、摩擦及供料姿勢。對照組與新版收到相同材料和干擾。在第一包搬運中分別施加最多 2.85 mm 的單指預壓衰減、0.55 秒的右臂驅動停頓，以及兩者同時發生。另測夾指卡在張開位置、搬運途中夾指被撐開。模擬控制器讀取雙側接觸與指位，實機以指位及軸扭矩推估持袋狀態。模擬使用的軟墊等效剛度與實機新墊之間仍有待現場量測。[情境與資料分割](grip-study.json)
 
-**最新獨立驗證**使用 12 組正常或可恢復的場景，另有 4 組刻意空夾或掉袋。兩種控制策略都依原生控制器的每指 5 mm/s 上限張爪，在架面停穩 1 秒後循原生退手軌跡離開。完整驗收包含三包的支撐、朝向、整列橫向跨度最多 20 mm，以及手臂回位。[逐場景量測](../../results/three_bag_imitation/grip-study-results.json)
+**12 月 2 日的獨立驗證**使用 12 組正常或可恢復的場景，另有 4 組刻意空夾或掉袋。兩種控制策略都依原生控制器的每指 5 mm/s 上限張爪，在架面停穩 1 秒後循原生退手軌跡離開。完整驗收包含三包的支撐、朝向、整列橫向跨度最多 20 mm，以及手臂回位。[逐場景量測](../../results/three_bag_imitation/grip-study-results.json)
 
 | 未參與調整的場景 | 原始參考軌跡 | 編碼器與夾持回授 |
 | --- | ---: | ---: |
@@ -29,7 +29,7 @@
 
 先前兩批獨立測試也保留完整結果。第一批新版完整成功 7/12，原始參考為 8/12。第二批加入關節移動方向判斷，兩者分別為 5/12 和 7/12。兩批模擬在 1.4 秒張爪。額外八組配對開發場景顯示，同時採用原生張爪、停穩及退手時序後，完整成功由 3/8 提升至 5/8，全程沒有手臂碰到其他包裝。另一項將袋底再壓低 1.5 mm 的試驗使四組開發場景的完整成功從 4/4 降至 2/4，實機繼續使用已登錄的架面高度。[第一批結果](../../results/three_bag_imitation/grip-study-first.json) · [第二批結果](../../results/three_bag_imitation/grip-study-encoder.json) · [架面時序比較](../../results/three_bag_imitation/shelf-release-development.json)
 
-使用下方「在工作站重跑」的模型路徑，可在無網路的 Isaac 容器重跑相同的所有比較。每組材料會分別執行原始參考與回授控制。單獨重現軟墊受壓加上關節停頓，可在 `simulate.sh` 加上 `--condition combined`。
+若要重現上表的 12 月 2 日數值，使用提交 `123e8c96` 的七帶材料與評估腳本，並依下方「在工作站重跑」設定模型路徑。相同指令也可在 12 月 3 日的複合碰撞模型上建立新的配對比較。每組材料會分別執行原始參考與回授控制。單獨測軟墊受壓加上關節停頓，可在 `simulate.sh` 加上 `--condition combined`。[12 月 2 日的方法與輸入](https://github.com/Laiting20021202/social-safety-decision/tree/123e8c96ddfb12e998f44bd9ff1d46a7a9798b2b/research/three_bag_imitation)
 
 ```bash
 ACCEPT_EULA=Y python3 research/three_bag_imitation/evaluate_transport.py \
@@ -38,11 +38,11 @@ ACCEPT_EULA=Y python3 research/three_bag_imitation/evaluate_transport.py \
 
 ## 示範與材料
 
-四段完整雙 RGB-D 示範各含三包，共 4,075 幀。依關節量測的夾合、搬運方向與時間辨識每段的三次取放。前三段共九次搬運用來學習由 17 個基底函數表示的關節軌跡，最後一整段用來測試。對齊測試時給定的起終點後，搬運段的夾爪中心誤差為 32.73 mm，直線內插為 95.20 mm。回程分別為 57.51 mm 與 101.63 mm。這是軌跡形狀的誤差。上架成功另由接觸模擬檢查。[訓練分割與誤差](../../results/three_bag_imitation/training.json)
+四段完整雙 RGB-D 示範各含三包，共 4,075 幀。前三段共九次搬運用來擬合 17 個高斯徑向基底函數（RBF），以動作進度估計搬運及返程的七軸角度與單指開度。最後一整段留出測試。給定留出段的起終點後，搬運段夾爪中心的均方根誤差為 32.73 mm，直線內插為 95.20 mm。回程分別為 57.51 mm 與 101.63 mm。這項指標評估軌跡形狀，袋子站穩及人員介入另看逐包驗收。[示教模型權重](../../results/three_bag_imitation/three-bag-bc.npz) · [訓練分割與誤差](../../results/three_bag_imitation/training.json)
 
-袋身沿用實驗室更新版的 laminate 模型，長 168 mm、寬 118 mm、填充厚 12–16 mm。每包有七個獨立動態碰撞體、六個扭轉彈簧與一張連續印刷袋面。每次補料依該包外形將長邊落在白桌上，讓袋身靠到側邊。供料後袋子全程由重力、手指摩擦、袋身關節與環境接觸帶動。未補入的袋子留在工作區外。每次補料都驗證上一包及夾爪已離開白桌。
+袋身沿用實驗室更新版的 laminate 模型，長 168 mm、寬 118 mm、填充厚 12–16 mm。每包有七個動態剛體，以六個帶扭轉彈簧的關節相連，外層由一張連續印刷袋面覆蓋。每次補料依該包外形將長邊落在白桌上，讓袋身靠到側邊。供料後袋子全程由重力、手指摩擦、袋身關節與環境接觸帶動。未補入的袋子留在工作區外。每次補料都驗證上一包及夾爪已離開白桌。
 
-材料原始檔來自同工作站的「碩論測試」專案，包含 `research/shelf_restock/laminate_body.py`、`semirigid_pouch.py` 及該專案的 `fish_geometry.py`。這裡的 `thin_pouch/fish_display.py` 把印刷拓樸連到場景材質。填充剛度、彈簧、袋面摩擦與碰撞外形沿用材料原檔。夾爪接觸墊尺寸及摩擦係數仍屬模擬參數。[材料與彎折模型](thin_pouch/laminate_body.py)
+12 月 3 日的材料建模將每一帶的碰撞面細分為多個凸包，表示較厚的填充中心、漸薄的兩肩與熱封薄膜。12 月 2 日表中的各組成績使用每帶一個凸包的碰撞面。兩版的七帶都由彈簧連接，材質參數源自實驗室的 `laminate_body.py`、`semirigid_pouch.py` 與 `fish_geometry.py`。袋膜厚度、夾爪軟墊尺寸與摩擦係數仍是模擬參數。[材料與彎折模型](thin_pouch/laminate_body.py)
 
 ## 在工作站重跑
 
@@ -89,10 +89,58 @@ python3 "$task/release_calibration.py" --samples results/three_bag_imitation/rel
 
 兩台 D415 的唯讀量測顯示，貨架上的袋面相對背板偏轉約 4.1°，同時向後倚約 26.6°。模擬分別量測正面朝向和後傾。模擬中的手臂採重力補償近似，袋身則全程受重力作用。黑色泡棉在模擬中用作進料靠邊。為保留有足夠腕部活動空間的側夾角度，下半部版本將進料點較上一版模擬沿底座正 Y 移 87 mm。第一包錄影的袋中心為 (0.055, −0.216, 0.100) m。這次現場影像呈現已上架的袋子，白桌進料點仍需以第一包實物核對。[現場幾何量測](../../results/three_bag_imitation/measured-display.json)
 
-模擬中的控制程式會讀取袋面的三維外形與支撐面，再決定下降、鬆爪與整列的動作。實機需要兩台相機在同一基座座標中提供對應量測。只用固定左側相機找紅色封口時，保留示範三次的抓點誤差為 16.6、78.7、42.8 mm，還無法據此執行自動抓取。實機馬達驗證仍待完成。[真實影像測試](../../results/three_bag_imitation/source-vision.json)
+模擬可從袋面與支撐面的三維幾何決定放置位置。實機候選用胸口 D415 的對齊深度在底座座標中量測紅色封口、背板及可見的手部範圍，固定左側也偵測手部佔用。原胸口估計來自同一標靶，仍需以獨立的底座已知點驗證。單用左側影像找紅色封口時，留出示範三次的抓點誤差達 16.6、78.7、42.8 mm。[胸口外參估計](../../hardware/hand_guided/chest-survey.json) · [左側影像留出測試](../../results/three_bag_imitation/source-vision.json)
 
 `shadow.py` 可離線讀入實測姿態並匯出關節參考檔案。基座座標系為 `openarm_body_link0`，位置單位為公尺，七個右臂關節使用弧度，夾爪數值為單指開口公尺。輸入包含 `packet`、`frame`、`right_q_rad`、`feed_center_m`、`feed_rotation` 與當次量測的 `fixture`。第二及第三包另帶入已上架各包的 `previous_centers_m`。初始只有進料姿態也可以預覽至懸停。後續各階段需要當下袋緣、印刷面方向與支撐平面，缺資料時會在輸出中標示下一個所需觀測。這個入口只寫本機檔案。[離線推論](shadow.py)
 
 ## 原生控制器使用的參考軌跡
 
-工作站 `openarm-cod-test run --route taught` 使用已驗證錄影的三段右臂取放參考，並根據 `openarm-dev` 的即時編碼器控制。匯出時會核對模型、URDF、場景登錄、抓點與驗收條件，僅接受三包都完成的錄影。實物必須在登錄的白桌進料位置。實機靠指位、馬達扭矩、實測工具姿態判斷能否抬升與鬆爪；每次補料由操作員確認。[本機測試指令與逐包操作](../../hardware/retail_grasp/NOTES.md#白桌逐包補料與下半部深夾) · [參考軌跡匯出](export_native.py)
+工作站 `openarm-cod-test run --route taught` 使用由 Isaac 開發場景 21 預先匯出的 `taught-route.json`。`openarm-dev` 用編碼器、右爪指位與軸扭矩追蹤路線，操作者按登錄位置逐包補料。匯出檔記錄抓點偏移與工位，並以雜湊核對示教權重、URDF 及場景來源。[原生三包路線](../../hardware/retail_grasp/taught-route.json) · [參考軌跡匯出](export_native.py)
+
+## 實機基準與自適應候選
+
+12 月 3 日 13:10 的實機 `taught` 回合有三次 `release_at_shelf`、三次 `gripper_open_verified` 及最終 `returned_to_rest=true`。現場錄影中，第一包於 02:35 張爪後傾斜，02:49 由人扶正。第二包在 08:09 放開後向前傾，靠到第一包。第三包靠架時，背板在 12:47 傾倒，12:54–13:18 有人將背板扶回。16:15 雙臂垂下，袋子仍互相倚靠。實機紀錄應列為完成三次張爪與回位、有人介入。獨立上架驗收須逐包核對鬆爪後的站姿、背板和手臂退出後的穩定性。
+
+### Isaac 軟袋與轉腕
+
+模擬的 `--motion-policy measured` 候選在抬離白桌後讀取袋面相對夾爪的朝向，於空中規劃一次腕部轉向，再靠近架面。使用上節同一組模型與工位，可執行 `ACCEPT_EULA=Y research/three_bag_imitation/simulate.sh --motion-policy measured --seeds 21`，並以相同材料及種子的 `--motion-policy recorded` 作對照。模擬中這筆袋面姿態來自物理場景，實機可取得的量測另由相機及編碼器提供。[模擬路線](rollout.py)
+
+`centered` 只在 Isaac 將名義抓點改為袋底以上 64 mm、距近側邊 53 mm，實機 `taught` 與 `adaptive` 均沿用袋底以上 58 mm、距側邊 41 mm。在 `centered` 的開發場景 21，三包各抬升 114–116 mm 並在貨架張爪。退手後三包橫向跨度為 53.6 mm，超過整列 20 mm 的驗收值。後續 `seam` 候選保留此模擬抓點，增加架上的張爪寬度，放開後沿袋面切線退指。五個開發場景中有兩組通過完整三包驗收。
+
+以下各列的比較使用相同材質、相同種子、同一套三包驗收。前三列各用不同的獨立場景，最後一列沿用 `seam` 的四組場景。[逐場景比較與控制器重播](../../results/three_bag_imitation/field-adaptation.json)
+
+| 比較方法 | 對照完整三包 | 候選完整三包 |
+|---|---:|---:|
+| 空中依袋姿轉腕 `measured` | 原路線 2/6 | 0/6 |
+| 向厚區中央移動抓點 `centered` | 原路線 2/4 | 0/4 |
+| 放寬張爪並沿袋面退指 `seam` | 原路線 2/4 | 1/4 |
+| 由開發集重擬有界的放手側移量 | `seam` 1/4 | 1/4 |
+
+`centered` 使配對場景第一包從閉爪到抬起時的袋身相對夾爪旋轉中位數由 12.94° 降至 3.97°。`seam` 的 12 包全部滿足單包條件，原路線為 8/12 包。三個 `seam` 回合的空爪回程右指擦到機身，這三組中場景 73939 還有整列橫向跨度 23.8 mm，超過 20 mm。候選尚未通過跨場景驗收。
+
+新的放手側移回歸只用開發場景的 11 次放置樣本擬合。按場景留一檢核時，橫向均方根誤差由 12.04 mm 降至 9.64 mm。獨立四組三包的整體通過數仍是 1/4，17 個徑向基底的示教權重和實機路線維持原版本。[放手側移模型](../../results/three_bag_imitation/field-release-ridge.json) · [開發放置樣本](../../results/three_bag_imitation/field-release-samples.json)
+
+開發場景 23 的 `seam` 影片全長 2 分 47 秒。三包分別抬高 114.5、113.7、114.4 mm，完成上架後，袋面相對背板的最大水平偏角為 1.29°，整列橫向跨度為 0.81 mm，回位最大關節誤差為 0.000023 rad。此場景通過完整驗收，匯出路線供研究重播。以工作站上節設定的模型與工位，可執行 `ACCEPT_EULA=Y research/three_bag_imitation/simulate.sh --motion-policy seam --seeds 23 --video`。[觀看場景 23 完整示範](../../results/three_bag_imitation/field-pouch-demo.mp4) · [研究候選路線](../../results/three_bag_imitation/seam-candidate-route.json) · [開發與獨立配對場景](field-study.json)
+
+新版場景可在 Isaac Sim 4.5 解壓後開啟 `ThreeBagOpenArm.usdc`。封包包含 185 個網格、三袋共 21 個動態帶體、18 個彎折關節與四個相機。獨立重開時所有資源均可解析。場景 23 的逐包結果、袋緣、袋面姿態及後方支撐平面觀測與研究路線一併保存。[新版 USD 場景](../../results/three_bag_imitation/ThreeBagOpenArm-field.zip) · [逐包驗收](../../results/three_bag_imitation/field-demo/seed-23.json) · [三包模擬觀測](../../results/three_bag_imitation/field-demo/seed-23-observations.json.gz)
+
+使用上節的 `DEMO_URDF` 與 `TRIAL_OUTPUT` 重建同一份研究路線。
+
+```bash
+trained=results/three_bag_imitation
+python3 research/three_bag_imitation/export_native.py \
+    --observations "$trained/field-demo/seed-23-observations.json.gz" \
+    --report "$trained/field-demo/seed-23.json" --model "$trained/three-bag-bc.npz" \
+    --release "$trained/release-calibration.json" --fixture "$trained/fixture.json" \
+    --urdf "$DEMO_URDF" --out "$TRIAL_OUTPUT/seam-candidate-route.json"
+```
+
+### 實機候選與控制器重播
+
+實機 `adaptive` 候選沿用同一份預匯出路線。抓取時由胸口量到的封口點和編碼器算出的指尖中心估計握點高度，再把縱向握點誤差換算成架面座標的三軸位移，連續修正下放、張爪與退出位置。離桌抬升並靜止後，胸口 D415 再量三筆紅封口位置，和閉爪時同一特徵比較，估計相對指尖的偏轉與徑向滑移。偏移增大會降低持袋巡航速度，偏轉超過 18° 或徑向差超過 14 mm 時保持夾持。
+
+搬運中偵測到手、觀測過期或背板位置異常時先停留。確認撤手及雙臂靜止後，持袋搬運可繞開胸口相機量到的三維手部區域。若僅左側看見手而無法將其定位到底座，手臂繼續停留。FCL 逐段檢查手部區域、手臂自身與另一臂、持袋、已上架包裝及工位。候選僅調整部分巡航速度，接觸、張爪、角度及加減速仍受控制器限制。這條候選尚待實機驗證。[觀測與待機驗證](../../hardware/retail_grasp/README.md#自適應候選的待機驗證)
+
+在工作站隔離的 `mock_components/GenericSystem` 和原生關節軌跡控制器中，`adaptive` 完成三次模擬有包裝夾持、三次架面張爪與回位。退手後，只有整段指尖都高出架面至少 12 cm、位於背板前方至少 10 cm，才提高空中轉腕速度。三次原路線轉腕均符合，合計由 109.45 秒降至 71.34 秒（縮短 34.8%）。全程運動曲線由 727.67 秒降為 655.02 秒（縮短 9.98%），夾合、落架和張爪的速度仍依原限制。這些曲線時間未包含停穩、觀測及人工補料。
+
+三包各以 −8、0、+8 mm 的握點高度偏移重播，共 9/9 組取得落架解，最大指尖中心誤差 0.464 mm、最大角度誤差 1.52°。另將合成人手放在原搬運路線上，FCL 判定直行會碰到手，確認撤手後找到一條九路點繞道。繞道接回示教路線的位置受阻，或影格過期時，控制器保持停留。

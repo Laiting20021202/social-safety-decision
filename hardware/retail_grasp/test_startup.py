@@ -1,3 +1,4 @@
+import fcntl
 import json
 import os
 import socket
@@ -15,52 +16,18 @@ from startup_feedback import BUS, FRAME, REPLY_MASK, read_encoders, require_supp
 
 
 class StartupTests(unittest.TestCase):
-    def test_only_a_native_process_in_the_physical_domain_can_be_borrowed(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            parent, process = root/'10', root/'11'
-            parent.mkdir()
-            process.mkdir()
-            lib = root/'driver.so'
-            lib.touch()
-            (parent/'cmdline').write_bytes(b'\x00'.join([b'python3', *LAUNCH, b'arm_type:=v10', b'use_fake_hardware:=false']))
-            (process/'status').write_text('PPid: 10\n')
-            (process/'environ').write_bytes(b'ROS_DOMAIN_ID=4\x00')
-            (process/'maps').write_text('0-1 r-xp 0 1:2 3 ' + str(lib) + '\n')
-            with patch('running_driver.LIBRARY', lib):
-                verify_process(process, '4')
-                with self.assertRaisesRegex(RuntimeError, 'domain'):
-                    verify_process(process, '88')
-                (process/'maps').write_text('')
-                with self.assertRaisesRegex(RuntimeError, '外掛'):
-                    verify_process(process, '4')
-                (parent/'cmdline').write_bytes(b'other')
-                with self.assertRaisesRegex(RuntimeError, 'launch'):
-                    verify_process(process, '4')
-
-    def test_either_payload_can_reuse_exactly_one_native_owner(self):
-        with patch('host.claim_run'), patch('host.require_heartbeat'), patch('host.snapshot'), \
-                patch('host.select_container', return_value='lab'), patch('host.check_snapshot', return_value=[]) as links, \
-                patch('host.owners', return_value=[host.CONTAINER]) as owners, \
-                patch('host.use_running_driver', return_value=7) as attach, patch('host.inside') as command, \
-                patch('host.recover_idle_links') as recover, patch.dict(os.environ, OPENARM_PAYLOAD='empty'):
-            for payload in ('empty', 'package'):
-                with self.subTest(payload=payload):
-                    os.environ['OPENARM_PAYLOAD'] = payload
-                    owners.return_value = [host.CONTAINER]
-                    self.assertEqual(host.run('run'), 7)
-                    attach.assert_called_with('lab', check_only=False)
-                    for conflicting in ([host.CONTAINER] * 2, ['other']):
-                        owners.return_value = conflicting
-                        with self.assertRaisesRegex(RuntimeError, '控制器使用'):
-                            host.run('run')
-            owners.return_value = [host.CONTAINER]
-            links.return_value = ['can0']
-            with self.assertRaisesRegex(RuntimeError, '無法在線復原'):
+    def test_adaptive_dependencies_checked_before_any_can_repair_or_driver(self):
+        with ExitStack() as stack:
+            stack.enter_context(patch.dict(os.environ, OPENARM_ROUTE='adaptive'))
+            for name in ('claim_run', 'require_heartbeat', 'snapshot', 'select_container'):
+                stack.enter_context(patch('host.' + name))
+            stack.enter_context(patch('host.inside', return_value=subprocess.CompletedProcess([], 1)))
+            repair = stack.enter_context(patch('host.recover_idle_links'))
+            stage = stack.enter_context(patch('host.stage_files'))
+            with self.assertRaisesRegex(RuntimeError, 'Python 依賴'):
                 host.run('run')
-            self.assertEqual(attach.call_count, 2)
-            command.assert_not_called()
-            recover.assert_not_called()
+            repair.assert_not_called()
+            stage.assert_not_called()
 
     def test_only_refresh_frames_and_matching_disabled_replies(self):
         self.assertEqual(REPLY_MASK, 0xC00007FF)
@@ -91,6 +58,82 @@ class StartupTests(unittest.TestCase):
         replies[BUS['can1'][-1]] = (time.time(), .025, 1, 0.)
         with self.assertRaisesRegex(RuntimeError, 'drive state'):
             require_supported_feedback(replies)
+
+    def test_check_can_overlap_run_but_active_operations_are_exclusive(self):
+        with tempfile.TemporaryDirectory() as tmp, patch('host.run', return_value=9) as operation:
+            lock = Path(tmp, 'lock')
+
+            def while_checking(mode):
+                if mode == 'check':
+                    return host.dispatch('run', lock)
+                self.assertEqual(host.operation_holder(lock)[0], os.getpid())
+                self.assertRaisesRegex(RuntimeError, '測試鎖使用中', host.dispatch, 'feedback', lock)
+                return 9
+            operation.side_effect = while_checking
+            self.assertEqual(host.dispatch('check', lock), 9)
+            operation.side_effect = None
+            with lock.open('a') as old:
+                fcntl.flock(old, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                self.assertEqual(host.dispatch('check', lock), 9)
+                for mode in ('run', 'feedback'):
+                    with self.assertRaisesRegex(RuntimeError, '測試鎖使用中'):
+                        host.dispatch(mode, lock)
+            self.assertEqual(host.dispatch('feedback', lock), 9)
+
+    def test_check_during_an_operation_only_reads_the_host(self):
+        with patch('host.snapshot'), patch('host.check_snapshot', return_value=[]), patch('host.select_container'), \
+                patch('host.owners', return_value=[host.CONTAINER]), patch('host.operation_holder', return_value=(54,'run')), \
+                patch('host.use_running_driver') as client, patch('host.subprocess.run') as command:
+            self.assertEqual(host.run('check'), 0)
+            client.assert_not_called()
+            command.assert_not_called()
+
+    def test_either_payload_can_reuse_exactly_one_native_owner(self):
+        with patch('host.claim_run'), patch('host.require_heartbeat'), patch('host.snapshot'), \
+                patch('host.select_container', return_value='lab'), patch('host.check_snapshot', return_value=[]) as links, \
+                patch('host.owners', return_value=[host.CONTAINER]) as owners, \
+                patch('host.use_running_driver', return_value=7) as attach, patch('host.inside') as command, \
+                patch('host.recover_idle_links') as recover, patch.dict(os.environ, OPENARM_PAYLOAD='empty'):
+            for payload in ('empty', 'package'):
+                with self.subTest(payload=payload):
+                    os.environ['OPENARM_PAYLOAD'] = payload
+                    owners.return_value = [host.CONTAINER]
+                    self.assertEqual(host.run('run'), 7)
+                    attach.assert_called_with('lab', check_only=False)
+                    for conflicting in ([host.CONTAINER] * 2, ['other']):
+                        owners.return_value = conflicting
+                        with self.assertRaisesRegex(RuntimeError, '控制器使用'):
+                            host.run('run')
+            owners.return_value = [host.CONTAINER]
+            links.return_value = ['can0']
+            with self.assertRaisesRegex(RuntimeError, '無法在線復原'):
+                host.run('run')
+            self.assertEqual(attach.call_count, 2)
+            command.assert_not_called()
+            recover.assert_not_called()
+
+    def test_only_a_native_process_in_the_physical_domain_can_be_borrowed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            parent, process = root/'10', root/'11'
+            parent.mkdir()
+            process.mkdir()
+            lib = root/'driver.so'
+            lib.touch()
+            (parent/'cmdline').write_bytes(b'\x00'.join([b'python3', *LAUNCH, b'arm_type:=v10', b'use_fake_hardware:=false']))
+            (process/'status').write_text('PPid: 10\n')
+            (process/'environ').write_bytes(b'ROS_DOMAIN_ID=4\x00')
+            (process/'maps').write_text('0-1 r-xp 0 1:2 3 ' + str(lib) + '\n')
+            with patch('running_driver.LIBRARY', lib):
+                verify_process(process, '4')
+                with self.assertRaisesRegex(RuntimeError, 'domain'):
+                    verify_process(process, '88')
+                (process/'maps').write_text('')
+                with self.assertRaisesRegex(RuntimeError, '外掛'):
+                    verify_process(process, '4')
+                (parent/'cmdline').write_bytes(b'other')
+                with self.assertRaisesRegex(RuntimeError, 'launch'):
+                    verify_process(process, '4')
 
     def test_warning_is_repairable_only_when_observable_and_quiet(self):
         link = {'parentbus': 'usb', 'flags': ['UP'], 'linkinfo': {'info_data': {

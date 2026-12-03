@@ -5,13 +5,15 @@ umask 077
 usage() {
     cat <<'HELP'
 openarm-cod-test build-image [--source DIRECTORY] [--base IMAGE]
-openarm-cod-test rehearse [--backend project|lab] [--payload package|empty] [--route taught|legacy]
+openarm-cod-test rehearse [--backend project|lab] [--payload package|empty] [--route taught|adaptive|legacy]
 openarm-cod-test install-image
+openarm-cod-test observe CALIBRATION.json
+openarm-cod-test check-scene
 openarm-cod-test check|rviz|feedback
 openarm-cod-test collect RUN_DIRECTORY
 openarm-cod-test stop-all
 openarm-cod-test stop-supported [RUN_DIRECTORY]
-openarm-cod-test run [--payload package|empty] [--route taught|legacy] [--site-ready] [--verify-led]
+openarm-cod-test run [--payload package|empty] [--route taught|adaptive|legacy] [--site-ready] [--verify-led]
 實機一律使用 NUC 常駐的 openarm-dev。舊的 --backend project 或 lab 也會使用 openarm-dev。
 HELP
 }
@@ -23,6 +25,8 @@ main() {
     if (( $# )); then shift; fi
     remote=(env LC_ALL=C.UTF-8 ssh -T -x -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=1 -o ServerAliveCountMax=3 tidybot_openarm)
     case "$mode" in
+        observe) exec "$here/observe.sh" observe "$@" ;;
+        check-scene) exec "$here/observe.sh" ready ;;
         -h|--help|help) usage; return ;;
         stop-all|stop-supported)
             if (( $# == 0 )); then
@@ -51,7 +55,7 @@ main() {
             --backend) [[ ${2:-} == project || ${2:-} == lab || ${2:-} == openarm-dev ]] || exit 2; backend=$2; shift 2 ;;
             --payload) [[ $mode == run || $mode == rehearse ]] && [[ ${2:-} == package || ${2:-} == empty ]] || exit 2
                        payload=$2; shift 2 ;;
-            --route) [[ $mode == run || $mode == rehearse ]] && [[ ${2:-} == taught || ${2:-} == legacy ]] || exit 2
+            --route) [[ $mode == run || $mode == rehearse ]] && [[ ${2:-} == taught || ${2:-} == adaptive || ${2:-} == legacy ]] || exit 2
                      route=$2; shift 2 ;;
             --site-ready) [[ $mode == run ]] || exit 2; ready=1; shift ;;
             --verify-led) [[ $mode == run ]] || exit 2; verify=1; shift ;;
@@ -75,7 +79,8 @@ main() {
     if [[ $mode == rviz ]]; then exec "$here/rviz.sh"; fi
     if (( verify )) && [[ ! -t 0 ]]; then echo '燈號核對需要互動終端。' >&2; exit 2; fi
     tokens=$verify
-    if [[ $mode == run && $route == taught && $payload == package ]]; then
+    if [[ $mode == run && $route == adaptive ]]; then "$here/observe.sh" ready; fi
+    if [[ $mode == run && $route != legacy && $payload == package ]]; then
         [[ -t 0 ]] || { echo '逐包補料需要互動終端。' >&2; exit 2; }
         tokens=1
     fi
@@ -103,7 +108,7 @@ main() {
             else
                 echo '實物取放。請先放好第一包；右爪確認夾持後會抬起並搬到貨架。'
             fi
-            if [[ $route == taught ]]; then
+            if [[ $route != legacy ]]; then
                 echo "本回合為示教三包 / $payload。白桌每次一包，長邊著桌、紅色封口朝向底座正 Y，袋面靠邊。"
                 python3 "$here/taught.py"
             else
@@ -128,7 +133,7 @@ main() {
     if [[ $mode == run ]]; then "$here/rviz.sh" 2>&1 | tee -a "$run/events.log"; fi
     still_requested || { echo '這輪已由 stop-all 取消。'; exit 1; }
     files=(ros-domain-id host.py native.py running_driver.py wire.py startup_feedback.py route.py shelf-route.json taught.py taught-route.json kinematics.py grip.py grip_response.py grip-response.json tracking.py trajectory_profile.py
-           motion.py cycle.py gateway_idle.py measured-start.patch build-native.sh native.launch.py
+           scene_guard.py pouch_pose.py carry_clearance.py motion.py cycle.py gateway_idle.py measured-start.patch build-native.sh native.launch.py
            image/verify_runtime.py image/native-lock.json run-recorded.sh)
     dir=$(tar cz -C "$here" "${files[@]}" -C "$root/.agents/skills/openarm-can-diagnostics/scripts" can_preflight.py |
         "${remote[@]}" 'set -eu; d=$(mktemp -d /tmp/cod-trial-XXXXXXXX); tar xz --no-same-owner -C "$d"; echo "$d"')

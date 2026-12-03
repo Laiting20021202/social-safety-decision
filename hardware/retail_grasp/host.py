@@ -269,6 +269,10 @@ def run(mode):
     repair = mode != 'check' and os.getenv('OPENARM_ALLOW_LINK_RECOVERY') == '1'
     initial = snapshot('initial', inventory=False)
     container_id = select_container()
+    if mode == 'run' and os.getenv('OPENARM_ROUTE') == 'adaptive':
+        deps = inside(container_id, '/', "python3 -c 'import fcl, trimesh; from scipy.spatial.transform import Rotation'")
+        if deps.returncode:
+            raise RuntimeError('openarm-dev 缺少帶袋繞路的 Python 依賴。請先依 hardware/retail_grasp/README.md 準備環境。')
     faulty = check_snapshot(initial, 'initial', allow_repair=repair)
     current = owners()
     if faulty:

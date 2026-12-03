@@ -15,6 +15,7 @@ p.add_argument("--fixture", type=Path, required=True)
 p.add_argument("--out", type=Path, required=True)
 p.add_argument("--seeds", nargs="+", type=int, default=[21])
 p.add_argument("--video", action="store_true")
+p.add_argument("--motion-policy", choices=("recorded","measured","centered","seam"), default="recorded")
 p.add_argument("--condition", choices=("nominal", "compliance", "lag", "combined", "drop", "miss"), default="nominal")
 p.add_argument("--grip-policy", choices=("adaptive", "reference"), default="adaptive")
 args = p.parse_args()
@@ -39,6 +40,8 @@ for name, file in {"grip_response_sha256": grip_dir / "grip-response.json",
                    "tracking_sha256": grip_dir / "tracking.py",
                    "native_profile_sha256": grip_dir / "trajectory_profile.py",
                    "native_export_sha256": Path(__file__).with_name("export_native.py"),
+                   "pouch_body_sha256": Path(__file__).with_name("thin_pouch") / "laminate_body.py",
+                   "pouch_profile_sha256": Path(__file__).with_name("thin_pouch") / "semirigid_pouch.py",
                    "trial_sha256": Path(__file__)}.items():
     fingerprints[name] = hashlib.sha256(file.read_bytes()).hexdigest()
 
@@ -730,7 +733,7 @@ class Trial:
                             key: self.fixture[key]
                             for key in ("pickup_center_m", "deck_z_m", "board_x_m")
                         },
-                        shelf_observations=[],
+                        motion_policy=args.motion_policy, shelf_observations=[],
                     )
                 )
 
@@ -776,7 +779,7 @@ class Trial:
                 slot,
                 i,
                 surface,
-                self.release_model,
+                self.release_model, measured_carry=args.motion_policy != "recorded", centered=args.motion_policy in ("centered","seam"), seam_retreat=args.motion_policy=="seam",
             ):
                 self.phase = name
                 self.phase_start = self.tick
@@ -864,6 +867,8 @@ class Trial:
                     bottom_m=round(float(skin[:, 2].min()), 4),
                     ends_m=np.round(points[[0, -1]], 4).tolist(),
                     fold_deg=np.round(bands, 1).tolist(),
+                    tool_from_film=(self.arm.fk(self.robot.get_joint_positions()[self.ri])[:3,:3].T @ rot[len(rot)//2]).round(6).tolist(),
+                    tcp_rotation=self.arm.fk(self.robot.get_joint_positions()[self.ri])[:3,:3].round(6).tolist(),
                     packet_m=np.round(pos, 4).tolist(),
                     finger_mm=np.round(
                         self.robot.get_joint_positions()[self.grip] * 1000, 2
@@ -1001,7 +1006,7 @@ class Trial:
                 json.dump(self.shadow_captures, file, allow_nan=False)
         report = dict(
             inputs=fingerprints,
-            grip_policy=args.grip_policy, condition=args.condition, grip_events=self.grip_events,
+            motion_policy=args.motion_policy, grip_policy=args.grip_policy, condition=args.condition, grip_events=self.grip_events,
             disturbances=sorted(self.disturbance_observed),
             seed=self.seed,
             parameters=self.parameters,
@@ -1064,7 +1069,7 @@ def main():
                     dict(
                         seed=seed,
                         inputs=fingerprints,
-                        passed=False, grip_policy=args.grip_policy, condition=args.condition,
+                        passed=False, motion_policy=args.motion_policy, grip_policy=args.grip_policy, condition=args.condition,
                         disturbances=sorted(trial.disturbance_observed), grip_events=trial.grip_events,
                         failure_reason=str(exc),
                         phases=trial.log,

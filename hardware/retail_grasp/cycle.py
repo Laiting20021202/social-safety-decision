@@ -18,7 +18,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('mode', choices=('run', 'run-existing', 'check-existing', 'rehearse', 'check'))
     parser.add_argument('--payload', choices=('package', 'empty'), default='package')
-    parser.add_argument('--route', choices=('taught', 'legacy'), default=os.getenv('OPENARM_ROUTE', 'taught'))
+    parser.add_argument('--route', choices=('taught', 'adaptive', 'legacy'), default=os.getenv('OPENARM_ROUTE', 'taught'))
     opts = parser.parse_args()
     mock = opts.mode == 'rehearse'
     existing = opts.mode in ('run-existing', 'check-existing')
@@ -47,11 +47,36 @@ def main():
         if trace and opts.mode != 'check-existing':
             stream = resources.enter_context(Path(trace).open('x'))
             node.record_tracking(stream)
+        if opts.route == 'adaptive':
+            from scene_guard import SceneGuard
+            from std_msgs.msg import String
+            node.scene_protected = True
+            node.scene_guard = SceneGuard()
+            node.scene_topic = '/cod_grasp/observations'
+            node.create_subscription(String, node.scene_topic, node.scene_guard.receive, 1)
+            if mock:
+                from rehearse_scene import start
+                start(node,load_route())
+            import time
+            end = time.monotonic()+4.
+            while time.monotonic()<end:
+                node.pump(.04)
+                if node.scene_guard.clear() and node.count_publishers(node.scene_topic)==1:
+                    break
+            else:
+                raise RuntimeError('雙機位觀測或背板尚未就緒。請先執行 observe 並核對登錄外參。')
         rest_command = node.prepare()
-        taught = load_route() if opts.route == 'taught' else None
+        taught = load_route() if opts.route in ('taught','adaptive') else None
         stages = (stages_from_recording(taught, rest_command) if taught else
                   cycle(rest_command[:7], rest_command[7:14], rest_command[-1]))
         node.validate_route(stages, taught)
+        if opts.route == 'adaptive':
+            from carry_clearance import TransferClearance
+            from taught import free_wrist_turns
+            node.measured_route = taught
+            node.transfer_clearance = TransferClearance(node.xml, taught)
+            node.base_from_world = node.transfer_clearance.base_from_world
+            node.free_turns = free_wrist_turns(stages, taught['fixture'], lambda q: node.base_from_world @ node.tip(q))
         if existing:
             node.existing_hold(node.startup_pose)
             report('running_driver_ready', payload=opts.payload, mode=opts.mode)

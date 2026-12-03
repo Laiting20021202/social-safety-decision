@@ -17,6 +17,8 @@
 
 ### 貨架取放的感知與回授
 
+12 月 3 日的 `taught` 實機基準完成三次架面張爪並回到支撐位，影片中人員扶正了第一包，第三包靠架時又扶回傾倒的背板。`adaptive` 候選在同一份示教路線上加入雙 D415 觀測，握點改變時重算放置位置，搬運中遇手先停再核對繞道路徑。獨立模擬場景仍有空手回程擦到機身的情形，實機也尚待相機外參與雙視野驗證。[三包示教模型、模擬與實機紀錄](research/three_bag_imitation/README.md#實機基準與自適應候選) · [雙機位待機驗證](hardware/retail_grasp/README.md#自適應候選的待機驗證)
+
 取放從有支撐的自然垂姿啟動時，若編碼器穩定地稍微超出關節限位，程式會先算出限位上的起步目標，等操作員確認綠燈後才緩慢校正該關節，並以實測回授確認收斂才開始取物。四輪起點紀錄已用示教及舊版路線離線重播。[支撐位的關節限位修正](hardware/retail_grasp/NOTES.md#支撐位的關節限位修正)
 
 工作站的 `./hardware/retail_grasp/openarm-cod-test stop-all` 可辨識 NUC `openarm-dev` 在 domain 4 手動啟動、載入 `fe99c8d3458d` 診斷版外掛的雙臂驅動。雙臂及手中物品的全重在目前高度由獨立支撐承接後，依提示輸入 `SUPPORTED`，再以兩路各 8/8 個停用回報及左右關節紅燈確認卸力。[貨架取放的卸力步驟](hardware/retail_grasp/NOTES.md#結束所有取放任務並確認紅燈)
@@ -30,6 +32,7 @@ flowchart TB
         Chest -->|"/camera/camera1/color/image_raw/compressed"| RGBSender["JPEG preview sender · domain 4"]
         Left["Fixed left D415 · 241222061342"] -->|"/camera/fixed_left/color/image_raw/compressed"| RGBSender
         Driver["ros2_control · domain 4"] -->|"/joint_states"| Grasp["Retail grasp node"]
+        Guard["Adaptive route · scene guard and FCL carry check"] -->|"Checked motion segments"| Grasp
     end
     subgraph Thor["Jetson Thor · openarm-teach-temporal"]
         Model["Temporal MASt3R"]
@@ -37,6 +40,7 @@ flowchart TB
     subgraph Station["Workstation"]
         Relay["Thor input relay"]
         RGBViewer["RViz preview publisher"]
+        Observe["openarm-retail-rgbd-observer · domain 4"]
         Bridge["Temporal bridge"]
         Viewer["Encoder viewer"]
         RViz["Retail RViz · domain 4"]
@@ -48,11 +52,14 @@ flowchart TB
     Relay -->|"RGB-D over SSH"| Model
     Model -->|"Three cloud layers over SSH"| Bridge
     RGBSender -->|"JPEG over SSH · up to 5 fps per camera"| RGBViewer
+    Chest -->|"/camera/camera1 · RGB, aligned depth, camera_info"| Observe
+    Left -->|"/camera/fixed_left · RGB, aligned depth, camera_info"| Observe
+    Observe -->|"/cod_grasp/observations · domain 4"| Guard
     Grasp -->|"/cod_grasp/encoders"| Viewer
     classDef sensor fill:#efe5f3,stroke:#8e68a0,color:#242338
     classDef node fill:#e5eefb,stroke:#6886ad,color:#1b2940
     class Chest,Left sensor
-    class Sender,RGBSender,Driver,Grasp,Model,Relay,RGBViewer,Bridge,Viewer,RViz node
+    class Sender,RGBSender,Driver,Grasp,Guard,Model,Relay,RGBViewer,Observe,Bridge,Viewer,RViz node
     style NUC fill:#edf5e9,stroke:#779775,color:#243929
     style Thor fill:#fff4e3,stroke:#aa8858,color:#392d20
     style Station fill:#f1f2f5,stroke:#818892,color:#202b3b

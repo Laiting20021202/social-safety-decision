@@ -4,7 +4,7 @@
 |---|---|---|
 | 人手侵入後，右臂何時保持、何時恢復？ | 胸口 D415、MoveIt 與 Isaac Sim 4.5 的兩場彎舉。可用同一段影像、ROS topic 清單、逐步間距及關節位移重算停臂與恢復。 | 主線的[實驗方法、錄影與量測包](../results/isaac_chest_curl_2026-11-26/README.md) |
 | 貨架完全被遮擋時，如何比較重建與真值？ | 以對齊公尺尺度的 MASt3R 幾何記憶作基線，在 12.5 mm 體素網格量測貨列體積 IoU。12 個完全遮擋影格中，基線為 0.134，Temporal MASt3R RGB-D 為 0.703。輸入為雙 RGB-D、內參與關節位置，真值來自 Isaac USD。 | 工作站的 `research/shelf_restock/README.md` 與 `results/d415-forward/README.md`，逐組結果在 `results/d415-forward/row-evaluation.json` |
-| 夾持回授能否改善三包上架？ | 最新一批 12 組配對模擬中，完整上架從參考控制的 5/12 提高到回授控制的 8/12。四組另設的空夾或掉袋案例皆觸發停留。實機連續完成三包仍待驗收。 | [開發 PR #10](https://github.com/Laiting20021202/social-safety-decision/pull/10) · [該版研究方法與測試分割](https://github.com/Laiting20021202/social-safety-decision/blob/123e8c96ddfb12e998f44bd9ff1d46a7a9798b2b/research/three_bag_imitation/README.md) · [配對模擬結果](https://github.com/Laiting20021202/social-safety-decision/blob/123e8c96ddfb12e998f44bd9ff1d46a7a9798b2b/results/three_bag_imitation/grip-study-results.json) |
+| 示教與夾持回授能否讓三包獨立上架？ | 17 個徑向基底以三回示教擬合，第四回留出。12 月 2 日的配對模擬中，參考路線完整通過 5/12 組，夾持回授通過 8/12 組。12 月 3 日實機完成三次張爪與回位，第一包及背板由人扶正。雙機位自適應路線尚待實機驗收。 | [訓練及留出誤差](../results/three_bag_imitation/training.json) · [12 月 2 日配對模擬](../results/three_bag_imitation/grip-study-results.json) · [12 月 3 日實機與候選方法](three_bag_imitation/README.md#實機基準與自適應候選) |
 
 工作站的「碩論」資料夾另含尚未發佈的資料與大型輸出。表中的主線連結可從乾淨的 checkout 開啟。工作站路徑供本機讀取，PR 的程式與數據連結固定到產生該結果的提交。
 

@@ -9,7 +9,7 @@ import numpy as np
 
 from policy import Arm, Policy
 from qualify import verify_nominal_grip
-from rollout import LOWER_GRIP
+from rollout import CENTERED_GRIP, LOWER_GRIP
 from shadow import infer
 
 
@@ -76,7 +76,7 @@ def export(observations, report_path, model_path, release_path, fixture_path, ur
                             precision=frames, segments=segments))
     return dict(frame='openarm_body_link0', seed=report['seed'], inputs=report['inputs'],
                 recorded_report_sha256=hashlib.sha256(report_path.read_bytes()).hexdigest(),
-                grasp_offset_packet_m=LOWER_GRIP.tolist(), right_start=policy.start_q.tolist(),
+                grasp_offset_packet_m=(CENTERED_GRIP if report.get("motion_policy") in ("centered","seam") else LOWER_GRIP).tolist(), right_start=policy.start_q.tolist(),
                 left=policy.left_q[:7].tolist(), fixture=captures[0]['fixture'], packets=packets)
 
 

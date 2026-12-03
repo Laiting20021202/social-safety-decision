@@ -1,12 +1,35 @@
 """Native JTC stages for the registered, one-at-a-time soft-pouch fixture."""
 import json
 from pathlib import Path
+import numpy as np
 
 from route import PINCH, Stage
 
 
 def load_route():
     return json.loads(Path(__file__).with_name('taught-route.json').read_text())
+
+
+def free_wrist_turns(stages, fixture, tip_in_base):
+    """Identify the empty-hand wrist turns with clearance above the deck and in front of the board."""
+    result = set()
+    for stage in stages:
+        if stage.name != 'face_shelf' or len(stage.targets) < 2:
+            continue
+        points = np.asarray(stage.targets)
+        segments = (np.linspace(a, b, 2 + int(np.max(np.abs(b-a))/.025))
+                    for a,b in zip(points, points[1:]))
+        tips = np.array([tip_in_base(q)[:3,3] for segment in segments for q in segment])
+        if tips[:,2].min() >= fixture['deck_z_m'] + .12 and tips[:,0].max() <= fixture['board_x_m'] - .10:
+            result.add(stage.packet)
+    return result
+
+
+def adaptive_stage_rate(phase, packet, loaded, free_turns):
+    from trajectory_profile import guarded_arm_rate
+    if phase == 'face_shelf' and not loaded and packet in free_turns:
+        return guarded_arm_rate('return_wrist')
+    return guarded_arm_rate(phase, loaded)
 
 
 def stages_from_recording(data, rest):

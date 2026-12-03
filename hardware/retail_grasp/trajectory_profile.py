@@ -17,6 +17,17 @@ def taught_arm_rate(stage):
     return TRAVEL_RATE if stage in TRAVEL_STAGES else CONTACT_RATE
 
 
+def guarded_arm_rate(stage, loaded=False):
+    # Keep contact speeds and the existing acceleration and jerk envelopes.
+    # Empty transits can cruise faster; carrying limits the available preload.
+    if stage in ('taught_start','withdraw_from_shelf','clear_shelf','return_wrist',
+                 'clear_before_home','return_to_start','natural_rest'):
+        return 6.75 if not loaded else TRAVEL_RATE
+    if stage == 'carry_to_shelf':
+        return 5.8
+    return taught_arm_rate(stage)
+
+
 def segment_bounds(curve):
     # Each segment lies inside the convex hull of its Bernstein coefficients.
     # Subdivision tightens that bound without relying on a sampling interval.
@@ -71,9 +82,11 @@ def straight_cruise(start, end, velocities, limits, duration):
 def retime_straight_spans(curve, limits):
     positions = curve(curve.x)
     velocities = curve.derivative()(curve.x)
+    endpoint_accel = curve.derivative(2)(curve.x)
     boundaries, waypoints, coefficients = [0.], [0.], []
     for i, duration in enumerate(np.diff(curve.x)):
-        cruise = straight_cruise(positions[i], positions[i+1], velocities[i:i+2], limits, duration)
+        cruise = (straight_cruise(positions[i], positions[i+1], velocities[i:i+2], limits, duration)
+                  if np.max(abs(endpoint_accel[i:i+2])) < 1e-9 else None)
         if cruise is None:
             coefficients.append(curve.c[:, i:i+1])
             boundaries.append(boundaries[-1] + duration)
@@ -85,7 +98,7 @@ def retime_straight_spans(curve, limits):
 
 
 class Profile:
-    def __init__(self, start, targets, arm_speed=ARM_SPEED, finger_speed=FINGER_SPEED, rate=1., arm_rate=1.):
+    def __init__(self, start, targets, arm_speed=ARM_SPEED, finger_speed=FINGER_SPEED, rate=1., arm_rate=1., blend=False):
         poses = np.asarray((tuple(start), *targets), dtype=float)
         delta = np.diff(poses, axis=0)
         ramp_rate = min(arm_rate, RAMP_RATE_LIMIT)
@@ -94,14 +107,22 @@ class Profile:
                                                          (ARM_JERK, FINGER_JERK)), 1)]
         # Through-knots retain their velocity. Only lengthen intervals whose
         # actual quintic derivatives exceed a limit, including stops and reversals.
-        durations = np.maximum(.55, np.max(abs(delta) / limits[0], axis=1))
+        durations = np.maximum(.30 if blend else .55, np.max(abs(delta) / limits[0], axis=1))
         for _ in range(6):
             slopes = delta / durations[:, None]
             v = np.zeros_like(poses)
             before, after = slopes[:-1], slopes[1:]
             v[1:-1] = np.where(before * after > 0., np.sign(before) * np.minimum(abs(before), abs(after)), 0.)
+            accelerations = np.zeros_like(poses)
+            if blend:
+                # Preserve through-velocity and curvature on monotone arm spans.
+                # Reversals, fingers and both endpoints keep a stationary ramp.
+                monotone = before[:,:-1]*after[:,:-1] > 0
+                denom = durations[:-1,None]+durations[1:,None]
+                accelerations[1:-1,:-1] = np.where(monotone,
+                    np.clip(2.*(after[:,:-1]-before[:,:-1])/denom,-limits[1][:-1],limits[1][:-1]),0.)
             times = np.r_[0., np.cumsum(durations)]
-            curve = BPoly.from_derivatives(times, [[q, u, np.zeros_like(q)] for q, u in zip(poses, v)])
+            curve = BPoly.from_derivatives(times, [[q, u, a] for q,u,a in zip(poses,v,accelerations)])
             stretch = np.maximum.reduce([np.ones_like(durations), *(
                 np.max(segment_bounds(curve.derivative(i)) / bound, axis=1) ** (1/i)
                 for i, bound in enumerate(limits, 1))])
