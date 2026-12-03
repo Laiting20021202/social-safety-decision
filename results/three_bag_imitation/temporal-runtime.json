@@ -1,0 +1,22 @@
+{
+  "runtime_sha256": "29bbb5a754371c34837d1228128a9a36a8ff02a86323070cc90fe94b4c63290d",
+  "temporal_files": {
+    "config/camera-calibration.json": "2c3684e4229ba74df5d17de99e05e34bbfcd7166fe7ea9e87478b798b2da2d04",
+    "config/openarm-samples.npz": "daf5e16c840aa93472d7bd57bbde5bdc2f15230ca0abbaadbd97c794569fbb80",
+    "licenses/MASt3R.txt": "949b1a3b437ed0b38ce51dae24babcca3395c9adae55163311ba84d44766b8ec",
+    "licenses/OpenArm-Apache-2.0.txt": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+    "src/joint.py": "a8e1c389020f8213ee790a33948c75e0719b12f423428d84b0ada259de63b6d4",
+    "src/live.py": "ff0adaceb0fdbfa686467ade1f307db1d282cbd1e144c8d1fc589a08ec8ca124",
+    "src/network.py": "15da87e62e14d5504e1b7d45ff1bafca4819b81e0c7069e902b5d5ddf104f918",
+    "src/packed_cad.py": "da931c1a17fc860e3ee1690b91d899b993b807216934812a574694c0b1641f68",
+    "src/rectify.py": "656e4b947c80afadc06e843a0288c226832fb89ff9e6e514185f4519f9134d5d",
+    "src/volume.py": "2a651cf0427726070946524ebab59720d06abdd85090772cee62a263e8228e47",
+    "weights/thin/chest.pt": "b80d0c4d2e4859a42cf53e6e13850ae1a4b61f7c0e0768f05259d0c5897ed212"
+  },
+  "upstream": "https://github.com/rmurai0610/MASt3R-SLAM",
+  "upstream_commit": "e6f4e3d474fad0e11f561482012be864ba8c3f17",
+  "subtree": "thirdparty/mast3r",
+  "subtree_git_tree": "f1d41c602346b83db40270e2667f62e58fca829d",
+  "python_tree_sha256": "653da473f20d8f81c7d7994ee503f8bdaeda0c97047032a979f6ed73a7b65acb",
+  "backbone_sha256": "e28f91b488554653e2b46ddae9c78c1143e0bcb2e27d3e26cdb0b717f1568eb2"
+}

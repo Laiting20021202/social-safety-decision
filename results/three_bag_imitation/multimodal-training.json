@@ -1,0 +1,149 @@
+{
+  "train_sessions": [
+    "20261201-201708-tubt5d21",
+    "20261201-201901-peut63q7",
+    "20261201-202017-ee3eum6f"
+  ],
+  "test_session": "20261201-202203-jg58smbc",
+  "trained_rows": 1123,
+  "heldout_rows": 417,
+  "holdout_grid_present": 417,
+  "full_geometry_frames": {
+    "20261201-201708-tubt5d21": 136,
+    "20261201-201901-peut63q7": 98,
+    "20261201-202017-ee3eum6f": 107,
+    "20261201-202203-jg58smbc": 113
+  },
+  "grid_head_sha256": "b80d0c4d2e4859a42cf53e6e13850ae1a4b61f7c0e0768f05259d0c5897ed212",
+  "backbone_sha256": "e28f91b488554653e2b46ddae9c78c1143e0bcb2e27d3e26cdb0b717f1568eb2",
+  "phase_reference_s": [
+    3.9699902660000035,
+    8.370000660999999
+  ],
+  "labels": "Future measured right arm positions and finger aperture. Expert motor commands unavailable.",
+  "input_effort": "Measured right seven joint efforts (Nm) and right finger joint effort (N), not pad pressure.",
+  "control": "Measured q at time t plus future displacements, 8 outputs at 10 Hz; no hindsight endpoint conditioning.",
+  "horizon_s": 0.8,
+  "seed": 814,
+  "epochs": 48,
+  "parameters": 111000,
+  "split_manifest_sha256": "b60666511a34e50c75ad743a4f652e4483768967500cbde792919068a6e450ea",
+  "loss_by_epoch": [
+    0.53965,
+    0.45437,
+    0.37902,
+    0.32373,
+    0.29044,
+    0.27483,
+    0.26503,
+    0.24976,
+    0.23992,
+    0.23065,
+    0.22223,
+    0.21826,
+    0.21433,
+    0.20911,
+    0.20128,
+    0.19946,
+    0.19412,
+    0.19219,
+    0.19012,
+    0.18573,
+    0.18391,
+    0.17862,
+    0.17857,
+    0.17668,
+    0.17463,
+    0.17314,
+    0.17061,
+    0.16952,
+    0.16697,
+    0.16598,
+    0.16502,
+    0.16577,
+    0.16687,
+    0.16204,
+    0.15992,
+    0.15954,
+    0.15762,
+    0.15735,
+    0.15707,
+    0.16097,
+    0.15532,
+    0.15459,
+    0.15223,
+    0.1509,
+    0.15201,
+    0.1494,
+    0.15013,
+    0.15112
+  ],
+  "zero_motion": {
+    "arm_mae_deg": 3.2374,
+    "last_arm_mae_deg": 5.6398,
+    "finger_mae_mm": 2.2858,
+    "last_tcp_rmse_mm": 96.2149
+  },
+  "heldout": {
+    "full": {
+      "rbf": {
+        "arm_mae_deg": 2.7752,
+        "last_arm_mae_deg": 5.0129,
+        "finger_mae_mm": 2.7031,
+        "last_tcp_rmse_mm": 74.7923
+      },
+      "act": {
+        "arm_mae_deg": 1.7546,
+        "last_arm_mae_deg": 3.2741,
+        "finger_mae_mm": 1.477,
+        "last_tcp_rmse_mm": 59.1354
+      }
+    },
+    "without_geometry": {
+      "rbf": {
+        "arm_mae_deg": 1.9535,
+        "last_arm_mae_deg": 3.4803,
+        "finger_mae_mm": 1.6413,
+        "last_tcp_rmse_mm": 59.8843
+      },
+      "act": {
+        "arm_mae_deg": 1.7112,
+        "last_arm_mae_deg": 3.141,
+        "finger_mae_mm": 1.4395,
+        "last_tcp_rmse_mm": 56.4551
+      }
+    },
+    "without_effort": {
+      "rbf": {
+        "arm_mae_deg": 3.4978,
+        "last_arm_mae_deg": 5.7704,
+        "finger_mae_mm": 3.063,
+        "last_tcp_rmse_mm": 87.1991
+      },
+      "act": {
+        "arm_mae_deg": 2.691,
+        "last_arm_mae_deg": 4.5062,
+        "finger_mae_mm": 1.9352,
+        "last_tcp_rmse_mm": 75.6624
+      }
+    },
+    "without_rgb": {
+      "rbf": {
+        "arm_mae_deg": 2.7393,
+        "last_arm_mae_deg": 4.9906,
+        "finger_mae_mm": 2.4774,
+        "last_tcp_rmse_mm": 76.3855
+      },
+      "act": {
+        "arm_mae_deg": 1.7746,
+        "last_arm_mae_deg": 3.3252,
+        "finger_mae_mm": 1.4644,
+        "last_tcp_rmse_mm": 59.3578
+      }
+    }
+  },
+  "models": {
+    "multimodal-rbf.npz": "cf74c7530085e5eedafc06414d77f286d318195ed4fde09e5ae6f5ff4967d992",
+    "multimodal-act.npz": "106bc553f2fe70f6d5e74fe29fd56bfda85078460df8642970efbc11bd28c33e"
+  }
+}

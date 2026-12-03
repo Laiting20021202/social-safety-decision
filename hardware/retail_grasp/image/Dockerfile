@@ -4,6 +4,9 @@ SHELL ["/bin/bash", "-ec"]
 RUN needed=(); for p in build-essential cmake patch iproute2 procps libgl1-mesa-dri python3-colcon-common-extensions python3-numpy python3-scipy ros-humble-controller-manager ros-humble-joint-state-broadcaster ros-humble-joint-trajectory-controller ros-humble-forward-command-controller ros-humble-robot-state-publisher ros-humble-hardware-interface ros-humble-rviz2 ros-humble-kdl-parser ros-humble-urdf ros-humble-xacro liborocos-kdl-dev; do \
         [[ "$(dpkg-query -W -f='${db:Status-Status}' "$p" 2>/dev/null || true)" == installed ]] || needed+=("$p"); done; \
     if ((${#needed[@]})); then apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${needed[@]}"; fi
+RUN if ! command -v pip3 >/dev/null; then apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3-pip; fi && \
+    python3 -m pip install --no-cache-dir --only-binary=:all: python-fcl==0.7.0.8 trimesh==4.10.0 && \
+    python3 -c 'import fcl, trimesh'
 COPY source/ /root/openarm/
 WORKDIR /root/openarm/ros2_ws
 RUN source /opt/ros/humble/setup.bash && \

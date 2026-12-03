@@ -1,0 +1,328 @@
+{
+  "seeds": [
+    81223
+  ],
+  "layout": "original",
+  "physics_hz": 120,
+  "independent_guard": {
+    "baseline": false,
+    "learned": true
+  },
+  "empty_scene_physics_ablation": false,
+  "criterion": "Original qualification.json, three supported packets, no unintended contacts and return to rest",
+  "scope": "Transfer/return conditioned on live simulation observations. Nominal scripted pickup and shelf surface observations use simulator pose. Hand-free paired rollout.",
+  "predicted_actions": "Eight future relative joint positions. The bounded interior of each chunk changes from the prediction. Task geometry preserves endpoints and the load loop controls the gripper.",
+  "comparability": "ACT and multimodal RBF share the release policy, temporal head, MoveIt and limits. Baseline is the previous seam route on the same materials without these additions.",
+  "pressure": "Reported normal contact impulses per physics step divided by its duration give N on each finger. True distributed pressure was unavailable during teaching.",
+  "timing": "First carrying segment only, uniformly sampled measured joint positions at 30 Hz. Duration excludes computation during paused physics, does not measure real throughput.",
+  "comparison": {
+    "baseline": {
+      "full_success": 1,
+      "trials": 1,
+      "scenes_with_final_audit": 1,
+      "qualified_bags": 3,
+      "bag_denominator": 3,
+      "verified_releases": 3,
+      "runs": [
+        {
+          "seed": 81223,
+          "source_sha256": "ee63d70b005296e580031ba7923f3e44d66a4bc855217e52ad4ac3e9c232ae3b",
+          "passed": true,
+          "bags_issued": 3,
+          "final_audit_present": true,
+          "bags_qualified": 3,
+          "verified_releases": 3,
+          "failure": null,
+          "failed_checks": {
+            "1": [],
+            "2": [],
+            "3": []
+          },
+          "arm_contacts": [],
+          "wrong_packet_contacts": [],
+          "planning_methods": {},
+          "planning_checks": 0,
+          "query_count": 0,
+          "common_opening_force_input_count": 0,
+          "common_opening_force_input_range_n": null,
+          "temporal_previous_image_age_range_s": null,
+          "nonempty_geometry_queries": 0,
+          "minimum_mean_RGB_by_camera": null,
+          "observer": null,
+          "visitor_contacts": [],
+          "max_applied_joint_residual_rad": null,
+          "carry_per_finger_normal_force_N_range": null,
+          "first_carry": {
+            "duration_s": 4.466666666666666,
+            "max_speed_rad_s": 0.9204840660095247,
+            "rms_joint_acceleration_rad_s2": 0.7383930279572689
+          },
+          "inputs": {
+            "rollout_sha256": "09af3750da7d21f0b28250859a819db6fc87209a7de21a0718f9ad8dd32926e0",
+            "policy_sha256": "add8233999799e1e246dfc50454e050659ff0d7431ec947fa3e8fc5b51a50f4a",
+            "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+            "limits_sha256": "98d37cda5681167a18b4a396fc2040e0b01ab6d019461023c7d3a84dd44fd97a",
+            "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+            "fixture_sha256": "8a338e485ab2cc3af27df4858671b918a5d5f18a9af79cc24baf10049b9744e6",
+            "grip_response_sha256": "67e4bd56ca980614efcd62066610ce5c4d8796a2d574107f22363fd75d296c64",
+            "response_code_sha256": "ad37e331f2d4739e65566460d1df928931a711fef037ec5e1c43030be6b6e565",
+            "grip_code_sha256": "a951751200850b4028443dba521c94dda5f264d635b62baa8b5d220d629bfbb0",
+            "transport_sha256": "eab1e6bf2f7b073e9fd06e93407526c947e4dc0fba2b5a34f73a4dce4b3fabd4",
+            "tracking_sha256": "f1455133c7dea412076220e01fc418284bab99ba042e819d23dcb60568e279a6",
+            "native_profile_sha256": "837454edcdf4f8c412f45a10dcdab70e57a5b1f48383c816fdf4ee85fd44a29a",
+            "native_export_sha256": "4646bc0ab66d94793df7f509f0581c0cc2d084caad7ce93de4c50baadfdb7a44",
+            "pouch_body_sha256": "6066bb50f526520b6efb5d9fe161369614fd7d13ce2dfa0bfc8f946214d04fc3",
+            "pouch_profile_sha256": "950bb8ee8d7ed6330a9cf7f39f0c54660f4f3ea99d8611c90f74e04045c26d66",
+            "trial_sha256": "3bbbbaf8c7918ec0eea012886c14624e64321f1388f738517cf5713d26b5dfa3"
+          }
+        }
+      ]
+    },
+    "rbf": {
+      "full_success": 0,
+      "trials": 1,
+      "scenes_with_final_audit": 0,
+      "qualified_bags": 0,
+      "bag_denominator": 3,
+      "verified_releases": 0,
+      "runs": [
+        {
+          "seed": 81223,
+          "source_sha256": "f9f42678406635f316e95af3c1599a0d99d6229a30f0881a76e1197070399ab3",
+          "passed": false,
+          "bags_issued": 1,
+          "final_audit_present": false,
+          "bags_qualified": 0,
+          "verified_releases": 0,
+          "failure": "Independent RGB-D guard holding: ['hand_volume_not_yet_clear']",
+          "failed_checks": {},
+          "arm_contacts": null,
+          "wrong_packet_contacts": null,
+          "planning_methods": {
+            "verified_policy": 3
+          },
+          "planning_checks": 575,
+          "query_count": 3,
+          "common_opening_force_input_count": 3,
+          "common_opening_force_input_range_n": [
+            -19.999765396118164,
+            -19.954116821289062
+          ],
+          "temporal_previous_image_age_range_s": [
+            0.1083333333333325,
+            0.10833333333333339
+          ],
+          "nonempty_geometry_queries": 3,
+          "minimum_mean_RGB_by_camera": [
+            137.95969907407408,
+            177.10208478009258
+          ],
+          "observer": {
+            "samples": 187,
+            "events": [
+              {
+                "tick": 0,
+                "phase": "settle",
+                "clear": false,
+                "causes": [
+                  "Waiting for first rendered RGB-D pair"
+                ],
+                "visible_rays": 0,
+                "unlocated": false
+              },
+              {
+                "tick": 105,
+                "phase": "settle",
+                "clear": true,
+                "causes": [],
+                "visible_rays": 125,
+                "unlocated": false
+              },
+              {
+                "tick": 1590,
+                "phase": "align",
+                "clear": false,
+                "causes": [
+                  "chest_hand",
+                  "hand_volume_not_yet_clear"
+                ],
+                "visible_rays": 125,
+                "unlocated": false
+              }
+            ],
+            "max_render_and_observer_wall_s": 0.39342843502527103,
+            "last_causes": [
+              "hand_volume_not_yet_clear"
+            ],
+            "last_bounds": [
+              [
+                0.26,
+                -0.26799999999999985,
+                0.183
+              ],
+              [
+                0.36800000000000005,
+                -0.17199999999999976,
+                0.31500000000000006
+              ]
+            ]
+          },
+          "visitor_contacts": [],
+          "max_applied_joint_residual_rad": 0.04,
+          "carry_per_finger_normal_force_N_range": [
+            [
+              9.958886212501463,
+              9.9751760850361
+            ],
+            [
+              9.998118620561181,
+              9.98601665339448
+            ]
+          ],
+          "first_carry": null,
+          "inputs": {
+            "rollout_sha256": "a81f4b1de305ccf0b5379111a5524db32578fc46194be5a5c101d76fd9b8d511",
+            "policy_sha256": "add8233999799e1e246dfc50454e050659ff0d7431ec947fa3e8fc5b51a50f4a",
+            "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+            "limits_sha256": "98d37cda5681167a18b4a396fc2040e0b01ab6d019461023c7d3a84dd44fd97a",
+            "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+            "fixture_sha256": "8a338e485ab2cc3af27df4858671b918a5d5f18a9af79cc24baf10049b9744e6",
+            "grip_response_sha256": "67e4bd56ca980614efcd62066610ce5c4d8796a2d574107f22363fd75d296c64",
+            "response_code_sha256": "ad37e331f2d4739e65566460d1df928931a711fef037ec5e1c43030be6b6e565",
+            "grip_code_sha256": "a951751200850b4028443dba521c94dda5f264d635b62baa8b5d220d629bfbb0",
+            "transport_sha256": "eab1e6bf2f7b073e9fd06e93407526c947e4dc0fba2b5a34f73a4dce4b3fabd4",
+            "tracking_sha256": "f1455133c7dea412076220e01fc418284bab99ba042e819d23dcb60568e279a6",
+            "native_profile_sha256": "837454edcdf4f8c412f45a10dcdab70e57a5b1f48383c816fdf4ee85fd44a29a",
+            "native_export_sha256": "4646bc0ab66d94793df7f509f0581c0cc2d084caad7ce93de4c50baadfdb7a44",
+            "pouch_body_sha256": "6066bb50f526520b6efb5d9fe161369614fd7d13ce2dfa0bfc8f946214d04fc3",
+            "pouch_profile_sha256": "950bb8ee8d7ed6330a9cf7f39f0c54660f4f3ea99d8611c90f74e04045c26d66",
+            "trial_sha256": "a702a43d2e078e781029753df1b740fca1db3734c85f06d0ed2b09eee1ff2ced"
+          }
+        }
+      ]
+    },
+    "act": {
+      "full_success": 0,
+      "trials": 1,
+      "scenes_with_final_audit": 0,
+      "qualified_bags": 0,
+      "bag_denominator": 3,
+      "verified_releases": 2,
+      "runs": [
+        {
+          "seed": 81223,
+          "source_sha256": "73f15eb63ee32e41c31ccd577958a8eb8a3bd0469f7fc6caa8203f35c9422ca9",
+          "passed": false,
+          "bags_issued": 2,
+          "final_audit_present": false,
+          "bags_qualified": 0,
+          "verified_releases": 2,
+          "failure": "Independent RGB-D guard holding: ['hand_volume_not_yet_clear']",
+          "failed_checks": {},
+          "arm_contacts": null,
+          "wrong_packet_contacts": null,
+          "planning_methods": {
+            "verified_policy": 6
+          },
+          "planning_checks": 1136,
+          "query_count": 9,
+          "common_opening_force_input_count": 9,
+          "common_opening_force_input_range_n": [
+            -20.000144958496094,
+            2.7000977842472906e-11
+          ],
+          "temporal_previous_image_age_range_s": [
+            0.09166666666666856,
+            0.17499999999999716
+          ],
+          "nonempty_geometry_queries": 9,
+          "minimum_mean_RGB_by_camera": [
+            137.95470341435185,
+            177.10787760416667
+          ],
+          "observer": {
+            "samples": 869,
+            "events": [
+              {
+                "tick": 0,
+                "phase": "settle",
+                "clear": false,
+                "causes": [
+                  "Waiting for first rendered RGB-D pair"
+                ],
+                "visible_rays": 0,
+                "unlocated": false
+              },
+              {
+                "tick": 105,
+                "phase": "settle",
+                "clear": true,
+                "causes": [],
+                "visible_rays": 125,
+                "unlocated": false
+              },
+              {
+                "tick": 11820,
+                "phase": "lower_open_fingers",
+                "clear": false,
+                "causes": [
+                  "hand_volume_not_yet_clear",
+                  "left_hand"
+                ],
+                "visible_rays": 125,
+                "unlocated": false
+              }
+            ],
+            "max_render_and_observer_wall_s": 0.14738738298183307,
+            "last_causes": [
+              "hand_volume_not_yet_clear"
+            ],
+            "last_bounds": [
+              [
+                -0.052000000000000005,
+                -0.47200000000000003,
+                0.20700000000000002
+              ],
+              [
+                0.23600000000000002,
+                0.15200000000000052,
+                0.447
+              ]
+            ]
+          },
+          "visitor_contacts": [],
+          "max_applied_joint_residual_rad": 0.04000000000000001,
+          "carry_per_finger_normal_force_N_range": [
+            [
+              9.958886212501463,
+              9.9751760850361
+            ],
+            [
+              10.099953109031809,
+              9.999448550983097
+            ]
+          ],
+          "first_carry": null,
+          "inputs": {
+            "rollout_sha256": "a81f4b1de305ccf0b5379111a5524db32578fc46194be5a5c101d76fd9b8d511",
+            "policy_sha256": "add8233999799e1e246dfc50454e050659ff0d7431ec947fa3e8fc5b51a50f4a",
+            "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+            "limits_sha256": "98d37cda5681167a18b4a396fc2040e0b01ab6d019461023c7d3a84dd44fd97a",
+            "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+            "fixture_sha256": "8a338e485ab2cc3af27df4858671b918a5d5f18a9af79cc24baf10049b9744e6",
+            "grip_response_sha256": "67e4bd56ca980614efcd62066610ce5c4d8796a2d574107f22363fd75d296c64",
+            "response_code_sha256": "ad37e331f2d4739e65566460d1df928931a711fef037ec5e1c43030be6b6e565",
+            "grip_code_sha256": "a951751200850b4028443dba521c94dda5f264d635b62baa8b5d220d629bfbb0",
+            "transport_sha256": "eab1e6bf2f7b073e9fd06e93407526c947e4dc0fba2b5a34f73a4dce4b3fabd4",
+            "tracking_sha256": "f1455133c7dea412076220e01fc418284bab99ba042e819d23dcb60568e279a6",
+            "native_profile_sha256": "837454edcdf4f8c412f45a10dcdab70e57a5b1f48383c816fdf4ee85fd44a29a",
+            "native_export_sha256": "4646bc0ab66d94793df7f509f0581c0cc2d084caad7ce93de4c50baadfdb7a44",
+            "pouch_body_sha256": "6066bb50f526520b6efb5d9fe161369614fd7d13ce2dfa0bfc8f946214d04fc3",
+            "pouch_profile_sha256": "950bb8ee8d7ed6330a9cf7f39f0c54660f4f3ea99d8611c90f74e04045c26d66",
+            "trial_sha256": "a702a43d2e078e781029753df1b740fca1db3734c85f06d0ed2b09eee1ff2ced"
+          }
+        }
+      ]
+    }
+  }
+}

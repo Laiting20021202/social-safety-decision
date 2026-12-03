@@ -66,7 +66,7 @@ def probe_encoders():
         return read_encoders(channels)
 
 
-def require_supported_feedback(samples):
+def require_supported_feedback(samples, *, enabled=False):
     missing = []
     for bus, names in BUS.items():
         ids = [f'0x{i:02X}' for i, name in enumerate(names, 0x11) if name not in samples]
@@ -74,7 +74,7 @@ def require_supported_feedback(samples):
             missing.append(f'{bus} 缺少 {", ".join(ids)}')
     if missing:
         raise RuntimeError('雙臂編碼器查詢未完成。' + '、'.join(missing) + '。請核對馬達電源、急停與 CAN 接線。')
-    checked(samples, time.time(), enabled=False)
+    checked(samples, time.time(), enabled=enabled)
     for bus, names in BUS.items():
         for slot, limit in ((0, .20), (1, .20), (3, .28)):
             if abs(samples[names[slot]][1]) > limit:

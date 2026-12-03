@@ -1,0 +1,60 @@
+{
+  "timestamp_ns": [
+    1796133281067464600,
+    1796133281067464600,
+    1796133281056500244,
+    1796133281056500244
+  ],
+  "max_pair_skew_ms": 10.964356,
+  "camera_view": "Both physical D415s; shelf normals fitted to chest aligned depth in the surveyed robot base.",
+  "finish_observation": "Printed film facing forward on the foam, with backward lean; the receiving surface had no identifiable side-lying packet in this snapshot.",
+  "wood_back_plane": {
+    "center": [
+      0.36531,
+      0.02851,
+      0.30692
+    ],
+    "normal": [
+      0.99842,
+      -0.0424,
+      0.03697
+    ],
+    "yaw_deg": -2.4319134533408353,
+    "pitch_deg": 2.118592748693091,
+    "inliers": 2252,
+    "samples": 2257
+  },
+  "displayed_film_plane": {
+    "center": [
+      0.29029,
+      -0.12863,
+      0.26555
+    ],
+    "normal": [
+      0.88858,
+      -0.10155,
+      -0.44734
+    ],
+    "yaw_deg": -6.519880179860468,
+    "pitch_deg": -26.573023691627423,
+    "inliers": 1688,
+    "samples": 2419
+  },
+  "foam_plane": {
+    "center": [
+      0.28748,
+      -0.0052,
+      0.11843
+    ],
+    "normal": [
+      -0.06577,
+      0.04511,
+      0.99681
+    ],
+    "yaw_deg": 145.55822907032416,
+    "pitch_deg": 85.42545449385771,
+    "inliers": 476,
+    "samples": 476
+  },
+  "absolute_front_to_back_yaw_deg": 4.0879667265196336
+}

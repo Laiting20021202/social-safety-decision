@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Workstation vision session. All motion remains in the native, operator-confirmed task.
+set -eo pipefail
+here=$(cd -- "$(dirname -- "$0")" && pwd)
+root=$(cd "$here/../.." && pwd)
+mode=${1:?view or run}; shift
+if [[ $mode == run ]]; then
+    [[ $# == 1 && -r "$1/auto-session" ]] || exit 2
+    folder=$1
+    token=$(<"$folder/auto-session")
+    [[ $token =~ ^[0-9a-f]{64}$ ]] || exit 2
+elif [[ $mode == view ]]; then
+    recording=
+    if [[ $# == 2 && $1 == --replay ]]; then recording=$(realpath -- "$2"); shift 2; fi
+    (( $# == 0 )) || exit 2
+    state=${XDG_STATE_HOME:-$HOME/.local/state}/openarm-cod-grasp
+    mkdir -p "$state"
+    folder=$(mktemp -d "$state/fused-view-XXXXXXXX")
+else exit 2; fi
+export LC_ALL=C.UTF-8
+source /opt/ros/humble/setup.bash
+export ROS_DOMAIN_ID=4 ROS_LOCALHOST_ONLY=0 RMW_IMPLEMENTATION=rmw_fastrtps_cpp
+unset FASTRTPS_DEFAULT_PROFILES_FILE FASTDDS_DEFAULT_PROFILES_FILE
+export OPENARM_STUDY_CACHE=${OPENARM_STUDY_CACHE:-"${XDG_CACHE_HOME:-$HOME/.cache}/openarm-multimodal"}
+export MAST3R_ROOT=${MAST3R_ROOT:-"$OPENARM_STUDY_CACHE/mast3r-python"}
+export MAST3R_WEIGHTS=${MAST3R_WEIGHTS:-"$root/當前資料/active_risk_isaac/assets/local/weights/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth"}
+[[ -n ${DISPLAY:-} ]] || { echo '請由工作站的圖形終端開啟 RViz。' >&2; exit 1; }
+args=()
+if [[ -n ${recording:-} ]]; then
+    export ROS_DOMAIN_ID=187 ROS_LOCALHOST_ONLY=1
+    [[ -s "$recording/frames.jsonl" && -s "$recording/robot.urdf" ]] || { echo '示教目錄缺少 RGB-D 或原生 URDF。'; exit 2; }
+    args+=(--urdf "$recording/robot.urdf" --replay)
+else
+    timeout -k 2 145 "$here/../hand_guided/teach" rviz --cameras-only
+    # Read the native model without launching a controller or querying any motor.
+    if ssh -T -x -o BatchMode=yes -o ConnectTimeout=5 tidybot_openarm 'docker exec -i openarm-dev bash -se' > "$folder/native.urdf" <<'MODEL'
+source /root/openarm/environment.sh 4 >/dev/null
+file=$(ros2 pkg prefix --share openarm_description)/urdf/robot/v10.urdf.xacro
+exec xacro "$file" arm_type:=v10 bimanual:=true ros2_control:=true use_fake_hardware:=false right_can_interface:=can0 left_can_interface:=can1 gravity_compensation_scale:=0.6
+MODEL
+    then
+        args+=(--urdf "$folder/native.urdf")
+    elif [[ $mode == run ]]; then
+        echo '無法取得本輪 NUC 原生幾何。'
+        exit 1
+    fi
+fi
+config="$here/fused.rviz"
+if [[ $mode == run ]]; then
+    args+=(--session "$token" --ready-file "$folder/fused-ready")
+    config="$folder/fused.rviz"
+    sed "s|/cod_grasp/fused/|/cod_grasp/fused/run_${token:0:12}/|g" "$here/fused.rviz" > "$config"
+fi
+echo "工作站 thin-pair / 胸口＋固定左 RGB-D。紀錄 $folder"
+rviz2 -d "$config" --ros-args -r __node:=openarm_fused_rviz > "$folder/rviz.log" 2>&1 & window=$!
+/usr/bin/python3 "$root/research/three_bag_imitation/temporal_env.py" fused "${args[@]}" & worker=$!
+cleanup() {
+    if [[ -n ${play:-} ]]; then kill "$play" 2>/dev/null || true; wait "$play" 2>/dev/null || true; fi
+    kill "$worker" "$window" 2>/dev/null || true
+    wait "$worker" "$window" 2>/dev/null || true
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+if [[ -n ${recording:-} ]]; then
+    /usr/bin/python3 "$here/fused_replay.py" "$recording" & play=$!
+    wait -n "$window" "$worker" "$play"
+else
+    wait -n "$window" "$worker"
+fi

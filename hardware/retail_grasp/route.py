@@ -40,6 +40,7 @@ PINCH = .0002
 class Stage:
     name: str
     targets: tuple
+    packet: int = 0
 
 
 def joint_limits(xml):
