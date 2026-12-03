@@ -6,12 +6,33 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from rclpy.time import Time
+from rclpy.serialization import serialize_message
+from sensor_msgs.msg import CompressedImage
 from temporal_packet import encode, decode
 
-from temporal_bridge import BASE, LAYERS, TemporalBridge, display_frame
+from temporal_bridge import BASE, LAYERS, RGBDisplay, TemporalBridge, display_frame
 
 
 class TemporalFrames(unittest.TestCase):
+    def test_rgb_preview_preserves_camera_data_and_stamp_once_per_fresh_frame(self):
+        now = 10_000_000_000
+        with tempfile.TemporaryDirectory() as tmp, patch('temporal_bridge.time.time_ns', return_value=now):
+            preview = RGBDisplay(Mock(), tmp)
+            preview.publishers = {k: Mock() for k in ('chest','left')}
+            for key, age in [('chest', .1), ('left', 3.)]:
+                msg = CompressedImage(format='jpeg', data=b'camera bytes')
+                msg.header.frame_id = key+'_color_optical_frame'
+                msg.header.stamp = Time(nanoseconds=now-int(age*1e9)).to_msg()
+                (Path(tmp)/(key+'-rgb')).write_bytes(serialize_message(msg))
+            preview.read()
+            preview.read()
+            preview.publishers['left'].publish.assert_not_called()
+            pub = preview.publishers['chest'].publish
+            pub.assert_called_once()
+            image = pub.call_args.args[0]
+            self.assertEqual((image.header.frame_id,Time.from_msg(image.header.stamp).nanoseconds,
+                              bytes(image.data)), ('chest_color_optical_frame',now-100_000_000,b'camera bytes'))
+
     def test_publish_only_one_complete_current_inference_and_keep_empty_classes(self):
         bridge = TemporalBridge(Mock(), 'world', '/unused')
         bridge.publishers = {k: Mock() for k in LAYERS}

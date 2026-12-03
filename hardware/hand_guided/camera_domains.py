@@ -1,4 +1,8 @@
 """Relay the two physical D415 image triplets from the lab camera domain to the recorder."""
+import fcntl
+import os
+import re
+import struct
 import sys
 import time
 from contextlib import ExitStack
@@ -8,6 +12,7 @@ from rclpy.context import Context
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
+from rclpy.serialization import serialize_message
 from sensor_msgs.msg import CameraInfo, CompressedImage
 
 CAMERAS = (('camera1', 'd415'), ('fixed_left', 'fixed_left'))
@@ -83,24 +88,78 @@ def main():
             executor.shutdown()
 
 
+class RGBDSamples:
+    """Check for two advancing RGB, aligned depth and calibration stamps."""
+    def __init__(self, node, topic_name, optical_name):
+        self.frame = optical_name + '_color_optical_frame'
+        self.stamps = {}
+        self.advanced = set()
+        for cls, suffix in TOPICS:
+            node.create_subscription(cls, '/camera/'+topic_name+suffix,
+                                     lambda m,k=suffix: self.receive(k,m), qos_profile_sensor_data)
+
+    def receive(self, suffix, msg):
+        if msg.header.frame_id != self.frame:
+            return
+        stamp = msg.header.stamp.sec*10**9 + msg.header.stamp.nanosec
+        previous = self.stamps.get(suffix)
+        if previous is None or stamp > previous:
+            self.stamps[suffix] = stamp
+            if previous is not None and stamp - previous <= 700_000_000:
+                self.advanced.add(suffix)
+            else:
+                self.advanced.discard(suffix)
+
+    def ready(self):
+        now = time.time_ns()
+        return (len(self.advanced) == len(TOPICS) and
+                all(-50_000_000 <= now-t <= 700_000_000 for t in self.stamps.values()) and
+                max(self.stamps.values())-min(self.stamps.values()) < 150_000_000)
+
+
+def wait_for_samples(node, feeds, seconds):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if all(feed.ready() for feed in feeds):
+            return True
+        rclpy.spin_once(node, timeout_sec=.08)
+    return all(feed.ready() for feed in feeds)
+
+
 def chest_flowing():
-    """Require recent samples on every forwarded chest channel before reusing its process."""
     rclpy.init(domain_id=88)
     node = Node('teach_chest_relay_check')
-    samples = {}
-    def received(msg, suffix):
-        if msg.header.frame_id == 'camera1_color_optical_frame':
-            samples[suffix] = msg.header.stamp.sec*10**9 + msg.header.stamp.nanosec
-    for cls, suffix in TOPICS:
-        node.create_subscription(cls, '/camera/d415'+suffix,
-                                 lambda m,k=suffix: received(m,k), qos_profile_sensor_data)
     try:
-        deadline = time.monotonic() + 5.
-        while time.monotonic() < deadline:
-            rclpy.spin_once(node, timeout_sec=.12)
-            if len(samples) == 3 and all(-50_000_000 <= time.time_ns()-s <= 700_000_000 for s in samples.values()):
-                return True
-        return False
+        return wait_for_samples(node, [RGBDSamples(node, 'd415', 'camera1')], 5.)
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()
+
+
+def send_rgb(left):
+    if not re.fullmatch(r'(/[a-zA-Z_][a-zA-Z0-9_]*)+', left):
+        raise ValueError('Invalid left RGB topic')
+    output = os.fdopen(os.dup(1), 'wb')
+    os.dup2(2, 1)
+    rclpy.init(domain_id=4)
+    node = Node('retail_rgb_preview_source')
+    last = [0, 0]
+    def frame(channel, msg):
+        tick = msg.header.stamp.sec*10**9 + msg.header.stamp.nanosec
+        if tick-last[channel] < 200_000_000 or not -50_000_000 <= time.time_ns()-tick <= 700_000_000:
+            return
+        data = serialize_message(msg)
+        if not 0 < len(data) <= 2_000_000:
+            return
+        output.write(struct.pack('!IB', len(data)+1, channel))
+        output.write(data)
+        output.flush()
+        last[channel] = tick
+    for channel, topic in enumerate(('/camera/camera1/color/image_raw', left)):
+        node.create_subscription(CompressedImage, topic+'/compressed', lambda m,c=channel: frame(c,m),
+                                 qos_profile_sensor_data)
+    try:
+        rclpy.spin(node)
     finally:
         node.destroy_node()
         rclpy.try_shutdown()
@@ -109,4 +168,17 @@ def chest_flowing():
 if __name__ == '__main__':
     if sys.argv[1:] == ['--check-chest']:
         sys.exit(0 if chest_flowing() else 1)
-    main()
+    elif sys.argv[1:2] == ['--leased-rgb'] and len(sys.argv) == 3:
+        from temporal_input import while_connected
+        with open('/dev/shm/openarm-retail-rgb-preview.lock', 'a') as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                sys.exit(0)
+            while_connected([sys.executable, '-u', __file__, '--send-rgb', sys.argv[2]], sys.stdin.buffer)
+    elif sys.argv[1:2] == ['--send-rgb'] and len(sys.argv) == 3:
+        send_rgb(sys.argv[2])
+    elif not sys.argv[1:]:
+        main()
+    else:
+        sys.exit(2)

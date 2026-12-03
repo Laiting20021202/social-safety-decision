@@ -19,35 +19,38 @@
 
 工作站的 `./hardware/retail_grasp/openarm-cod-test stop-all` 可辨識 NUC `openarm-dev` 在 domain 4 手動啟動、載入 `fe99c8d3458d` 診斷版外掛的雙臂驅動。雙臂及手中物品的全重在目前高度由獨立支撐承接後，依提示輸入 `SUPPORTED`，再以兩路各 8/8 個停用回報及左右關節紅燈確認卸力。[貨架取放的卸力步驟](hardware/retail_grasp/NOTES.md#結束所有取放任務並確認紅燈)
 
-胸口 D415 的連續影格供 Thor 重建，固定左側 D415 供側視和示教。實機雙臂與取放 RViz 使用 ROS domain 4，胸口影像轉送使用 domain 88。工作站將同一次推論發布到 `surface`、`fixtures` 和 `pouches` 三個點雲 topic。[雙機位與示教介面](hardware/hand_guided/README.md) · [工作站顯示介面](hardware/retail_grasp/temporal_bridge.py)
+從工作站執行 `./hardware/retail_grasp/openarm-cod-test rviz` 可同時查看胸口、固定左側與 Thor 點雲。NUC 透過 SSH 傳兩台 D415 的原始 JPEG，每台最多 5 fps，工作站在 ROS domain 4 發布給 RViz。Thor 另從 domain 88 接收胸口的連續 RGB-D 影格，以 temporal MASt3R 重建表面、設施與包裝候選。固定左側提供側視及示教影像。[相機序號、RViz 話題與復原步驟](hardware/retail_grasp/NOTES.md#工作站的-temporal-mast3r-點雲)
 
 ```mermaid
 flowchart TB
     subgraph NUC["OpenArm NUC · openarm-dev"]
-        Chest["Chest D415"] -->|"/camera/d415 · domain 88"| Sender["RGB-D sender"]
-        Left["Fixed left D415"]
+        Chest["Chest D415 · 319522065801"] -->|"/camera/camera1 · domain 4"| Sender["Chest RGB-D relay · domain 4 to 88"]
+        Chest -->|"/camera/camera1/color/image_raw/compressed"| RGBSender["JPEG preview sender · domain 4"]
+        Left["Fixed left D415 · 241222061342"] -->|"/camera/fixed_left/color/image_raw/compressed"| RGBSender
         Driver["ros2_control · domain 4"] -->|"/joint_states"| Grasp["Retail grasp node"]
     end
     subgraph Thor["Jetson Thor · openarm-teach-temporal"]
         Model["Temporal MASt3R"]
     end
     subgraph Station["Workstation"]
-        Relay["SSH relay"]
+        Relay["Thor input relay"]
+        RGBViewer["RViz preview publisher"]
         Bridge["Temporal bridge"]
         Viewer["Encoder viewer"]
         RViz["Retail RViz · domain 4"]
         Bridge -->|"/cod_grasp/temporal/*"| RViz
+        RGBViewer -->|"/cod_grasp/preview/{chest,left}/image_raw/compressed"| RViz
         Viewer -->|"/cod_grasp/live_robot"| RViz
     end
-    Sender -->|"Timestamped RGB-D"| Relay
+    Sender -->|"/camera/d415 · domain 88 over SSH"| Relay
     Relay -->|"RGB-D over SSH"| Model
     Model -->|"Three cloud layers over SSH"| Bridge
-    Left -->|"/camera/fixed_left/color/image_raw/compressed"| RViz
+    RGBSender -->|"JPEG over SSH · up to 5 fps per camera"| RGBViewer
     Grasp -->|"/cod_grasp/encoders"| Viewer
     classDef sensor fill:#efe5f3,stroke:#8e68a0,color:#242338
     classDef node fill:#e5eefb,stroke:#6886ad,color:#1b2940
     class Chest,Left sensor
-    class Sender,Driver,Grasp,Model,Relay,Bridge,Viewer,RViz node
+    class Sender,RGBSender,Driver,Grasp,Model,Relay,RGBViewer,Bridge,Viewer,RViz node
     style NUC fill:#edf5e9,stroke:#779775,color:#243929
     style Thor fill:#fff4e3,stroke:#aa8858,color:#392d20
     style Station fill:#f1f2f5,stroke:#818892,color:#202b3b
