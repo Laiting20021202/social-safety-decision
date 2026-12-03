@@ -1,0 +1,25 @@
+name: Research delivery
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  documentation-and-recovery:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check README and patch
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 scripts/check_delivery.py --range "$BASE" "$HEAD"
+          git diff --check "$BASE...$HEAD"
+      - name: Test delivery and recovery tools
+        run: |
+          python3 -m unittest discover -s scripts/tests
+          python3 -m unittest discover -s .agents/skills/git-safe-sync/scripts -p 'test_*.py'

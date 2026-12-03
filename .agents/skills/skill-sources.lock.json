@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "reviewed_date": "2026-11-30",
+  "reviewed_date": "2026-12-03",
   "skills": [
     {
       "name": "openarm-hardware",
@@ -28,60 +28,12 @@
         "references/details.md": "66ef1df71f2fb9cb6a86bb24e33175a3b2a2889afa245c7e6fa9bea8ac10cd44"
       },
       "local_adaptation": true,
-      "adaptation_notes": "Added project checkpoint and authorized-history-operation precedence; retained upstream examples as reference only.",
+      "adaptation_notes": "Project integration, worktree and rollback procedure. Detailed upstream history techniques remain in the reference.",
       "local_files_sha256": {
         "LICENSE": "8ceaab71b527eb5db43810b74afc618ee36556197d2d51c45fd00aac483988c1",
-        "SKILL.md": "82a47a2b8b48adb8e914dc810657fb52eab269f704cbf87a4cd418099f48b586",
+        "SKILL.md": "1c7d515b0c8a7483197fb696ef452d02911f45a67b15876bf3dddaa4af07dbde",
         "agents/openai.yaml": "b81a4a9ff843527c142fecc4c11307f8b41675941b2282c4f909fcb4a82e5e65",
         "references/details.md": "66ef1df71f2fb9cb6a86bb24e33175a3b2a2889afa245c7e6fa9bea8ac10cd44"
-      }
-    },
-    {
-      "name": "gh-fix-ci",
-      "repository": "https://github.com/openai/skills",
-      "commit": "49f948faa9258a0c61caceaf225e179651397431",
-      "path": "skills/.curated/gh-fix-ci",
-      "upstream_files_sha256": {
-        "LICENSE.txt": "4dd13869245e356246a5b770723247bbb80a8f07a181d1d3d873a1734297cdb9",
-        "SKILL.md": "7b326b4a2f0f5f85122144628ec02077e48841e0e0e82efce88b3415bcfb7c26",
-        "scripts/inspect_pr_checks.py": "9459e5b03f86785d184a83e5cd8d621b832e918ec04158a2962d867785812c6c",
-        "agents/openai.yaml": "36f73b9450504983d1647c960689596f59bf9147c14b1b43162912ed7ada9af6",
-        "assets/github.png": "d55a9baa41798d8b5108e3058df3a5bda09914ea9fd73b49929cc38a8832424f",
-        "assets/github-small.svg": "ee05e92d373d4d84f4612af3c1090ef67698d421bbe30896a4ed5a00cb86a069"
-      },
-      "local_adaptation": true,
-      "adaptation_notes": "Prefer connected GitHub tools; honor existing repair authorization and environment permissions; preserve CLI helper.",
-      "local_files_sha256": {
-        "LICENSE.txt": "4dd13869245e356246a5b770723247bbb80a8f07a181d1d3d873a1734297cdb9",
-        "SKILL.md": "7b0d59dc65a3633de34ed9c8d758825cfc6588c6b7dd592f336b3444ab6550d2",
-        "agents/openai.yaml": "64020b09ba17e755abbcceb2a616e87b84666d7e20163ead71019aa55f3d547a",
-        "assets/github-small.svg": "ee05e92d373d4d84f4612af3c1090ef67698d421bbe30896a4ed5a00cb86a069",
-        "assets/github.png": "d55a9baa41798d8b5108e3058df3a5bda09914ea9fd73b49929cc38a8832424f",
-        "scripts/inspect_pr_checks.py": "9459e5b03f86785d184a83e5cd8d621b832e918ec04158a2962d867785812c6c"
-      }
-    },
-    {
-      "name": "gh-address-comments",
-      "repository": "https://github.com/openai/skills",
-      "commit": "49f948faa9258a0c61caceaf225e179651397431",
-      "path": "skills/.curated/gh-address-comments",
-      "upstream_files_sha256": {
-        "LICENSE.txt": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd",
-        "SKILL.md": "77389eefd3fb6584210668ca8e43f4b8de87e7722ddd953474bc9e24cdfaaedd",
-        "scripts/fetch_comments.py": "d7bc64f6b26f7482f9ca9dd7c923a5b8b20e1ef13491ae2d9052cd208a7c1ad1",
-        "agents/openai.yaml": "12cf845a78254dde85e60eefb45a60e6ce2129d321f3e1d691d4ebca9a140861",
-        "assets/github.png": "d55a9baa41798d8b5108e3058df3a5bda09914ea9fd73b49929cc38a8832424f",
-        "assets/github-small.svg": "ee05e92d373d4d84f4612af3c1090ef67698d421bbe30896a4ed5a00cb86a069"
-      },
-      "local_adaptation": true,
-      "adaptation_notes": "Prefer connected GitHub tools; reuse existing scope authorization; do not post unsolicited review messages. Delegate verified merges to git-safe-sync under the user standing authorization.",
-      "local_files_sha256": {
-        "LICENSE.txt": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd",
-        "SKILL.md": "78d0c7c852728bd338af647d5cd0c6c59bd52effc2ad9e069a51929805c29eee",
-        "agents/openai.yaml": "2364de2d0edf4718c3bae0a38ca028310ae99fa35e91339243d123442bb59891",
-        "assets/github-small.svg": "ee05e92d373d4d84f4612af3c1090ef67698d421bbe30896a4ed5a00cb86a069",
-        "assets/github.png": "d55a9baa41798d8b5108e3058df3a5bda09914ea9fd73b49929cc38a8832424f",
-        "scripts/fetch_comments.py": "d7bc64f6b26f7482f9ca9dd7c923a5b8b20e1ef13491ae2d9052cd208a7c1ad1"
       }
     }
   ],
@@ -93,6 +45,39 @@
     {
       "source": "https://github.com/nebius/nebius-physical-ai/tree/main/skills/tools/openarm",
       "reason": "Requires NPA workbench/cloud qualification; does not diagnose the current physical CAN stack."
+    }
+  ],
+  "research_skill_sources": [
+    {
+      "repository": "pengqianhan/open-paper-skills",
+      "commit": "f85fd3dc80720dfa42fb5ab069f232f28c831109",
+      "guides_sha256": {
+        "codex-paper-figure-skill": "40101c17247aa20fea9831ba5272c1bcfd844a9a2592625b809f7708e91cc7ba",
+        "drawio-paper": "1d61b67eedbebedb8e280582e3049f223cc2397126507b34caa8ed68e1fcfebe",
+        "paper-search": "4f70ef6380275bc51bb596d132d074beeec3bcc78a46eddd05605de60ad5737d",
+        "research-bible": "04715f456f4dd7f8a8d7c67c07869f1e6790aa5eca697fbe9ab872e30b4bc917",
+        "session-handoff": "b6d7dba4c99dbfc69a2cbed22b48b5e5e845a4b9912776e13e4bffacc71b9f8b"
+      }
+    },
+    {
+      "repository": "isaac-sim/IsaacSim",
+      "commit": "74a9356b20250dd60337d90b4b4d913c9454d32b",
+      "guides_sha256": {
+        "data-collection-sim": "90ff3e5987fd8ec50cb702b21cd15cdb021279ec86af31046aa37af7558f2bcc",
+        "isaac-camera": "2cedb6f77f7f62fef101f15e8fb6882ba3ec2fa655f2f00e8fd8e484454cfcff",
+        "isaac-sim-headless-deployment": "1f5fd6a8d7c340913fc072c748a752354a3bbdad4ac0e80cd823bf66e0a9f3a8",
+        "isaac-sim-rendering": "39dae5b223b50fb1ed2c3ff774c6f9ac92ec18e7b1b0fdd4ac6c58f3875811b3",
+        "isaac-sim-ros2-bridge": "21d95692b02f7360a362a6b9335b6ad8fe71f665d1b753f8e521a9d0d1a2f4a0",
+        "isaac-sim-sensor": "61b5690b1fbbef43be9c7f65610a7e8e79fca0f53241716a230425825aa7f7e0",
+        "isaac-sim-troubleshooting": "f3824249feb2f35ed455527a6ca00ee7ff186f36862af8c5ad70e86b9c57e424",
+        "isaac-sim-validator": "98dcaae598780422250a755f2d7e7d4444900432bef239aefa4f961d9db2d9bb",
+        "manipulation-ik": "2540838f1f1981d2ef7b801120e8130764665e61b477b3a7bec199ab3561e750",
+        "motion-generation": "f0e079630fca4cafe5842aabc5c1929ec5c3b5d5660363231a5e3c2684a4bb83",
+        "physics-simulation": "731d4bf666fa0a399acb1e063c34cd247030b4d8055a1ebcc17790187760c51b",
+        "spatial-reasoning": "62115a4227c6d2dc6d0a0503f807a738fbf0a1973727fc6b08e5017c05a27e15",
+        "urdf-mjcf-to-usd-conversion": "ebb9d29e338cfc72dee5bf4e4e341b09cd205b212935578c266c212d371e562e",
+        "usd-articulation": "4355828c26ac25a6ff1d6045f0f1ed2ab137112281958f55524f870ca24b0752"
+      }
     }
   ]
 }
