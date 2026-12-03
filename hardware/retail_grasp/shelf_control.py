@@ -84,9 +84,10 @@ class VisualShelf:
         self.opened = None
         self.pressing = None
         self.number = 0
+        self.shelf_from_base=np.eye(4)
 
     def tip(self, q):
-        return self.node.base_from_world @ self.node.tip(q)
+        return self.shelf_from_base @ self.node.base_from_world @ self.node.tip(q)
 
     def expected(self, tip):
         priors = {k: v.pose for k, v in self.stock.items()}
@@ -104,7 +105,7 @@ class VisualShelf:
         keys = set(self.stock)
         if not keys:
             return True
-        if self.node.count_publishers("/cod_grasp/pouch_poses") != 1 or not self.feedback.ready(
+        if self.node.count_publishers(getattr(self.node,"pouch_topic","/cod_grasp/pouch_poses")) != 1 or not self.feedback.ready(
             self.node.scene_guard.digest, now
         ):
             return False
@@ -122,9 +123,10 @@ class VisualShelf:
 
         def lookup(tip, stamp):
             nonlocal since, epoch
+            tip=self.shelf_from_base@tip
             if player.scene_resumes != epoch:
                 since, epoch = stamp, player.scene_resumes
-            if self.node.count_publishers("/cod_grasp/pouch_poses") != 1 or not self.feedback.ready(
+            if self.node.count_publishers(getattr(self.node,"pouch_topic","/cod_grasp/pouch_poses")) != 1 or not self.feedback.ready(
                 self.node.scene_guard.digest, stamp
             ):
                 raise ObservationPending("等待與人手觀測器使用相同胸口外參的即時袋面觀測")
@@ -143,6 +145,23 @@ class VisualShelf:
             return tip, measured
 
         return player.read_stationary_seal(lookup)
+
+    def register_lift(self, player):
+        """Require a witnessed base transform and an actual held pouch before the shelf traverse."""
+        def witnessed(tip,stamp):
+            T=self.feedback.base_from_shelf
+            if T is None or not self.feedback.ready(self.node.scene_guard.digest,stamp):
+                raise ObservationPending('等待多個編碼器姿勢、腕部與指尖深度交叉確認')
+            return T
+        base_from_shelf=player.read_stationary_seal(witnessed)
+        self.shelf_from_base=np.linalg.inv(base_from_shelf)
+        self.node.transfer_clearance.register_shelf(base_from_shelf)
+        tip,seen=self.read(player)
+        bag=seen[self.number]
+        self.grip=np.linalg.solve(tip,bag.pose)
+        self.held_size=bag.size.copy()
+        self.node.transfer_clearance.observed_grip=self.grip.copy()
+        self.node.transfer_clearance.observed_size=self.held_size.copy()
 
     def prepare(self, player, stages):
         from native import report
@@ -164,7 +183,7 @@ class VisualShelf:
         tip, measured = self.read(player, check=usable)
         film = measured[self.number]
         self.stock.update({n: measured[n] for n in self.stock})
-        nominal = np.asarray(p["precision"]["seat"])
+        nominal = self.shelf_from_base @ np.asarray(p["precision"]["seat"])
         last_poll = 0.0
 
         def live_tip(q):
@@ -180,6 +199,8 @@ class VisualShelf:
         for yaw, lean in ((0.0, 0.0), (-3.0, 0.0), (3.0, 0.0), (0.0, 3.0), (0.0, -3.0)):
             try:
                 goal, wanted, grip = seat_goal(p, tip, film, self.stock, self.fixture, yaw, lean)
+                if distance(goal,nominal)>.040 or angle(goal,nominal)>12.:
+                    continue
                 revised = registered_stages(stages, nominal, goal, live_tip, self.node.limits)
             except ValueError:
                 continue

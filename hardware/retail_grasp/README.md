@@ -2,8 +2,18 @@
 
 目前工作站預設使用 `taught` 三包示教路線，右爪從白桌側夾鱈魚香絲的下半部，依序上架。空夾和拿包都使用現場 `openarm-dev` 的原生控制器與編碼器回授。現場空夾指令、工位對齊與逐包補料操作見[下半部深夾操作筆記](NOTES.md#白桌逐包補料與下半部深夾)。[示教模型與 Isaac 影片](../../research/three_bag_imitation/README.md)
 
-取放 RViz 顯示新版 temporal MASt3R 的量測表面、固定設施及包裝候選。Thor 使用胸口 RGB-D 與前一幀重建，預覽從 domain 88 轉入實機 domain 4。左側固定相機另供 RGB 觀察。工作站使用相機拍攝時間淘汰過期資料，三層皆為同一次推論。顯示及啟動方式見[實機筆記](NOTES.md)。
+`openarm-cod-test rviz` 顯示 Thor 的 `thin-chest` temporal MASt3R 點雲。Thor 使用胸口 RGB-D 與前一幀重建，預覽從 domain 88 轉入實機 domain 4。左側固定相機另供 RGB 觀察。工作站使用相機拍攝時間淘汰過期資料。[實機筆記](NOTES.md)
 三包示教路線的夾持回授條件、指尖修正與名義軌跡時間見[實機操作筆記](NOTES.md#三包路線的閉爪速度與架面修正)。
+
+## 雙機融合與貨架自動對位
+
+`rviz-fused` 使用工作站 GPU，同步讀取胸口與固定左側 D415 各自的彩色、對齊深度及內參。RViz 的 **Paired D415 measured RGB-D** 是兩機直接回投的彩色測點。**Thin-pair fixture surface** 和 **Thin-pair pouch candidates** 來自雙機位 MASt3R 分割。沿用圖 D 的表面插值，以 6.25 mm 間距顯示 12.5 mm 模型體素的邊界。狀態列中的數量採原始體素計算。啟動時核對權重 SHA-256 前八碼 `96892a3b`。**Fitted SKU** 須兩機對同一印花的尺寸、位置、朝向相符才顯示，色彩取自包裝參考照片。**Measured encoder FK** 須有已核對的基座位置及當下關節量測。[雙機推論與商品配對](fused_model.py) · [RViz 圖層](fused.rviz)
+
+六分圖左下的圖 D 由 `research/shelf_restock/video.py` 繪製，結合插值著色的分割體素邊界、套上產品照片的既有商品外形、編碼器推算的機器人與訪客量測。影片的 `thin=True` 版本省略完整商品外形。工作站 RViz 將原始彩色測點、依表面方向著色的模型候選、符合印花的商品和可核實的手臂分層顯示。換到另一份工作樹時，可用 `MAST3R_WEIGHTS` 指向本機已有的上游 metric backbone，`MAST3R_ROOT` 指向固定版本的原始碼。[工作站視覺模型設定](../../research/three_bag_imitation/MULTIMODAL.md#準備視覺模型)
+
+`auto-visual` 適用於底座已停靠並固定、收貨位與貨架仍在示教範圍的工位。兩機各比對背板與架面紋理，並以未參與擬合的紋理區及實測架面深度檢核。程式將原生編碼器算出的右腕和手掌投影到深度畫面。若兩機同時看清完整右爪，可用另一視角和連續影格獨立核對。另一途徑使用抬起前後多個不同姿態，一組姿態擬合，另一組檢核。指尖深度保留作獨立檢查。抬起完成後，須確認基座到貨架的變換及爪中袋身，才進入搬運。資料不足時保持夾持並停在抬起點。若本輪量到相機或貨架移動，須重新停靠並另開一輪。[架面登錄](optical_docking.py) · [腕部與指尖檢核](tool_alignment.py) · [持袋後的對位](shelf_control.py)
+
+實體示教 `20261201-201708-tubt5d21` 的隔離重播中，RViz 一幀收到胸口 7,106 點、固定左側 5,242 點，共 12,348 個彩色測點，設施和包裝候選圖層也各有輸出。四次示教各抽查 46 對影格，共 184 對，其中 62 對兩機均辨識到貨架。抽查中兩機同時配對到袋身印花的次數為 0，四次均未核實基座位置。另以 `rehearse --route auto-visual --payload package` 提供合成觀測，虛擬控制器完成三次架面張爪並回到起點。實體袋身與基座對位、三包取放及人手偵測的涵蓋範圍仍待現場驗證。[融合驗證數據](../../results/three_bag_imitation/fixed-left-fusion.json) · [重播與實機操作指令](NOTES.md#雙機融合預覽與自動對位)
 
 ## 實機視覺放置路線
 

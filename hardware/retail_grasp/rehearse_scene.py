@@ -13,7 +13,7 @@ def start(node, route):
             any(Path('/sys/class/net',bus).exists() for bus in ('can0','can1'))):
         raise RuntimeError('simulated observations require the isolated GenericSystem fixture')
     pub=node.create_publisher(String,node.scene_topic,1)
-    if os.getenv('OPENARM_ROUTE')=='visual':
+    if os.getenv('OPENARM_ROUTE') in ('visual','auto-visual'):
         start_optical_fixture(node,route)
 
     raised = {}
@@ -44,7 +44,7 @@ def start_optical_fixture(node,route):
     from scipy.spatial.transform import Rotation
     from shelf_control import nominal_grasp
     from shelf_feedback import PROTOCOL,POUCH_TOPIC
-    pub=node.create_publisher(String,POUCH_TOPIC,1)
+    pub=node.create_publisher(String,getattr(node,'pouch_topic',POUCH_TOPIC),1)
     placed={}
     fixture=route['fixture']
     def frame():
@@ -83,5 +83,7 @@ def start_optical_fixture(node,route):
         vals=[dict(pose=T.tolist(),size_m=[.118,.168],edge_z_m=z,inliers=32,rms_mm=1.) for T,z in views]
         msg=dict(protocol=PROTOCOL,frame_id=route['frame'],stamp_ns=time.time_ns(),
                  chest_sha256='f'*64,calibration_sha256='d'*64,registration_error_m=.001,views=dict(chest=vals,left=vals))
+        if os.getenv('OPENARM_ROUTE')=='auto-visual':
+            msg.update(base_from_shelf=np.eye(4).tolist(),frame_id='retail_observed_shelf',calibration_sha256='f'*64)
         pub.publish(String(data=json.dumps(msg)))
     node.create_timer(.085,frame)

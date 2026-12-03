@@ -123,7 +123,10 @@ def unique_matches(priors, views, anchored=()):
 
 
 class ShelfFeedback:
-    def __init__(self):
+    def __init__(self, auto_session=None):
+        self.auto_session=auto_session
+        self.base_from_shelf=None
+        self.frame='retail_observed_shelf' if auto_session else 'openarm_body_link0'
         self.history = deque(maxlen=14)
         self.calibration = None
         self.chest = None
@@ -142,7 +145,7 @@ class ShelfFeedback:
                 return
             if (
                 data.get("protocol") != PROTOCOL
-                or data.get("frame_id") != "openarm_body_link0"
+                or data.get("frame_id") != self.frame
                 or not -30_000_000 <= now - stamp <= FRESH_NS
                 or set(data["views"]) != {"chest", "left"}
             ):
@@ -153,11 +156,20 @@ class ShelfFeedback:
                 self.calibration is not None and (digest, chest) != (self.calibration, self.chest)
             ):
                 raise ValueError("外參在回合中改變")
+            if self.auto_session:
+                matrix = np.asarray(data["base_from_shelf"], dtype=float)
+                if (digest != self.auto_session or chest != self.auto_session or matrix.shape!=(4,4)
+                        or not np.isfinite(matrix).all() or not np.allclose(matrix[3], [0,0,0,1])
+                        or not np.allclose(matrix[:3,:3].T @ matrix[:3,:3],np.eye(3),atol=1.e-5)
+                        or abs(np.linalg.det(matrix[:3,:3])-1.)>1.e-5
+                        or distance(matrix,np.eye(4))>.042 or angle(matrix,np.eye(4))>5.
+                        or (self.base_from_shelf is not None and not np.allclose(self.base_from_shelf,matrix,atol=1.e-7,rtol=0))):
+                    raise ValueError("本輪夾爪與貨架座標不符")
             error = float(data["registration_error_m"])
             if (
                 not np.isfinite(error)
                 or not 0 <= error <= 0.015
-                or (self.registration_error is not None and self.registration_error != error)
+                or (not self.auto_session and self.registration_error is not None and self.registration_error != error)
             ):
                 raise ValueError("外參誤差不符")
             views = []
@@ -168,6 +180,7 @@ class ShelfFeedback:
                 views.append([Film.decode(v) for v in rows])
             if stamp - self.stamp > FRESH_NS:
                 self.history.clear()
+            if self.auto_session: self.base_from_shelf=matrix.copy()
             self.registration_error = error
             self.calibration, self.chest, self.stamp = digest, chest, stamp
             self.history.append((stamp, views))

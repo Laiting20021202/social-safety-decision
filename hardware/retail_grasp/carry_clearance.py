@@ -80,8 +80,16 @@ class TransferClearance:
                              box([board-.102,-.13,deck-.02],[.204,.30,.04]),
                              box([board+.009,-.13,deck+.13],[.018,.33,.26]),
                              box([0.,0.,-.235],[.16,.15,.47])))
+        self.nominal_shelf=[np.array(self.fixture[i].getTranslation()) for i in (2,3)]
+        self.shelf_from_base=np.eye(4)
         self.request = fcl.DistanceRequest()
         self.route = route
+
+    def register_shelf(self, base_from_shelf):
+        self.shelf_from_base=np.linalg.inv(base_from_shelf)
+        for i,centre in zip((2,3),self.nominal_shelf):
+            self.fixture[i].setTransform(self.fcl.Transform(base_from_shelf[:3,:3],
+                        base_from_shelf[:3,:3]@centre+base_from_shelf[:3,3]))
 
     def verified(self, path, packet_no, bounds, poll):
         """Sample the actual time-scaled spline with a conservative between-sample margin."""
@@ -103,7 +111,11 @@ class TransferClearance:
         deck=self.route['fixture']['deck_z_m']
         if packet_no > 1:
             extent=.040+.026*(packet_no-2)
-            surfaces.append(self.box([board-extent/2,-.135,deck+.092],[extent,.15,.184]))
+            centre=np.array([board-extent/2,-.135,deck+.092,1.])
+            base=np.linalg.inv(self.shelf_from_base)
+            stock=self.box([0.,0.,0.],[extent,.15,.184])
+            stock.setTransform(fcl.Transform(base[:3,:3],(base@centre)[:3]))
+            surfaces.append(stock)
         lo,hi = np.asarray(bounds)
         exclusion = self.box((lo+hi)/2,hi-lo+.10)
         def gap(a,b):
@@ -160,7 +172,8 @@ class TransferClearance:
             width,length=size
             for dims in ((.004,width+.006,length+.006),(.020,width-.020,length-.024)):
                 obj=self.box([0,0,0],dims)
-                obj.setTransform(fcl.Transform(pose[:3,:3],pose[:3,3]))
+                frame=np.linalg.solve(self.shelf_from_base,pose)
+                obj.setTransform(fcl.Transform(frame[:3,:3],frame[:3,3]))
                 stock.append((number,obj))
         def near(a,b,margin=.003):
             return fcl.distance(a,b,self.request,fcl.DistanceResult())<margin
@@ -195,8 +208,15 @@ class TransferClearance:
                     for pack,half in held:
                         pack.setTransform(fcl.Transform(T[:3,:3],T[:3,3]))
                         # Only the flexible packet may reach its intended support faces.
-                        if (T[2,3]-abs(T[2,:3])@half<visual.fixture['deck_z_m']-.004 or
-                                T[0,3]+abs(T[0,:3])@half>visual.fixture['board_x_m']+.003):
+                        shelf=self.shelf_from_base@T
+                        radius=abs(shelf[:3,:3])@half
+                        xy=shelf[:2,3]
+                        fixture=visual.fixture
+                        above=(xy[0]+radius[0]>fixture['board_x_m']-.204 and xy[0]-radius[0]<fixture['board_x_m']+.018
+                               and xy[1]+radius[1]>-.30 and xy[1]-radius[1]<.04)
+                        if ((phase!='carry_to_shelf' or above) and shelf[2,3]-radius[2]<fixture['deck_z_m']-.004
+                                or near(pack,self.fixture[3]) and phase=='carry_to_shelf'
+                                or phase!='carry_to_shelf' and shelf[0,3]+radius[0]>fixture['board_x_m']+.003):
                             return blocked('carried bag / shelf bounds')
                         if any(near(pack,self.fixture[i]) for i in (0,1,4)):
                             return blocked('carried bag / fixture')

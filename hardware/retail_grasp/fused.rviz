@@ -1,0 +1,134 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+Visualization Manager:
+  Global Options:
+    Fixed Frame: retail_observed_shelf
+    Background Color: 28; 41; 48
+    Frame Rate: 30
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Ground (10 cm)
+      Enabled: true
+      Cell Size: 0.1
+      Plane Cell Count: 20
+      Color: 110; 118; 128
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Paired D415 measured RGB-D
+      Alpha: 0.48
+      Enabled: true
+      Topic:
+        Value: /cod_grasp/fused/surface
+        Depth: 1
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+      Style: Flat Squares
+      Size (m): 0.005
+      Color Transformer: RGB8
+      Position Transformer: XYZ
+      Decay Time: 0
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Thin-pair fixture surface
+      Enabled: true
+      Topic:
+        Value: /cod_grasp/fused/fixtures
+        Depth: 1
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+      Style: Flat Squares
+      Size (m): 0.007
+      Color Transformer: RGB8
+      Position Transformer: XYZ
+      Decay Time: 0
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Thin-pair pouch candidates
+      Enabled: true
+      Topic:
+        Value: /cod_grasp/fused/pouches
+        Depth: 1
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+      Style: Flat Squares
+      Size (m): 0.007
+      Color Transformer: RGB8
+      Position Transformer: XYZ
+      Decay Time: 0
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Fitted SKU (reference artwork)
+      Enabled: true
+      Topic:
+        Value: /cod_grasp/fused/sku
+        Depth: 1
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+      Style: Flat Squares
+      Size (m): 0.004
+      Color Transformer: RGB8
+      Position Transformer: XYZ
+      Decay Time: 0
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Measured encoder FK (registered)
+      Enabled: true
+      Topic:
+        Value: /cod_grasp/fused/robot
+        Depth: 1
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+      Style: Flat Squares
+      Size (m): 0.006
+      Color Transformer: RGB8
+      Position Transformer: XYZ
+      Decay Time: 0
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Observed hands (guard enabled)
+      Enabled: true
+      Topic:
+        Value: /cod_grasp/fused/visitors
+        Depth: 1
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+      Style: Flat Squares
+      Size (m): 0.009
+      Color Transformer: RGB8
+      Position Transformer: XYZ
+      Decay Time: 0
+    - Class: rviz_default_plugins/Marker
+      Name: RGB-D fusion status
+      Enabled: true
+      Topic:
+        Value: /cod_grasp/fused/status
+        Reliability Policy: Reliable
+        Durability Policy: Volatile
+    - Class: rviz_default_plugins/Image
+      Name: Chest RGB
+      Enabled: true
+      Value: true
+      Topic:
+        Value: /camera/camera1/color/image_raw/compressed
+        Depth: 1
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+      Queue Size: 1
+    - Class: rviz_default_plugins/Image
+      Name: Left external RGB
+      Enabled: true
+      Value: true
+      Topic:
+        Value: /camera/fixed_left/color/image_raw/compressed
+        Depth: 1
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+      Queue Size: 1
+  Tools:
+    - Class: rviz_default_plugins/Interact
+    - Class: rviz_default_plugins/MoveCamera
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 1.55
+      Focal Point: {X: 0.265, Y: -0.055, Z: 0.33}
+      Pitch: 0.34
+      Yaw: 4.18
+Window Geometry:
+  Width: 1120
+  Height: 800

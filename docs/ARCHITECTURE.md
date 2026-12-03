@@ -39,7 +39,7 @@ Isaac Sim、相機驅動與 OpenArm 驅動提供 ROS 2 I/O。控制容器依相�
 
 ## 實機雙機視覺放置
 
-兩台 D415 由 NUC 的常駐容器提供 RGB-D。校正與袋身辨識在工作站執行，NUC 的取放節點使用同一組 domain 4 觀測和實測指尖位置修正示教動作。Thor 另供 RViz 的 temporal MASt3R 預覽。校正使用白盒既有標記，實際取放讀包裝印花與袋底。[工作站校正與執行指令](../hardware/retail_grasp/NOTES.md#雙機校正與視覺上架)
+兩台 D415 由 NUC 的常駐容器提供 RGB-D。`visual` 在工作站使用白盒標記校正，NUC 以 domain 4 的袋面與指尖觀測修正示教動作。`auto-visual` 在底座固定後，以示教架面紋理與兩機實測深度建立貨架座標，再以原生運動學及獨立指尖深度確認底座位置。工作站用同時刻胸口與固定左側影像執行 `thin-pair`。Thor 的 `thin-chest` 預覽使用胸口連續影格。[自動對位與重播](../hardware/retail_grasp/NOTES.md#雙機融合預覽與自動對位) · [白盒校正流程](../hardware/retail_grasp/NOTES.md#雙機校正與視覺上架)
 
 ```mermaid
 flowchart TB
@@ -47,7 +47,7 @@ flowchart TB
         Chest["Chest D415 · 319522065801"]
         Left["Fixed left D415 · 241222061342"]
         Native["Native ros2_control and gripper controllers"]
-        Cycle["Visual route · taught path and shelf correction"]
+        Cycle["Visual and auto-visual routes · taught path and shelf correction"]
         FCL["FCL · robot, fixture and measured pouches"]
         Native -->|"/joint_states · joints, finger position and effort"| Cycle
         Cycle -->|"Adjusted shelf and facing paths"| FCL
@@ -66,17 +66,31 @@ flowchart TB
         Config -->|"Chest transform"| Guard
         Config -->|"Both camera transforms"| Film
         Check["check-visual · streams or stationary shelf inspection"]
+        Pair["CUDA thin-pair · two RGB-D views"]
+        Dock["Shelf registration · texture and depth, wrist and held-out fingers"]
+        Auto["Auto-visual observer · per-run token"]
+        FusedRViz["Fused RViz · retail_observed_shelf"]
+        Pair -->|"Measured surface, fixture and pouch candidates"| Auto
+        Dock -->|"Shelf frame and verified base transform"| Auto
+        Auto -->|"/cod_grasp/fused/* · preview"| FusedRViz
+        Auto -->|"/cod_grasp/fused/run_{token12}/* · active run"| FusedRViz
     end
     Chest -->|"/camera/camera1 · color, aligned depth and CameraInfo"| Inputs["Two RGB-D streams"]
     Left -->|"/camera/fixed_left · color, aligned depth and CameraInfo"| Inputs
     Inputs --> Survey
     Inputs --> Guard
     Inputs --> Film
+    Inputs --> Pair
+    Inputs --> Dock
+    Cycle -->|"/cod_grasp/encoders"| Dock
+    Auto -->|"/cod_grasp/auto_{token}/{guard,pouches}"| Cycle
     Guard -->|"/cod_grasp/observations"| Cycle
     Film -->|"/cod_grasp/pouch_poses"| Cycle
     Guard -->|"/cod_grasp/observations"| Check
     Film -->|"/cod_grasp/pouch_poses"| Check
 ```
+
+`rviz-fused --replay` 將示教錄下的 RGB-D、內參及關節樣本送入本機 ROS domain 187。即時預覽使用 domain 4。執行 `run --route auto-visual` 時，RViz 以當輪 token 的前 12 碼選取自己的融合圖層，NUC 的取放節點則訂閱以完整 token 命名的 `guard` 與 `pouches` 話題。
 
 ## 三包上架的模擬規劃
 

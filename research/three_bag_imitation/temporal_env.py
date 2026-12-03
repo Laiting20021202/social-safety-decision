@@ -1,9 +1,8 @@
-"""Run the locally packaged thin-chest reconstruction with hash-verified assets.
+"""Run the local temporal MASt3R models using hash-verified assets.
 
-Set MAST3R_ROOT to the pinned extracted Python source, MAST3R_WEIGHTS to
-the upstream metric checkpoint, and OPENARM_STUDY_CACHE to a writable folder.
-Use check to validate an installation, recordings to encode demonstration files,
-and serve to run the simulator's RGB-D exchange. Neither camera nor robot is used.
+Check validates the installation, recordings encodes demonstration files, and
+serve handles the simulator RGB-D exchange. Fused reads chest and fixed-left
+RGB-D in ROS for the workstation visualizer using the thin-pair head.
 """
 import argparse
 import fcntl
@@ -66,7 +65,7 @@ def required_folder(name):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("mode", choices=["check", "serve", "recordings"])
+    p.add_argument("mode", choices=["check", "serve", "recordings", "fused"])
     args, extra = p.parse_known_args()
     assets = Path(__file__).resolve().parents[2]/"results/three_bag_imitation"
     manifest = json.loads((assets/"temporal-runtime.json").read_text())
@@ -81,6 +80,15 @@ def main():
     env = os.environ.copy()
     env.update(PYTHONPATH=os.pathsep.join(map(str, (mast, mast/"dust3r", runtime/"src"))),
                OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1")
+    if args.mode == "fused":
+        root = assets.parents[1]
+        here = root/"hardware/retail_grasp"
+        env["PYTHONPATH"] = os.pathsep.join([env["PYTHONPATH"], str(here), str(Path(__file__).parent),
+                    str(root/"src/realtime_3d_safety_decision"), os.environ.get("PYTHONPATH","")])
+        cmd = [sys.executable, "-u", str(here/"fused_view.py"), "--runtime", str(runtime),
+               "--backbone", str(weights), "--head", str(assets/"thin-pair.pt"),
+               "--scratch", str(cache/"thin-pair-head"), *extra]
+        os.execve(sys.executable, cmd, env)
     if args.mode == "check":
         if extra:
             p.error("check takes no additional arguments")

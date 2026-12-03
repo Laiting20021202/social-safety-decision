@@ -437,7 +437,7 @@ class Player:
                            rate=4. if self.node.mock else 1., arm_rate=arm_rate, **({'blend':True} if blend else {}))
             visual=getattr(self.node,'visual',None) if getattr(self.node,'scene_protected',False) is True else None
             phase=self.node.stage.rsplit('/',1)[-1]
-            if visual is not None and (phase in ('seat_on_shelf','release_on_shelf','withdraw_from_shelf','face_shelf','return_wrist')
+            if visual is not None and ((phase=='carry_to_shelf' and visual.feedback.auto_session) or phase in ('seat_on_shelf','release_on_shelf','withdraw_from_shelf','face_shelf','return_wrist')
                                        and (visual.grip is not None or visual.stock)):
                 if not visual.clearance(path,self,allow_facing_contact=visual.pressing is not None):
                     raise TrackingLag('視覺修正的實際軌跡未通過全臂、持袋或貨架間隙檢查，已保持')
@@ -901,6 +901,8 @@ def execute(node, rest, stages, payload, *, keep_driver=False, initial_command=N
                 grasped = True
                 total_grips += 1
             if visual is not None:
+                if stage.name=='lift' and visual.feedback.auto_session:
+                    visual.register_lift(player)
                 if stage.name=='carry_to_shelf':
                     end=next((j for j in range(stage_idx+1,len(stages)) if stages[j].packet!=stage.packet),len(stages))
                     stages[stage_idx+1:end]=visual.prepare(player,stages[stage_idx+1:end])
