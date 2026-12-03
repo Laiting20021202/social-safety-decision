@@ -1,4 +1,4 @@
-"""Gracefully release the native driver started by one supported retail trial."""
+"""Identify native drivers and release them after a supported handover."""
 import fcntl
 import hashlib
 import json
@@ -11,6 +11,42 @@ import subprocess
 import sys
 import time
 from contextlib import ExitStack
+
+
+STOCK_LIBRARY = Path('/root/openarm/ros2_ws/install/openarm_hardware/lib/libopenarm_hardware.so')
+STOCK_BUILD_LIBRARY = Path('/root/openarm/ros2_ws/build/openarm_hardware/libopenarm_hardware.so')
+# candidate_core_sha256 in the NUC deployment manifest for fe99c8d3458d.
+# This pin identifies the loaded plugin for supervised shutdown only.
+DIAGNOSTIC_LIBRARY = Path('/root/openarm/diagnostic_versions/fe99c8d3458d/install/lib/libopenarm_hardware.so')
+DIAGNOSTIC_SHA256 = 'd6f7794f773ac674c5c98218cc2471b57a231f3daf3085537f4c02d10e5a46e4'
+
+
+def manual_plugin_identity(manager_dir):
+    mapped = set()
+    executable = False
+    for line in (manager_dir/'maps').read_text().splitlines():
+        fields = line.split(maxsplit=5)
+        if len(fields) == 6 and Path(fields[5].removesuffix(' (deleted)')).name == STOCK_LIBRARY.name:
+            device, inode, path = fields[3:]
+            mapped.add((path, device, int(inode)))
+            executable = executable or 'x' in fields[1]
+    if len(mapped) != 1 or not executable:
+        raise RuntimeError(f'控制器 {manager_dir.name} 需要一個可辨識且已載入執行的 OpenArm 硬體外掛，找到 {len(mapped)} 個檔案。')
+    path, device, inode = mapped.pop()
+    library = Path(path)
+    stock = library in (STOCK_LIBRARY, STOCK_BUILD_LIBRARY) and library == STOCK_LIBRARY.resolve()
+    if not stock and library != DIAGNOSTIC_LIBRARY:
+        raise RuntimeError(f'控制器 {manager_dir.name} 載入的實機外掛路徑未通過核對：{path}')
+    with library.open('rb') as binary:
+        st = os.fstat(binary.fileno())
+        major, minor = (int(part, 16) for part in device.split(':'))
+        if (st.st_dev, st.st_ino) != (os.makedev(major, minor), inode):
+            raise RuntimeError(f'實機外掛已被替換，與控制器載入的檔案不符：{path}')
+        if library == DIAGNOSTIC_LIBRARY:
+            if hashlib.sha256(binary.read()).hexdigest() != DIAGNOSTIC_SHA256:
+                raise RuntimeError(f'診斷版實機外掛的 SHA-256 與部署紀錄不符：{path}')
+            return 'lab:' + DIAGNOSTIC_SHA256
+    return 'lab'
 
 
 def launch_identity(proc, manager, domain, *, allow_lab=False):
@@ -26,18 +62,17 @@ def launch_identity(proc, manager, domain, *, allow_lab=False):
     if domain_entry not in (parent / 'environ').read_bytes().split(b'\0'):
         raise RuntimeError('原生 launch 的 ROS domain 不符。')
     if allow_lab:
-        if (b'arm_type:=v10' not in args or
-                domain_entry not in (manager_dir/'environ').read_bytes().split(b'\0') or
+        if domain_entry not in (manager_dir/'environ').read_bytes().split(b'\0'):
+            raise RuntimeError(f'控制器 {manager} 的 ROS domain 不符。')
+        if ({arg for arg in args if arg.startswith(b'arm_type:=')} != {b'arm_type:=v10'} or
                 any(arg.startswith(b'right_can_interface:=') and arg != b'right_can_interface:=can0' or
                     arg.startswith(b'left_can_interface:=') and arg != b'left_can_interface:=can1' for arg in args)):
-            raise RuntimeError('控制器的 V10 型號、CAN 對應或 domain 不符。')
+            raise RuntimeError('控制器的 V10 型號或 CAN 對應不符。')
         lab = [b'/opt/ros/humble/bin/ros2', b'launch', b'openarm_bringup', b'openarm.bimanual.launch.py']
         if args[:4] == lab or args[1:5] == lab:
-            library = Path('/root/openarm/ros2_ws/install/openarm_hardware/lib/libopenarm_hardware.so')
-            mapped = {line.split(maxsplit=5)[-1] for line in (manager_dir/'maps').read_text().splitlines()}
-            if b'use_fake_hardware:=false' not in args or str(library.resolve()) not in mapped:
-                raise RuntimeError('無法確認手動雙臂驅動的實機外掛與 domain。')
-            return pid, 'lab'
+            if {arg for arg in args if arg.startswith(b'use_fake_hardware:=')} != {b'use_fake_hardware:=false'}:
+                raise RuntimeError('手動雙臂 launch 的實機模式不符。')
+            return pid, manual_plugin_identity(manager_dir)
     paths = [Path(os.fsdecode(arg)) for arg in args if re.fullmatch(rb'/tmp/cod-native-[A-Za-z0-9]{8}/native\.launch\.py', arg)]
     if (len(paths) != 1 or b'use_fake_hardware:=false' not in args or
             not any(a.endswith(b'/bin/ros2') and b == b'launch' and c == os.fsencode(paths[0])

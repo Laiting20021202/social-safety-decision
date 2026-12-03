@@ -47,18 +47,20 @@ def main():
         if trace and opts.mode != 'check-existing':
             stream = resources.enter_context(Path(trace).open('x'))
             node.record_tracking(stream)
-        rest = node.prepare()
+        rest_command = node.prepare()
         taught = load_route() if opts.route == 'taught' else None
-        stages = stages_from_recording(taught, rest) if taught else cycle(rest[:7], rest[7:14], rest[-1])
+        stages = (stages_from_recording(taught, rest_command) if taught else
+                  cycle(rest_command[:7], rest_command[7:14], rest_command[-1]))
         node.validate_route(stages, taught)
         if existing:
-            node.existing_hold(rest)
+            node.existing_hold(node.startup_pose)
             report('running_driver_ready', payload=opts.payload, mode=opts.mode)
         if opts.mode == 'check-existing':
             return
         from motion import execute
         report('trial_mode', payload=opts.payload, route=opts.route, contact_fixture=mock and opts.payload == 'package')
-        execute(node, rest, stages, opts.payload, keep_driver=existing)
+        execute(node, node.startup_pose, stages, opts.payload,
+                keep_driver=existing, initial_command=rest_command)
         report('finished', mode=opts.mode)
 
 

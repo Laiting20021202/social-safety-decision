@@ -167,8 +167,8 @@ class StartupTests(unittest.TestCase):
                 patch('host.subprocess.run', return_value=reply) as docker:
             with self.assertRaisesRegex(RuntimeError, 'can1 缺少 0x18'):
                 host.verify_startup_feedback('lab-id', '/trial')
-            self.assertEqual(docker.call_args.args[0], ['docker', 'exec', '-w', '/trial', 'lab-id',
-                                                        'python3', 'startup_feedback.py'])
+            self.assertEqual(docker.call_args.args[0], ['docker', 'exec', 'lab-id', 'bash', '-ec',
+                             host.ENV + 'cd "$1"; exec python3 startup_feedback.py', 'bash', '/trial'])
             self.assertEqual(json.loads((Path(tmp) / 'startup_feedback.json').read_text()), {})
             self.assertEqual([c.args[0] for c in snapshots.call_args_list], ['before_feedback', 'after_feedback'])
 

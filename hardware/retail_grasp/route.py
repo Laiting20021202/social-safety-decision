@@ -1,13 +1,21 @@
 """Named joint-space path from the Isaac Sim 4.5 cod_snack GPU episode, seed 7303."""
 from dataclasses import dataclass
 import json
+import math
 from pathlib import Path
+from xml.etree import ElementTree
 
 SIDES = ('left', 'right')
 ARM = {s: tuple(f'openarm_{s}_joint{i}' for i in range(1, 8)) for s in SIDES}
 FINGER = 'openarm_right_finger_joint1'
 LEFT_FINGER = 'openarm_left_finger_joint1'
 JOINTS = ARM['left'] + ARM['right'] + (FINGER,)
+REST_LIMIT_MARGIN = math.radians(.5)
+# The largest supported boundary residual in the four incident traces was
+# 0.002480 rad. Use this tighter band to verify recovery and sample stability.
+REST_ENCODER_BAND = .0025
+
+
 CONTROLLER = {'left': 'left_joint_trajectory_controller', 'right': 'right_joint_trajectory_controller'}
 GRIPPER = 'right_gripper_controller'
 SHELF = json.loads(Path(__file__).with_name('shelf-route.json').read_text())
@@ -33,6 +41,41 @@ class Stage:
     name: str
     targets: tuple
     packet: int = 0
+
+
+def joint_limits(xml):
+    root = ElementTree.fromstring(xml)
+    limits = []
+    for name in JOINTS:
+        joint = root.find(f"./joint[@name='{name}']")
+        expected_type = 'prismatic' if name == FINGER else 'revolute'
+        limit = joint.find('limit') if joint is not None else None
+        if limit is None or joint.get('type') != expected_type:
+            raise RuntimeError('missing physical joint or incorrect units for ' + name)
+        lo, hi = (float(limit.get(k, 'nan')) for k in ('lower', 'upper'))
+        if not (math.isfinite(lo) and math.isfinite(hi) and lo < hi):
+            raise RuntimeError('invalid physical joint limits for ' + name)
+        limits.append((lo, hi))
+    return tuple(limits)
+
+
+def supported_arm_command(pose, limits, previous=None):
+    """Map only measured rotary positions at supported rest to legal JTC targets."""
+    names = JOINTS[:-1]
+    if len(pose) != len(names) or len(limits) != len(names) or (previous is not None and len(previous) != len(names)):
+        raise RuntimeError('supported start requires 14 measured rotary joints and their limits')
+    target = []
+    for i, (name, q, (lo, hi)) in enumerate(zip(names, pose, limits)):
+        readings = (q,) if previous is None else (previous[i], q)
+        for sample in readings:
+            if not math.isfinite(sample) or not lo - REST_LIMIT_MARGIN <= sample <= hi + REST_LIMIT_MARGIN:
+                raise RuntimeError(f'{name} 支撐起點實測 {sample:.6f} rad，範圍 [{lo:.6f}, {hi:.6f}] rad，'
+                                   '啟動時最多容許偏出 0.5°。')
+        bounded = min(hi, max(lo, q))
+        if bounded != q and previous is not None and abs(q - previous[i]) > REST_ENCODER_BAND:
+            raise RuntimeError(f'{name} 支撐起點兩筆讀值仍在移動 ({previous[i]:.6f}, {q:.6f} rad)。')
+        target.append(bounded)
+    return tuple(target)
 
 
 def cycle(left_rest, right_rest, finger_rest):

@@ -5,7 +5,7 @@ name=laiting-openarm-cod-rviz
 domain=$(< "$here/ros-domain-id")
 [[ $domain =~ ^[0-9]+$ ]] || { echo 'Invalid physical ROS domain' >&2; exit 1; }
 # The camera and model services are independent of the actuator lifecycle.
-if ! timeout -k 2 45 "$here/../hand_guided/teach" rviz --sources-only; then
+if ! timeout -k 2 140 "$here/../hand_guided/teach" rviz --sources-only; then
     echo 'Thor RGB-D 來源尚未就緒。RViz 會持續等待即時點雲。' >&2
 fi
 # Transfer native link geometry separately from short-lived motor data.
@@ -38,21 +38,27 @@ left_rgb=${left_rgb%/compressed}
 viewer_alive() {
     docker exec "$name" sh -c 'pgrep -x rviz2 >/dev/null && pgrep -f "^python3 /trial/viewer.py$" >/dev/null && pgrep -f "^python3 /trial/temporal_bridge.py$" >/dev/null' 2>/dev/null
 }
-version=$(cd "$here" && { printf '%s\n' "$station_ip" "$nuc_ip" "$route" "$left_rgb"; sha256sum ros-domain-id rviz.sh temporal_bridge.py temporal_packet.py preview_receiver.py viewer.py kinematics.py live-encoders.rviz route.py shelf-route.json taught.py taught_scene.py taught-route.json "$model"; } | sha256sum | cut -d' ' -f1)
+camera_hash=$(sha256sum "$here/../hand_guided/camera_domains.py" | cut -d' ' -f1)
+version=$(cd "$here" && { sha256sum ros-domain-id rviz.sh temporal_bridge.py temporal_packet.py preview_receiver.py viewer.py kinematics.py live-encoders.rviz route.py shelf-route.json taught.py taught_scene.py taught-route.json "$model"; printf '%s\n' "$here" "$station_ip" "$nuc_ip" "$left_rgb" "$route" "$camera_hash"; } | sha256sum | cut -d' ' -f1)
 preview_dir="${XDG_RUNTIME_DIR:-/tmp}/openarm-retail-view-$(id -u)-$version"
 mkdir -p -m 700 "$preview_dir"
-connect_preview() {
-    local unit="openarm-retail-preview-${version:0:20}"
+start_receiver() {
+    local unit="openarm-retail-$1-${version:0:20}"
+    shift
     if systemctl --user show-environment >/dev/null 2>&1; then
         systemctl --user is-active --quiet "$unit.service" && return 0
         local env_args=()
         if [[ -n ${SSH_AUTH_SOCK:-} ]]; then env_args=(--setenv="SSH_AUTH_SOCK=$SSH_AUTH_SOCK"); fi
         systemd-run --user --quiet --collect --unit="$unit" "${env_args[@]}" \
-            /usr/bin/python3 "$here/preview_receiver.py" "$preview_dir" "$version"
+            /usr/bin/python3 "$here/preview_receiver.py" "$preview_dir" "$version" "$@"
     else
-        setsid -f python3 "$here/preview_receiver.py" "$preview_dir" "$version" \
+        setsid -f python3 "$here/preview_receiver.py" "$preview_dir" "$version" "$@" \
             </dev/null >>"$preview_dir/receiver.log" 2>&1
     fi
+}
+connect_preview() {
+    start_receiver preview
+    start_receiver rgb --rgb "/tmp/openarm-teach-rgbd-$camera_hash/camera_domains.py" "$left_rgb"
 }
 if docker container inspect "$name" >/dev/null 2>&1; then
     role=$(docker inspect -f '{{index .Config.Labels "org.openarm.trial.role"}}' "$name")
@@ -84,8 +90,7 @@ docker run --rm -d --init --name "$name" --label org.openarm.trial.role=cod-gras
         unset FASTRTPS_DEFAULT_PROFILES_FILE FASTDDS_DEFAULT_PROFILES_FILE
         python3 /trial/temporal_bridge.py & temporal=$!
         python3 /trial/viewer.py & viewer=$!
-        rviz2 -d /trial/live-encoders.rviz --ros-args -r __node:=cod_grasp_rviz \
-            -r "/camera/left_external/color/image_raw/compressed:=$OPENARM_LEFT_RGB_TOPIC/compressed" & window=$!
+        rviz2 -d /trial/live-encoders.rviz --ros-args -r __node:=cod_grasp_rviz & window=$!
         wait -n "$viewer" "$window" "$temporal"
     ' >/dev/null
 for ((i=0; i<40; i++)); do

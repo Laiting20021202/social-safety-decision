@@ -11,6 +11,7 @@ from std_msgs.msg import Float64MultiArray
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from native import TOPICS, report
+from route import REST_ENCODER_BAND, REST_LIMIT_MARGIN, supported_arm_command
 from trajectory_profile import Profile, ARM_SPEED, FINGER_SPEED, BRAKE, HORIZON, taught_arm_rate
 from tracking import TrackingProgress, ARM_TOL, MAX_LEAD, PAUSE_LEAD, TRIM_STEP, EndpointCorrection
 from grip import Grip, GripContactLost, LOAD_BAND, MAX_WIDTH, TAKEUP_BUDGET, PRELOAD, FIRM_LEAD, MAX_CLOSING_SHAFT, CLOSE_SPEED
@@ -89,6 +90,57 @@ class Player:
         self.last_stamp = 0
         self.last_stamp_change = time.monotonic()
 
+    def align_supported_start(self, measured_rest, fresh):
+        limits = self.node.limits[:-1]
+        target = supported_arm_command(fresh[:-1], limits)
+        if target == tuple(fresh[:-1]) and self.command[:-1] == measured_rest[:-1]:
+            return
+        self.node.pump(.05)
+        actual, velocity = self.monitor()
+        self.startup_interlock()
+        if errors(actual, measured_rest)[0] > .03 or max(map(abs, velocity[:-1])) > .12:
+            raise RuntimeError('arms left the supported pose before rest recovery')
+        target = supported_arm_command(actual[:-1], limits, previous=fresh[:-1])
+        affected = [i for i, q in enumerate(target)
+                    if q != actual[i] or self.command[i] != measured_rest[i]]
+        self.node.stage = 'supported_rest_recovery'
+        report('supported_rest_recovery', joints=[name for i, name in enumerate((*ARM['left'], *ARM['right']))
+                                                  if i in affected])
+        # A single timed endpoint lets each JTC interpolate from its current
+        # hold. The gripper and arms that need no correction keep their hold.
+        duration = 2
+        for side, offset in (('left', 0), ('right', 7)):
+            if any(target[i] != actual[i] for i in range(offset, offset + 7)):
+                point = JointTrajectoryPoint(positions=list(target[offset:offset + 7]),
+                                             velocities=[0.] * 7, accelerations=[0.] * 7,
+                                             time_from_start=Duration(sec=duration))
+                self.arm[side].publish(JointTrajectory(joint_names=list(ARM[side]), points=[point]))
+        self.command = (*target, self.command[-1])
+        start = time.monotonic()
+        stable_since = None
+        while True:
+            actual, velocity = self.monitor()
+            if self.lease.lamp == b'RED':
+                raise RuntimeError('operator requested a hold during supported rest recovery')
+            bounded = supported_arm_command(actual[:-1], limits)
+            outside = max(abs(q - actual[i]) for i, q in enumerate(bounded))
+            if errors(actual, measured_rest)[0] > .03 or max(map(abs, velocity[:-1])) > .12:
+                raise RuntimeError('arms left the supported pose during rest recovery')
+            now = time.monotonic()
+            error = max((abs(actual[i] - target[i]) for i in affected), default=0.)
+            if now - start >= duration and outside <= REST_ENCODER_BAND and error <= REST_LIMIT_MARGIN:
+                if stable_since is None:
+                    stable_since = now
+                elif now - stable_since >= .30:
+                    report('supported_rest_recovered', max_outside_rad=outside)
+                    return
+            else:
+                stable_since = None
+            if now - start >= duration + 3.:
+                raise TrackingLag(f'支撐起點修正未收斂。實測超界 {outside:.6f} rad，'
+                                  f'與邊界目標相差 {error:.6f} rad。取物尚未開始。')
+            self.node.pump(.025)
+
     def check_control(self):
         self.lease.check()
         if time.monotonic() >= self.next_check:
@@ -117,6 +169,7 @@ class Player:
         if time.monotonic() >= self.startup_deadline:
             raise RuntimeError('supported startup confirmation expired')
         self.startup_deadline = None
+        return pose
 
     def feedback(self):
         self.check_control()
@@ -584,13 +637,15 @@ def finish_at_rest(node, rest, *, keep_driver=False):
     return actual, a
 
 
-def execute(node, rest, stages, payload, *, keep_driver=False):
+def execute(node, rest, stages, payload, *, keep_driver=False, initial_command=None):
     # The operator confirms this stationary hanging position. Elbow/shoulder bounds
     # prevent a raised pose or a prior hold from being saved as natural rest.
     for offset in (0, 7):
         if any(abs(rest[offset+i]) > bound for i, bound in ((0, .20), (1, .20), (3, .28))):
             raise RuntimeError('start with both arms supported in natural rest')
-    player = Player(node, rest)
+    if initial_command is None:
+        initial_command = rest
+    player = Player(node, initial_command)
     player.taught = any(stage.packet for stage in stages)
     node.pump(.5)
     for key, controller in (*CONTROLLER.items(), ('gripper', GRIPPER)):
@@ -615,16 +670,18 @@ def execute(node, rest, stages, payload, *, keep_driver=False):
             if player.lease.lamp != b'GREEN':
                 if keep_driver:
                     raise RuntimeError('燈號未確認為綠燈，原生控制器保持原狀。')
-                player.settled(rest)
+                if initial_command == rest:
+                    player.settled(rest)
                 finish_at_rest(node, rest)
                 raise RuntimeError('operator lamp confirmation absent or red; released at support')
             report('operator_observed_green')
         if keep_driver:
             node.existing_hold(rest)
             player.lease.check()
-        player.confirm_supported_start(rest)
+        confirmed = player.confirm_supported_start(rest)
         motion_started = True
         player.lease.in_motion = True
+        player.align_supported_start(rest, confirmed)
         active_packet = 0
         grasped = False
         total_grips = releases = 0

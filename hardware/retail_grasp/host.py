@@ -113,8 +113,7 @@ def verify_startup_feedback(container_id, path):
         raise RuntimeError('encoder check requires exclusive CAN ownership')
     require_heartbeat()
     try:
-        result = subprocess.run(['docker', 'exec', '-w', path, container_id, 'python3', 'startup_feedback.py'],
-                                capture_output=True, text=True)
+        result = inside(container_id, path, 'exec python3 startup_feedback.py', capture_output=True, text=True)
         if result.stdout:
             samples = json.loads(result.stdout)
             (HERE / 'startup_feedback.json').write_text(json.dumps(samples))

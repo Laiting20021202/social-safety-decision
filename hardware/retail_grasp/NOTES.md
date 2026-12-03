@@ -40,9 +40,22 @@ ssh -T -x -o BatchMode=yes tidybot_openarm hostname
 
 ## 工作站的 temporal MASt3R 點雲
 
-在工作站執行 `./hardware/retail_grasp/openarm-cod-test rviz` 即可開啟感知畫面。取放也會自動開啟同一個視窗。NUC 在 domain 88 對齊胸口 D415 的彩色、深度與相機內參，透過工作站的 SSH 連線把同一組原始訊息送到 Thor。Temporal MASt3R 使用胸口相機連續兩幀做推論。固定左側 D415 供側視與示教使用。
+在工作站的專案根目錄執行下列指令，即可準備兩台相機並開啟 RViz。取放也會開啟同一個視窗。
 
-Thor 回傳保有原始拍攝時間戳的實測表面、固定設施與包裝候選，工作站在 domain 4 的 RViz 顯示。綠色 `MASt3R … surface … fixture … pouch` 表示有新推論。橘色 `awaiting Thor RGB-D` 表示尚在等新資料。包裝候選為 0 時仍可看到環境點雲。更換 Wi-Fi 後可重跑同一條 `rviz` 指令，讓視窗使用目前的連線位址。
+```bash
+./hardware/retail_grasp/openarm-cod-test rviz
+```
+
+| 機位與 D415 序號 | NUC 原生 RGB-D 前綴（domain 4） | 工作站 RViz 彩色影像（domain 4） |
+|---|---|---|
+| 胸口 `319522065801` | `/camera/camera1` | `/cod_grasp/preview/chest/image_raw/compressed` |
+| 固定左側 `241222061342` | `/camera/fixed_left` | `/cod_grasp/preview/left/image_raw/compressed` |
+
+2026-12-03 胸口相機仍有新的彩色影格，切換深度時卡住。固定左側相機雖已接上 USB，當時沒有原生相機節點。現在程式在 NUC 的 `openarm-dev` 以機位和序號辨識來源，對彩色、對齊深度及內參各檢查至少兩個遞增且新鮮的拍攝時戳。已接上而閒置的相機會按序號啟動。資料停滯時，程式核實相機專用的 launch 和子程序後，正常關閉並重新啟動該機位。終端會分別列出兩個序號的就緒狀態。
+
+兩台相機的 RViz 彩色預覽從 NUC 經 SSH 傳到工作站，沿用原 JPEG 與拍攝時戳，每台最多 5 fps。點雲另走胸口 RGB-D 的路徑。NUC 在 domain 88 轉送到 `/camera/d415`，工作站經 SSH 將胸口的彩色、對齊深度與內參送往 Thor。Temporal MASt3R 用胸口連續兩幀推論，固定左側供側視與示教。這次恢復後工作站已收到 `surface`、`fixtures` 與 `pouches` 三層點雲。
+
+RViz 綠色 `MASt3R … surface … fixture … pouch` 表示有新點雲。即使包裝候選為 0，仍可看到環境。出現橘色 `awaiting Thor RGB-D` 時，先看胸口序號是否已回報資料連續更新。更換 Wi-Fi 後，依上節核對 `tidybot_openarm` 和 `thor` 的 SSH 連線，重跑上述 `rviz` 指令。若胸口 RGB-D 已就緒、Thor 可連線且確認推論程序卡住，可在工作站執行 `ssh thor 'docker restart openarm-teach-temporal'`，再重跑 `rviz` 確認點雲更新。
 
 ## 結束所有取放任務並確認紅燈
 
@@ -56,6 +69,8 @@ cd '/home/david/Desktop/laiting/碩論'
 1. 程式會取消本工作站等候啟動或正在執行的取放，並到 NUC 核對目前由 `openarm-dev` 管理的 V10 實機雙臂驅動。已在實驗室以標準指令手動啟動的雙臂也能辨識。
 2. 看到支撐提示，先目視動作已停，從目前高度獨立承接雙臂及物品的全重，急停保持可及，再輸入 `SUPPORTED`。程式會正常關閉已辨識的 launch，列出兩路馬達的停用回報。
 3. 看到 `can0 8/8` 與 `can1 8/8` 並目視左右關節都轉紅後，現場人員可托回自然垂下的支撐位，重新擺好第一包。若指令顯示目前沒有任務或控制器，請以現場燈號確認狀態。
+
+2026-12-03 的 NUC 唯讀紀錄顯示，手動啟動的雙臂 launch 和控制器都在 domain 4，控制器載入了 `fe99c8d3458d` 診斷版的 `libopenarm_hardware.so`。舊版 `stop-all` 只辨識原廠安裝路徑，因此在顯示 `SUPPORTED` 前退出，當時應視雙臂為仍可能出力。現在卸力時會比對控制器實際載入的檔案與磁碟檔案的裝置編號和 inode，並核對這個診斷版的 SHA-256。這項核對用於辨識要關閉的驅動。
 
 `stop-supported` 省略目錄時也會自動核對現況。指定紀錄目錄只適用於交接該紀錄所啟動的單一驅動。
 
@@ -160,7 +175,7 @@ cd '/home/david/Desktop/laiting/碩論'
 
 ## Wi-Fi 操作與斷線紀錄
 
-工作站 RViz 使用 D415 已發布的 JPEG 彩色影像。胸口預設為 `/camera/camera1/color/image_raw/compressed`，左側預設為 `/camera/fixed_left/color/image_raw/compressed`。換左側機位時，可用 `OPENARM_LEFT_RGB_TOPIC` 指定該相機的彩色話題。相機保留原有的資料擷取設定。
+若固定左側相機的原生彩色話題改名，可用 `OPENARM_LEFT_RGB_TOPIC` 指定 NUC 上的來源，例如 `/camera/fixed_left/color/image_raw`。工作站 RViz 訂閱上表中的 `/cod_grasp/preview/left/image_raw/compressed`。
 
 操作心跳由工作站透過 SSH 傳往 NUC。超過 1.8 秒沒有新心跳或輸入連線關閉，取放程式會停止送出後續短軌跡。雙臂可能在中途出力保持。先核對實體姿態及原驅動，支撐承接兩臂全重後再進行卸力交接。下一輪從已確認的垂下起點開始。
 
@@ -191,3 +206,12 @@ cd '/home/david/Desktop/laiting/碩論'
 三包示教路線會監看右爪開度、指令與實測的差值，以及軸扭矩。接觸訊號持續不足時，終端會顯示 `package_contact_hold`。控制器走完已收到的短煞停段並保持爪寬。等終端顯示「手臂已停穩」，從外側目視確認包裝仍在兩指之間、人手已離開路徑後，在原終端輸入當次顯示的 `RESUME-XXXX`。袋子已掉落或位置看不清時輸入 `RED`。
 
 確認後右爪在原處低速重新驗夾，單指比第一次夾取目標最多再收 4.5 mm。持續量到有效夾持後印出 `package_contact_restored`，從同一包的停留處續行。60 秒內未完成現場確認、7 秒內未恢復夾持、回授中斷或驅動故障，程式會結束取放並留下原因。
+### 支撐位的關節限位修正
+
+12 月 3 日 12:49 和 12:50 兩輪都在 `natural_rest` 停止。右肘 J4 的模型下限是 0 rad，編碼器最低讀到 −0.002480 rad。12:56 和 12:58 的起點同時量到左 J3 為 1.57225147 rad（上限 1.570796 rad），右 J4 為 −0.002098 rad。四輪都是 `can0 8/8`、`can1 8/8`。舊版把實測角度直接當作返程目標，路線檢查因此在取物前拒絕了整輪。
+
+新版保留編碼器原值。CAN 啟動檢查從已安裝的 V10 雙臂 xacro 讀取限位，原生控制器再用當前的機器人描述核對。雙臂有支撐且靜止、兩筆回授都新鮮時，14 個旋轉關節各可偏出限位最多 0.5°。超界關節的兩筆角度差須在 0.0025 rad 以內，程式才將它的自然垂姿命令設在模型限位。示教路點與夾爪另依原有範圍核對。
+
+使用 `--verify-led` 時，看到雙臂綠燈並輸入 `GREEN` 後，若需修正會出現 `supported_rest_recovery`。軌跡控制器以 2 秒為目標時間移向邊界。最大的實測超界量連續 0.30 秒都在 0.0025 rad 以內，才會出現 `supported_rest_recovered` 並進入取物。5 秒內仍未收斂、手臂離開支撐姿態或回授異常，就停止這輪。四輪紀錄在 `taught` 和 `legacy` 的離線重播均通過起步與返程目標檢查，完整實機取放仍待驗收。
+
+13:10 的實機回合在 `GREEN` 後完成左 J3 與右 J4 的起點修正，最大剩餘超界量為 0.002480 rad（0.142°）。紀錄接著顯示已到達 `taught_start`，並開始第一包的右臂接近動作。

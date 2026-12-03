@@ -1,0 +1,28 @@
+# Skills retired by the project audit. Desktop plugin filters take effect in the user configuration.
+[skills]
+config = [
+  { name = "excalidraw-diagram", enabled = false },
+  { name = "explain-paper-html", enabled = false },
+  { name = "gh-address-comments", enabled = false },
+  { name = "gh-fix-ci", enabled = false },
+  { name = "paper-wiki-manager", enabled = false },
+  { name = "research-project-manager", enabled = false },
+  { name = "google-drive:google-docs", enabled = false },
+  { name = "google-drive:google-drive", enabled = false },
+  { name = "google-drive:google-drive-comments", enabled = false },
+  { name = "google-drive:google-sheets", enabled = false },
+  { name = "pages:maintain-space", enabled = false },
+  { name = "pages:manage-schedules", enabled = false },
+  { name = "pages:organize-space", enabled = false },
+  { name = "pages:write-page", enabled = false },
+  { name = "plugin-management:plugin-management", enabled = false },
+  { name = "sites:sites", enabled = false },
+  { name = "sites:sites-remix", enabled = false },
+  { name = "spreadsheets:Spreadsheets", enabled = false },
+  { name = "spreadsheets:excel-live-control", enabled = false },
+  { name = "template-creator:template-creator", enabled = false },
+  { name = "visualize:visualize", enabled = false },
+  { name = "work-pets:create-pet", enabled = false },
+  { name = "work-pets:pets", enabled = false },
+  { name = "work-pets:update-pet", enabled = false },
+]

@@ -1,47 +1,42 @@
-# Branches, ownership and current progress
+# 版本控制與歷史分支
 
-Last updated: 2026-09-22
+`main` 是整合主線。每項可獨立驗收的變更使用一個短期工作分支與一個 PR。修正同一問題、補測試或回應審查時，繼續推送到原 PR。開始前先查目前的工作樹、遠端分支及開啟中的 PR。
 
-> This page records the September handoff. See the [workspace README](../README.md) for the current layout and launch commands.
-
-## Current handoff: Isaac Sim migration
-
-The current `main` handoff adds the September Isaac LAN viewer work and a
-[step-by-step Isaac migration checklist](ISAAC_SIM_HANDOFF.md). The full
-Isaac perception-to-avoidance loop is **not yet accepted**. Gazebo is the
-previous integration baseline; this week's target runtime is Isaac Sim.
-The LAN viewer is RGB-only with unverified metric scale; its experimental
-joint jog remains disabled by default following the September 17 report of
-unexpected movement. Root tests: 310 passed, 1 skipped; simulation tests:
-105 passed on September 22. See the [verification report](../results/repo_handoff_2026-09-22.md).
-
-This handoff is committed on `main`. The cumulative layer branches below are
-historical architecture snapshots and have not been advanced by this update.
-Start new Isaac work from the current `main`, then integrate tested changes;
-cloning `layer/simulation-validation` alone will miss this handoff.
-
-## Branch policy
-
-The active branches are cumulative:
-
-```text
-layer/perception-detection
-  └─ layer/dynamic-avoidance-control
-       └─ layer/simulation-validation
-            └─ main
+```mermaid
+flowchart LR
+    Baseline["Current main"] --> Scope["Find the matching task PR"]
+    Scope --> Work["Reuse or create one task branch"]
+    Work --> Update["Update code and README"]
+    Update --> Verify["Run tests and review the diff"]
+    Verify --> PR["Review the current PR head"]
+    PR -->|"Changes requested"| Work
+    PR -->|"Checks and review satisfied"| Merge["Squash merge to main"]
+    Merge --> Confirm["Verify the merge commit on main"]
+    Confirm --> Clean["Remove the verified task branch"]
 ```
 
-Make perception-only changes on `layer/perception-detection`.  Merge that
-branch upward after its camera/topic tests pass.  Make planner and controller
-changes on `layer/dynamic-avoidance-control`, then merge upward after unit and
-MoveIt tests pass.  Gazebo, Isaac, launch and evaluator changes belong on
-`layer/simulation-validation`.  `main` is a handoff/demo snapshot, not an
-experimental branch.
+- **開發。** 分支以模組與目的命名，例如 `fix/retail-grasp-feedback`、`docs/camera-contract`。功能、修正、文件與維護可使用對應類型前綴。提交標題寫出子系統和行為，例如 `retail_grasp: reject stale joint feedback`。
+- **文件隨提交更新。** 每個改動程式、設定或其他檔案的提交，都要在同一提交實質更新根目錄 `README.md`，寫明變更行為、使用入口或驗證結果。模組指令有變時同步修訂模組文件。部署、主題或跨主機資料流有變時，同步修訂英文流程圖。提交前用 `python3 scripts/check_delivery.py --staged` 檢查暫存內容。CI 檢查 PR 的整體差異，並逐一檢查規則生效後的非合併提交。
+- **主線保護。** `main` 的保護規格適用所有協作者，包括管理員。每次更新都須經過 PR，合併前必須通過 `documentation-and-recovery`。必要核准數設為 0，單人維護可在檢查通過且其餘合併條件滿足時完成合併。檢查由 [Research delivery 工作流程](../.github/workflows/research-delivery.yml)提供，是否已啟用強制執行以 GitHub 的 `main` 分支保護設定為準。
+- **驗證。** PR 記錄測試過的提交、重現方式、觀察結果及復原方法。分開標明離線測試、模擬、實機量測與待驗項目。補提交後重新確認最新 head、必要檢查、必要審查、可合併狀態及目標 `main`。工作中的程式或未驗收的開發版留在原草稿 PR。
+- **合併與清理。** 用已驗證的 head SHA 正常 squash merge。在 GitHub 核對該 PR 已合併、merge commit 已進入遠端 `main`、工作分支仍指向該 PR 最後的 head，才清理該任務分支。若 head 移動，先查新增的提交。保有未提交資料或其他工作的本機 worktree 繼續保留。共用主線透過 revert 復原。
+- **交付版本。** 在驗收紀錄記下 `main` 的完整 commit SHA。重跑會受環境影響時，一併記錄容器 image digest、ROS 發行版，以及適用的機型、驅動或校正版本。正式發行的 tag 指向通過該版驗收的提交。
+- **歷史基線。** `2d_version`、`3d_version` 和三條 `layer/*` 是研究比對用的歷史名稱。新增開發從目前整合線開始，已發佈實驗從證據所記錄的 commit 重現。版本與文件可從[歷史交付索引](DELIVERABLES.md)回查。
 
-The old `2d_version` and `3d_version` branches are retained to preserve prior
-work.  Do not force-push or delete them.
+## 2026-09-22 交接紀錄
 
-## Layer 1 — Perception & Detection
+以下保留 9 月交接時的驗收範圍、目錄與架構分層。目前工作入口見[根 README](../README.md)與[研究索引](../research/README.md)。
+
+### Isaac Sim migration
+
+The September handoff added the Isaac LAN viewer work and a
+[step-by-step Isaac migration checklist](ISAAC_SIM_HANDOFF.md). The full
+Isaac perception-to-avoidance loop was pending acceptance at handoff. The team used Gazebo as the earlier integration baseline and selected Isaac Sim for the migration.
+The LAN viewer used RGB with unverified metric scale. Its experimental joint jog stayed disabled by default following the September 17 report of unexpected movement. On September 22 the root tests recorded 310 passes and one skip, and the simulation tests recorded 105 passes. See the [verification report](../results/repo_handoff_2026-09-22.md).
+
+At handoff the team used a cumulative progression from perception, through avoidance control, to simulation validation. The sections below describe those historical branch contents.
+
+### Layer 1 — Perception & Detection
 
 Primary paths:
 
@@ -72,7 +67,7 @@ Known limitations:
   provided scripts.
 - Simulated performance is not a hardware safety certification.
 
-## Layer 2 — Dynamic Avoidance & Control
+### Layer 2 — Dynamic Avoidance & Control
 
 Added on `layer/dynamic-avoidance-control` under
 `openarm_isaac_sim_test/ros2_ws/src/`:
@@ -95,27 +90,14 @@ environment/dynamic obstacle clouds + /joint_states + target
 MoveIt/OMPL remains the planning baseline.  It is not labelled as a trained
 MπNets or motion-policy-network model.
 
-## Layer 3 — Simulation & Validation
+### Layer 3 — Simulation & Validation
 
 `layer/simulation-validation` adds the complete, source-only
 `openarm_isaac_sim_test/` tree.  Generated USD, ROS build products, result
 directories and vendored repositories remain ignored.
 
 Previous integrated runtime: Gazebo Classic + RViz + MoveIt + ROS 2 Humble.
-The active development target is now Isaac Sim. On September 22 both local
+The September development target was Isaac Sim. On September 22 both local
 GUI services were inactive; no live demo is asserted by this document.
 The Gazebo one-click launcher and dynamic-hand test remain regression tools.
-Use `docs/ISAAC_SIM_HANDOFF.md` for the current Isaac work, and
-`openarm_isaac_sim_test/README.md` for historical runtime commands.
-
-## Handoff checklist
-
-Before pushing a layer upward:
-
-1. Confirm `git status` contains no credentials, caches, model weights or
-   generated build products.
-2. Run the layer's pytest suite and ROS import/build smoke tests.
-3. Record what was actually tested and what remains unverified.
-4. Keep perception and simulator-ground-truth topics isolated.
-5. Update this document and the relevant package README when an interface or
-   launch command changes.
+The migration plan is in [the September Isaac handoff](ISAAC_SIM_HANDOFF.md). The September checkout used `openarm_isaac_sim_test/README.md` for runtime commands.

@@ -2,6 +2,62 @@
 
 碩論 **Active Visual Perception and Dynamic Risk Assessment for Autonomous Robotic Manipulation** 的 OpenArm ROS 2 工作區。
 
+## 目前的研究與工程入口
+
+| 要找的工作 | 從這裡開始 |
+|---|---|
+| 選研究基準、重跑實驗、查驗收證據 | [研究索引與資料位置](research/README.md) |
+| 錄製雙 RGB-D 與關節示範、檢查同步、取回回合 | [示教採集與回看](hardware/hand_guided/README.md) |
+| 查實體貨架取放、隔離演練與現場條件 | [取放程式](hardware/retail_grasp/README.md) · [實機啟動與驗證紀錄](hardware/retail_grasp/NOTES.md) |
+| 提交變更、更新 README、合併與清理分支 | [版本控制與歷史分支](docs/BRANCHES_AND_PROGRESS.md) |
+
+新工作由 `research_scout` 查核既有實驗、可重用基線及當期一手來源；編輯後由 `project_steward` 整理檔案、更新 README 與流程圖。兩個角色隨此專案提供。新 checkout 可執行 `python3 scripts/install_research_skills.py --install` 補齊固定版本的 19 個研究與 Isaac Sim 技能，再用同一指令省略 `--install` 核對。提交前用 `python3 scripts/check_delivery.py --staged` 檢查文件是否與更新同一個提交。[代理設定](.codex/agents/) · [技能版本](.agents/skills/skill-sources.lock.json)
+
+[技能停用清單](.codex/config.toml)記錄本專案盤點的項目。這版 Codex 桌面程式從使用者設定 `~/.codex/config.toml` 的 `skills.config` 讀取外掛技能開關，會套用到該使用者在本機開啟的專案。
+
+### 貨架取放的感知與回授
+
+取放從有支撐的自然垂姿啟動時，若編碼器穩定地稍微超出關節限位，程式會先算出限位上的起步目標，等操作員確認綠燈後才緩慢校正該關節，並以實測回授確認收斂才開始取物。四輪起點紀錄已用示教及舊版路線離線重播。[支撐位的關節限位修正](hardware/retail_grasp/NOTES.md#支撐位的關節限位修正)
+
+工作站的 `./hardware/retail_grasp/openarm-cod-test stop-all` 可辨識 NUC `openarm-dev` 在 domain 4 手動啟動、載入 `fe99c8d3458d` 診斷版外掛的雙臂驅動。雙臂及手中物品的全重在目前高度由獨立支撐承接後，依提示輸入 `SUPPORTED`，再以兩路各 8/8 個停用回報及左右關節紅燈確認卸力。[貨架取放的卸力步驟](hardware/retail_grasp/NOTES.md#結束所有取放任務並確認紅燈)
+
+從工作站執行 `./hardware/retail_grasp/openarm-cod-test rviz` 可同時查看胸口、固定左側與 Thor 點雲。NUC 透過 SSH 傳兩台 D415 的原始 JPEG，每台最多 5 fps，工作站在 ROS domain 4 發布給 RViz。Thor 另從 domain 88 接收胸口的連續 RGB-D 影格，以 temporal MASt3R 重建表面、設施與包裝候選。固定左側提供側視及示教影像。[相機序號、RViz 話題與復原步驟](hardware/retail_grasp/NOTES.md#工作站的-temporal-mast3r-點雲)
+
+```mermaid
+flowchart TB
+    subgraph NUC["OpenArm NUC · openarm-dev"]
+        Chest["Chest D415 · 319522065801"] -->|"/camera/camera1 · domain 4"| Sender["Chest RGB-D relay · domain 4 to 88"]
+        Chest -->|"/camera/camera1/color/image_raw/compressed"| RGBSender["JPEG preview sender · domain 4"]
+        Left["Fixed left D415 · 241222061342"] -->|"/camera/fixed_left/color/image_raw/compressed"| RGBSender
+        Driver["ros2_control · domain 4"] -->|"/joint_states"| Grasp["Retail grasp node"]
+    end
+    subgraph Thor["Jetson Thor · openarm-teach-temporal"]
+        Model["Temporal MASt3R"]
+    end
+    subgraph Station["Workstation"]
+        Relay["Thor input relay"]
+        RGBViewer["RViz preview publisher"]
+        Bridge["Temporal bridge"]
+        Viewer["Encoder viewer"]
+        RViz["Retail RViz · domain 4"]
+        Bridge -->|"/cod_grasp/temporal/*"| RViz
+        RGBViewer -->|"/cod_grasp/preview/{chest,left}/image_raw/compressed"| RViz
+        Viewer -->|"/cod_grasp/live_robot"| RViz
+    end
+    Sender -->|"/camera/d415 · domain 88 over SSH"| Relay
+    Relay -->|"RGB-D over SSH"| Model
+    Model -->|"Three cloud layers over SSH"| Bridge
+    RGBSender -->|"JPEG over SSH · up to 5 fps per camera"| RGBViewer
+    Grasp -->|"/cod_grasp/encoders"| Viewer
+    classDef sensor fill:#efe5f3,stroke:#8e68a0,color:#242338
+    classDef node fill:#e5eefb,stroke:#6886ad,color:#1b2940
+    class Chest,Left sensor
+    class Sender,RGBSender,Driver,Grasp,Model,Relay,RGBViewer,Bridge,Viewer,RViz node
+    style NUC fill:#edf5e9,stroke:#779775,color:#243929
+    style Thor fill:#fff4e3,stroke:#aa8858,color:#392d20
+    style Station fill:#f1f2f5,stroke:#818892,color:#202b3b
+```
+
 ## 單胸口相機的人手侵入實驗 · 2026-11-26
 
 固定底座 OpenArm 在桌前重複抬放右臂。唯一一顆 D415 固定在胸口，向前下方看桌面與夾爪。模擬人手從桌子另一側伸入時，本機從 RGB-D 辨識人手並保持當下肘角。人手撤離且工作區持續淨空後，MoveIt 從最新關節回授重規劃，完成剩餘動作。這次驗證採用軟體停臂與恢復，實驗平台為 **Isaac Sim 4.5 + 實體 Jetson Thor**。
@@ -30,7 +86,9 @@
 | Jetson Thor | `laiting-openarm-thor` 使用 `laiting-openarm-mast3r:jazzy`。NVIDIA GPU 執行 MASt3R，以 D415 對齊深度驗證點圖並融合 | `laiting-isaac-thor` 使用 `laiting-isaac-mast3r:jazzy`。獨立容器，6 CPU、16 GiB 記憶體 |
 | 本機工作站 | `laiting-openarm-station` 使用 `laiting-openarm-safety:humble`，負責手部辨識、RViz、MoveIt、控制器切換和短軌跡 | `laiting-isaac-fixed-world` 使用 `social-safety-decision-isaac:4.5.0` 和本機 GPU，`laiting-isaac-curl-station` 使用 `laiting-isaac-curl-control:humble`，把 PhysX 接入相同的 ROS 2 控制介面 |
 
-三端透過區網、Docker host network 與 Fast DDS 通訊。**模擬用 domain 89，實機用 domain 88**。同一批 JPEG、PNG 深度和內參以拍攝時戳配對。工作站的 RViz 使用 X11，Isaac 採 headless 渲染。容器僅掛載各自需要的模型、輸出或裝置。
+11 月 26 日的彎舉實驗透過區網、Docker host network 與 Fast DDS 通訊。**Isaac 模擬用 domain 89，彎舉實機 gateway 用 domain 88**。同一批 JPEG、PNG 深度和內參以拍攝時戳配對。工作站的 RViz 使用 X11，Isaac 採 headless 渲染。容器僅掛載各自需要的模型、輸出或裝置。
+
+[11 月 26 日胸口彎舉的英文 ROS 2 資料流圖](docs/figures/2026-11-26-chest-curl-ros2.png)收錄當時 domain 88 的實機 gateway 與 domain 89 的模擬配置。
 
 ## ROS 2 實驗流程
 
@@ -64,7 +122,7 @@ ACCEPT_EULA=Y bash hardware/isaac_curl/demo.sh --cycles 2 --timeout 220
 
 胸口相機 topic、Thor 的推論程式、本機的手部辨識、MoveIt 與軌跡訊息均可沿用。實機由 NUC 的 RealSense 與 CAN 驅動提供量測及致動。實際安裝的相機外參、工作姿態及可見範圍需在現場量測。模擬的彎舉設定為 36°，實機首測採 18°。NUC 預設從接近垂手的姿勢啟動。若要讓夾爪出現在胸口視野，可使用經現場量測的桌面起始姿態。NUC 和本機會核對同一份姿態檔，並保留抬肩支撐。這條交接路徑已用隔離的模擬關節驗證。實機的追蹤誤差與停臂距離留待現場驗收。[實機接入、校正與被動檢查](hardware/right_curl/README.md)
 
-## 本次更新
+## 11 月 26 日胸口相機實驗變更
 
 - 加入單胸口 RGB-D、帶皮膚紋理的人手與衣袖，以及固定底座 OpenArm 的可重播桌面場景。
 - 接上 Thor 點雲、RViz 與標準 ROS 2 關節控制器，記錄辨識、保持、撤手後重規劃和兩次實際關節抬放。
