@@ -99,3 +99,24 @@ python3 research/three_bag_imitation/contact_head.py \
 ## 真實雙機畫面中的手
 
 另以原先已人工標記的 36 組雙機 RGB 畫面檢查補充手部辨識。原始時序辨識在 20 組有人手的畫面中找到 17 組；另加四個固定重疊裁切區後找到 19 組，16 組無手畫面皆未觸發。單加四個旋轉角度則找到 18 組。第四個完整保留回合本來就是 5/5 有手畫面及 4/4 無手畫面判斷正確；此回顧增益仍待新回合驗證。逐框核對兩個新增命中，其中一格識別到後方拿著袋子的人手，前景操作夾爪的手仍漏掉。另一組在夾爪附近可見人手，裁切與旋轉均未辨識。此檢查只計畫面中是否偵測到任一隻手，未驗證接近手臂的每隻手或其三維距離，現行運動保護未改動。[離線裁切比較](../../results/three_bag_imitation/hand-regional-replay.json)
+
+## 第二機位與撤手後的遮蔽
+
+在 Isaac 原架場景 81223 固定胸口相機與可提供深度的背景，以相同的 LibHand 伸入再撤回。第二機位分別設於原量測位置 (0.296, 0.308, 0.491)、桌面上方 (0.245, −0.050, 0.800) 及桌外側 (0.250, −0.480, 0.630)，後兩者皆朝向 (0.230, −0.110, 0.190)。座標以 V10 底座為準，單位為公尺。三回都在第 1215 個物理步偵測到手、第 1223 步停穩，沒有碰觸人手。手撤走後，疑似有人手的空間仍被遮蔽，三回都持續停留。[模擬相機矩陣與逐回結果](../../results/three_bag_imitation/multimodal-camera-coverage.json)
+
+在已備好 V10 模型的工作站執行下列指令。三回使用 `seam` 示教路線、MoveIt 與雙 RGB-D 觀測，停用學習模型的軌跡修正。相機位姿只寫入新建立的模擬工位檔。[工作站模型設定](README.md#在工作站重跑)
+
+```bash
+task=research/three_bag_imitation
+trained=results/three_bag_imitation
+camera_runs="$(mktemp -d "$HOME/openarm-camera-coverage.XXXXXXXX")"
+python3 "$task/study_fixture.py" "$trained" "$camera_runs/surveyed" --delta-x-m 0
+python3 "$task/study_fixture.py" "$trained" "$camera_runs/overhead" --delta-x-m 0 \
+    --camera-eye 0.245 -0.05 0.80 --camera-target 0.23 -0.11 0.19
+python3 "$task/study_fixture.py" "$trained" "$camera_runs/outboard" --delta-x-m 0 \
+    --camera-eye 0.25 -0.48 0.63 --camera-target 0.23 -0.11 0.19
+for view in surveyed overhead outboard; do
+    TRAINED_DIR="$camera_runs/$view" TRIAL_OUTPUT="$camera_runs/run-$view" ACCEPT_EULA=Y \
+        "$task/run_planned.sh" --motion-policy seam --depth-backdrop --visitor withdraw --seeds 81223
+done
+```

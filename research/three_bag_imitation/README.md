@@ -48,6 +48,8 @@ Isaac Sim 4.5 在持袋搬運與空手回程使用模型建議的七軸動作，
 
 另外三回讓虛擬訪客伸手後撤回、只伸入指尖再撤回，或讓手持續留在工位。三回均維持停留。FCL 以量得的關節位置和訪客表面獨立重算，最近間距分別為 112.08、112.07、112.08 mm。兩個撤手回合仍有相機無法看清的空間，持續留手回合後續有觀測逾時。[五回模擬事件、規劃回覆與獨立間距](../../results/three_bag_imitation/multimodal-hand-challenge.json)
 
+另用原架距的 `seam` 示教路線與 MoveIt，停用 ACT／多模態 RBF 的軌跡修正，在同一個場景只改 Isaac 的第二機位。依序從原量測位置、桌面上方與桌外側觀看同一隻伸入再撤走的虛擬手，胸口相機固定。三回都在物理步 1215 偵測到介入、1223 確認雙臂停穩，全程沒有手部接觸。撤手後，三種配置仍有疑似被手佔用的空間遭遮蔽，觀測器無法確認淨空，雙臂均保持原位。[三種配置逐回量測](../../results/three_bag_imitation/multimodal-camera-coverage.json) · [相機位置與重跑指令](MULTIMODAL.md#第二機位與撤手後的遮蔽)
+
 ### 在隔離環境重播 ACT
 
 要在原架距重播 ACT，先啟動時序推論服務，再於第二個工作站終端設定同一個 `OPENARM_STUDY_CACHE`，以及下節的 `ISAAC_ROBOT_USD` 與 `DEMO_URDF`。`DEMO_DESCRIPTION` 指向含 `meshes/` 的 V10 描述套件，預設為專案下的 `.openarm-vendor/nuc-v10-description`。下列指令在新目錄記錄一組有觀測器及 MoveIt 的模擬。將 `act` 改為 `rbf` 可另跑對照。[時序服務啟動步驟](MULTIMODAL.md#isaac-推論服務) · [工作站模型路徑](#在工作站重跑)

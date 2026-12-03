@@ -11,12 +11,12 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def visitor_run(folder, mode, seed):
+def visitor_run(folder, mode, seed, policy="act"):
     source = folder / f"seed-{seed}.json"
     trial = json.loads(source.read_text())
     if (trial.get("visitor") != mode or trial["seed"] != seed or not trial["hand_observer"]
-            or not trial["moveit_planning"] or trial["chunk_policy"] != "act"):
-        raise ValueError("Visitor report does not match the requested guarded ACT trial")
+            or not trial["moveit_planning"] or trial["chunk_policy"] != policy):
+        raise ValueError("Visitor report does not match the requested guarded trial")
     holds = [e for e in trial["withdrawal_events"] if e["phase"] != "settle"]
     if not holds:
         raise ValueError("The injected condition never interrupted the transfer")
@@ -45,6 +45,9 @@ if __name__=="__main__":
     v = modes.add_parser("visitor")
     v.add_argument("--case",action="append",nargs=2,metavar=("MODE","FOLDER"),required=True)
     v.add_argument("--seed",type=int,required=True)
+    c = modes.add_parser("camera")
+    c.add_argument("--layout",action="append",nargs=3,metavar=("NAME","FIXTURE","FOLDER"),required=True)
+    c.add_argument("--seed",type=int,required=True)
     t = modes.add_parser("transfer")
     t.add_argument("--rbf",type=Path,required=True)
     t.add_argument("--act",type=Path,required=True)
@@ -55,6 +58,17 @@ if __name__=="__main__":
                     challenge="One reaching sleeve and hand, a shallower fingertip entry, or 1.5 s of missing fixed-left depth on the first carry.",
                     measurement="Per-tick recorded PhysX joint positions and kinematic visitor mesh; independent FCL surface-to-surface distance over the recorded interval. The attached pouch is audited separately via simulator contacts. Wall latency includes rendering and analysis while simulation time is paused.",
                     runs=[visitor_run(Path(folder),mode,args.seed) for mode,folder in args.case])
+    elif args.command=="camera":
+        layouts=[]
+        for label, fixture, folder in args.layout:
+            trial=visitor_run(Path(folder),"withdraw",args.seed,policy=None)
+            if trial["source_inputs"]["fixture_sha256"] != digest(Path(fixture)):
+                raise ValueError("Recorded camera calibration differs from the fixture supplied")
+            pose=json.loads(Path(fixture).read_text())["left_base_from_optical"]
+            layouts.append(dict(label=label,left_base_from_optical=pose,trial=trial))
+        report=dict(seed=args.seed, policy="Taught seam carry with MoveIt and dual RGB-D monitoring.",
+                    intervention="Only the left camera pose changes. Same original shelf and materials, simulated matte backdrops, deep hand reach followed by full withdrawal. Coordinates are in the V10 base frame in metres.",
+                    layouts=layouts)
     else:
         results={}
         for method in ("rbf","act"):
