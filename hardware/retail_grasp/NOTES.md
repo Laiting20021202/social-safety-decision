@@ -17,6 +17,44 @@ cd '/home/david/Desktop/laiting/碩論'
 
 軟袋搬運會同時讀取右爪編碼器及馬達軸扭矩。當袋身受壓、夾持負載持續下降，控制器會在已有接觸的前提下小幅補夾。16:50 那輪停在第一包搬運階段，尚未進到架面張爪。新模型會從爪距變化扣除已經下達的補夾行程。手臂中途短暫落後時，也會看關節是否仍向目標移動。實際失去夾持時，請依終端的停留提示目視處理。[模擬比較與三包影片](../../research/three_bag_imitation/README.md#以實機紀錄校正軟袋夾持)
 
+## 雙機校正與視覺上架
+
+以下指令都在**工作站的專案根目錄**執行。先固定背板、收料位及兩個相機機位，確認胸口 `319522065801` 和固定左側 `241222061342` 的彩色、對齊深度與內參都在 ROS domain 4 更新。可用現有的 `./hardware/retail_grasp/openarm-cod-test rviz` 準備相機。校正與待機檢查期間讓手臂保持靜止。[雙機來源與 RViz](#工作站的-temporal-mast3r-點雲)
+
+**首次校正或移動相機後**，用同一個白盒上原有的 AprilTag 25h9、ID 0。選七個兩台相機都能清楚看見的不同位置，前四個擬合，後三個獨立檢核，每組都要橫跨工位的兩個方向。七個位置都須由現場人員獨立量得標記**中心**相對 `openarm_body_link0` 的 `X Y Z`。每次放穩、手離開後，依提示輸入該點的實測值，單位是**毫米**。程式從兩台相機各取三個穩定畫面，將各自量到的點與人工測值配對。包裝直接使用原有印花。[白盒取點](survey_camera.py) · [外參擬合與獨立檢核](camera_registration.py)
+
+```bash
+./hardware/retail_grasp/openarm-cod-test calibrate-camera both
+```
+
+核對每台相機列出的七點最大誤差均在 15 mm 內。校正結果存入本機 `${XDG_CONFIG_HOME:-$HOME/.config}/openarm/retail/` 的 `chest.json` 與 `left.json`。固定機位與底座的相對位置維持原樣時，下次可從 `observe-visual` 開始。只移動一台時可指定 `calibrate-camera chest` 或 `calibrate-camera left` 重新量測該機。覆寫前會提示輸入 `REPLACE`。目前現場兩機位的獨立實測外參仍待建立。
+
+**第一個終端**啟動觀測，保持前景執行。袋身觀測器會讀回兩份校正檔的實測點列，重新擬合外參並核對指紋。此終端同時發布人手與背板的 `/cod_grasp/observations`，以及袋面與袋底的 `/cod_grasp/pouch_poses`。
+
+```bash
+./hardware/retail_grasp/openarm-cod-test observe-visual
+```
+
+**第二個終端**執行唯讀檢查。兩個 topic 各須有一個發布者，胸口外參指紋相符、資料持續更新且工位淨空。輸出的胸口與左側數字是當幀印花候選數。若袋子已放好但兩處持續為零，先看原印花是否入鏡、袋面是否有對齊深度。通道就緒後，各袋的身分、袋底與架上站姿仍須在動作各階段用新影格確認。
+
+```bash
+./hardware/retail_grasp/openarm-cod-test check-visual
+```
+
+**靜止架面測試**用一包實物核對放手前要用的量測。讓手臂繼續靜止，將這一包單獨放在背板前的登錄架面，按上架姿勢靠穩、印花可見，手離開後在第二個終端執行下列指令。驗證架面區的印花、實測袋底與多幀站姿後，終端會列出袋底高度、架面高度與袋身傾角。檢查結束後可手動取回這包，再放到白桌補料位準備第一包。
+
+```bash
+./hardware/retail_grasp/openarm-cod-test check-visual --shelf
+```
+
+**實物取放**須先依上節確認支撐、通道與急停。第一包以長邊著桌、紅封口朝底座正 Y、袋面靠邊，印花留在相機可見處。觀測終端保持開啟，在第二個終端執行下方指令。按提示輸入 `READY`，目視雙臂綠燈後輸入 `GREEN`。每次只補一包，到 `awaiting_refill`、前包已在架上且右爪退出後才補下一包，手離開後依提示輸入 `NEXT2` 或 `NEXT3`。原示教入口是 `--route taught`。[視覺修正與按壓條件](README.md#實機視覺放置路線)
+
+```bash
+./hardware/retail_grasp/openarm-cod-test run --route visual --payload package --verify-led
+```
+
+在本次紀錄中查 `optical_seat_target` 可看每包的平移、轉角及實測袋身尺寸。`optical_release_verified` 是放手前的袋底、中心及角度量測，`gripper_open_verified` 是編碼器確認張爪，`optical_row_standing` 是相機重新看到架上袋子的站姿。`visual_facing_press` 記錄進入限幅按壓，`visual_facing_result` 可比較按壓前與退爪後的袋面偏航，`visual_facing_skipped` 會列出省略原因。結束時核對 `cycle_complete` 的三次鬆爪、回位，並目視袋子仍在架上。
+
 ## 三包路線的閉爪、速度與架面修正
 
 12 月 2 日中午，操作員觀察到第一包留在白桌。程式在單指開度 21.13 mm、軸扭矩 0.173 Nm 時提前結束閉爪。現在取物以單指 0.20 mm 為閉合目標。從張開處至少合入 3 mm、實測軸扭矩達 0.50 Nm、相對張開基線也增加 0.50 Nm，並持續受阻 0.40 秒後才能搬運。速度上限 3.5 mm/s，指令最多超前實測 5.6 mm，軸扭矩達 0.75 Nm 便暫停進一步閉合。空手合到底會停在白桌。到架面放開前持續檢查持物開度與負載。

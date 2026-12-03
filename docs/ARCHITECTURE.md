@@ -37,6 +37,47 @@ Isaac Sim、相機驅動與 OpenArm 驅動提供 ROS 2 I/O。控制容器依相�
 
 `src/openarm_sim/config/scene.yaml` 描述環境與物件，`camera.yaml` 描述相機，`openarm.yaml` 描述機器人與控制介面，`hand_scenarios.yaml` 描述入侵位置與時序。場景由 `isaac_scene.py` 組裝，`hand_runtime.py` 以與 Isaac 無關的方式處理腳本及手動命令，`openarm_isaac_bridge` 專責感測與控制 I/O。硬體接入步驟見 [Docker 與 Sim-to-Real](DOCKER.md)。
 
+## 實機雙機視覺放置
+
+兩台 D415 由 NUC 的常駐容器提供 RGB-D。校正與袋身辨識在工作站執行，NUC 的取放節點使用同一組 domain 4 觀測和實測指尖位置修正示教動作。Thor 另供 RViz 的 temporal MASt3R 預覽。校正使用白盒既有標記，實際取放讀包裝印花與袋底。[工作站校正與執行指令](../hardware/retail_grasp/NOTES.md#雙機校正與視覺上架)
+
+```mermaid
+flowchart TB
+    subgraph NUC["OpenArm NUC · openarm-dev · ROS domain 4"]
+        Chest["Chest D415 · 319522065801"]
+        Left["Fixed left D415 · 241222061342"]
+        Native["Native ros2_control and gripper controllers"]
+        Cycle["Visual route · taught path and shelf correction"]
+        FCL["FCL · robot, fixture and measured pouches"]
+        Native -->|"/joint_states · joints, finger position and effort"| Cycle
+        Cycle -->|"Adjusted shelf and facing paths"| FCL
+        FCL -->|"Checked geometry"| Cycle
+        Cycle -->|"/{left,right}_joint_trajectory_controller/joint_trajectory"| Native
+        Cycle -->|"/right_gripper_controller/commands"| Native
+    end
+    subgraph Station["Workstation · ROS domain 4"]
+        Survey["calibrate-camera both · 25h9 ID 0"]
+        Config["openarm/retail/chest.json and left.json"]
+        Survey -->|"4 fit and 3 independent validation positions"| Config
+        subgraph Observers["openarm-retail-rgbd-observer"]
+            Guard["retail_rgbd_observer · hand and backboard"]
+            Film["retail_pouch_vision · printed faces and lower edges"]
+        end
+        Config -->|"Chest transform"| Guard
+        Config -->|"Both camera transforms"| Film
+        Check["check-visual · streams or stationary shelf inspection"]
+    end
+    Chest -->|"/camera/camera1 · color, aligned depth and CameraInfo"| Inputs["Two RGB-D streams"]
+    Left -->|"/camera/fixed_left · color, aligned depth and CameraInfo"| Inputs
+    Inputs --> Survey
+    Inputs --> Guard
+    Inputs --> Film
+    Guard -->|"/cod_grasp/observations"| Cycle
+    Film -->|"/cod_grasp/pouch_poses"| Cycle
+    Guard -->|"/cod_grasp/observations"| Check
+    Film -->|"/cod_grasp/pouch_poses"| Check
+```
+
 ## 三包上架的模擬規劃
 
 在工作站執行 `run_planned.sh` 時，Isaac 與 Humble MoveIt 各使用停用網路的容器，透過工作站掛載目錄交付帶識別碼的請求及結果。MoveIt 關閉軌跡執行，只回傳通過碰撞檢查的關節路徑。胸口時序重建和雙視角人手觀測在工作站處理。`run_visual.sh` 將這些程序一起啟動。持袋時，它還將底座座標中的袋子點雲送到 Isaac 的雙機估姿程序，無法確認淨空的格子保存在 MoveIt 搬運場景。[持袋視覺伺服與工作站指令](../research/three_bag_imitation/MULTIMODAL.md#夾住後的視覺伺服)

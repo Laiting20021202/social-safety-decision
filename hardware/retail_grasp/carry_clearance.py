@@ -92,7 +92,12 @@ class TransferClearance:
         pouch[:3,:3] = held['feed_rotation']
         pouch[:3,3] = held['feed_center_m']
         tool_from_bag = np.linalg.inv(pickup) @ pouch
-        pack = self.box([0.,0.,0.],[.040,.15,.20])  # allow flex and an off-centre pinch
+        if getattr(self,'observed_grip',None) is not None:
+            tool_from_bag=self.observed_grip
+            size=[.040,self.observed_size[0]+.012,self.observed_size[1]+.015]
+        else:
+            size=[.040,.15,.20]
+        pack = self.box([0.,0.,0.], size)  # allow flex and an off-centre pinch
         surfaces = list(self.fixture)
         board=self.route['fixture']['board_x_m']
         deck=self.route['fixture']['deck_z_m']
@@ -129,4 +134,73 @@ class TransferClearance:
                        ('openarm_right_hand','openarm_right_left_finger','openarm_right_right_finger','openarm_right_link7')
                        for a in self.links[n]):
                     return False
+        return True
+
+    def shelf_path(self,path,visual,facing,poll):
+        """Check the outgoing spline for self, fixture and measured pouch collisions in base metres."""
+        fcl=self.fcl
+        self.shelf_blocker=None
+        def blocked(what):
+            self.shelf_blocker=what
+            return False
+        phase=visual.node.stage.rsplit('/',1)[-1]
+        carrying=visual.grip is not None and visual.opened is None
+        fingers={'openarm_right_left_finger','openarm_right_right_finger'}
+        held=[]
+        stock=[]
+        if carrying:
+            width,length=visual.held_size
+            # Thin outer seals and a narrower filled centre. Keep the measured grip frame.
+            for dims in ((.003,width+.004,length+.004),(.019,width-.022,length-.026)):
+                held.append((self.box([0,0,0],dims),np.asarray(dims)*.5))
+        measured={number:(film.pose,film.size) for number,film in visual.stock.items()}
+        if visual.opened is not None and visual.number not in measured:
+            measured[visual.number]=(visual.opened,visual.held_size)
+        for number,(pose,size) in measured.items():
+            width,length=size
+            for dims in ((.004,width+.006,length+.006),(.020,width-.020,length-.024)):
+                obj=self.box([0,0,0],dims)
+                obj.setTransform(fcl.Transform(pose[:3,:3],pose[:3,3]))
+                stock.append((number,obj))
+        def near(a,b,margin=.003):
+            return fcl.distance(a,b,self.request,fcl.DistanceResult())<margin
+        for index,(t0,t1) in enumerate(zip(path.curve.x,path.curve.x[1:])):
+            v=np.max(np.abs(path.velocity.c[:,index,7:14]),axis=0)
+            finger=np.max(np.abs(path.velocity.c[:,index,-1]))
+            steps=max(1,int(np.ceil((t1-t0)*(.85*sum(v)+finger)/.0015)))
+            for t in np.linspace(t0,t1,steps+1):
+                poll()
+                q=path.curve(t)
+                frames=self.model.frames(dict(zip((*JOINTS,LEFT_FINGER),[*q,0.])))
+                for name,items in self.links.items():
+                    T=self.base_from_world@frames[name]
+                    for obj in items:
+                        obj.setTransform(fcl.Transform(T[:3,:3],T[:3,3]))
+                for x,y in self.pairs:
+                    if any(near(a,b) for a in self.links[x] for b in self.links[y]):
+                        return blocked(f'{x} / {y}')
+                for name in self.active:
+                    for obj in self.links[name]:
+                        for label,fixed in zip(('tray','feed support','shelf deck','backboard','base'),self.fixture):
+                            if near(obj,fixed):
+                                return blocked(f'{name} / {label}')
+                        for number,bag in stock:
+                            if name in fingers and ((facing and number==visual.pressing) or
+                                    phase in ('seat_on_shelf','release_on_shelf','withdraw_from_shelf')):
+                                continue
+                            if near(obj,bag):
+                                return blocked(f'{name} / bag {number}')
+                if carrying:
+                    T=self.base_from_world@frames[SHELF['tip_link']]@visual.grip
+                    for pack,half in held:
+                        pack.setTransform(fcl.Transform(T[:3,:3],T[:3,3]))
+                        # Only the flexible packet may reach its intended support faces.
+                        if (T[2,3]-abs(T[2,:3])@half<visual.fixture['deck_z_m']-.004 or
+                                T[0,3]+abs(T[0,:3])@half>visual.fixture['board_x_m']+.003):
+                            return blocked('carried bag / shelf bounds')
+                        if any(near(pack,self.fixture[i]) for i in (0,1,4)):
+                            return blocked('carried bag / fixture')
+                        if any(near(pack,obj) for name in self.links if name not in fingers|{'openarm_right_hand'}
+                               for obj in self.links[name]):
+                            return blocked('carried bag / arm')
         return True

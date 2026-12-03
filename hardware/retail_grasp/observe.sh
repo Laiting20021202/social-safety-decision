@@ -13,6 +13,27 @@ if [[ $mode == observe ]]; then
     cal=$(realpath -- "$1")
     run+=(--name openarm-retail-rgbd-observer -v "$cal:/calibration.json:ro")
     program='exec python3 retail_observer.py --calibration /calibration.json'
+elif [[ $mode == observe-visual ]]; then
+    (( $# == 0 )) || exit 2
+    config=${XDG_CONFIG_HOME:-$HOME/.config}/openarm/retail
+    for camera in chest left; do
+        if [[ ! -r $config/$camera.json ]]; then
+            echo "找不到 $config/$camera.json。先在工作站執行 openarm-cod-test calibrate-camera both。" >&2
+            exit 2
+        fi
+        run+=(-v "$config/$camera.json:/$camera.json:ro")
+    done
+    model=$(cd "$here/../../research/three_bag_imitation" && pwd)
+    run+=(--name openarm-retail-rgbd-observer -v "$model:/pouch-model:ro"
+          -e OPENBLAS_NUM_THREADS=1 -e OMP_NUM_THREADS=1)
+    program='export PYTHONPATH="/pouch-model:${PYTHONPATH:-}"
+             python3 retail_observer.py --calibration /chest.json & guard=$!
+             python3 pouch_camera.py --chest /chest.json --left /left.json & bags=$!
+             trap "kill $guard $bags 2>/dev/null || true" EXIT
+             wait -n "$guard" "$bags"'
+elif [[ $mode == check-visual ]]; then
+    program='exec python3 shelf_feedback.py'
+    if [[ $# == 1 && $1 == --shelf ]]; then program+=' --shelf'; elif (( $# )); then exit 2; fi
 else
     program='exec python3 scene_guard.py'
 fi

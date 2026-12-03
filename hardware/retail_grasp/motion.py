@@ -196,9 +196,17 @@ class Player:
             raise RuntimeError(f'tracking fault: arm={a:.4f}rad finger={g:.4f}m')
         if observe and getattr(self.node,'scene_protected',False) is True:
             if (not self.node.scene_guard.clear() or self.node.scene_guard.generation != self.scene_generation
-                    or self.node.count_publishers(self.node.scene_topic) != 1):
+                    or self.node.count_publishers(self.node.scene_topic) != 1
+                    or not self.sees_previous(actual)):
                 return self.wait_scene()
         return actual, velocity
+
+    def sees_previous(self,actual):
+        visual=getattr(self.node,'visual',None) if getattr(self.node,'scene_protected',False) is True else None
+        if visual is None or self.node.stage.split('/')[-1] not in (
+                'carry_to_shelf','seat_on_shelf','release_on_shelf','withdraw_from_shelf','face_shelf','return_wrist'):
+            return True
+        return visual.prior_clear(visual.tip(actual),time.time_ns())
 
     def wait_scene(self):
         guard = self.node.scene_guard
@@ -208,7 +216,7 @@ class Player:
             actual, velocity = self.feedback(observe=False)
             now = time.monotonic()
             if (max(map(abs,velocity[:-1])) > .045 or not guard.clear() or
-                    self.node.count_publishers(self.node.scene_topic) != 1):
+                    self.node.count_publishers(self.node.scene_topic) != 1 or not self.sees_previous(actual)):
                 stationary = None
             elif stationary is None:
                 stationary = now
@@ -378,7 +386,8 @@ class Player:
                     return read(self.node.base_from_world @ self.node.tip(actual), time.time_ns())
                 except ObservationPending as exc:
                     if time.monotonic() >= next_notice:
-                        report('waiting_for_visible_seal', stage=self.node.stage, reason=str(exc))
+                        event = 'waiting_for_shelf_vision' if getattr(self.node,'visual',None) else 'waiting_for_visible_seal'
+                        report(event, stage=self.node.stage, reason=str(exc))
                         next_notice = time.monotonic()+5.
             self.node.pump(.04)
 
@@ -426,6 +435,12 @@ class Player:
             velocity_limit = min(speed, .025) if slowdowns and arm_rate == 1. else speed
             path = Profile(self.command, [self.trimmed(q) for q in remaining], velocity_limit, finger_speed,
                            rate=4. if self.node.mock else 1., arm_rate=arm_rate, **({'blend':True} if blend else {}))
+            visual=getattr(self.node,'visual',None) if getattr(self.node,'scene_protected',False) is True else None
+            phase=self.node.stage.rsplit('/',1)[-1]
+            if visual is not None and (phase in ('seat_on_shelf','release_on_shelf','withdraw_from_shelf','face_shelf','return_wrist')
+                                       and (visual.grip is not None or visual.stock)):
+                if not visual.clearance(path,self,allow_facing_contact=visual.pressing is not None):
+                    raise TrackingLag('視覺修正的實際軌跡未通過全臂、持袋或貨架間隙檢查，已保持')
             if detour_check is not None and not detour_check(path):
                 raise TrackingLag('修正後的繞路曲線已離開允許區域，維持停留')
             origin = self.node.get_clock().now().nanoseconds
@@ -797,6 +812,7 @@ def execute(node, rest, stages, payload, *, keep_driver=False, initial_command=N
         grasped = False
         total_grips = releases = 0
         stages = list(stages)
+        visual=getattr(node,'visual',None) if getattr(node,'scene_protected',False) is True else None
         for stage_idx, stage in enumerate(stages):
             if stage.packet and stage.packet != active_packet:
                 if active_packet and (releases != active_packet or player.grip is not None):
@@ -804,8 +820,15 @@ def execute(node, rest, stages, payload, *, keep_driver=False, initial_command=N
                 if stage.packet > 1 and payload == 'package':
                     player.await_refill(stage.packet)
                 active_packet = player.packet = stage.packet
+                if visual is not None:
+                    visual.number=stage.packet
+                    visual.grip=visual.held_size=visual.opened=visual.wanted=None
+                    node.transfer_clearance.observed_grip=None
                 node.precision_frames = node.packet_frames[active_packet]
                 grasped, hold = False, PINCH
+            if visual is not None and stage.name in ('lower_open_fingers','seat_lower_seam','release_lower_seam',
+                                                    'level_with_facing','square_the_facing','clear_shelf'):
+                continue
             stage_name = stage.name
             node.stage = f'bag{stage.packet}/{stage.name}' if stage.packet else stage.name
             report('stage', name=stage.name, packet=stage.packet)
@@ -826,6 +849,9 @@ def execute(node, rest, stages, payload, *, keep_driver=False, initial_command=N
                     actual, _ = player.monitor()
                     if player.grip.lost is not None:
                         raise TrackingLag('package contact unconfirmed at shelf')
+                if visual is not None:
+                    visual.verify_release(player)
+                    actual,_=player.monitor()
                 player.check_seat(actual)
                 player.seat_anchor = seat_target
                 player.seated = True
@@ -836,7 +862,7 @@ def execute(node, rest, stages, payload, *, keep_driver=False, initial_command=N
                 if node.mock and payload == 'package':
                     node.fixture_width = .009 if stage.packet else .027  # offline fixture, per finger
                 hold = player.close_at_pickup(payload)
-                if getattr(node,'scene_protected',False) is True and payload == 'package':
+                if visual is None and getattr(node,'scene_protected',False) is True and payload == 'package':
                     from pouch_pose import adjust_stages
                     route = node.measured_route
                     def read_pickup(pose,stamp):
@@ -874,7 +900,17 @@ def execute(node, rest, stages, payload, *, keep_driver=False, initial_command=N
             if stage.name == 'grasp':
                 grasped = True
                 total_grips += 1
-            if stage.name == 'lift' and getattr(node,'scene_protected',False) is True and payload == 'package':
+            if visual is not None:
+                if stage.name=='carry_to_shelf':
+                    end=next((j for j in range(stage_idx+1,len(stages)) if stages[j].packet!=stage.packet),len(stages))
+                    stages[stage_idx+1:end]=visual.prepare(player,stages[stage_idx+1:end])
+                if stage.name=='withdraw_from_shelf':
+                    visual.inspect(player)
+                if stage.name=='face_shelf':
+                    visual.face(player)
+                if stage.name=='return_wrist':
+                    visual.inspect(player)
+            if visual is None and stage.name == 'lift' and getattr(node,'scene_protected',False) is True and payload == 'package':
                 from pouch_pose import lift_slip
                 raised_seal = player.read_stationary_seal(
                     lambda pose, stamp: node.scene_guard.seal_in_gripper(pose,stamp,raised=True))

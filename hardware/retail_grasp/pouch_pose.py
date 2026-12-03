@@ -54,16 +54,17 @@ def seat_shift(packet, nominal_offset, samples):
     return delta * direction
 
 
-def shifted_joints(q, offset, tip, limits, *, joint_bound=.30, seat=False):
-    if np.linalg.norm(offset) < .00025:
+def shifted_joints(q, offset, tip, limits, *, joint_bound=.30, seat=False, rotation=None):
+    if rotation is None and np.linalg.norm(offset) < .00025:
         return tuple(q)
     target = np.asarray(q, dtype=float)
     nominal = tip(target)
     goal = nominal[:3,3] + offset
+    orientation = nominal[:3,:3] if rotation is None else rotation
     weight = .13
     def residual(arm):
         pose = tip(np.r_[target[:7], arm, target[-1]])
-        angle = Rotation.from_matrix(pose[:3,:3] @ nominal[:3,:3].T).as_rotvec()
+        angle = Rotation.from_matrix(pose[:3,:3] @ orientation.T).as_rotvec()
         return np.r_[pose[:3,3]-goal, weight*angle, .0015*(arm-target[7:14])]
     lo, hi = np.asarray(limits[7:14]).T
     prior = target[7:14]

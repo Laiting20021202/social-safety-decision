@@ -41,7 +41,7 @@ def release_width(tool, normal, front, *, maximum=.040, clearance=.006, complian
     return float(limit)
 
 
-def facing_press(center, film, support, plane, deck, wrist_rotation):
+def facing_press(center, film, support, plane, deck, wrist_rotation, *, maximum_stroke=.014):
     """Place the unloaded fingertips on the front corner of a yawed pouch."""
     yaw = np.arctan2(film[1,0],film[0,0])
     if not np.deg2rad(5.) < abs(yaw) < np.deg2rad(25.) or film[0,0]<.70 or support[0]<.70:
@@ -54,7 +54,7 @@ def facing_press(center, film, support, plane, deck, wrist_rotation):
     face = film[:,0]
     front_x = (center@face-.006-y*face[1]-z*face[2])/face[0]
     pads = np.concatenate([v+[0,sign*width,0] for sign,v in zip((1.,-1.),jaw_hulls())]) @ wrist_rotation.T
-    stroke = float(np.clip(.75*.050*abs(np.sin(yaw)),.003,.014))
+    stroke = min(maximum_stroke, float(np.clip(.75*.050*abs(np.sin(yaw)),.003,.014)))
     goal_x = front_x-np.max(pads[:,0])+stroke
     # Keep the full measured hulls in front of the preceding pack or board.
     furthest = (plane-.006-np.max(pads@support)-y*support[1]-z*support[2])/support[0]

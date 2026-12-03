@@ -18,7 +18,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('mode', choices=('run', 'run-existing', 'check-existing', 'rehearse', 'check'))
     parser.add_argument('--payload', choices=('package', 'empty'), default='package')
-    parser.add_argument('--route', choices=('taught', 'adaptive', 'legacy'), default=os.getenv('OPENARM_ROUTE', 'taught'))
+    parser.add_argument('--route', choices=('taught', 'adaptive', 'visual', 'legacy'), default=os.getenv('OPENARM_ROUTE', 'taught'))
     opts = parser.parse_args()
     mock = opts.mode == 'rehearse'
     existing = opts.mode in ('run-existing', 'check-existing')
@@ -47,13 +47,18 @@ def main():
         if trace and opts.mode != 'check-existing':
             stream = resources.enter_context(Path(trace).open('x'))
             node.record_tracking(stream)
-        if opts.route == 'adaptive':
+        if opts.route in ('adaptive','visual'):
             from scene_guard import SceneGuard
             from std_msgs.msg import String
             node.scene_protected = True
             node.scene_guard = SceneGuard()
             node.scene_topic = '/cod_grasp/observations'
             node.create_subscription(String, node.scene_topic, node.scene_guard.receive, 1)
+            vision_feedback=None
+            if opts.route=='visual':
+                from shelf_feedback import ShelfFeedback, POUCH_TOPIC
+                vision_feedback=ShelfFeedback()
+                node.create_subscription(String,POUCH_TOPIC,vision_feedback.receive,1)
             if mock:
                 from rehearse_scene import start
                 start(node,load_route())
@@ -61,22 +66,27 @@ def main():
             end = time.monotonic()+4.
             while time.monotonic()<end:
                 node.pump(.04)
-                if node.scene_guard.clear() and node.count_publishers(node.scene_topic)==1:
+                if (node.scene_guard.clear() and node.count_publishers(node.scene_topic)==1 and
+                        (vision_feedback is None or (vision_feedback.ready(node.scene_guard.digest,time.time_ns())
+                         and node.count_publishers(POUCH_TOPIC)==1))):
                     break
             else:
                 raise RuntimeError('雙機位觀測或背板尚未就緒。請先執行 observe 並核對登錄外參。')
         rest_command = node.prepare()
-        taught = load_route() if opts.route in ('taught','adaptive') else None
+        taught = load_route() if opts.route in ('taught','adaptive','visual') else None
         stages = (stages_from_recording(taught, rest_command) if taught else
                   cycle(rest_command[:7], rest_command[7:14], rest_command[-1]))
         node.validate_route(stages, taught)
-        if opts.route == 'adaptive':
+        if opts.route in ('adaptive','visual'):
             from carry_clearance import TransferClearance
             from taught import free_wrist_turns
             node.measured_route = taught
             node.transfer_clearance = TransferClearance(node.xml, taught)
             node.base_from_world = node.transfer_clearance.base_from_world
             node.free_turns = free_wrist_turns(stages, taught['fixture'], lambda q: node.base_from_world @ node.tip(q))
+            if opts.route=='visual':
+                from shelf_control import VisualShelf
+                node.visual=VisualShelf(node,vision_feedback,taught)
         if existing:
             node.existing_hold(node.startup_pose)
             report('running_driver_ready', payload=opts.payload, mode=opts.mode)

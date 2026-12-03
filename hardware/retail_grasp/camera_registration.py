@@ -8,10 +8,14 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 
+CAMERAS = {'chest': ('camera1', '319522065801'), 'left': ('fixed_left', '241222061342')}
+
+
 def fit_registration(survey):
-    if (survey.get('serial'), survey.get('frame'), survey.get('parent')) != (
-            '319522065801', 'camera1_color_optical_frame', 'openarm_body_link0'):
-        raise ValueError('expected the site chest color optical frame and robot base')
+    if (survey.get('parent') != 'openarm_body_link0' or not any(
+            (survey.get('serial'), survey.get('frame')) == (serial, name+'_color_optical_frame')
+            for name, serial in CAMERAS.values())):
+        raise ValueError('expected a registered site D415 color optical frame and the robot base')
     pairs = {}
     for role, count in (('fit', 4), ('holdout', 3)):
         samples = survey[role]

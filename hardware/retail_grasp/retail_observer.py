@@ -15,17 +15,31 @@ FRESH = .5
 PNG = b'\x89PNG\r\n\x1a\n'
 
 
-def registration(path):
+def registration(path, camera='chest', *, verify_survey=False):
+    from camera_registration import CAMERAS as SITE_CAMERAS
+    name, serial = SITE_CAMERAS[camera]
+    frames = {name+'_color_optical_frame'}
+    if camera == 'chest':
+        frames.add('d415_color_optical_frame')
     cfg = json.loads(path.read_text())
     t = np.asarray(cfg['base_from_camera'], dtype=float)
-    if (cfg.get('serial') != '319522065801' or cfg.get('parent') != BASE
-            or cfg.get('frame') not in ('camera1_color_optical_frame','d415_color_optical_frame')
+    if (cfg.get('serial') != serial or cfg.get('parent') != BASE
+            or cfg.get('frame') not in frames
             or cfg.get('fit_count', 0) < 4 or cfg.get('holdout_count', 0) < 3
             or not 0 <= cfg.get('max_error_m', np.inf) <= .015 or t.shape != (4,4)
             or not np.isfinite(t).all() or not np.allclose(t[3], [0,0,0,1])
             or not np.allclose(t[:3,:3].T @ t[:3,:3], np.eye(3), atol=1e-5)
             or not np.isclose(np.linalg.det(t[:3,:3]), 1.)):
-        raise ValueError('胸口 D415 需要有獨立檢核點的基座外參')
+        raise ValueError(f'{name} D415 需要有獨立檢核點的基座外參')
+    if verify_survey:
+        from camera_registration import fit_registration
+        survey=cfg.get('survey')
+        if not isinstance(survey,dict) or survey.get('serial')!=serial or survey.get('frame')!=cfg['frame']:
+            raise ValueError(f'{name} 缺少可重新核對的實測點列，請執行 calibrate-camera')
+        digest=hashlib.sha256(json.dumps(survey,sort_keys=True).encode()).hexdigest()
+        fit=fit_registration(survey)
+        if (digest!=cfg.get('survey_sha256') or not np.allclose(t,fit['base_from_camera'],atol=1e-9,rtol=0)):
+            raise ValueError(f'{name} 外參與實測點列不符，請重新標定')
     return t
 
 
