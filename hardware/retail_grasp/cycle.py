@@ -42,12 +42,12 @@ def main():
         if trace:
             stream = resources.enter_context(Path(trace).open('x'))
             node.record_tracking(stream)
-        rest = node.prepare()
-        stages = cycle(rest[:7], rest[7:14], rest[-1])
+        rest_command = node.prepare()
+        stages = cycle(rest_command[:7], rest_command[7:14], rest_command[-1])
         node.validate_route(stages)
         from motion import execute
         report('trial_mode', payload=opts.payload, contact_fixture=mock and opts.payload == 'package')
-        execute(node, rest, stages, opts.payload)
+        execute(node, node.startup_pose, stages, opts.payload, initial_command=rest_command)
         report('finished', mode=opts.mode)
 
 

@@ -1,6 +1,7 @@
 """Read both arms' DaMiao encoders before either hardware interface activates."""
 from contextlib import ExitStack
 import json
+from pathlib import Path
 import select
 import socket
 import struct
@@ -8,11 +9,24 @@ import sys
 import time
 
 from wire import BUS, checked, decode_payload
+from route import JOINTS, joint_limits, supported_arm_command
 
 
 FRAME = struct.Struct('=IBB2x64s')
 # Linux treats CAN_ERR_FLAG in a filter mask as an error subscription.
 REPLY_MASK = socket.CAN_SFF_MASK | socket.CAN_EFF_FLAG | socket.CAN_RTR_FLAG
+
+
+def installed_joint_limits():
+    import xacro
+    from ament_index_python.packages import get_package_share_directory
+
+    source = Path(get_package_share_directory('openarm_description')) / 'urdf/robot/v10.urdf.xacro'
+    model = xacro.process_file(str(source), mappings={
+        'arm_type': 'v10', 'bimanual': 'true', 'ros2_control': 'true', 'use_fake_hardware': 'false',
+        'right_can_interface': 'can0', 'left_can_interface': 'can1', 'gravity_compensation_scale': '0.6',
+    })
+    return joint_limits(model.toxml())
 
 
 def read_encoders(channels):
@@ -72,9 +86,11 @@ def require_supported_feedback(samples):
 
 
 if __name__ == '__main__':
+    limits = installed_joint_limits()
     samples = probe_encoders()
     print(json.dumps(samples))
     try:
         require_supported_feedback(samples)
+        supported_arm_command(tuple(samples[name][1] for name in JOINTS[:-1]), limits[:-1])
     except RuntimeError as exc:
         sys.exit(str(exc))

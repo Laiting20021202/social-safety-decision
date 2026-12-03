@@ -4,7 +4,6 @@ import math
 import time
 import threading
 from pathlib import Path
-from xml.etree import ElementTree
 
 import rclpy
 from action_msgs.msg import GoalStatus, GoalStatusArray
@@ -21,6 +20,7 @@ from std_msgs.msg import String
 from can_preflight import classify, read_text, snapshot
 from route import ARM, CONTROLLER, FINGER, GRIPPER, JOINTS, LEFT_FINGER, SIDES
 from wire import Wire
+from route import joint_limits, supported_arm_command
 from kinematics import Model, tip_error
 from route import SHELF, LEFT_VIEW, RECORDED, APPROACH
 
@@ -360,26 +360,36 @@ class Native(Node):
             raise RuntimeError('ambiguous joint state source')
 
     def prepare(self):
+        """Keep the raw supported pose for checks and return the trajectory's initial command."""
         end = time.monotonic() + 22
         while True:
             self.pump(.25)
             try:
                 self.ready()
-                first = self.state()[0]
+                first, first_pose, first_velocity = self.state()
+                first_can = self.start_wire_stamps
                 self.pump(.2)
                 stamp, pose, velocity = self.state()
                 if stamp <= first or self.xml is None:
                     raise RuntimeError('waiting for current joint samples and model')
+                if self.wire and (len(first_can) != len(JOINTS) + 1 or len(first_can) != len(self.start_wire_stamps)
+                                  or not all(b > a for a, b in zip(first_can, self.start_wire_stamps))):
+                    raise RuntimeError('waiting for two advancing CAN samples from every supported joint')
                 break
             except RuntimeError:
                 if time.monotonic() >= end:
                     raise
-        if max(map(abs, velocity[:-1])) > .12:
+        if max(map(abs, (*first_velocity[:-1], *velocity[:-1]))) > .12:
             raise RuntimeError('arm moving at handover')
         self.startup_pose = pose
         self.evidence('native controllers and measured motors ready', SIDES)
         report('feedback_ready', positions=dict(zip(JOINTS, pose)))
-        return pose
+        limits = joint_limits(self.xml)
+        arms = supported_arm_command(pose[:-1], limits[:-1], previous=first_pose[:-1])
+        for name, measured, target in zip(JOINTS[:-1], pose[:-1], arms):
+            if target != measured:
+                report('rest_target_adjusted', joint=name, measured_rad=measured, target_rad=target)
+        return (*arms, pose[-1])
 
     def power_down_at_rest(self):
         self.ready()
@@ -407,20 +417,12 @@ class Native(Node):
     def validate_route(self, stages):
         if not self.xml:
             raise RuntimeError('native robot description unavailable')
-        root = ElementTree.fromstring(self.xml)
-        limits = {}
-        for name in JOINTS:
-            limit = root.find(f"./joint[@name='{name}']/limit")
-            if limit is None:
-                raise RuntimeError('missing physical joint limits for ' + name)
-            limits[name] = (float(limit.get('lower')), float(limit.get('upper')))
+        self.limits = joint_limits(self.xml)
         for stage in stages:
             for p in stage.targets:
-                for name, value in zip(JOINTS, p):
-                    lo, hi = limits[name]
+                for name, value, (lo, hi) in zip(JOINTS, p, self.limits):
                     if not math.isfinite(value) or not lo <= value <= hi:
                         raise RuntimeError(f'{stage.name}: {name} target {value} outside [{lo}, {hi}]')
-        self.limits = tuple(limits[n] for n in JOINTS)
         self.model = Model(self.xml)
         self.precision_frames = {}
         for label, q in [('pickup',APPROACH[-1]), ('seat',RECORDED['place'][-1])]:

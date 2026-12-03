@@ -17,6 +17,8 @@
 
 ### 貨架取放的感知與回授
 
+取放從有支撐的自然垂姿啟動時，若編碼器穩定地稍微超出關節限位，程式會先算出限位上的起步目標，等操作員確認綠燈後才緩慢校正該關節，並以實測回授確認收斂才開始取物。四輪起點紀錄已用示教及舊版路線離線重播。[支撐位的關節限位修正](hardware/retail_grasp/NOTES.md#支撐位的關節限位修正)
+
 工作站的 `./hardware/retail_grasp/openarm-cod-test stop-all` 可辨識 NUC `openarm-dev` 在 domain 4 手動啟動、載入 `fe99c8d3458d` 診斷版外掛的雙臂驅動。雙臂及手中物品的全重在目前高度由獨立支撐承接後，依提示輸入 `SUPPORTED`，再以兩路各 8/8 個停用回報及左右關節紅燈確認卸力。[貨架取放的卸力步驟](hardware/retail_grasp/NOTES.md#結束所有取放任務並確認紅燈)
 
 從工作站執行 `./hardware/retail_grasp/openarm-cod-test rviz` 可同時查看胸口、固定左側與 Thor 點雲。NUC 透過 SSH 傳兩台 D415 的原始 JPEG，每台最多 5 fps，工作站在 ROS domain 4 發布給 RViz。Thor 另從 domain 88 接收胸口的連續 RGB-D 影格，以 temporal MASt3R 重建表面、設施與包裝候選。固定左側提供側視及示教影像。[相機序號、RViz 話題與復原步驟](hardware/retail_grasp/NOTES.md#工作站的-temporal-mast3r-點雲)
