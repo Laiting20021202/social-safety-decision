@@ -1,0 +1,623 @@
+"""Single-pouch planning only. No motion clients or online ROS connections."""
+
+import json
+import os
+from pathlib import Path
+import sys
+import time
+from xml.etree import ElementTree
+
+import numpy as np
+from scipy.optimize import least_squares
+from scipy.spatial.transform import Rotation
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from kinematics import Model, tip_error
+from route import ARM, FINGER, LEFT_FINGER
+
+BASE = "openarm_body_link0"
+TIP = "openarm_right_fingertip_center"
+HAND = "openarm_left_hand"
+NAMES = list(ARM["right"] + ARM["left"] + (FINGER, LEFT_FINGER))
+IDENTITY = np.eye(3)
+
+
+def pose(r, x):
+    t = np.eye(4)
+    t[:3, :3], t[:3, 3] = r, x
+    return t
+
+
+def box(label, center, size, frame=BASE, rotation=IDENTITY):
+    from geometry_msgs.msg import Pose
+    from moveit_msgs.msg import CollisionObject
+    from shape_msgs.msg import SolidPrimitive
+
+    if not np.isfinite([center, size]).all() or min(size) <= 0:
+        raise ValueError("bad obstacle extent")
+    obj = CollisionObject(id=label, operation=CollisionObject.ADD)
+    obj.header.frame_id = frame
+    p = Pose()
+    p.position.x, p.position.y, p.position.z = map(float, center)
+    p.orientation.x, p.orientation.y, p.orientation.z, p.orientation.w = map(
+        float, Rotation.from_matrix(rotation).as_quat()
+    )
+    obj.primitives = [SolidPrimitive(type=SolidPrimitive.BOX, dimensions=list(map(float, size)))]
+    obj.primitive_poses = [p]
+    return obj
+
+
+def dense(path, spacing=0.035):
+    yield path[0]
+    for a, b in zip(path, path[1:]):
+        count = max(1, int(np.ceil(np.sum(abs(b - a)) / spacing)))
+        for i in range(1, count + 1):
+            yield a + (b - a) * (i / count)
+
+
+def timing(path, speed):
+    """Stop-to-stop quintic lower durations per segment under existing ramp bounds."""
+    delta = np.max(abs(np.diff(path, axis=0)), axis=1)
+    accel, jerk = 0.014 * 4.5**2, 0.025 * 4.5**3
+    durations = np.maximum.reduce(
+        [delta * 1.875 / speed, np.sqrt(delta * 5.774 / accel), (delta * 60 / jerk) ** (1 / 3)]
+    )
+    return round(float(durations.sum()), 3)
+
+
+class Planning:
+    def __init__(self, node, request):
+        from moveit_msgs.srv import ApplyPlanningScene, GetStateValidity, GetMotionPlan, GetPlanningScene
+
+        self.node = node
+        self.clients = {}
+        for kind, name in (
+            (ApplyPlanningScene, "apply_planning_scene"),
+            (GetPlanningScene, "get_planning_scene"),
+            (GetStateValidity, "check_state_validity"),
+            (GetMotionPlan, "plan_kinematic_path"),
+        ):
+            client = node.create_client(kind, "/" + name)
+            if not client.wait_for_service(timeout_sec=15.0):
+                raise RuntimeError("MoveIt unavailable: " + name)
+            self.clients[kind] = client
+        self.q = {k: float(request["joints"][k]) for k in NAMES}
+        xml = Path("/scan/native.urdf").read_text()
+        self.model = Model(xml)
+        tree = ElementTree.fromstring(xml)
+        self.limits = np.array(
+            [
+                [float(tree.find(f"joint[@name='{n}']/limit").get(key)) for key in ("lower", "upper")]
+                for n in NAMES
+            ]
+        )
+        self.count = 0
+        self.failure = ""
+        self.req = request
+        self.update(request["scene"])
+
+    def call(self, kind, req):
+        import rclpy
+
+        f = self.clients[kind].call_async(req)
+        rclpy.spin_until_future_complete(self.node, f, timeout_sec=7.0)
+        if not f.done() or f.result() is None:
+            raise RuntimeError("MoveIt timed out")
+        return f.result()
+
+    def update(self, scene):
+        from moveit_msgs.srv import ApplyPlanningScene
+
+        (x0, y0), (x1, y1) = np.asarray(scene["visible_bounds_m"])
+        h, x = scene["deck_z_m"], scene["board_x_m"]
+        cx, cy, _ = scene["occupied_center_m"]
+        front = scene["occupied_front_m"]
+        # Include unobserved shelf margins and the historic feed fixture in the preview.
+        obstacles = [
+            box("support", [0, 0, -0.2375], [2.4, 2.4, 0.525]),
+            box("feed_table", [0.04, -0.25, 0.026], [0.23, 0.35, 0.03]),
+            box("feed_edge", [0.064, -0.217, 0.059], [0.009, 0.17, 0.036]),
+            box("shelf", [x - 0.115, (y0 + y1) / 2, h - 0.025], [0.23, y1 - y0 + 0.04, 0.05]),
+            box("backboard", [x + 0.010, 0, h + 0.155], [0.026, 0.66, 0.31]),
+            box("reference_pouch", [(front + x) / 2, cy, h + 0.125], [x - front + 0.018, 0.164, 0.25]),
+        ]
+        for i, (lo, hi) in enumerate(self.req.get("obstacles", [])):
+            lo, hi = np.array(lo), np.array(hi)
+            if lo.shape != (3,) or hi.shape != (3,) or np.any(hi <= lo):
+                raise ValueError("invalid obstacle bounds")
+            obstacles.append(box(f"observed_{i}", (lo + hi) / 2, hi - lo + 0.020))
+        r = ApplyPlanningScene.Request()
+        r.scene.is_diff = True
+        r.scene.robot_state.is_diff = True
+        r.scene.world.collision_objects = obstacles
+        # Only the immobile pedestal is bolted to the work support. Keep *all* moving links active.
+        from moveit_msgs.srv import GetPlanningScene
+        from moveit_msgs.msg import PlanningSceneComponents, AllowedCollisionEntry
+
+        query = GetPlanningScene.Request()
+        query.components.components = PlanningSceneComponents.ALLOWED_COLLISION_MATRIX
+        acm = self.call(GetPlanningScene, query).scene.allowed_collision_matrix
+        for fixture in ("support", "feed_table"):
+            for n in (BASE, fixture):
+                if n not in acm.entry_names:
+                    acm.entry_names.append(n)
+                    for row in acm.entry_values:
+                        row.enabled.append(False)
+                    acm.entry_values.append(
+                        AllowedCollisionEntry(enabled=[False] * len(acm.entry_names))
+                    )
+            i, j = acm.entry_names.index(BASE), acm.entry_names.index(fixture)
+            acm.entry_values[i].enabled[j] = True
+            acm.entry_values[j].enabled[i] = True
+        r.scene.allowed_collision_matrix = acm
+        if not self.call(ApplyPlanningScene, r).success:
+            raise RuntimeError("MoveIt scene rejected")
+
+    def state(self, side, q, bag=None, finger=None):
+        from sensor_msgs.msg import JointState
+        from moveit_msgs.msg import RobotState, AttachedCollisionObject
+
+        joints = {**self.q, **dict(zip(ARM[side], q))}
+        if finger is not None:
+            joints[FINGER] = finger
+        # The wrist box is a provisional envelope for the camera and connector.
+        payload = [
+            AttachedCollisionObject(
+                link_name=HAND,
+                object=box("wrist_camera", [0.0, 0.0, 0.035], [0.20, 0.20, 0.16], HAND),
+                touch_links=[
+                    HAND,
+                    "openarm_left_link7",
+                    "openarm_left_link6",
+                    "openarm_left_left_finger",
+                    "openarm_left_right_finger",
+                ],
+            )
+        ]
+        if bag is not None:
+            joints[FINGER] = 0.0025
+            payload.append(
+                AttachedCollisionObject(
+                    link_name=TIP,
+                    touch_links=[
+                        "openarm_right_" + k
+                        for k in ("hand", "left_finger", "right_finger", "fingertip_center")
+                    ],
+                    object=box("carried_pouch", bag[:3, 3], [0.040, 0.15, 0.20], TIP, bag[:3, :3]),
+                )
+            )
+        positions = [float(joints[n]) for n in NAMES]
+        if (
+            not np.isfinite(positions).all()
+            or np.any(positions < self.limits[:, 0])
+            or np.any(positions > self.limits[:, 1])
+        ):
+            raise ValueError("joint outside V10 bounds")
+        return RobotState(
+            joint_state=JointState(name=NAMES, position=positions),
+            is_diff=False,
+            attached_collision_objects=payload,
+        )
+
+    def valid(self, side, q, bag=None, finger=None):
+        from moveit_msgs.srv import GetStateValidity
+
+        req = GetStateValidity.Request(robot_state=self.state(side, q, bag, finger), group_name="")
+        result = self.call(GetStateValidity, req)
+        self.count += 1
+        if not result.valid:
+            self.failure = (
+                ",".join(sorted({c.contact_body_1 + "/" + c.contact_body_2 for c in result.contacts}))
+                or "invalid state"
+            )
+        return result.valid
+
+    def plan(self, side, start, goal, bag=None):
+        from moveit_msgs.srv import GetMotionPlan
+        from moveit_msgs.msg import Constraints, JointConstraint
+
+        for key, q in (("start", start), ("goal", goal)):
+            if not self.valid(side, q, bag):
+                raise ValueError(key + " collision " + self.failure)
+        query = GetMotionPlan.Request()
+        motion = query.motion_plan_request
+        motion.group_name = side + "_arm"
+        motion.pipeline_id = "ompl"
+        motion.planner_id = "RRTConnect"
+        motion.start_state = self.state(side, start, bag)
+        motion.allowed_planning_time = 2.0
+        motion.num_planning_attempts = 2
+        motion.max_velocity_scaling_factor = 0.1
+        motion.max_acceleration_scaling_factor = 0.1
+        motion.goal_constraints = [
+            Constraints(
+                joint_constraints=[
+                    JointConstraint(
+                        joint_name=n,
+                        position=float(v),
+                        tolerance_above=0.0003,
+                        tolerance_below=0.0003,
+                        weight=1.0,
+                    )
+                    for n, v in zip(ARM[side], goal)
+                ]
+            )
+        ]
+        res = self.call(GetMotionPlan, query).motion_plan_response
+        if res.error_code.val != 1:
+            raise ValueError("OMPL " + str(res.error_code.val))
+        tr = res.trajectory.joint_trajectory
+        order = [tr.joint_names.index(n) for n in ARM[side]]
+        path = np.array([np.array(p.positions)[order] for p in tr.points])
+        if (
+            len(path) < 2
+            or not np.isfinite(path).all()
+            or np.max(abs(path[0] - start)) > 0.001
+            or np.max(abs(path[-1] - goal)) > 0.001
+        ):
+            raise ValueError("inconsistent path endpoints")
+        path[0], path[-1] = start, goal
+        if not all(self.valid(side, q, bag) for q in dense(path)):
+            raise ValueError("interpolated collision " + self.failure)
+        # Only remove knots when every replacement span passes the same dense collision test.
+        compact = [path[0]]
+        i = 0
+        while i < len(path) - 1:
+            j = len(path) - 1
+            while j > i + 1 and not all(self.valid(side, q, bag) for q in dense([path[i], path[j]])):
+                j = i + max(1, (j - i) // 2)
+            compact.append(path[j])
+            i = j
+        return np.asarray(compact)
+
+    def fk(self, side, q, link):
+        frames = self.model.frames({**self.q, **dict(zip(ARM[side], q))})
+        return np.linalg.solve(frames[BASE], frames[link])
+
+    def ik(self, seed, goal):
+        def residual(q):
+            cur = self.fk("right", q, TIP)
+            r = Rotation.from_matrix(cur[:3, :3].T @ goal[:3, :3]).as_rotvec()
+            return np.r_[cur[:3, 3] - goal[:3, 3], 0.11 * r, 0.001 * (q - seed)]
+
+        lo, hi = self.limits[:7].T
+        sol = least_squares(residual, np.clip(seed, lo, hi), bounds=(lo, hi), max_nfev=85)
+        e, a = tip_error(self.fk("right", sol.x, TIP), goal)
+        if e > 0.003 or a > np.deg2rad(2):
+            raise ValueError(f"unreachable IK ({1000 * e:.1f} mm, {np.rad2deg(a):.1f} deg)")
+        return sol.x
+
+    def view_coverage(self, path):
+        if "chest" not in self.req:
+            return {}
+        source = self.req["chest"]
+        cam = np.linalg.inv(np.asarray(source["base_from_chest"]))
+        k = np.array(source["K"])
+        height, width = source["size"]
+        visible = []
+        clearance = []
+        corners = np.array(
+            [[x, y, z, 1.0] for x in (-0.1, 0.1) for y in (-0.1, 0.1) for z in (-0.045, 0.115)]
+        )
+        for q in dense(path):
+            hand = self.fk("left", q, HAND)
+            v = (cam @ hand)[:3, 3]
+            x, y, z = k @ v
+            visible.append(bool(z > 0 and 0 <= x < width * z and 0 <= y < height * z))
+            clearance.append(float(np.min(corners @ hand[2]) - 0.025))
+        return dict(
+            hand_visible=sum(visible),
+            sampled=len(visible),
+            proxy_bottom_above_buffer_mm=round(min(clearance) * 1000, 2),
+        )
+
+    def view(self):
+        target = np.array(self.req["scene"]["occupied_center_m"])
+        start = np.array([self.q[n] for n in ARM["left"]])
+        start_z = self.fk("left", start, HAND)[2, 3]
+        candidates = []
+        hand_from_wrist = np.array(self.req.get("hand_from_wrist", np.eye(4)))
+        lo, hi = self.limits[7:14].T
+        for origin in (
+            [0.02, 0.23, 0.33],
+            [0.065, 0.29, 0.41],
+            [0.055, 0.225, 0.40],
+            [0.11, 0.28, 0.33],
+            [0.09, 0.13, 0.39],
+            [0.025, 0.15, 0.37],
+            [0.055, 0.23, 0.27],
+        ):
+
+            def cost(q):
+                t = self.fk("left", q, HAND) @ hand_from_wrist
+                axis = target - t[:3, 3]
+                return np.r_[
+                    t[:3, 3] - origin,
+                    0.24 * (axis / max(np.linalg.norm(axis), 1e-6) - t[:3, 2]),
+                    0.013 * (q - start),
+                ]
+
+            q = least_squares(
+                cost, np.clip(start, lo + 0.02, hi - 0.02), bounds=(lo + 0.02, hi - 0.02), max_nfev=80
+            ).x
+            t = self.fk("left", q, HAND) @ hand_from_wrist
+            v = (target - t[:3, 3]) @ t[:3, :3]
+            if (
+                self.fk("left", q, HAND)[2, 3] < start_z + 0.08
+                or v[2] < 0.24
+                or np.linalg.norm(v[:2] / v[2]) > 0.18
+            ):
+                continue
+            score = np.linalg.norm(v[:2] / v[2]) + 0.12 * np.linalg.norm(q - start)
+            candidates.append((score, q, v))
+        errors = []
+        for score, q, v in sorted(candidates, key=lambda row: row[0])[:12]:
+            try:
+                path = self.plan("left", start, q)
+                return dict(
+                    path=path.tolist(),
+                    target_camera_m=v.tolist(),
+                    coverage=self.view_coverage(path),
+                    hand_lift_m=float(self.fk("left", q, HAND)[2, 3] - start_z),
+                    mount="fitted" if "hand_from_wrist" in self.req else "unverified hand-axis proxy",
+                    optical_angle_deg=float(np.rad2deg(np.arctan2(np.linalg.norm(v[:2]), v[2]))),
+                )
+            except ValueError as e:
+                errors.append(str(e))
+                if str(e).startswith("start collision"):
+                    break
+        return dict(hold=list(dict.fromkeys(errors)) or ["no forward-facing view candidate"])
+
+    def pickup(self):
+        # Preserve packet 1, including the operator-assisted feed. No hand-to-gripper handoff.
+        steps = {s["name"]: s for s in self.record()["segments"]}
+        checked = []
+        last = np.array([self.q[name] for name in ARM["right"]])
+        try:
+            entry = self.plan("right", last, np.asarray(steps["approach"]["q"][0]))
+        except ValueError as exc:
+            return dict(checked=checked, hold=["entry " + str(exc)])
+        last = entry[-1]
+        previous_finger = self.q[FINGER]
+        for name in ("approach", "descend", "close", "lift"):
+            step = steps[name]
+            finger = step["finger_m"]
+            path = np.array(step["q"])
+            path = np.vstack([last, path])
+            for position in np.linspace(
+                previous_finger, finger, 1 + int(np.ceil(abs(previous_finger - finger) / 0.001))
+            ):
+                if not self.valid("right", last, finger=float(position)):
+                    return dict(checked=checked, hold=[name + " finger sweep " + self.failure])
+            previous_finger = finger
+            for q in dense(path):
+                if not self.valid("right", q, finger=finger):
+                    return dict(checked=checked, hold=[name + " " + self.failure])
+            checked.append(name)
+            last = path[-1]
+        return dict(
+            checked=checked,
+            entry=entry.tolist(),
+            entry_from_rest_checked=True,
+            contact_verified=False,
+            bag_modeled_after_lift_only=True,
+            operator_places_then_withdraws=True,
+        )
+
+    @staticmethod
+    def record():
+        return json.loads(Path("/task/taught-route.json").read_text())["packets"][0]
+
+    def challenge(self, nominal, bag):
+        # Insert a virtual obstruction at an interior tool pose, away from both endpoints.
+        path = np.asarray(nominal["carry"])
+        samples = list(dense(path))
+        positions = np.array([self.fk("right", q, TIP)[:3, 3] for q in samples])
+        separation = np.minimum(
+            np.linalg.norm(positions - positions[0], axis=1),
+            np.linalg.norm(positions - positions[-1], axis=1),
+        )
+        center = positions[np.argmax(separation)]
+        bounds = [(center - 0.030).tolist(), (center + 0.030).tolist()]
+        self.req.setdefault("obstacles", []).append(bounds)
+        self.update(self.req["scene"])
+        if all(self.valid("right", q, bag) for q in samples):
+            raise ValueError("virtual obstacle did not invalidate original carry")
+        collision = self.failure
+        begin = time.monotonic()
+        try:
+            other = self.plan("right", path[0], path[-1], bag)
+            approach = np.array(nominal["approach"])
+            if not all(self.valid("right", q, bag) for q in dense(approach)):
+                raise ValueError("approach blocked " + self.failure)
+            down = nominal["final_descent"].get("waypoints")
+            if not down or not all(
+                self.valid("right", q, bag) for q in dense(np.array(down), spacing=0.008)
+            ):
+                raise ValueError("near-shelf descent unavailable or blocked")
+            decision = dict(status="REPLAN", carry=other.tolist())
+        except ValueError as exc:
+            decision = dict(status="HOLD", reason=str(exc))
+        return dict(
+            virtual_box_m=bounds,
+            original_collision=collision,
+            **decision,
+            replan_and_check_s=round(time.monotonic() - begin, 3),
+        )
+
+    def seating(self, above, bag, target):
+        # Predict a guarded approach to the shelf. No commanded contact or opening.
+        # A conservative rigid envelope cannot estimate flexible pouch contact or grip slip.
+        bottom = np.abs(target[2, :3]) @ np.array([0.020, 0.075, 0.100])
+        final = target.copy()
+        deck = self.req["scene"]["deck_z_m"]
+        final[2, 3] = deck + bottom + 0.004
+        path = [above]
+        try:
+            for amount in (0.25, 0.50, 0.75, 1.0):
+                frame = target + amount * (final - target)
+                q = self.ik(path[-1], frame @ np.linalg.inv(bag))
+                if np.max(abs(q - path[-1])) > 0.13:
+                    raise ValueError("local IK branch changed")
+                path.append(q)
+            gaps = []
+            for q in dense(path, spacing=0.008):
+                if not self.valid("right", q, bag):
+                    raise ValueError("near-shelf collision " + self.failure)
+                t = self.fk("right", q, TIP) @ bag
+                gap = t[2, 3] - deck - np.abs(t[2, :3]) @ np.array([0.020, 0.075, 0.100])
+                gaps.append(gap)
+            if min(gaps) < 0.002 or max(np.diff(gaps)) > 0.0005:
+                raise ValueError("non-monotone approach or insufficient modeled clearance")
+            return dict(
+                waypoints=np.array(path).tolist(),
+                modeled_gap_mm=round(gaps[-1] * 1000, 2),
+                contact_verified=False,
+            )
+        except ValueError as exc:
+            return dict(hold=[str(exc)])
+
+    def transfer(self):
+        record = self.record()
+        steps = {s["name"]: s for s in record["segments"]}
+        start = np.array(steps["lift"]["q"][-1])
+        # Only the assisted pickup and lift endpoint are retained. No carry knots are read.
+        tip_from_bag = np.linalg.solve(
+            np.array(record["precision"]["pickup"]),
+            pose(record["feed_rotation"], record["feed_center_m"]),
+        )
+        seed = np.array(steps["seat"]["q"][-1])
+        failures = []
+        if not self.valid("right", start, tip_from_bag):
+            return dict(hold=["post-lift collision " + self.failure])
+        fallback = None
+        for slot in self.req["slots"]:
+            for tilt, yaw in (
+                (0.12, -0.18),
+                (0.21, -0.18),
+                (0.24, -0.10),
+                (0.21, -0.10),
+                (0.12, -0.10),
+                (0.24, 0.0),
+                (0.12, 0.0),
+                (0.0, 0.0),
+            ):
+                goal = pose(Rotation.from_euler("zy", [yaw, tilt]).as_matrix(), slot)
+                half = np.array([0.020, 0.075, 0.100])
+                if (
+                    goal[0, 3] + np.abs(goal[0, :3]) @ half
+                    > self.req["scene"]["occupied_front_m"] - 0.010
+                ):
+                    continue
+                # Project the lower seam onto measured support. A hole or unobserved edge
+                # under the putative contact line disqualifies the orientation.
+                cells = {tuple(pair) for pair in self.req.get("deck_cells", [])}
+                seam = np.array(
+                    [
+                        goal[:3, 3] + goal[:3, :3] @ np.array([0.020, v, -0.100])
+                        for v in np.linspace(-0.075, 0.075, 31)
+                    ]
+                )
+                if not all(tuple(pair) in cells for pair in np.floor(seam[:, :2] / 0.01).astype(int)):
+                    continue
+                # Keep the entire provisional bag envelope above the measured deck.
+                goal[2, 3] += 0.020
+                pre = goal.copy()
+                pre[:3, 3] += [-0.022, 0, 0.044]
+                try:
+                    end = self.ik(seed, goal @ np.linalg.inv(tip_from_bag))
+                    high = self.ik(end, pre @ np.linalg.inv(tip_from_bag))
+                    if not self.valid("right", end, tip_from_bag):
+                        raise ValueError("alignment collision " + self.failure)
+                    path = self.plan("right", start, high, tip_from_bag)
+                    lowering = self.plan("right", high, end, tip_from_bag)
+                    if np.sum(np.linalg.norm(np.diff(lowering, axis=0), axis=1)) > 1.1:
+                        raise ValueError("excessive final alignment movement")
+                    result = dict(
+                        slot_m=slot,
+                        tilt_rad=tilt,
+                        yaw_rad=yaw,
+                        carry=path.tolist(),
+                        approach=lowering.tolist(),
+                        target_bag_pose=goal.tolist(),
+                        start="assisted pickup nominal lift endpoint",
+                        ends_before_contact=True,
+                        release=False,
+                    )
+                    result["final_descent"] = self.seating(end, tip_from_bag, goal)
+                    comparison = {}
+                    for factor in (1, 3, 4):
+                        comparison[str(factor)] = round(
+                            timing(path, 0.035 * 5.8 * factor) + timing(lowering, 0.070), 3
+                        )
+                    result["simulated_seconds_by_carry_velocity_multiplier"] = comparison
+                except ValueError as exc:
+                    failures.append(str(exc))
+                    continue
+                if "hold" in result["final_descent"]:
+                    if fallback is None:
+                        fallback = result
+                    continue
+                if self.req.get("challenge"):
+                    result["challenge"] = self.challenge(result, tip_from_bag)
+                return result
+        if fallback is not None:
+            if self.req.get("challenge"):
+                fallback["challenge"] = self.challenge(fallback, tip_from_bag)
+            return fallback
+        return dict(hold=list(dict.fromkeys(failures)) or ["no supported placement candidate"])
+
+
+def sequence(task):
+    """Offline forecast. A fresh raised observation replaces the hypothetical endpoint."""
+    if task.req.get("measured_raised_view"):
+        view = {
+            "mode": "observed after lift",
+            "hand_lift_m": task.req["measured_raised_view"]["hand_lift_m"],
+        }
+    else:
+        view = task.view()
+    result = dict(
+        motion_authority=False,
+        planner="MoveIt OMPL RRTConnect",
+        left_view=view,
+        stages=["left_view", "observe_again", "assisted_pickup", "right_transfer"],
+        observation_after_lift_required="path" in view,
+    )
+    if "hold" in view:
+        result.update(
+            assisted_pickup={"checked": [], "hold": ["left view unavailable"]},
+            right_transfer={"hold": ["left view unavailable"]},
+        )
+    else:
+        if "path" in view:
+            task.q.update(zip(ARM["left"], view["path"][-1]))
+        result["left_for_right_planning"] = {n: task.q[n] for n in ARM["left"]}
+        result["assisted_pickup"] = task.pickup()
+        result["right_transfer"] = (
+            {"hold": ["pickup geometry failed"]}
+            if "hold" in result["assisted_pickup"]
+            else task.transfer()
+        )
+    result["state_checks"] = task.count
+    return result
+
+
+def main():
+    if os.environ.get("ROS_DOMAIN_ID") != "189" or os.environ.get("ROS_LOCALHOST_ONLY") != "1":
+        raise RuntimeError("planning requires private loopback domain 189")
+    import rclpy
+
+    rclpy.init()
+    node = rclpy.create_node("single_pouch_planning_check")
+    try:
+        task = Planning(node, json.loads(Path("/scan/request.json").read_text()))
+        result = sequence(task)
+        print("PLAN_RESULT " + json.dumps(result, allow_nan=False), flush=True)
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
+
+
+if __name__ == "__main__":
+    main()

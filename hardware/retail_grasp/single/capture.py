@@ -1,0 +1,226 @@
+"""Finite stationary observation inside openarm-dev. Only --encoders issues refresh queries."""
+
+from collections import deque
+import argparse
+import os
+import sys
+import time
+
+import cv2
+import numpy as np
+
+CAMERAS = {"camera1": "319522065801", "fixed_left": "241222061342"}
+RGB = "/color/image_raw/compressed"
+DEPTH = "/aligned_depth_to_color/image_raw/compressedDepth"
+INFO = "/color/camera_info"
+PAIR_NS = 45_000_000
+
+
+def ns(m):
+    return m.header.stamp.sec * 10**9 + m.header.stamp.nanosec
+
+
+def joint_sample():
+    from startup_feedback import probe_encoders
+    from wire import BUS, checked
+    from xml.etree import ElementTree
+
+    rows = probe_encoders()
+    checked(rows, time.time(), enabled=False)
+    names = [name for group in BUS.values() for name in group]
+    if set(rows) != set(names):
+        raise ValueError("missing encoder replies")
+    # A manually supported observation pose can be away from rest. Never form a command.
+    robot = ElementTree.parse("native.urdf")
+    for name in names:
+        limit = robot.find(f"./joint[@name='{name}']/limit")
+        margin = 0.002 if "finger" in name else 0.0025
+        if not float(limit.get("lower")) - margin <= rows[name][1] <= float(limit.get("upper")) + margin:
+            raise ValueError(f"encoder outside V10 bounds: {name}")
+    return names, np.array([[round(rows[n][0] * 1e9), rows[n][1]] for n in names])
+
+
+def check_owner(node, name, suffix):
+    keys = node.get_publishers_info_by_topic("/camera/" + name + suffix)
+    if len(keys) != 1 or (keys[0].node_namespace, keys[0].node_name) != ("/camera", name):
+        raise RuntimeError(f"unexpected or missing camera publisher {name}{suffix}")
+    return bytes(keys[0].endpoint_gid)
+
+
+def collect(node, encoders, seconds):
+    import message_filters
+    import rclpy
+    from rclpy.qos import qos_profile_sensor_data as qos
+    from sensor_msgs.msg import CompressedImage, CameraInfo
+    from chest_depth import camera_owner
+
+    cv2.setNumThreads(1)
+    owners = {c: camera_owner(c, s) for c, s in CAMERAS.items()}
+    if not all(owners.values()):
+        raise RuntimeError("missing serial-verified D415 launch")
+    sources = {}
+    for c in CAMERAS:
+        for suffix, kind in ((RGB, CompressedImage), (INFO, CameraInfo), (DEPTH, CompressedImage)):
+            sources[c, suffix] = message_filters.Subscriber(
+                node, kind, "/camera/" + c + suffix, qos_profile=qos
+            )
+    pairs, syncs = {c: deque(maxlen=8) for c in CAMERAS}, []
+    for c in CAMERAS:
+        sync = message_filters.ApproximateTimeSynchronizer(
+            [sources[c, s] for s in (RGB, INFO, DEPTH)], 12, 0.025
+        )
+        sync.registerCallback(lambda *msgs, key=c: pairs[key].append(msgs))
+        syncs.append(sync)
+
+    def spin():
+        if time.monotonic() >= deadline:
+            raise TimeoutError("no fresh synchronized camera frames")
+        rclpy.spin_once(node, timeout_sec=0.02)
+
+    deadline = time.monotonic() + 10
+    while not all(len(q) >= 3 for q in pairs.values()):
+        spin()
+    ids = {k: check_owner(node, *k) for k in sources}
+    if any(len(set(ns(m[0]) for m in hist)) < 3 for hist in pairs.values()):
+        raise ValueError("non-advancing frames")
+    for c in CAMERAS:
+        prev = pairs[c][-1][0]
+        if prev.header.frame_id != c + "_color_optical_frame":
+            raise ValueError("wrong optical frame")
+    previous = pairs["camera1"][-1][0]
+    out = {"previous": np.frombuffer(previous.data, "u1"), "previous_ns": ns(previous)}
+    if encoders:
+        names, before = joint_sample()
+    start = time.time_ns()
+    for hist in pairs.values():
+        hist.clear()
+    while True:
+        spin()
+        candidates = [
+            (a, b)
+            for a in pairs["camera1"]
+            for b in pairs["fixed_left"]
+            if min(ns(m) for m in a + b) > start
+            and abs(ns(a[0]) - ns(b[0])) <= PAIR_NS
+            and all(-25_000_000 <= time.time_ns() - ns(m) <= 180_000_000 for m in a + b)
+        ]
+        if candidates:
+            break
+    if any(check_owner(node, *k) != gid for k, gid in ids.items()):
+        raise ValueError("D415 publisher changed during capture")
+    if encoders:
+        _, after = joint_sample()
+        out.update(names=names, before=before, after=after)
+    for c, (color, info, depth) in zip(CAMERAS, candidates[-1]):
+        if any(m.header.frame_id != c + "_color_optical_frame" for m in (color, info, depth)):
+            raise ValueError("inconsistent optical frame")
+        if "16UC1" not in depth.format or "compressedDepth" not in depth.format:
+            raise ValueError("depth must be aligned uint16 millimetres")
+        raw = bytes(depth.data)
+        pos = raw.find(b"\x89PNG\r\n\x1a\n", 0, 32)
+        if pos < 0:
+            raise ValueError("missing compressed depth PNG")
+        out.update(
+            {
+                c + "_jpeg": np.frombuffer(color.data, "u1"),
+                c + "_depth": np.frombuffer(raw[pos:], "u1"),
+                c + "_stamps": [ns(m) for m in (color, info, depth)],
+                c + "_K": np.reshape(info.k, (3, 3)),
+                c + "_D": list(info.d),
+                c + "_model": info.distortion_model,
+                c + "_size": [info.height, info.width],
+                c + "_serial": CAMERAS[c],
+            }
+        )
+    # End depth acquisition for this observation. The following interval is RGB only.
+    for c in CAMERAS:
+        for suffix in (INFO, DEPTH):
+            node.destroy_subscription(sources[c, suffix].sub)
+    from rgb_check import change
+
+    tail = {c: [] for c in CAMERAS}
+    ref = {c: cv2.imdecode(out[c + "_jpeg"], 1) for c in CAMERAS}
+    held = set()
+
+    def hold(c, reason):
+        if c not in held:
+            held.add(c)
+            print("STATIONARY HOLD", c, reason, file=sys.stderr, flush=True)
+
+    def receive(m, c):
+        t = ns(m)
+        if (
+            m.header.frame_id != c + "_color_optical_frame"
+            or not -25_000_000 <= time.time_ns() - t <= 200_000_000
+        ):
+            return
+        last = tail[c][-1][0] if tail[c] else out[c + "_stamps"][0]
+        if t > last:
+            encoded = np.frombuffer(m.data, "u1")
+            if t - last > 200_000_000 or change(ref[c], cv2.imdecode(encoded, 1)) >= 60:
+                hold(c, "gap or changed pixels")
+            tail[c].append((t, encoded))
+
+    for c in CAMERAS:
+        sources[c, RGB].registerCallback(receive, c)
+    deadline = time.monotonic() + seconds + 0.5
+    while time.monotonic() < deadline - 0.5:
+        spin()
+        for c in CAMERAS:
+            last = tail[c][-1][0] if tail[c] else out[c + "_stamps"][0]
+            if time.time_ns() - last > 200_000_000:
+                hold(c, "camera stale")
+    for c in CAMERAS:
+        if (
+            len(tail[c]) < 3
+            or camera_owner(c, CAMERAS[c]) != owners[c]
+            or check_owner(node, c, RGB) != ids[c, RGB]
+        ):
+            raise RuntimeError(f"{c} changed owner or stopped")
+        out[c + "_live_hold"] = c in held
+        out[c + "_rgb_ns"] = [row[0] for row in tail[c]]
+        for i, (_, data) in enumerate(tail[c]):
+            out[f"{c}_rgb_{i}"] = data
+    return out
+
+
+def stationary_baseline():
+    names, before = joint_sample()
+    time.sleep(0.08)
+    _, after = joint_sample()
+    return dict(
+        names=names, before=before, after=after, baseline_ns=(before[:, 0].max() + after[:, 0].min()) / 2
+    )
+
+
+def main():
+    import rclpy
+
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--encoders", action="store_true")
+    p.add_argument("--baseline", action="store_true")
+    p.add_argument("--seconds", type=float, default=2.0)
+    args = p.parse_args()
+    if not 0.5 <= args.seconds <= 10:
+        p.error("RGB interval must be 0.5 to 10 seconds")
+    binary = os.fdopen(os.dup(1), "wb")
+    os.dup2(2, 1)
+    if args.baseline:
+        if not args.encoders:
+            p.error("baseline requires explicit encoder queries")
+        np.savez(binary, **stationary_baseline())
+        binary.close()
+        return
+    rclpy.init(domain_id=4)
+    node = rclpy.create_node("single_pouch_snapshot")
+    try:
+        values = collect(node, args.encoders, args.seconds)
+        np.savez(binary, **values)
+        binary.close()
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()
+
+
+if __name__ == "__main__":
+    main()

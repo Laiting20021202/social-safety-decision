@@ -33,6 +33,12 @@ Isaac Sim、相機驅動與 OpenArm 驅動提供 ROS 2 I/O。控制容器依相�
 
 共用控制以已量測的感知資料為障礙來源，啟動先等待有效觀測，拒絕過期與重複時間戳的障礙輸入。模擬真值走 `/sim/ground_truth/*` 到評估工具。
 
+## 單包靜止觀測與離線規劃預覽
+
+[single-pouch 的終端入口與資料流](../hardware/retail_grasp/single/README.md)從 NUC `openarm-dev` domain 4 經 SSH 取回觀測。`survey --encoders` 以 CHECK 記錄起姿，由使用者依已驗證的支撐示教取得左腕抬起視角後，再以 VIEW 擷取 RGB-D 及靜止 RGB。工具不驅動手臂。舊 namespace `fixed_left` 在此現場接左腕相機，其安裝幾何仍待獨立驗證。
+
+一般離線預覽先規劃左臂抬起，再把候選終點代入右臂進場、原輔助取料、動態搬運及離架約 4 mm 的包絡接近。實際抬手後須重新取像與 FK。Temporal 與 MoveIt 分別使用工作站無網容器，MoveIt 只在 localhost domain 189 提供規劃並停用軌跡執行。輸出限於觀測及候選路徑，放袋與人員安全功能尚未驗證。
+
 ## Isaac 場景模組
 
 `src/openarm_sim/config/scene.yaml` 描述環境與物件，`camera.yaml` 描述相機，`openarm.yaml` 描述機器人與控制介面，`hand_scenarios.yaml` 描述入侵位置與時序。場景由 `isaac_scene.py` 組裝，`hand_runtime.py` 以與 Isaac 無關的方式處理腳本及手動命令，`openarm_isaac_bridge` 專責感測與控制 I/O。硬體接入步驟見 [Docker 與 Sim-to-Real](DOCKER.md)。
