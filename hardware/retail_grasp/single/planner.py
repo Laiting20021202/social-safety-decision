@@ -425,14 +425,31 @@ class Planning:
     def view(self):
         self.update(self.req["scene"], lift_buffer=0.02)
         try:
-            return self.lift()
+            primary = self.lift()
+            if (not self.req.get("active") or "path" in primary or
+                    any(reason.startswith("start collision") for reason in primary.get("hold", []))):
+                return primary
+            # If the nominal observer is blocked, try other viewing endpoints
+            # from the same measured start, inside the same padded scene.
+            for joint, delta in ((1, -0.16), (5, 0.16), (5, -0.16), (1, 0.10)):
+                goal = D415_OBSERVER.copy()
+                goal[joint] += delta
+                lo, hi = self.limits[NAMES.index(ARM["left"][joint])]
+                if not lo <= goal[joint] <= hi or not self.valid("left", goal):
+                    continue
+                other = self.lift(goal)
+                if "path" in other:
+                    other.update(target="alternate D415 observer", nominal_hold=primary["hold"])
+                    return other
+            return primary
         finally:
             self.update(self.req["scene"])
 
-    def lift(self):
+    def lift(self, goal=None):
         """First reach the Isaac observer pose. Never aim from the hanging wrist frame."""
         start = np.array([self.q[n] for n in ARM["left"]])
-        goal = D415_OBSERVER.copy()
+        if goal is None:
+            goal = D415_OBSERVER.copy()
         meta = dict(
             shelf_buffer_m=0.02,
             target="Isaac D415 stocking observer",

@@ -25,10 +25,26 @@ class ReplanPlacement(Exception):
 def require_start(req, rest, now_ns):
     q = np.array([req["joints"][n] for n in JOINTS])
     delta = abs(q - rest)
-    if not np.isfinite(delta).all() or max(delta[:-1]) > 0.025 or delta[-1] > 0.002:
+    if not np.isfinite(delta).all() or delta[-1] > 0.002:
         raise RuntimeError("measured support pose changed after t0")
     if not 0 < now_ns - req["stamp_ns"] < 180e9:
         raise RuntimeError("expired t0 observation")
+    if max(delta[:-1]) <= 0.025:
+        return False
+    # A changed left shoulder/elbow can invalidate the entire t0 forecast.
+    # Only allow a new solve in the supported hanging region, never a
+    # correction toward the old measurements.
+    if (
+        np.max(np.delete(delta[:-1], [0, 1, 3])) > 0.025
+        or np.linalg.norm(delta[[0, 1, 3]]) > 0.08
+        or any(
+            abs(rest[side + j]) > bound
+            for side in (0, 7)
+            for j, bound in ((0, 0.20), (1, 0.20), (3, 0.28))
+        )
+    ):
+        raise RuntimeError("measured support pose changed after t0")
+    return True
 
 
 def begin(node, rest, payload):
@@ -66,6 +82,65 @@ class Active:
         self.registered_epoch = None
         self.selected = None
         self.descent_steps = None
+        self.at_observer_stop = False
+        self.wrist_refreshes = 0
+
+    def refresh_delayed_wrist(self, player, actual, velocity):
+        """Wait without publishing at a verified, empty, settled observation stop."""
+        from active.vision import CHEST, MAX_AGE_NS, WRIST
+
+        vision = self.vision
+        if (
+            not self.at_observer_stop
+            or self.phase not in ("left_observe", "left_aim")
+            or self.loaded
+            or player.grip is not None
+            or self.wrist_refreshes >= 4
+            or vision.reason != f"stale RGB {WRIST}"
+            or vision.errors
+            or max(map(abs, velocity[:-1])) > 0.045
+        ):
+            return None
+        after = time.time_ns()
+        if after - vision.frames[WRIST][0] > MAX_AGE_NS + 100_000_000:
+            return None
+        deadline = time.monotonic() + 0.55
+        seen = {CHEST: after, WRIST: after}
+        count = dict.fromkeys(seen, 0)
+        report("wrist_refresh_wait", phase=self.phase, timing=vision.timing())
+        while time.monotonic() < deadline:
+            self.node.pump(0.012)
+            q, speed = player.feedback(observe=False)
+            if (
+                max(map(abs, speed[:-1])) > 0.045
+                or np.max(abs(np.subtract(q[:-1], actual[:-1]))) > 0.005
+            ):
+                return None
+            if vision.blocked(q):
+                if (
+                    vision.reason == f"stale RGB {WRIST}"
+                    and not vision.errors
+                    and time.time_ns() - vision.frames[WRIST][0]
+                    <= MAX_AGE_NS + 100_000_000
+                    and not count[WRIST]
+                ):
+                    continue
+                return None
+            for name, previous in seen.items():
+                stamp = vision.frames[name][0]
+                if stamp > previous:
+                    seen[name] = stamp
+                    count[name] += 1
+            if min(count.values()) >= 3 and time.monotonic() < deadline:
+                self.wrist_refreshes += 1
+                report(
+                    "wrist_refresh_clear",
+                    phase=self.phase,
+                    frames=count,
+                    count=self.wrist_refreshes,
+                )
+                return q, speed
+        return None
 
     def checkpoint(self, player, actual, velocity, *, retry_print=False):
         simulated = (
@@ -90,6 +165,10 @@ class Active:
             and (self.vision is None or not self.vision.blocked(actual))
         ):
             return actual, velocity
+        if not simulated and not retry_print:
+            refreshed = self.refresh_delayed_wrist(player, actual, velocity)
+            if refreshed is not None:
+                return refreshed
         if simulated and not validation_hold:
             self.injected = True
         report(
@@ -101,7 +180,7 @@ class Active:
             if simulated
             else "held pouch registration unavailable"
             if retry_print
-            else self.vision.reason,
+            else self.vision.reason or "observation did not stabilize",
             camera_timing=None if simulated else self.vision.timing(),
         )
         clear_since = None
@@ -218,12 +297,19 @@ class Active:
 
     def validate(self, path):
         epoch = self.player.scene_resumes
+        points = curve_samples(path)
+        if self.loaded and self.raised:
+            # A view adjustment around a held pouch must leave every right
+            # arm target fixed, including compensation and a resumed spline.
+            right = np.asarray(points)[:, 7:14]
+            if np.max(abs(right - right[0])) > 1e-6:
+                raise ValueError("loaded camera motion would also move the right arm")
         self.request(
             "validate",
             phase=self.phase,
             loaded=self.loaded,
             raised=self.raised,
-            points=curve_samples(path),
+            points=points,
         )
         if self.player.scene_resumes != epoch:
             return False
@@ -337,9 +423,15 @@ class Active:
 
     def targets(self, side, waypoints, width):
         still = self.anchor
+        right = still[7:14]
+        if side == "left" and self.loaded:
+            # Player will reapply trim. Keep the right controller at its
+            # current command, including after a measured stop and resume.
+            right = tuple(
+                np.subtract(self.player.command[7:14], self.player.trim[7:14])
+            )
         return [
-            (tuple(q) + still[7:14] if side == "left" else still[:7] + tuple(q))
-            + (width,)
+            (tuple(q) + right if side == "left" else still[:7] + tuple(q)) + (width,)
             for q in waypoints
         ]
 
@@ -349,6 +441,7 @@ class Active:
         report("stage", name=phase, packet=1)
 
     def move(self, phase, side, path, width=None, precision=None, dwell=0.40):
+        self.at_observer_stop = False
         self.stage(phase)
         player = self.player
         self.raised = side == "left"
@@ -361,6 +454,9 @@ class Active:
         player.follow(pts)
         actual = player.settled(pts[-1], dwell=dwell, precision=precision)
         self.anchor = pts[-1]
+        self.at_observer_stop = (
+            phase in ("left_observe", "left_aim") and not self.loaded
+        )
         report("reached", name=phase, packet=1, positions=actual)
         return actual
 
@@ -387,7 +483,10 @@ class Active:
         if np.allclose(goal, self.anchor[:7]):
             return True
         try:
-            proposal = self.request("connect", side="left", goal=goal.tolist())
+            options = {"loaded": True} if self.loaded else {}
+            proposal = self.request(
+                "connect", side="left", goal=goal.tolist(), **options
+            )
         except ValueError as exc:
             report("view_rejected", index=index, reason=str(exc))
             return False
@@ -435,6 +534,7 @@ class Active:
         player.packet = 1
         self.node.precision_frames = self.node.packet_frames[1]
         self.anchor = self.rest
+        refresh_start = False
         with ExitStack() as stack:
             if self.node.mock:
                 from active.fixture import mock_input
@@ -444,14 +544,24 @@ class Active:
                 from active.vision import Cameras
 
                 req = json.loads((self.folder / "request.json").read_text())
-                require_start(req, self.rest, time.time_ns())
+                refresh_start = require_start(req, self.rest, time.time_ns())
                 self.capture = req["capture_sha256"]
                 self.vision = stack.enter_context(Cameras(self.node, self.folder, req))
                 self.vision.ready(player)
             self.planner = stack.enter_context(
                 planning(self.folder, lambda: player.wait(0.02))
             )
-            view = self.request("view")
+            if refresh_start:
+                view = self.request("recheck_start", rest=self.rest)
+                report("supported_start_replanned", checks=view["state_checks"])
+            else:
+                view = self.request("view")
+            if view.get("nominal_hold"):
+                report(
+                    "alternate_observer",
+                    reason=view["nominal_hold"],
+                    goal=view["path"][-1],
+                )
             if "path" not in view or view["hand_lift_m"] < 0.08:
                 raise ValueError("left observer unavailable")
             self.move("left_observe", "left", view["path"][1:])
@@ -473,7 +583,13 @@ class Active:
         """Reserve chest visibility with the empty right arm still at rest."""
 
         def forecast():
-            return self.request("pickup"), self.transfer(preview=True)
+            while True:
+                epoch = self.player.scene_resumes
+                pickup = self.request("pickup")
+                plan = self.transfer(preview=True)
+                if epoch == self.player.scene_resumes:
+                    return pickup, plan
+                report("pickup_forecast_discarded", phase=self.phase)
 
         pickup, plan = forecast()
         if self.vision is None:
@@ -491,8 +607,18 @@ class Active:
 
         actual, _ = self.player.monitor()
         if coverage(actual[:7]) <= 0.68:
-            return pickup, plan
-        for index, offset in enumerate((0.16, 0.20, 0.12), start=7):
+            if self.selected is None or self.wrist_score(0, "before_pickup") >= 0.36:
+                return pickup, plan
+            # A once reliable view degraded while planning. Reacquire from
+            # the measured stop, then rebuild both right-arm forecasts.
+            vision.watch_wrist = True
+            if not self.seek(np.asarray(self.anchor[:7])):
+                report("assisted_pickup_without_wrist_print", candidates_exhausted=True)
+            pickup, plan = forecast()
+            actual, _ = self.player.monitor()
+            if coverage(actual[:7]) <= 0.68:
+                return pickup, plan
+        for index, offset in enumerate((0.16, 0.20, 0.12, 0.24, 0.28), start=7):
             goal = np.array(self.anchor[:7])
             goal[1] = observer[1] - offset
             if coverage(goal) > 0.68 or not self.aim(index, goal):
@@ -500,12 +626,111 @@ class Active:
             self.selected = None
             vision.watch_wrist = True
             vision.require_wrist = False
-            self.confirm_view(index)
+            confirmed = self.confirm_view(index)
+            if not confirmed:
+                # Search near the clear shoulder angle, not back in the
+                # chest sight line. Never move the right arm during search.
+                for j, delta in ((5, 0.16), (5, -0.16), (4, 0.20), (4, -0.20)):
+                    nearby = goal.copy()
+                    nearby[j] += delta
+                    if (
+                        coverage(nearby) <= 0.68
+                        and self.aim(index, nearby)
+                        and self.confirm_view(index)
+                    ):
+                        break
+                else:
+                    if not np.allclose(self.anchor[:7], goal) and not self.aim(
+                        index, goal
+                    ):
+                        continue
+                    report(
+                        "assisted_pickup_without_wrist_print", candidates_exhausted=True
+                    )
             pickup, plan = forecast()
             actual, _ = self.player.monitor()
             if coverage(actual[:7]) <= 0.68:
                 return pickup, plan
         raise ValueError("no checked left viewpoint preserves chest coverage for carry")
+
+    def watch_after_lift(self, observer, plan):
+        """At the lift stop, keep the loaded right arm still while correcting visibility."""
+        p, vision = self.player, self.vision
+        if not self.node.mock and vision is None:
+            raise RuntimeError("live observer unavailable")
+        start = np.asarray(self.anchor[:7]).copy()
+
+        def inspect():
+            deadline = time.monotonic() + 1.0
+            while True:
+                actual, velocity = p.monitor()
+                if (
+                    not self.loaded
+                    or p.grip is None
+                    or p.grip.hold is None
+                    or p.grip.lost is not None
+                ):
+                    raise RuntimeError("cannot change view without a stable held pouch")
+                if max(map(abs, velocity[:-1])) <= 0.045:
+                    return actual
+                if time.monotonic() >= deadline:
+                    raise RuntimeError("right arm did not settle for view adjustment")
+                p.wait(0.025)
+
+        def coverage(left):
+            if self.node.mock:
+                # Exercise a second loss of wrist print after the payload is lifted.
+                return 0.60
+            return vision.carry_coverage(left, plan, p)
+
+        inspect()
+        score = self.wrist_score(0, "after_lift")
+        masked = coverage(inspect()[:7])
+        report(
+            "loaded_view_check",
+            score=score,
+            masked=round(masked, 4),
+            mock=self.node.mock,
+        )
+        if masked <= 0.68 and score >= 0.36:
+            return plan
+
+        # Never chase the pouch during an active trajectory or during contact.
+        # Recheck the attached pouch in every candidate and commanded spline.
+        goals = []
+        for delta in (0.12, -0.12):
+            goal = start.copy()
+            goal[5] += delta
+            goals.append(goal)
+        for offset in (0.16, 0.20, 0.24, 0.28):
+            goal = start.copy()
+            goal[1] = observer[1] - offset
+            if np.max(abs(goal - start)) <= 0.20:
+                goals.append(goal)
+        if vision is not None:
+            vision.watch_wrist = True
+        moved = False
+        for index, goal in enumerate(goals, start=20):
+            if np.allclose(goal, start) or coverage(goal) > 0.68:
+                continue
+            inspect()
+            if not self.aim(index, goal):
+                continue
+            moved = True
+            if self.confirm_view(index):
+                break
+        if not moved:
+            if masked > 0.68:
+                raise ValueError("no checked loaded observer with chest coverage")
+            return plan
+        # Any left-arm move changes both the carry and the return geometry.
+        inspect()
+        plan = self.transfer()
+        actual = inspect()
+        if coverage(actual[:7]) > 0.68:
+            raise ValueError("loaded observer did not restore chest coverage")
+        report("loaded_view_replanned", left=list(actual[:7]), slot=plan["slot_m"])
+        return plan
 
     def register_pouch(self):
         from active.pouch import corrected_grasp
@@ -605,6 +830,7 @@ class Active:
             plan = self.transfer()
         else:
             plan["carry"] = self.request("refine", path=plan["carry"])["path"]
+        plan = self.watch_after_lift(observer, plan)
         plan = self.carry_and_seat(plan)
         self.release(plan)
         self.move("withdraw_from_shelf", "right", plan["withdraw"][1:])

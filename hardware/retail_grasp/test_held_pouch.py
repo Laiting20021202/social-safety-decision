@@ -184,12 +184,15 @@ class PlacementTests(unittest.TestCase):
         t = self.t
         t.request = Mock(side_effect=["old pickup", "new pickup"])
         t.transfer = Mock(side_effect=["old plan", "new plan"])
-        t.vision.carry_coverage.side_effect = [0.79, 0.65, 0.66]
-        t.vision.quality.return_value = 0.0
+        t.vision.carry_coverage.side_effect = [0.79, 0.65, 0.64, 0.66]
+        t.vision.quality.side_effect = [0.0, 0.82]
         t.aim = Mock(return_value=True)
         self.assertEqual(t.prepare_pickup(np.zeros(7)), ("new pickup", "new plan"))
         self.assertAlmostEqual(t.aim.call_args.args[1][1], -0.16)
         self.assertTrue(t.vision.watch_wrist)
+        self.assertTrue(t.vision.require_wrist)
+        self.assertEqual(t.aim.call_count, 2)
+        self.assertAlmostEqual(t.aim.call_args.args[1][5], 0.16)
         t.vision.carry_coverage.side_effect = None
         t.vision.carry_coverage.return_value = 0.79
         t.request.side_effect = None

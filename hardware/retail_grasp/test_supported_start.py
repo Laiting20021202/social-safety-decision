@@ -116,7 +116,7 @@ class SupportStartTests(unittest.TestCase):
 
 
 class RecheckTerminalTests(unittest.TestCase):
-    def invoke(self, answers, *, cancel=False, blocked=2):
+    def invoke(self, answers, *, cancel=False, blocked=2, auto=False):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         root = Path(directory.name)
@@ -133,6 +133,8 @@ p = Path(sys.argv[1])
 p.mkdir()
 n = len(list(p.parent.glob("blocked-start-*")))
 (p / "marker").write_text(str(n))
+if os.environ["AUTO_RETAKE"] == "1" and n == 0:
+    (p / "retry-stationary").touch()
 if os.environ["CANCEL"] == "1":
     (Path(os.environ["XDG_STATE_HOME"]) / "openarm-cod-grasp-control/.stop-generation").write_text("stop")
 sys.exit(75 if n < int(os.environ["BLOCKED"]) else 43)
@@ -143,6 +145,7 @@ sys.exit(75 if n < int(os.environ["BLOCKED"]) else 43)
             PATH=f"{root}:{os.environ['PATH']}",
             CANCEL=str(int(cancel)),
             BLOCKED=str(blocked),
+            AUTO_RETAKE=str(int(auto)),
         )
         master, slave = pty.openpty()
         try:
@@ -190,6 +193,18 @@ sys.exit(75 if n < int(os.environ["BLOCKED"]) else 43)
             ("RECHECK", True, 1),
         ):
             proc, markers = self.invoke(answer + "\n", cancel=cancel)
+            self.assertEqual(proc.returncode, code, proc.stdout)
+            self.assertEqual(markers, {"active-data": "0"})
+
+    def test_one_automatic_retake_without_manual_recheck(self):
+        proc, markers = self.invoke("", blocked=1, auto=True)
+        self.assertEqual(proc.returncode, 43, proc.stdout)
+        self.assertEqual(markers, {"blocked-start-auto": "0", "active-data": "1"})
+        self.assertNotIn("輸入 RECHECK", proc.stdout)
+
+    def test_no_automatic_retake_on_cancel_or_pending_input(self):
+        for answer, cancel, code in (("RED\n", False, 2), ("", True, 1)):
+            proc, markers = self.invoke(answer, cancel=cancel, auto=True)
             self.assertEqual(proc.returncode, code, proc.stdout)
             self.assertEqual(markers, {"active-data": "0"})
 

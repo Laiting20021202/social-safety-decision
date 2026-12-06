@@ -1,5 +1,6 @@
 """RGB monitoring and raised-wrist visual search."""
 
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from itertools import pairwise, product
@@ -150,14 +151,115 @@ def check_time(stamp, previous, now):
         raise RuntimeError("stale or reversed camera timestamp")
 
 
+class RGBReader:
+    """A subscription-only executor keeps decoding both streams during planning RPCs."""
+
+    def __init__(self, expected_size):
+        self.expected_size = expected_size
+        self.frames, self.errors, self.faults = {}, {}, {}
+        self.arrivals, self.intervals = {}, {}
+        self.lock = threading.Lock()
+        self.stop = threading.Event()
+        self.failure = None
+
+    def start(self, context):
+        from capture import RGB
+        from rclpy.executors import SingleThreadedExecutor
+        from rclpy.node import Node
+        from rclpy.qos import QoSProfile, ReliabilityPolicy
+        from sensor_msgs.msg import CompressedImage
+
+        self.node = Node(
+            "active_rgb_reader",
+            context=context,
+            use_global_arguments=False,
+            enable_rosout=False,
+            start_parameter_services=False,
+        )
+        self.executor = SingleThreadedExecutor(context=context)
+
+        def callback(name):
+            return lambda msg: self.receive(name, msg)
+
+        try:
+            for camera in (CHEST, WRIST):
+                self.node.create_subscription(
+                    CompressedImage,
+                    "/camera/" + camera + RGB,
+                    callback(camera),
+                    QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT),
+                )
+            self.executor.add_node(self.node)
+            self.thread = threading.Thread(
+                target=self.spin, name="active-rgb", daemon=True
+            )
+            self.thread.start()
+        except BaseException:
+            self.executor.shutdown()
+            self.node.destroy_node()
+            raise
+
+    def spin(self):
+        try:
+            while not self.stop.is_set() and self.node.context.ok():
+                self.executor.spin_once(timeout_sec=0.05)
+        except (RuntimeError, ValueError, OSError, cv2.error) as exc:
+            self.failure = str(exc)
+
+    def close(self):
+        self.stop.set()
+        self.executor.wake()
+        self.thread.join()
+        self.executor.shutdown()
+        self.node.destroy_node()
+
+    def snapshot(self):
+        if self.failure is not None or not self.thread.is_alive():
+            raise RuntimeError(f"RGB reader stopped: {self.failure}")
+        with self.lock:
+            # An invalid callback must reach the interlock even if a later
+            # good image arrived between two motion-loop observations.
+            errors = self.faults | self.errors
+            self.faults.clear()
+            return (
+                self.frames.copy(),
+                errors,
+                self.arrivals.copy(),
+                self.intervals.copy(),
+            )
+
+    def receive(self, name, msg):
+        from capture import ns
+
+        now = time.time_ns()
+        with self.lock:
+            if name in self.arrivals:
+                self.intervals[name] = round((now - self.arrivals[name]) / 1e6, 1)
+            self.arrivals[name] = now
+        try:
+            stamp = ns(msg)
+            if msg.header.frame_id != name + "_color_optical_frame":
+                raise ValueError("unexpected optical frame")
+            check_time(stamp, self.frames.get(name, (0,))[0], now)
+            image = cv2.imdecode(np.frombuffer(msg.data, "u1"), 1)
+            if image is None or image.shape[0] < 180 or image.shape[1] < 320:
+                raise ValueError("invalid compressed RGB")
+            if name == CHEST and image.shape[:2] != self.expected_size:
+                raise ValueError("chest resolution changed")
+            with self.lock:
+                self.frames[name] = stamp, image
+                self.errors.pop(name, None)
+        except (RuntimeError, ValueError, cv2.error) as exc:
+            with self.lock:
+                self.errors[name] = self.faults[name] = str(exc)
+
+
 class Cameras:
     """The projection is only an image-change interlock. Blind volumes require supervision."""
 
     def __init__(self, node, folder, req):
         from capture import CAMERAS, RGB, check_owner
         from chest_depth import camera_owner
-        from rclpy.qos import QoSProfile, ReliabilityPolicy
-        from sensor_msgs.msg import CompressedImage
 
         cv2.setNumThreads(1)
         self.node = node
@@ -180,7 +282,7 @@ class Cameras:
         self.intervals = {}
         self.source_ms = None
         self.next_inventory = 0.0
-        self.subs = []
+        self.reader = RGBReader(self.expected_size)
         for camera in (CHEST, WRIST):
             self.sources[camera] = (
                 camera_owner(camera, CAMERAS[camera]),
@@ -189,49 +291,21 @@ class Cameras:
             if not self.sources[camera][0]:
                 raise RuntimeError("camera serial or launch not verified")
 
-            # Each callback has exactly one argument under rclpy Humble.
-            def callback(name):
-                return lambda msg: self.receive(name, msg)
-
-            self.subs.append(
-                node.create_subscription(
-                    CompressedImage,
-                    "/camera/" + camera + RGB,
-                    callback(camera),
-                    QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT),
-                )
-            )
-
     def __enter__(self):
         self.pool = ThreadPoolExecutor(max_workers=1)
+        try:
+            self.reader.start(self.node.context)
+        except BaseException:
+            self.pool.shutdown(wait=False, cancel_futures=True)
+            raise
         return self
 
     def __exit__(self, *args):
-        for sub in self.subs:
-            self.node.destroy_subscription(sub)
+        self.reader.close()
         self.pool.shutdown(wait=False, cancel_futures=True)
 
-    def receive(self, name, msg):
-        from capture import ns
-
-        now = time.time_ns()
-        if name in self.arrivals:
-            self.intervals[name] = round((now - self.arrivals[name]) / 1e6, 1)
-        self.arrivals[name] = now
-        try:
-            stamp = ns(msg)
-            if msg.header.frame_id != name + "_color_optical_frame":
-                raise ValueError("unexpected optical frame")
-            check_time(stamp, self.frames.get(name, (0,))[0], now)
-            image = cv2.imdecode(np.frombuffer(msg.data, "u1"), 1)
-            if image is None or image.shape[0] < 180 or image.shape[1] < 320:
-                raise ValueError("invalid compressed RGB")
-            if name == CHEST and image.shape[:2] != self.expected_size:
-                raise ValueError("chest resolution changed")
-            self.frames[name] = stamp, image
-            self.errors.pop(name, None)
-        except (RuntimeError, ValueError, cv2.error) as exc:
-            self.errors[name] = str(exc)
+    def refresh(self):
+        self.frames, self.errors, self.arrivals, self.intervals = self.reader.snapshot()
 
     def ready(self, player):
         deadline = time.monotonic() + 4.0
@@ -239,6 +313,7 @@ class Cameras:
             if time.monotonic() > deadline:
                 raise RuntimeError(f"chest RGB unavailable {self.errors}")
             player.wait(0.04)
+            self.refresh()
         self.enabled = True
         player.wait(0.4)
 
@@ -277,19 +352,15 @@ class Cameras:
         if not self.enabled:
             return False
         self.check_source()
-        for camera in (
-            (CHEST, WRIST) if self.require_wrist or self.watch_wrist else (CHEST,)
-        ):
-            if camera in self.errors or camera not in self.frames:
-                self.reason = f"invalid RGB {camera}"
-                return True
-            stamp, image = self.frames[camera]
-            if time.time_ns() - stamp > MAX_AGE_NS:
-                self.reason = f"stale RGB {camera}"
-                return True
-            if camera == WRIST and self.require_wrist and image[::8, ::8].std() < 8:
-                self.reason = "wrist covered"
-                return True
+        self.refresh()
+        # Assess the chest even during a delayed wrist callback. A real
+        # change must never be classified as recoverable wrist jitter.
+        if CHEST in self.errors or CHEST not in self.frames:
+            self.reason = f"invalid RGB {CHEST}"
+            return True
+        if time.time_ns() - self.frames[CHEST][0] > MAX_AGE_NS:
+            self.reason = f"stale RGB {CHEST}"
+            return True
         stamp, frame = self.frames[CHEST]
         if self.last_stamp != stamp:
             mask = self.project.mask(q, self.carrying, self.released)
@@ -305,6 +376,15 @@ class Cameras:
                 else None
             )
         self.reason = self.image_reason
+        if self.reason is None and (self.require_wrist or self.watch_wrist):
+            if WRIST in self.errors or WRIST not in self.frames:
+                self.reason = f"invalid RGB {WRIST}"
+            else:
+                stamp, image = self.frames[WRIST]
+                if time.time_ns() - stamp > MAX_AGE_NS:
+                    self.reason = f"stale RGB {WRIST}"
+                elif self.require_wrist and image[::8, ::8].std() < 8:
+                    self.reason = "wrist covered"
         return self.reason is not None
 
     def carry_coverage(self, left, plan, player):

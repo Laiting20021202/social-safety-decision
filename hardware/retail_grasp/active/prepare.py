@@ -152,7 +152,19 @@ def main():
     result = station.plan(folder, req)
     result["capture_sha256"] = req["capture_sha256"]
     (folder / "plan.json").write_text(json.dumps(result, allow_nan=False))
-    check_plan(result)
+    try:
+        check_plan(result)
+    except SupportRecheck:
+        # A single stationary retake distinguishes an isolated measurement
+        # from a persistent conflict. Do not invite manual adjustment yet.
+        if (folder.parent / "blocked-start-auto").exists():
+            raise
+        (folder / "retry-stationary").touch(exist_ok=False)
+        print(
+            "驅動未啟動。左腕起姿需複核，將自動重測一次。請保持淨空，勿碰手臂。",
+            flush=True,
+        )
+        sys.exit(os.EX_TEMPFAIL)
     if not 0 < time.time_ns() - req["stamp_ns"] < 100e9:
         raise ValueError("station capture expired")
     transfer = result["right_transfer"]

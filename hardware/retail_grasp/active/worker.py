@@ -151,6 +151,38 @@ def route(task, cmd):
     bag = corrected_grasp(grasp_transform(task.record()), cmd.get("pouch_adjustment"))
     if op == "view":
         return task.view()
+    if op == "recheck_start":
+        rest = np.asarray(cmd["rest"], dtype=float)
+        if (
+            rest.shape != q.shape
+            or not np.isfinite(rest).all()
+            or np.max(abs(q[:-1] - rest[:-1])) > 0.025
+            or abs(q[-1] - rest[-1]) > 0.002
+        ):
+            raise ValueError("support moved again during startup")
+        view = task.view()
+        if "path" not in view:
+            return view
+        before = task.q.copy()
+        try:
+            task.q.update(zip(ARM["left"], view["path"][-1]))
+            pickup = task.pickup()
+            if "hold" in pickup:
+                raise ValueError("new start has no checked pickup")
+            forecast = checked_transfer(task, rest.tolist(), bag=bag)
+            descent = forecast.get("final_descent", {})
+            returns = forecast.get("return_paths", {})
+            if (
+                "hold" in forecast
+                or "hold" in descent
+                or not descent.get("waypoints")
+                or not forecast.get("withdraw")
+                or not all(returns.get(k) for k in ARM)
+            ):
+                raise ValueError("new start has no complete placement and return")
+            return view
+        finally:
+            task.q = before
     if op == "pickup":
         return task.pickup()
     if op == "validate":

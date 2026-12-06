@@ -107,7 +107,7 @@ main() {
                 echo '單包。兩臂須停用並由獨立支撐承重，CAN 無其他控制器。白桌取料位沿用第一包，貨架只留後包。'
                 echo '長邊著桌、紅色封口朝底座正 Y，袋面靠邊。手離開後才啟動。左手先抬起找視角，全程監看盲區。'
                 echo '放袋前需目視核對與本輪 PLACE 確認碼。輸入 RED 停止後續指令，危急時使用實體急停。'
-                echo '確認取料位與貨架、支架及線材淨空。輸入 READY 授權本輪查詢編碼器、使能及實機單包取放。'
+                echo '確認取料位與貨架、支架及線材淨空。輸入 READY 授權本輪查詢編碼器（起姿疑慮時自動重測一次）、使能及實機單包取放。'
             else
                 echo '確認取物盤與貨架已對齊。輸入 READY 授權必要時復原閒置 CAN、查詢雙臂編碼器並執行一次。'
             fi
@@ -143,6 +143,14 @@ main() {
             fi
             # Only a pre-drive, isolated wrist/body start conflict is retryable.
             (( rc == 75 )) || exit "$rc"
+            if [[ -f $run/active-data/retry-stationary && ! -e $run/blocked-start-auto ]]; then
+                still_requested || { echo '這輪已由 stop-all 取消。'; exit 1; }
+                # Any pending operator input cancels an automatic retake.
+                if IFS= read -r -t .35 answer; then exit 2; else read_status=$?; fi
+                (( read_status > 128 )) && [[ -z $answer ]] || exit 2
+                mv -T -- "$run/active-data" "$run/blocked-start-auto"
+                continue
+            fi
             echo '確認雙臂仍停用、獨立支撐穩定、手已撤離且全程淨空。輸入 RECHECK 重測，通過後沿用本輪 READY 繼續啟動。輸入 RED 中止。'
             answer=
             while still_requested; do

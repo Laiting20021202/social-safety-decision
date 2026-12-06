@@ -6,6 +6,8 @@
 
 15:53 的另一筆起姿在驅動啟動前被拒絕，馬達未使能。左腕鏡預留包絡與機身模型交疊 4.41 mm，這是模型結果，實際接觸與間距尚未量測。本次加入停用支撐狀態下的重測入口。
 
+16:07 的實機回合在 `transfer` 規劃期間四次出現腕鏡逾時，影像年齡依序為 224.7／236.0／223.6／224.9 ms。三次人工恢復後，第四次等待到期而停止，後續確認該輪驅動已退出。紀錄在 `~/.local/state/openarm-cod-grasp/20261206-160742-a5ZHY2kr/events.log`。本次改為獨立接收兩路 RGB，實機取放仍待操作者驗收。
+
 ## 終端指令與現場順序
 
 從專案根目錄先執行工作站隔離演練。需要已建置的 `laiting-openarm-test:humble` 與 `laiting-isaac-verified-control:humble`，演練建置入口見[取放說明](../README.md#工作站離線演練)，規劃與顯示依賴見[單包本機依賴](../single/README.md#本機依賴與證據)。
@@ -26,13 +28,17 @@
 
 1. 輸入 `READY` 授權本輪查詢編碼器、使能及單包取放。active 不執行 CAN 復原。每次初始化取一組胸鏡 RGB-D 與關節資料，工作期間監看使用 RGB。空槽、起姿、資料時效、下降、退爪及兩臂回程都需通過預檢，缺失時在驅動啟動前停止。
 2. 等待 `awaiting_lamp`，目視核對兩臂關節燈號後輸入 `GREEN` 或 `RED`。左臂先搜尋並用新腕鏡影像複驗。健康腕鏡找不到印花時，仍可取預放在原登錄位置、且人員已撤出的第一包，取料及胸鏡視野預檢持續有效。
-3. 右臂先搬至架上方，再停穩由胸鏡確認手中袋。量測不足時維持夾持，`RESUME-XXXX` 只允許再次觀察，量測與完整重規劃通過後才下降。不得依預放假設盲放。
+3. 提袋後先確認右臂停穩、夾持有效，再複查腕鏡與胸鏡遮罩。需要時左腕從當前停穩點換視角，右臂命令保持，連同手中袋重新驗碰並重算搬運及回程。右臂到架上方後，仍須停穩由胸鏡確認手中袋。量測不足時維持夾持，`RESUME-XXXX` 只允許再次觀察，量測與完整重規劃通過後才下降。
 4. 放袋前依終端提示目視確認包底確實受支撐、槽位空且雙手已撤出，輸入本輪 `PLACE-XXXX`。模型約 4 mm 的保守包絡間隙仍需這項現場接觸確認。
 5. 臨時障礙或監看失效時停止後續正常軌跡，等待清除並停穩。操作者確認路線與夾持後輸入本輪 `RESUME-XXXX`，程式作廢舊結果並由實測關節重算。若在胸前量測或對位規劃期間中斷，須重新取像。已開始的接觸、下降及退爪段保留未完成的必要路點，重建並檢查曲線。放袋確認時若中斷，須重新確認支撐並輸入新的 `PLACE-XXXX`。
 
-若起姿只出現機身與左腕鏡包絡交疊，程式仍保持 HOLD，符合條件時才顯示 `support_hint`。僅在驅動尚未啟動、雙臂紅燈停用、有獨立支撐且確認無實體卡碰時，依現場手動示教方式調整左腕支撐，使其維持垂姿並朝機器人自己的左側遠離機身。終端位移量是建議，沒有可執行軌跡，不會自動移臂。支架、線材、架緣須淨空，有卡碰或無法調整時輸入 `RED`。
+若起姿只出現機身與左腕鏡包絡交疊，且找到可行的支撐位置建議，程式會保持 HOLD 並自動重測一次，舊資料保存為 `blocked-start-auto`，期間保持淨空且勿碰手臂。持續失敗才依條件顯示 `support_hint`。僅在驅動尚未啟動、雙臂紅燈停用、有獨立支撐且確認無實體卡碰時，依現場手動示教方式調整左腕支撐，使其維持垂姿並朝機器人自己的左側遠離機身。終端位移量是建議，沒有可執行軌跡，不會自動移臂。支架、線材、架緣須淨空，有卡碰或無法調整時輸入 `RED`。
 
 調整後撤手，依提示輸入 `RECHECK`。舊資料保存為 `blocked-start-N`，程式重新取得一組 t0 與關節，由實測起姿重算觀察、取料、下降及回程，通過後沿用本輪 `READY` 繼續。其他碰撞或一般取像失敗仍結束本輪。支撐建議的靜態檢查將腕鏡包絡各面額外留 10 mm，碰撞模型與檢查持續保留。
+
+啟動時若左肩／肘在支撐垂姿附近出現受限變化（左臂第 1、2、4 軸偏差向量長度最多 0.08 rad），程式以新編碼器重算完整路線，包含下降、退爪及兩臂回程。其他關節或夾爪改變超限仍停止。名義觀察終點受阻時可找替代終點，每條路都從實測起姿驗碰，碰撞起點仍保持 HOLD。
+
+220 ms 影像門檻保留。只有空手、無夾持、已確認停穩的左腕觀察點，遇到輕微腕鏡延遲才可原地等新影像，只限腕鏡畫面逾 220 ms 且未超過 320 ms，最多四次，每次最多 0.55 秒，需兩鏡各取得三張新影像。此等待不發動作命令。胸鏡變化、壞幀、凍結、遮擋、移動或持袋狀態都不會自動清除，仍須停止並依現場情況人工確認。
 
 `XXXX` 由當輪終端產生。`RED` 會中止後續指令，危急時使用實體急停。短軌跡窗的真機停止時間、距離及承重保持尚未驗收，不能據此承諾避人。卸力需先支撐承重，依實機筆記確認停用回報與紅燈。
 
@@ -58,7 +64,7 @@ OMPL 路點間採零速分段，再檢查實際送出的曲線與攜袋包絡，
 
 ## 部署與 RViz
 
-`run` 透過 SSH 別名 `tidybot_openarm` 接到 NUC 常駐 `openarm-dev`，控制與相機沿用 domain 4。規劃服務在獨立 localhost domain 191 執行，JSON 請求及回覆以 `request_id` 配對。中斷後先收完舊回覆並作廢，再按新關節與觀察重算，已檢查的舊曲線不會直接續發。工作站預檢規劃使用無網容器與 domain 189。
+`run` 透過 SSH 別名 `tidybot_openarm` 接到 NUC 常駐 `openarm-dev`，控制與相機沿用 domain 4。`active_rgb_reader` 使用獨立訂閱執行緒接收與解碼兩鏡，主控制迴圈讀取新影像快照與故障紀錄。規劃服務在獨立 localhost domain 191 執行，JSON 請求及回覆以 `request_id` 配對，新增 `recheck_start` 檢查受限的新起姿。中斷後先收完舊回覆並作廢，再按新關節與觀察重算，已檢查的舊曲線不會直接續發。工作站預檢規劃使用無網容器與 domain 189。
 
 ```mermaid
 flowchart LR
@@ -73,7 +79,8 @@ flowchart LR
     CLI -->|"t0 request.json / chest.print_scale_m / collision checks"| PRE
     PRE -->|"Accepted plan.json / lift + pickup + descent + withdrawal + both returns"| CLI
     PRE -->|"Isolated wrist-body start conflict"| BLOCK
-    BLOCK -->|"Manual support check / RECHECK / archive old scan / new t0"| CLI
+    BLOCK -->|"One automatic retake / blocked-start-auto / new t0"| CLI
+    BLOCK -->|"Persistent conflict / supported adjustment / RECHECK / new t0"| CLI
     CLI -->|"active-data / events.log"| DISP
     DISP -->|"single-pouch rviz DIR --live-rgb --active-run"| MAP
     MAP -->|"Recorded t0 data.npz"| GPU
@@ -86,6 +93,8 @@ flowchart LR
     W["Left wrist D415 / fixed_left / domain 4"]
     E["Disabled motor encoder query / can0 + can1"]
     RUN["Native active session / RGB monitor / domain 4"]
+    RGB["active_rgb_reader / subscription executor thread / domain 4"]
+    VIEW["Stopped viewpoint search / chest-mask forecast / held-pouch checks"]
     FK["Fresh encoder FK monitor / bounded joint trim"]
     POUCH["Chest held-print registration / bag-frame dy, dz, roll"]
     subgraph PLAN["Localhost domain 191 / planning only"]
@@ -96,14 +105,17 @@ flowchart LR
     JTC["Left and right JTC / domain 4"]
     GRIP["Right gripper controller / domain 4"]
     HW["Native V10 driver / can1 left / can0 right"]
-    C -->|"/camera/camera1/color/image_raw/compressed"| RUN
-    C -->|"/camera/camera1/color/image_raw/compressed"| POUCH
-    W -->|"/camera/fixed_left/color/image_raw/compressed"| RUN
+    C -->|"/camera/camera1/color/image_raw/compressed"| RGB
+    W -->|"/camera/fixed_left/color/image_raw/compressed"| RGB
+    RGB -->|"Latest frames + source stamps + latched faults"| RUN
+    RGB -->|"Fresh chest image cache"| POUCH
+    RUN -->|"Measured stop / stable grip after lift"| VIEW
+    VIEW -->|"Checked left-only path / rebuild transfer and returns"| RUN
     RUN -->|"t0 print_scale_m + measured FK + nominal grasp"| POUCH
     POUCH -->|"pouch_adjustment / three-frame consensus or reobserve"| RUN
     RUN -->|"Measured joints vs untrimmed TCP target"| FK
     FK -->|"Finish brake / settle / trim / request replan"| RUN
-    RUN <-->|"JSON / request_id + q + trim + pouch_adjustment / checked replan or HOLD"| WK
+    RUN <-->|"JSON / request_id + q + trim + pouch_adjustment / recheck_start or replan / HOLD"| WK
     RUN -->|"/left_joint_trajectory_controller/joint_trajectory"| JTC
     RUN -->|"/right_joint_trajectory_controller/joint_trajectory"| JTC
     RUN -->|"/right_gripper_controller/commands"| GRIP
@@ -120,6 +132,22 @@ flowchart LR
 初始化深度使用 `/camera/camera1/aligned_depth_to_color/image_raw/compressedDepth`，內參為 `/camera/camera1/color/camera_info`。active RViz 由 `active/display.sh` 啟動獨立的 user service，顯示本機 4060 Ti 從 t0 快照推論的圖層、雙路即時 RGB，以及該輪 `events.log` 與 capture SHA 綁定的已檢查手部規劃軌跡。綠線是候選軌跡，點雲維持 t0 快照。顯示程序獨立於硬體控制，原 `single-pouch rviz` 的 domain 187 查看器可持續運作。
 
 ## 可核對證據與重跑
+
+本輪資料根為 `~/.local/state/openarm-readiness/rgb-20261206-1612`。
+
+| 本輪紀錄 | 已完成結果與範圍 |
+|---|---|
+| `live-reader.log` | 相同 RGBReader 在 NUC 兩路真相機唯讀 15 秒，823 次主迴圈取樣、14 次 350 ms 主迴圈暫停，兩鏡均零次超過 220 ms，未涵蓋完整驅動負載 |
+| `observed-replan.log` | 本輪實測起姿與抬臂資料加合成回授重播，左肩偏 0.055 rad 後完整重算 9,389 次檢查，預估胸鏡遮罩 80.02%→66.71%，另通過模擬提袋後換視角及兩種手中袋偏移規劃 |
+| `baseline.log` | 同批基準重播的預估遮罩為 80.56%→66.60%，與上一列為不同重算結果 |
+| `pty.log` | 真正終端入口與 prepare／MoveIt 依序讀 15:53、16:07 存檔，只輸入 READY，確認自動封存與重算，最後因資料過期拒絕啟動 |
+| `unit4.log`、`rehearse-early.log` | 158 項單元測試通過，早期完整 mock 已驗提袋後左腕換視角與重規劃，三次中斷／恢復後完成放袋及回位 |
+| `rehearse-pr-final.log`、`rehearse-work-final.log`、`end-to-end.log` | 最終隔離 PR 158 項、原工作樹 202 項測試通過，兩輪完成三次中斷與整輪 mock。另稽核持袋時左腕換角 0.12 rad，右臂命令差異小於 1e−6 |
+
+真相機測試只驗接收程序，其他結果使用保存資料與合成回授。新版尚未完成實機取放或接觸驗收。
+
+<details>
+<summary>先前版本的驗證紀錄</summary>
 
 起姿修正的私有資料根為 `~/.local/state/openarm-readiness/start-20261206-1554`。
 
@@ -176,6 +204,8 @@ flowchart LR
 | `new/camera.log` | 現場兩包佔位，沒有可承托候選槽位，規劃拒絕 | 新胸鏡資料與靜止關節，沒有動作 |
 | `nuc-plan.log` | view、pickup、transfer、refine、connect 與回程規劃完成 | NUC localhost domain 191，重用先前資料，沒有實時煞停證據 |
 | `test-single.log` | 29 項單包離線測試通過 | 原有預覽入口與資料檢查 |
+
+</details>
 
 `rehearse` 會在具備 ROS 的隔離容器內執行控制套件單元測試，再演練整輪。單包預覽測試與虛擬障礙的獨立重跑如下。
 
