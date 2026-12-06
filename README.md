@@ -7,6 +7,8 @@
 | 要找的工作 | 從這裡開始 |
 |---|---|
 | 選研究基準、重跑實驗、查驗收證據 | [研究索引與資料位置](research/README.md) |
+| 規劃初始化一次深度、工作期間只用 RGB 的三包上架與障礙重規劃 | [接續順序、文獻取捨、資料流與驗收條件](research/rgb_only_restock/README.md)（研究計畫，尚未實作或部署） |
+| 讀取 Molmo3、BAVO-Bench、抓取與 diffusion 原文 | [10 份 PDF 的版本、校驗碼與 BibTeX](參考資料/README.md)（PDF 為本機忽略副本，乾淨 checkout 可依索引重取） |
 | 規劃胸口與左腕相機外參、免現場校正的主動觀測 | [相機配置與啟動感知設計](research/camera_extrinsics/README.md)（提案，實機驗證待完成） |
 | 錄製雙 RGB-D 與關節示範、檢查同步、取回回合 | [示教採集與回看](hardware/hand_guided/README.md) |
 | 下載 OpenArm 三包取放權重、原生控制參考、新版軟袋 USD 與示範影片 | [OpenArm 夾取模型](results/three_bag_imitation/README.md) |
