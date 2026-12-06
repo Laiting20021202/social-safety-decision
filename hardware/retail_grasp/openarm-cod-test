@@ -40,7 +40,9 @@ main() {
             "${remote[@]}" "set -eu; cd -- $trial_dir; $stop_program" < "$here/supported_stop.py" | tee -a "$1/supported-stop.log"
             return ;;
         collect) (( $# == 1 )) || { usage >&2; exit 2; }
-                 exec python3 "$here/trial_records.py" "$1" "${remote[@]}" ;;
+                 python3 "$here/trial_records.py" "$1" "${remote[@]}"
+                 if [[ -d $1/active-data ]]; then python3 "$here/active/review.py" "$1"; fi
+                 return ;;
         build-image) exec python3 "$here/image/build-image.py" "$@" ;;
         rehearse|install-image|check|feedback|rviz|run) ;;
         *) usage >&2; exit 2 ;;
@@ -132,11 +134,17 @@ main() {
            image/verify_runtime.py image/native-lock.json run-recorded.sh)
     visual_files=()
     if [[ $mode == run && $route == active ]]; then
+        trap 'python3 "$here/active/review.py" "$run" || echo "本輪摘要寫入失敗，請保留原始紀錄。" >&2' EXIT
+        if ! (cd "$here" && sha256sum openarm-cod-test active/*.py single/{planner,capture}.py \
+            motion.py tracking.py trajectory_profile.py grip.py native.py route.py taught-route.json) > "$run/active-source.sha256"; then
+            mv "$run/active-source.sha256" "$run/active-source.partial" || true
+            echo '本輪程式指紋不完整。' >&2
+        fi
         echo '讀取本輪編碼器與胸鏡，檢查取放候選。啟動驅動後請等 awaiting_lamp 再核對綠燈。'
         local attempt=0 rc answer read_status
         while true; do
             still_requested || { echo '這輪已由 stop-all 取消。'; exit 1; }
-            if python3 "$here/active/prepare.py" "$run/active-data"; then
+            if python3 "$here/active/prepare.py" "$run/active-data" 2>&1 | tee -a "$run/active-prepare.log"; then
                 break
             else
                 rc=$?
@@ -191,7 +199,9 @@ main() {
         printf 'STOP\n'
     }
     set +e
-    heartbeat | "${remote[@]}" "OPENARM_ALLOW_LINK_RECOVERY=$repair OPENARM_VERIFY_LED=$verify OPENARM_PAYLOAD=$payload OPENARM_ROUTE=$route bash $dir/run-recorded.sh $mode" 2>&1 | tee -a "$run/events.log"
+    # Keep full RViz coordinates in the log without burying live prompts.
+    heartbeat | "${remote[@]}" "OPENARM_ALLOW_LINK_RECOVERY=$repair OPENARM_VERIFY_LED=$verify OPENARM_PAYLOAD=$payload OPENARM_ROUTE=$route bash $dir/run-recorded.sh $mode" 2>&1 |
+        tee -a "$run/events.log" | sed -u '/^{"time": [0-9.]*, "event": "active_path", /d'
     result=( "${PIPESTATUS[@]}" )
     set -e
     if (( result[1] == 255 )); then
@@ -209,6 +219,7 @@ main() {
     if (( result[1] )); then return "${result[1]}"; fi
     if (( collected )); then return "$collected"; fi
     if (( result[2] )); then return "${result[2]}"; fi
+    if (( result[3] )); then return "${result[3]}"; fi
     return "$viewer_status"
 }
 

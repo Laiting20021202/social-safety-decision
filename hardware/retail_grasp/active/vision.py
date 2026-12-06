@@ -257,6 +257,8 @@ class RGBReader:
 class Cameras:
     """The projection is only an image-change interlock. Blind volumes require supervision."""
 
+    checked_count = 0
+
     def __init__(self, node, folder, req):
         from capture import CAMERAS, RGB, check_owner
         from chest_depth import camera_owner
@@ -367,6 +369,7 @@ class Cameras:
             mask = self.project.mask(q, self.carrying, self.released)
             ignore = mask | self.initial | self.last_mask
             count = foreground(self.reference, small(frame), ignore)
+            self.checked_count += 1
             self.last_mask = mask
             self.last_stamp = stamp
             self.image_reason = (

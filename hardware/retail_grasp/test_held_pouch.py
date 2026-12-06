@@ -163,7 +163,9 @@ class PlacementTests(unittest.TestCase):
         t.vision = Mock(
             require_wrist=False, watch_wrist=False, project=NS(nominal=np.eye(4))
         )
-        t.player = Mock(scene_resumes=0, grip=NS(hold=0.005, lost=None))
+        t.player = Mock(
+            scene_resumes=0, grip=NS(hold=0.005, lost=None), trim=[0.0] * 15
+        )
         t.player.monitor.return_value = (t.rest, t.rest)
         report = patch("active.session.report")
         self.events = report.start()

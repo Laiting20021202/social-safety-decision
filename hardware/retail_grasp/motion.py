@@ -376,7 +376,9 @@ class Player:
         if self.taught and not correcting and speed == ARM_SPEED:
             phase = self.node.stage.rsplit('/', 1)[-1]
             nominal_rate = taught_arm_rate(phase)
-        slowdowns = 0
+        active = getattr(self, 'active', None)
+        carrying = active is not None and active.phase == 'carry_to_shelf' and not correcting
+        slowdowns = active.carry_slowdowns if carrying else 0
         missed_windows = 0
         while remaining:
             arm_rate = max(1., nominal_rate * .75**slowdowns)
@@ -403,7 +405,7 @@ class Player:
             recovery = self.grip_recoveries
             scene_epoch = self.scene_resumes
             while True:
-                actual, _ = self.monitor()
+                actual, velocity = self.monitor()
                 elapsed = (self.node.get_clock().now().nanoseconds - origin)*1e-9
                 if elapsed < 0.:
                     raise RuntimeError('ROS clock moved backward')
@@ -480,10 +482,12 @@ class Player:
                     slowdowns += 1
                     break
                 if not self.node.mock and elapsed >= next_progress:
+                    status = (active.motion_status(actual, desired, velocity, velocity_limit * arm_rate)
+                              if active is not None else '')
                     print(f'{self.node.stage}  {t:.0f}/{path.duration:.0f} 秒  '
                           f'左肘 {degrees(actual[3]):.1f}°／右肘 {degrees(actual[10]):.1f}°  '
-                          f'最大關節偏差 {degrees(lag):.1f}°', flush=True)
-                    next_progress = elapsed + 10.
+                          f'最大關節偏差 {degrees(lag):.1f}°{status}', flush=True)
+                    next_progress = elapsed + (2. if active is not None else 10.)
                 if elapsed >= next_send and t < path.duration:
                     if covered is not None and covered < path.duration:
                         overlap = covered - elapsed
@@ -497,7 +501,9 @@ class Player:
                 self.command = reference
                 if t >= path.duration:
                     return smallest_overlap
-                self.node.pump(.018)
+                # Sample live RGB and encoder interlocks between commands.
+                # Keep the existing JTC publish cadence and braking envelope.
+                self.node.pump(.010 if active is not None and not self.node.mock else .018)
         return smallest_overlap
 
     def settled(self, target, dwell=.80, precision=None, *, hold_width=False):

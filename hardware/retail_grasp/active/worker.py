@@ -143,6 +143,27 @@ def checked_transfer(task, rest, start=None, *, bag=None):
 
 
 def route(task, cmd):
+    """Scope controller-order compensation to one planning request."""
+    if cmd["op"] not in ("refine", "transfer", "connect"):
+        return solve(task, cmd)
+    from tracking import MAX_LEAD
+
+    trim = np.array(cmd.get("trim", [0.0] * 14), dtype=float)
+    if (
+        trim.shape != (14,)
+        or not np.isfinite(trim).all()
+        or np.max(abs(trim)) > MAX_LEAD + 1e-9
+    ):
+        raise ValueError("invalid joint compensation")
+    try:
+        # Controller order is left then right. MoveIt's NAMES is right then left.
+        task.command_trim = np.r_[trim[7:], trim[:7]] if np.any(trim) else None
+        return solve(task, cmd)
+    finally:
+        task.command_trim = None
+
+
+def solve(task, cmd):
     q = np.array(cmd["q"], dtype=float)
     if q.shape != (15,) or not np.isfinite(q).all():
         raise ValueError("bad measured joint state")
@@ -184,6 +205,17 @@ def route(task, cmd):
                 or not all(returns.get(k) for k in ARM)
             ):
                 raise ValueError("new start has no complete placement and return")
+            if forecast.get("carry") and forecast.get("approach"):
+                # This is a visibility estimate only. Never return a pickup
+                # or an executable placement from the hypothetical left pose.
+                view = {
+                    **view,
+                    "coverage_hint": {
+                        "carry": forecast["carry"],
+                        "approach": forecast["approach"],
+                        "final_descent": {"waypoints": descent["waypoints"]},
+                    },
+                }
             return view
         finally:
             task.q = before
@@ -201,47 +233,42 @@ def route(task, cmd):
         # Reuse the checked seat and re-evaluate the approach from the actual
         # lift feedback. Keep the shortest collision-free measured connection.
         seed = np.asarray(cmd["path"])
-        if seed.ndim != 2 or seed.shape[1] != 7 or len(seed) < 2:
-            raise ValueError("missing carry proposal")
-        options = []
-        for k in range(len(seed) - 1, 0, -1):
-            candidate = np.vstack([q[7:14], seed[k:]])
-            if all(
-                task.valid("right", p, bag, float(q[-1]))
-                for p in dense(candidate, 0.012)
-            ):
-                length = np.linalg.norm(np.diff(candidate, axis=0), axis=1).sum()
-                options.append((length, candidate))
-                if k == len(seed) - 1:
-                    break
-        if options:
-            choice = min(options, key=lambda row: row[0])[1]
-            return {
-                "path": choice.tolist(),
-                "strategy": "DIRECT" if len(choice) == 2 else "REFINED",
-            }
-        return {
-            "path": planned_connection(task, "right", q[7:14], seed[-1], bag).tolist(),
-            "strategy": "REPLAN",
-        }
-    if op == "transfer":
-        from tracking import MAX_LEAD
-
-        trim = np.array(cmd.get("trim", [0.0] * 14), dtype=float)
         if (
-            trim.shape != (14,)
-            or not np.isfinite(trim).all()
-            or np.max(abs(trim)) > MAX_LEAD + 1e-9
+            seed.ndim != 2
+            or seed.shape[1] != 7
+            or len(seed) < 2
+            or not np.isfinite(seed).all()
         ):
-            raise ValueError("invalid joint compensation")
-        try:
-            # Controller order is left then right. MoveIt's NAMES is right then left.
-            task.command_trim = np.r_[trim[7:], trim[:7]] if np.any(trim) else None
-            answer = checked_transfer(
-                task, cmd["rest"], None if cmd.get("preview") else q[7:14], bag=bag
+            raise ValueError("missing carry proposal")
+
+        def clear(a, b):
+            return all(
+                task.valid("right", p, bag, float(q[-1])) for p in dense([a, b], 0.012)
             )
-        finally:
-            task.command_trim = None
+
+        # The furthest reachable knot with a clear suffix is shortest by
+        # triangle inequality. Test each suffix span at most once.
+        for k in range(len(seed) - 1, 0, -1):
+            if k < len(seed) - 1 and not clear(seed[k], seed[k + 1]):
+                break
+            if clear(q[7:14], seed[k]):
+                choice = np.vstack([q[7:14], seed[k:]])
+                if np.linalg.norm(np.diff(choice, axis=0), axis=1).sum() > 6.0:
+                    break
+                return {
+                    "path": choice.tolist(),
+                    "strategy": "DIRECT" if len(choice) == 2 else "REFINED",
+                }
+        path = planned_connection(task, "right", q[7:14], seed[-1], bag)
+        if not all(
+            task.valid("right", p, bag, float(q[-1])) for p in dense(path, 0.010)
+        ):
+            raise ValueError("carry reconnection collision " + task.failure)
+        return {"path": path.tolist(), "strategy": "REPLAN"}
+    if op == "transfer":
+        answer = checked_transfer(
+            task, cmd["rest"], None if cmd.get("preview") else q[7:14], bag=bag
+        )
         if "hold" in answer or "waypoints" not in answer["final_descent"]:
             raise ValueError(
                 "no supported transfer: "

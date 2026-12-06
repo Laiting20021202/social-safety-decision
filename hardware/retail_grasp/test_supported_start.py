@@ -124,6 +124,7 @@ class RecheckTerminalTests(unittest.TestCase):
         (here / "active").mkdir(parents=True)
         cli = here / "openarm-cod-test"
         shutil.copy(Path(__file__).with_name(cli.name), cli)
+        shutil.copy(Path(__file__).parent / "active/review.py", here / "active")
         # No connection and no success exit. Stop at the last simulated scan.
         (root / "ssh").symlink_to("/bin/false")
         (here / "active" / "prepare.py").write_text("""
@@ -175,6 +176,10 @@ sys.exit(75 if n < int(os.environ["BLOCKED"]) else 43)
             f.parent.name: f.read_text()
             for f in (root / "openarm-cod-grasp").glob("*/*/marker")
         }
+        run = next((root / "openarm-cod-grasp").iterdir())
+        self.assertTrue((run / "active-prepare.log").is_file())
+        self.assertTrue((run / "active-review.json").is_file(), proc.stdout)
+        self.assertTrue((run / "active-source.partial").is_file())
         return proc, markers
 
     def test_recheck_archives_every_blocked_scan_and_rescans(self):

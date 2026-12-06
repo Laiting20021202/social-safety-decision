@@ -10,6 +10,8 @@
 
 16:27 舊版在第一組編碼器讀值時拒絕左 J3，未啟動驅動。當時沒有保存該角度，無法還原超界幅度。本次修正 active 專用的支撐起姿掃描，實機校正與取放尚待驗收。
 
+17:02 實機回合已確認接觸並提袋，搬運時三次 FK 偏差為 17.28／16.30／15.30 mm，停穩後各為 4.72／6.74／5.12 mm。舊版兩次完整 `transfer` 重算耗時 7.70／8.53 秒，第三次耗盡重算次數而中止，尚未到手中袋檢查或放袋。紀錄在 `~/.local/state/openarm-cod-grasp/20261206-170234-ag7oUoX1/events.log`。本次修改仍待實機驗收。
+
 ## 終端指令與現場順序
 
 從專案根目錄先執行工作站隔離演練。需要已建置的 `laiting-openarm-test:humble` 與 `laiting-isaac-verified-control:humble`，演練建置入口見[取放說明](../README.md#工作站離線演練)，規劃與顯示依賴見[單包本機依賴](../single/README.md#本機依賴與證據)。
@@ -66,7 +68,25 @@ OMPL 路點間採零速分段，再檢查實際送出的曲線與攜袋包絡，
 
 右臂進場、抬升、搬運及下放時，程式以編碼器和正向運動學（FK）估算夾爪位姿，與未補償的目標比較。最快每 40 ms 檢查一次新回授。移動中超過 14 mm 或約 6°（靠架下放為 8 mm 或約 4°），持續至少 0.25 秒、取得至少三筆新樣本且沒有明顯改善，才觸發夾爪偏差修正。原本的關節、夾持、影像與操作者停止條件仍各自生效。
 
-程式先讓已送出的短軌跡停穩，再依量測做有限度的關節補償。可從 `events.log` 的 `active_tracking_recovered` 查看觸發時的偏差與停穩修正後的誤差，兩者參考的路徑位置不同。進入最後下降前若需要改道，`active_tracking_replan` 會記錄重規劃次數，最多兩次。規劃器依實測關節和補償量重算搬運、下降、退爪及回程，同時檢查原路徑與補償後的指令。進入最後下降後會保留未走完的路點。缺少完整可行路徑時停止。編碼器無法直接量出袋體在爪內的滑移或變形。
+程式先讓已送出的短軌跡停穩，再依量測做有限度的關節補償。`active_tracking_recovered` 記錄觸發與停穩後的 FK 誤差，兩者參考的路徑位置不同。手中袋尚未登錄時，搬運修正優先用 `refine` 銜接到同一觀察點，原路徑與 trim 後命令都驗碰，再驗實際 spline。修正後延續減速檔位，以剩餘關節路長判斷進展，最多六次搬運修正，連續兩次未改善即停止。
+
+`active_tracking_replan` 現在記錄完整放置重算。已登錄袋姿後出現新的 trim、靠架接近段補償改變，或局部銜接無可行路徑時，才重算搬運、下降、退爪及回程，完整重算仍最多兩次。既有 trim 本身不會反覆消耗這項次數。最後下降保留未走完的必要路點，無完整可行路徑或夾持失效仍停止。剩餘關節路長在改道時可能增加，因此仍可能保守中止。
+
+終端約每兩秒顯示 FK 偏差、關節速度、胸／腕影像年齡及胸鏡檢查頻率，`active_plan.elapsed_ms` 記錄規劃等待。`active_hold_low_velocity` 僅為首次低於速度門檻的取樣，無法當作實機停止時間、距離或人手避讓成效。
+
+## 每輪實機回顧
+
+工作站在 `READY` 後建立該輪目錄。開始取像時，`active-source.sha256` 保存本機控制、感知與規劃檔的指紋，不完整時保留 `active-source.partial`。這份清單用來比較各輪本機程式差異，尚未比對 NUC 收到的檔案。`active-prepare.log` 保留驅動啟動前的訊息。終端略過 RViz 的長座標陣列，完整 `active_path` 仍存入 `events.log`。
+
+一般結束或出錯離開時，工作站用 `active/review.py` 寫入該輪 `active-review.json`。補收紀錄後也會更新。摘要優先讀 `nuc-events.log`，缺檔或空檔時改讀 `events.log`，避免同一個事件計算兩次。取像時已中止的回合可從 `capture.log`、`plan.json` 或啟動訊息查原因。各段秒數包含當段等待和規劃，沒有資料的欄位無法判定實際狀態。`cycle_complete` 僅代表程式回報單包放爪和回位完成，袋子是否穩定仍需現場確認。
+
+工作站如突然斷電或程序被強制終止，可在已有檔案的情況下手動重建摘要。下例只讀已存的實機紀錄並更新衍生摘要，沒有硬體命令。
+
+```bash
+python3 hardware/retail_grasp/active/review.py "$HOME/.local/state/openarm-cod-grasp/20261206-170234-ag7oUoX1"
+```
+
+下一次調整先比對啟動指紋、最後完成的階段、追蹤修正和觀察暫停原因，再用該輪量測重算或加入對應的模擬測試。紀錄程序不改控制參數。12 月 6 日的 12 輪舊紀錄已在原工作站補建摘要，舊版沒有指紋。16:27 回合的超界關節名稱來自操作者終端，原檔未留角度。
 
 ## 部署與 RViz
 
@@ -76,6 +96,11 @@ OMPL 路點間採零速分段，再檢查實際送出的曲線與攜袋包絡，
 flowchart LR
   subgraph WS["Workstation"]
     CLI["openarm-cod-test / active prepare"]
+    REVIEW["active/review.py / offline trial summary"]
+    LOG["Per-run active-review.json / active-source.sha256"]
+    CLI -->|"active-prepare.log / capture.log / plan.json / events.log"| REVIEW
+    CLI -->|"Local source hashes before capture"| LOG
+    REVIEW -->|"Trial result / holds / repairs / planning times"| LOG
     PRE["laiting-isaac-verified-control:humble / MoveIt / network none / domain 189"]
     BLOCK["Pre-drive HOLD / support_hint / no trajectory"]
     DISP["display.sh / user systemd service"]
@@ -103,6 +128,7 @@ flowchart LR
     RGB["active_rgb_reader / subscription executor thread / domain 4"]
     VIEW["Stopped viewpoint search / chest-mask forecast / held-pouch checks"]
     FK["Fresh encoder FK monitor / bounded joint trim"]
+    CARRY["Stopped carry repair / same inspection goal / progress limits"]
     POUCH["Chest held-print registration / bag-frame dy, dz, roll"]
     subgraph PLAN["Localhost domain 191 / planning only"]
       WK["active worker"]
@@ -127,8 +153,12 @@ flowchart LR
     HW -->|"/joint_states / actual corrected angles"| ALIGN
     ALIGN -->|"In-range measured axes / recheck_start before lift"| RUN
     RUN -->|"Measured joints vs untrimmed TCP target"| FK
-    FK -->|"Finish brake / settle / trim / request replan"| RUN
-    RUN <-->|"JSON / request_id + q + trim + pouch_adjustment / recheck_start or replan / HOLD"| WK
+    FK -->|"Finish brake / settle / bounded trim"| CARRY
+    CARRY -->|"JSON refine / measured q + trim + carried pouch"| WK
+    WK -->|"Checked reconnection or HOLD"| CARRY
+    CARRY -->|"Validate command spline / retain reduced rate"| RUN
+    CARRY -->|"Registered trim changed or reconnection failed / full transfer"| RUN
+    RUN <-->|"JSON / request_id + q + trim + pouch_adjustment / recheck_start or transfer / HOLD"| WK
     RUN -->|"/left_joint_trajectory_controller/joint_trajectory"| JTC
     RUN -->|"/right_joint_trajectory_controller/joint_trajectory"| JTC
     RUN -->|"/right_gripper_controller/commands"| GRIP
@@ -141,6 +171,7 @@ flowchart LR
   E -->|"SSH / raw before-after samples / capture.log"| CLI
   CLI -->|"SSH / t0 capture + print_scale_m / GREEN / RED / site codes"| RUN
   RUN -->|"SSH / checked active_path events + capture hash"| MAP
+  RUN -->|"SSH / trial_records.py / nuc-events.log + tracking.jsonl"| CLI
   C & W -->|"SSH / existing compressed RGB topics"| MAP
 ```
 
@@ -148,7 +179,23 @@ flowchart LR
 
 ## 可核對證據與重跑
 
-本輪資料根為 `~/.local/state/openarm-readiness/startup-20261206-1645`。16:41、16:42 的左 J3 均超界 0.717°。16:43 的右 J5 超界 0.0178°，校正期間 72 筆讀值皆停在 1.571107 rad，舊流程誤判到位。
+本輪資料根為 `~/.local/state/openarm-readiness/carry-20261206-1708`。
+
+| 本輪紀錄 | 已完成結果與範圍 |
+|---|---|
+| `before-virtual.log` | 從三組歷史停穩狀態各自重算完整放置與回程，分別耗時 4.323／4.186／4.052 秒。舊版實機只執行前兩次重算 |
+| `first-repair.log` | 從同三組關節量測各自接回原觀察點，三次局部 `refine` 各 0.949／1.155／1.152 秒，另逐條驗證 spline。原回合沒有保存完整 OMPL 路點。合成後續終點及兩種袋框偏移均重新完成放置規劃 |
+| `obstacle.log` | 靜態 40 mm 虛擬方塊擋住原攜袋路徑，改道後 669 次狀態檢查通過，耗時 1.222 秒 |
+| `unit-third.log` | 當次單元測試通過，涵蓋三次搬運偏差、修正總量與進展限制、trim 驗碰、未更新結果作廢及 RGB 變化時停止續發軌跡 |
+| `rehearse-pr-final.log`、`rehearse-work-final.log`、`end-to-end.log` | 隔離 PR 191 項、原工作樹 235 項測試通過。兩輪 GenericSystem 各完成三次中斷恢復、單包取放及雙臂回位。持袋調整左腕 0.12 rad 期間右臂命令不變 |
+| `實機測試回顧.md`、`historical-reviews.json`、`historical-inputs.sha256` | 12 輪實機測試對照與 33 份原始檔雜湊，早期缺失欄位保留未知 |
+
+上述計時為本機保存狀態的新解，包含合成回授與終點，不能等同 NUC 實機速度。尚未驗收新版實機放袋或人手即時避讓。
+
+<details>
+<summary>先前版本的驗證紀錄</summary>
+
+前版資料根為 `~/.local/state/openarm-readiness/startup-20261206-1645`。16:41、16:42 的左 J3 均超界 0.717°。16:43 的右 J5 超界 0.0178°，校正期間 72 筆讀值皆停在 1.571107 rad，舊流程誤判到位。
 
 | 紀錄 | 驗證範圍 |
 |---|---|
@@ -170,9 +217,6 @@ flowchart LR
 | `transport.log`、`pty.log` | 以本機替代 SSH，拒絕第一次超限讀值時仍保留 16 顆馬達資料。另一輪以保存影像預檢後，過期資料沒有送到實機 |
 | `virtual.log` | 模擬校正後 1.571106 rad 仍超界，沒有送出抬臂路徑。回到 1.570726 rad 時，MoveIt 的 `recheck_start` 完成 9,306 次狀態檢查 |
 | `rehearse-pr-final.log`、`rehearse-work-final.log`、`end-to-end.log` | 隔離 PR 169 項、原工作樹 213 項測試通過。GenericSystem 兩輪各完成三次中斷恢復、單包取放及回位。持袋換視角時，左腕調整 0.12 rad，右臂命令差異小於 1e−6 rad |
-
-<details>
-<summary>先前版本的驗證紀錄</summary>
 
 前一版資料根為 `~/.local/state/openarm-readiness/rgb-20261206-1612`。
 

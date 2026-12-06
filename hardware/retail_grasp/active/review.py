@@ -1,0 +1,160 @@
+"""Summarize one archived active trial without importing ROS or commanding hardware."""
+
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+
+def lines(path):
+    if path.is_file():
+        with path.open(errors="replace") as stream:
+            yield from (line.rstrip() for line in stream)
+
+
+def preflight_reason(run):
+    folder = run / "active-data"
+    for line in lines(folder / "capture.log"):
+        if line.startswith(
+            ("STARTUP_HOLD ", "ValueError:", "RuntimeError:", "TimeoutError:", "ssh:")
+        ):
+            return line.removeprefix("STARTUP_HOLD ")
+    plan = folder / "plan.json"
+    if plan.is_file():
+        try:
+            data = json.loads(plan.read_text())
+            for key in (
+                "left_view",
+                "assisted_pickup",
+                "right_transfer",
+                "final_descent",
+            ):
+                section = (
+                    data.get(key, {})
+                    if key != "final_descent"
+                    else data.get("right_transfer", {}).get(key, {})
+                )
+                if section.get("hold"):
+                    return f"{key} {section['hold'][0]}"
+        except (ValueError, AttributeError, IndexError, KeyError, TypeError):
+            return "無法解析 plan.json"
+    return next(
+        (
+            s
+            for s in reversed(list(lines(run / "active-prepare.log")))
+            if s.startswith(
+                (
+                    "ValueError:",
+                    "RuntimeError:",
+                    "TimeoutError:",
+                    "ssh:",
+                    "本輪在驅動啟動前停止",
+                )
+            )
+        ),
+        None,
+    )
+
+
+def summarize(run):
+    # Do not combine streams. SSH and the NUC record the same events.
+    source = run / "nuc-events.log"
+    if not source.is_file() or not source.stat().st_size:
+        source = run / "events.log"
+    stages, repairs, holds, plans = [], [], [], []
+    stop = interrupted = cycle = None
+    contact = lifted = opened = finished = False
+    malformed = 0
+    for line in lines(source):
+        if line.startswith("STOP:"):
+            stop = line.removeprefix("STOP:").strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            row = json.loads(line)
+        except ValueError:
+            malformed += 1
+            continue
+        if not isinstance(row, dict):
+            continue
+        event = row.get("event")
+        stamp = row.get("time")
+        if event in ("stage", "interrupted", "cycle_complete") and isinstance(
+            stamp, (float, int)
+        ):
+            if stages and stages[-1]["seconds"] is None and stamp >= stages[-1]["time"]:
+                stages[-1]["seconds"] = round(stamp - stages[-1]["time"], 3)
+            if event == "stage":
+                stages.append({"name": row.get("name"), "time": stamp, "seconds": None})
+        if event == "interrupted":
+            interrupted = row.get("stage") or "unknown"
+        elif event == "package_contact":
+            contact = True
+        elif event == "reached" and row.get("name") == "lift":
+            lifted = True
+        elif event == "gripper_open_verified":
+            opened = True
+        elif event == "active_tracking_recovered":
+            repairs.append(
+                {k: row.get(k) for k in ("phase", "trigger_mm", "brake_error_mm")}
+            )
+        elif event == "active_obstruction_hold":
+            holds.append({k: row.get(k) for k in ("phase", "reason", "camera_timing")})
+        elif event == "active_hold_low_velocity" and holds:
+            holds[-1]["low_velocity_ms"] = row.get("elapsed_ms")
+        elif event == "active_plan":
+            plans.append(
+                {
+                    k: row.get(k)
+                    for k in ("phase", "op", "strategy", "elapsed_ms", "checks")
+                }
+            )
+        elif event == "cycle_complete":
+            cycle = row
+        elif event == "finished":
+            finished = True
+    complete = bool(
+        finished
+        and cycle
+        and cycle.get("package_grasps") == 1
+        and cycle.get("shelf_releases") == 1
+        and cycle.get("returned_to_rest")
+        and not (stop or interrupted or malformed)
+    )
+    if not source.is_file() or not source.stat().st_size:
+        stop = preflight_reason(run)
+    return {
+        "run": run.name,
+        "source": source.name if source.is_file() else None,
+        "active_source_manifest": (run / "active-source.sha256").is_file(),
+        "tracking_available": (run / "tracking.jsonl").is_file(),
+        "malformed_records": malformed,
+        "cycle_complete": complete,
+        "interrupted_at": interrupted,
+        "reason": stop,
+        "package_contact": contact,
+        "lift_reached": lifted,
+        "gripper_open_verified": opened,
+        "stages": stages,
+        "tracking_repairs": repairs,
+        "observation_holds": holds,
+        "plans": plans,
+    }
+
+
+def save(run):
+    data = summarize(run)
+    path = run / "active-review.json"
+    body = json.dumps(data, ensure_ascii=False, allow_nan=False, indent=2)
+    with tempfile.NamedTemporaryFile(dir=run, mode="w", delete=False) as tmp:
+        tmp.write(body + "\n")
+    os.replace(tmp.name, path)
+    label = "控制流程完成" if data["cycle_complete"] else "未確認完成"
+    print(
+        f"本輪{label}，追蹤修正 {len(data['tracking_repairs'])} 次，觀察暫停 {len(data['observation_holds'])} 次。摘要 {path}"
+    )
+
+
+if __name__ == "__main__":
+    save(Path(sys.argv[1]))

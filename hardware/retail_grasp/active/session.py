@@ -87,6 +87,34 @@ class Active:
         self.at_observer_stop = False
         self.wrist_refreshes = 0
         self.recovery_axes = ()
+        self.coverage_hint = None
+        self.carry_slowdowns = 0
+        self.carry_best = None
+        self.carry_stalls = 0
+        self.last_status = None
+
+    def motion_status(self, actual, desired, velocity, speed_limit):
+        if self.vision is None:
+            return ""
+        from active.vision import CHEST, WRIST
+
+        vision = self.vision
+        ages = vision.timing()["age_ms"]
+        now = time.monotonic()
+        checks = ""
+        if self.last_status is not None:
+            then, count = self.last_status
+            if now > then:
+                hz = (vision.checked_count - count) / (now - then)
+                checks = f"  胸鏡檢查 {hz:.1f} Hz"
+        self.last_status = now, vision.checked_count
+        distance, _ = tip_error(self.node.tip(actual), self.node.tip(desired))
+        peak = max(map(abs, velocity[:-1]))
+        return (
+            f"  右爪偏差 {1000 * distance:.1f} mm"
+            f"  關節最快 {peak:.3f} rad/s（規劃上限 {speed_limit:.3f}）"
+            f"  胸／腕畫面距今 {ages.get(CHEST, '—')}／{ages.get(WRIST, '—')} ms{checks}"
+        )
 
     def refresh_delayed_wrist(self, player, actual, velocity):
         """Wait without publishing at a verified, empty, settled observation stop."""
@@ -174,6 +202,12 @@ class Active:
                 return refreshed
         if simulated and not validation_hold:
             self.injected = True
+        detected = time.monotonic()
+        if not simulated and not retry_print:
+            print(
+                f"暫停送出新軌跡，等待停穩與畫面恢復。原因為 {self.vision.reason}。請勿伸手靠近。",
+                flush=True,
+            )
         report(
             "active_obstruction_hold",
             phase=self.phase,
@@ -188,15 +222,24 @@ class Active:
         )
         clear_since = None
         token = None
+        stopped = False
         end = time.monotonic() + 60
         while time.monotonic() < end:
             self.node.pump(0.015)
             actual, velocity = player.feedback(observe=False)
             if player.grip is not None:
                 player.grip.check(self.node.finger_sample)
-            if (not simulated and self.vision.blocked(actual)) or max(
-                map(abs, velocity[:-1])
-            ) > 0.045:
+            moving = max(map(abs, velocity[:-1])) > 0.045
+            if not moving and not stopped:
+                # A sampled velocity threshold, not a measured stopping distance.
+                report(
+                    "active_hold_low_velocity",
+                    phase=self.phase,
+                    elapsed_ms=round(1000 * (time.monotonic() - detected), 1),
+                    mock=bool(simulated),
+                )
+                stopped = True
+            if (not simulated and self.vision.blocked(actual)) or moving:
                 clear_since = token = None
                 continue
             if clear_since is None:
@@ -266,6 +309,7 @@ class Active:
                 if np.max(abs(np.subtract(bounded, q))) > 0.0088:
                     raise ValueError("measured joints outside planning range")
                 try:
+                    started = time.monotonic()
                     out = self.planner.request(dict(op=op, q=bounded, **details), poll)
                 except ValueError:
                     # A rejected plan from a superseded scene has no authority either.
@@ -300,6 +344,7 @@ class Active:
             op=op,
             phase=self.phase,
             checks=out["state_checks"],
+            elapsed_ms=round(1000 * (time.monotonic() - started), 1),
             strategy=out.get("strategy"),
             slot=out.get("slot_m"),
         )
@@ -373,6 +418,11 @@ class Active:
             goal=list(goal),
             loaded=self.loaded,
             replan=self.phase == "carry_to_shelf",
+            **(
+                {"trim": self.player.trim[:-1]}
+                if self.phase == "carry_to_shelf"
+                else {}
+            ),
         )
         report(
             "active_resume",
@@ -382,6 +432,36 @@ class Active:
         )
         return self.targets(side, result["path"][1:], target[-1])
 
+    def refine_carry(self, path):
+        """Reconnect only to the inspection stop or the already registered goal."""
+        result = self.request("refine", path=path, trim=list(self.player.trim[:-1]))
+        if not self.node.mock and "strategy" in result:
+            print(
+                f"搬運路線已重算（{result['strategy']}），接著檢查補償後的實際指令。",
+                flush=True,
+            )
+        return result["path"]
+
+    def carry_progress(self, actual, remaining):
+        # A settled stop earns another local solve only while the path is
+        # advancing. Bound both oscillations and the total correction count.
+        points = [actual[7:14], *(q[7:14] for q in remaining)]
+        length = float(np.linalg.norm(np.diff(points, axis=0), axis=1).sum())
+        if self.carry_best is None or length < self.carry_best - 0.02:
+            self.carry_best = length
+            self.carry_stalls = 0
+        else:
+            self.carry_stalls += 1
+        self.carry_slowdowns += 1
+        report(
+            "active_carry_progress",
+            remaining_rad=round(length, 4),
+            corrections=self.carry_slowdowns,
+            stalls=self.carry_stalls,
+        )
+        if self.carry_stalls >= 2 or self.carry_slowdowns > 6:
+            raise RuntimeError("carry tracking did not make sustained progress")
+
     def correct_tracking(self, waypoint, remaining, tool):
         """Recover at the buffered stop, outside the streaming control loop."""
         player = self.player
@@ -389,6 +469,7 @@ class Active:
         registered = self.node.precision_frames[key]
         brake_target = self.node.tip(waypoint)
         epoch = player.scene_resumes
+        old_trim = tuple(player.trim[:-1])
         try:
             # Use the existing measured-response servo and bounded joint trim.
             # Never overwrite the pickup or final release reference permanently.
@@ -407,28 +488,45 @@ class Active:
         )
         if epoch != player.scene_resumes:
             return self.resume(remaining)
+        changed = old_trim != tuple(player.trim[:-1])
+        if self.phase == "carry_to_shelf" and remaining:
+            if self.descent_steps is not None and (
+                player.grip is None
+                or player.grip.hold is None
+                or player.grip.lost is not None
+            ):
+                raise RuntimeError("cannot resume carry without stable contact")
+            self.carry_progress(actual, remaining)
         if (
             self.descent_steps is not None
-            and any(player.trim[:-1])
+            and changed
             and (
-                self.phase == "carry_to_shelf"
+                (self.phase == "carry_to_shelf" and self.registered_epoch == epoch)
                 or (
                     self.phase == "seat_on_shelf"
                     and len(remaining) > self.descent_steps
                 )
             )
         ):
-            # Only replace the destination before entering the checked descent.
-            # Let the caller atomically replace seat, withdrawal and both returns.
+            # A compensated final placement needs a new seat, exit and returns.
+            # Never change the destination partway down the checked descent.
             self.anchor = waypoint
             raise ReplanPlacement
         if remaining and self.phase == "carry_to_shelf":
-            # Reconnect from live feedback. Preserve every unvisited descent
-            # knot in other phases. Player validates the rebuilt spline again.
-            revised = self.request(
-                "refine", path=[actual[7:14], *(q[7:14] for q in remaining)]
-            )
-            return self.targets("right", revised["path"][1:], remaining[-1][-1])
+            # Before registration a forecast cannot authorize descent. Repair
+            # just the transit. Player still checks the rebuilt command spline.
+            try:
+                revised = self.refine_carry(
+                    [actual[7:14], *(q[7:14] for q in remaining)]
+                )
+            except ValueError:
+                if self.descent_steps is None:
+                    raise
+                self.anchor = waypoint
+                raise ReplanPlacement from None
+            if epoch != player.scene_resumes:
+                return self.resume(remaining)
+            return self.targets("right", revised[1:], remaining[-1][-1])
         return remaining
 
     def targets(self, side, waypoints, width):
@@ -577,6 +675,7 @@ class Active:
                     refresh_start = True
             if refresh_start:
                 view = self.request("recheck_start", rest=self.rest)
+                self.coverage_hint = view.get("coverage_hint")
                 report("supported_start_replanned", checks=view["state_checks"])
             else:
                 view = self.request("view")
@@ -615,9 +714,8 @@ class Active:
                     return pickup, plan
                 report("pickup_forecast_discarded", phase=self.phase)
 
-        pickup, plan = forecast()
         if self.vision is None:
-            return pickup, plan
+            return forecast()
         vision = self.vision
 
         # Keep a margin below the live 72% interlock. Check the measured
@@ -629,8 +727,15 @@ class Active:
             )
             return fraction
 
-        actual, _ = self.player.monitor()
-        if coverage(actual[:7]) <= 0.68:
+        plan, self.coverage_hint = self.coverage_hint, None
+        if plan is None or coverage(self.player.monitor()[0][:7]) <= 0.68:
+            pickup, plan = forecast()
+        else:
+            # A forecast from startup can rule out a blocked viewpoint, but
+            # can never authorize the right arm. Re-solve after changing view.
+            pickup = None
+            report("active_view_before_forecast", phase=self.phase)
+        if pickup is not None and coverage(self.player.monitor()[0][:7]) <= 0.68:
             if self.selected is None or self.wrist_score(0, "before_pickup") >= 0.36:
                 return pickup, plan
             # A once reliable view degraded while planning. Reacquire from
@@ -675,6 +780,10 @@ class Active:
             actual, _ = self.player.monitor()
             if coverage(actual[:7]) <= 0.68:
                 return pickup, plan
+        if pickup is None:
+            # The startup hint has been consumed. It may suggest a better
+            # view, but only a fresh forecast can rule out all viewpoints.
+            return self.prepare_pickup(observer)
         raise ValueError("no checked left viewpoint preserves chest coverage for carry")
 
     def watch_after_lift(self, observer, plan):
@@ -806,8 +915,11 @@ class Active:
                 raise
             if self.registered_epoch != self.player.scene_resumes:
                 continue
+            trim = tuple(self.player.trim[:-1])
             self.move("carry_to_shelf", "right", plan["carry"][1:])
             if self.registered_epoch == self.player.scene_resumes:
+                if trim != tuple(self.player.trim[:-1]):
+                    raise ReplanPlacement
                 return plan
 
     def transfer(self, *, preview=False):
@@ -850,10 +962,11 @@ class Active:
             self.vision.carrying = True
         self.move("lift", "right", [q[7:14] for q in self.pickup["lift"].targets])
         self.loaded = True
-        if any(p.trim[:-1]):
+        try:
+            plan = {**plan, "carry": self.refine_carry(plan["carry"])}
+        except ValueError:
+            # The proposed observation pose itself may now be obstructed.
             plan = self.transfer()
-        else:
-            plan["carry"] = self.request("refine", path=plan["carry"])["path"]
         plan = self.watch_after_lift(observer, plan)
         plan = self.carry_and_seat(plan)
         self.release(plan)
@@ -870,11 +983,14 @@ class Active:
             down = plan["final_descent"]["waypoints"][1:]
             self.descent_steps = len(down)
             try:
+                trim = tuple(self.player.trim[:-1]) if self.loaded else ()
                 self.move("carry_to_shelf", "right", plan["carry"][1:])
                 if self.loaded and self.registered_epoch != self.player.scene_resumes:
                     plan = self.measured_placement()
                     down = plan["final_descent"]["waypoints"][1:]
                     self.descent_steps = len(down)
+                elif self.loaded and trim != tuple(self.player.trim[:-1]):
+                    raise ReplanPlacement
                 self.move(
                     "seat_on_shelf",
                     "right",
