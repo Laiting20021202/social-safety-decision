@@ -113,7 +113,10 @@ def verify_startup_feedback(container_id, path):
         raise RuntimeError('encoder check requires exclusive CAN ownership')
     require_heartbeat()
     try:
-        result = inside(container_id, path, 'exec python3 startup_feedback.py', capture_output=True, text=True)
+        command = 'exec python3 startup_feedback.py'
+        if os.getenv('OPENARM_ROUTE') == 'active' and os.getenv('OPENARM_VERIFY_LED') == '1':
+            command += ' --active'
+        result = inside(container_id, path, command, capture_output=True, text=True)
         if result.stdout:
             samples = json.loads(result.stdout)
             (HERE / 'startup_feedback.json').write_text(json.dumps(samples))

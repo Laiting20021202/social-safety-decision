@@ -23,7 +23,7 @@ from std_msgs.msg import String
 from can_preflight import classify, read_text, snapshot
 from route import ARM, CONTROLLER, FINGER, GRIPPER, JOINTS, LEFT_FINGER, SIDES
 from wire import Wire
-from route import joint_limits, supported_arm_command
+from route import active_rest_target, joint_limits, supported_arm_command
 from startup_feedback import require_supported_feedback
 from kinematics import Model, tip_error
 from route import SHELF, LEFT_VIEW, RECORDED, APPROACH
@@ -334,7 +334,7 @@ class Native(Node):
                 tolerance = .002 if 'finger' in n else .025
                 if abs(pos[n] - raw[n][1]) > tolerance:
                     raise RuntimeError(f'{n}: ROS {pos[n]:.4f} disagrees with CAN {raw[n][1]:.4f}')
-            if self.stage == 'startup':
+            if self.stage in ('startup', 'supported_rest_recovery'):
                 self.start_wire_stamps = tuple(raw[n][0] for n in (*JOINTS, LEFT_FINGER))
             pos = {n: v[1] for n, v in raw.items()}
             self.finger_sample = raw[FINGER][0], raw[FINGER][1], raw[FINGER][3]
@@ -400,7 +400,8 @@ class Native(Node):
         self.evidence('native controllers and measured motors ready', SIDES)
         report('feedback_ready', positions=dict(zip(JOINTS, pose)))
         limits = joint_limits(self.xml)
-        arms = supported_arm_command(pose[:-1], limits[:-1], previous=first_pose[:-1])
+        target = active_rest_target if os.getenv('OPENARM_ROUTE') == 'active' else supported_arm_command
+        arms = target(pose[:-1], limits[:-1], previous=first_pose[:-1])
         for name, measured, target in zip(JOINTS[:-1], pose[:-1], arms):
             if target != measured:
                 report('rest_target_adjusted', joint=name, measured_rad=measured, target_rad=target)

@@ -16,7 +16,15 @@ import numpy as np
 
 from active.prepare import station, supported_observation
 from active.session import Active, require_start
-from route import FINGER, JOINTS, LEFT_FINGER, REST_LIMIT_MARGIN, joint_limits
+from route import (
+    ACTIVE_CORRECTION_TRAVEL,
+    ACTIVE_MAX_OFFSET,
+    FINGER,
+    JOINTS,
+    LEFT_FINGER,
+    REST_LIMIT_MARGIN,
+    joint_limits,
+)
 from single import capture
 from wire import BUS
 
@@ -81,9 +89,9 @@ class ActiveEncoderTests(unittest.TestCase):
             self.sample(False)
 
     def test_first_rejected_value_survives_without_an_npz(self):
-        self.rows[J3] = (time.time(), HI + 0.00873, 0, None)
+        self.rows[J3] = (time.time(), 1.59, 0, None)
         with self.assertRaisesRegex(
-            SystemExit, "STARTUP_HOLD .*joint3.*1.579526.*1.570796.*0.5°"
+            SystemExit, "STARTUP_HOLD .*joint3.*1.590000.*1.570796.*自動向內校正"
         ):
             self.sample()
         self.assertIn(J3, self.log.getvalue())
@@ -108,12 +116,23 @@ class ActiveEncoderTests(unittest.TestCase):
 
     def test_both_sides_of_the_old_and_new_boundary_keep_measured_geometry(self):
         for sign in (-1, 1):
-            for delta in (0.00249, 0.00251, 0.006, 0.00872, REST_LIMIT_MARGIN):
+            for delta in (
+                0.00249,
+                0.00251,
+                0.006,
+                0.00872,
+                REST_LIMIT_MARGIN,
+                0.01251826,
+                ACTIVE_MAX_OFFSET,
+            ):
                 with self.subTest(sign=sign, delta=delta):
                     x = sign * (HI + delta)
                     data = scan(x, x)
                     req = supported_observation(data, STAMP, XML)
-                    self.assertEqual(req["joints"][J3], sign * HI)
+                    self.assertLess(abs(req["joints"][J3]), HI)
+                    self.assertLessEqual(
+                        abs(req["joints"][J3] - x), ACTIVE_CORRECTION_TRAVEL + 1e-12
+                    )
                     self.assertEqual(req["measured_joints"][J3], x)
                     self.assertEqual(
                         req["support_recovery"]["joints"][J3]["before_rad"], x
@@ -121,8 +140,11 @@ class ActiveEncoderTests(unittest.TestCase):
                     self.assertFalse(req["support_recovery"]["motion_authority"])
                     self.assertEqual(data["before"][NAMES.index(J3), 1], x)
                     self.assertEqual(req["joints"][FINGER], 0.02)
-            x = sign * (HI + 0.00873)
-            for pair in [(x, sign * (HI + 0.008)), (sign * (HI + 0.008), x)]:
+            x = sign * (HI + ACTIVE_MAX_OFFSET + 1e-6)
+            for pair in [
+                (x, sign * (HI + ACTIVE_MAX_OFFSET - 0.0001)),
+                (sign * (HI + ACTIVE_MAX_OFFSET - 0.0001), x),
+            ]:
                 with self.assertRaisesRegex(ValueError, J3):
                     supported_observation(scan(*pair), STAMP, XML)
 
@@ -270,6 +292,7 @@ class ActiveEncoderTests(unittest.TestCase):
                 with (
                     patch("active.vision.Cameras"),
                     patch("active.session.planning") as plan,
+                    patch("active.session.align", return_value=()),
                     patch("active.session.report"),
                 ):
                     send = plan.return_value.__enter__.return_value.request

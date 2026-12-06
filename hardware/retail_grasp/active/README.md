@@ -29,12 +29,14 @@
 實機請明確指定 `--route active`。此路線只接受 `package`，需要互動終端與 `--verify-led`，不能使用 `--site-ready` 跳過現場確認。
 
 1. 輸入 `READY` 授權本輪查詢編碼器、使能及單包取放。active 不執行 CAN 復原。每次初始化取一組胸鏡 RGB-D 與關節資料，工作期間監看使用 RGB。空槽、起姿、資料時效、下降、退爪及兩臂回程都需通過預檢，缺失時在驅動啟動前停止。
-2. 等待 `awaiting_lamp`，目視核對兩臂關節燈號後輸入 `GREEN` 或 `RED`。需要時先做既有支撐位校正，取像或驅動交接時需要校正的軸都須實測回到 URDF 範圍內，並通過 `recheck_start` 全程重規劃才抬臂。之後左腕搜尋並以新影像複驗。健康腕鏡找不到印花時，仍可在人員已撤出後取原登錄位置的預放第一包，取料及胸鏡視野預檢持續有效。
+2. 等待 `awaiting_lamp`，目視核對兩臂關節燈號後輸入 `GREEN` 或 `RED`。胸鏡監看和規劃服務就緒後，先從當下實測姿態檢查校正路徑。只有需要校正的一側會先微動。取像或驅動交接時需要校正的軸都須實測回到 URDF 範圍內，並通過 `recheck_start` 全程重規劃才抬臂。之後左腕搜尋並以新影像複驗。健康腕鏡找不到印花時，仍可在人員已撤出後取原登錄位置的預放第一包，取料及胸鏡視野預檢持續有效。
 3. 提袋後先確認右臂停穩、夾持有效，再複查腕鏡與胸鏡遮罩。需要時左腕從當前停穩點換視角，右臂命令保持，連同手中袋重新驗碰並重算搬運及回程。右臂到架上方後，仍須停穩由胸鏡確認手中袋。量測不足時維持夾持，`RESUME-XXXX` 只允許再次觀察，量測與完整重規劃通過後才下降。
 4. 放袋前依終端提示目視確認包底確實受支撐、槽位空且雙手已撤出，輸入本輪 `PLACE-XXXX`。模型約 4 mm 的保守包絡間隙仍需這項現場接觸確認。
 5. 臨時障礙或監看失效時停止後續正常軌跡，等待清除並停穩。操作者確認路線與夾持後輸入本輪 `RESUME-XXXX`，程式作廢舊結果並由實測關節重算。若在胸前量測或對位規劃期間中斷，須重新取像。已開始的接觸、下降及退爪段保留未完成的必要路點，重建並檢查曲線。放袋確認時若中斷，須重新確認支撐並輸入新的 `PLACE-XXXX`。
 
-active 支撐掃描沿用既有啟動校正的 0.5° 超界上限，要求馬達停用、支撐垂姿、取像前後兩組讀值合格且穩定。成功取像時，`data.npz` 保留兩組原始讀值。需要校正時，`request.json` 的 `measured_joints` 保存曝光時刻的插值，供影像遮罩使用。`support_recovery` 記錄預檢角度且 `motion_authority=false`。投影只供預檢，不能直接作為抬臂起姿。失敗時的第一筆讀值也保存於 `active-data/capture.log`，超界、未停穩或資料失效仍停止。其他路線與一般 survey 保留原有條件。
+active 在雙臂已停用、有獨立支撐且停穩的垂姿下，容許旋轉關節初始讀值最多超界 0.75°。超過 0.5° 還須有本輪兩筆同方向、各與交接讀值相差不超過 0.0025 rad 的證據。原始讀值保留在 `active-data/capture.log`，成功取像後的 `data.npz` 保留兩組回授。`measured_joints` 供影像遮罩使用，預檢的 `support_recovery.motion_authority` 固定為 false。示教、一般 survey 與取放軌跡限位不變。
+
+工作站先檢查校正路徑，GREEN 後再以當前雙臂角度呼叫 `support_sweep`。用 [MoveIt Humble 的狀態檢查服務](https://github.com/moveit/moveit2/blob/humble/moveit_ros/move_group/src/default_capabilities/state_validation_service_capability.cpp) 檢查實測幾何、界內目標和雙臂不同步時的碰撞。程式另驗證指令目標嚴格在界內，保留 0.015 rad 回授保護。控制器只收到一次 2 秒校正，夾爪不動。必須確認 ROS 和 16 路 CAN 持續更新、全部轉軸入界且穩定 0.30 秒，才會出現 `supported_rest_recovered`。5 秒內仍未到位會停止，維持支撐並依[啟動筆記](../NOTES.md)交接。
 
 若起姿只出現機身與左腕鏡包絡交疊，且找到可行的支撐位置建議，程式會保持 HOLD 並自動重測一次，舊資料保存為 `blocked-start-auto`，期間保持淨空且勿碰手臂。持續失敗才依條件顯示 `support_hint`。僅在驅動尚未啟動、雙臂紅燈停用、有獨立支撐且確認無實體卡碰時，依現場手動示教方式調整左腕支撐，使其維持垂姿並朝機器人自己的左側遠離機身。終端位移量是建議，沒有可執行軌跡，不會自動移臂。支架、線材、架緣須淨空，有卡碰或無法調整時輸入 `RED`。
 
@@ -118,7 +120,10 @@ flowchart LR
     VIEW -->|"Checked left-only path / rebuild transfer and returns"| RUN
     RUN -->|"t0 print_scale_m + measured FK + nominal grasp"| POUCH
     POUCH -->|"pouch_adjustment / three-frame consensus or reobserve"| RUN
-    RUN -->|"Scan or handover recovery axes"| ALIGN
+    RUN -->|"GREEN / fresh RGB and supported pose"| ALIGN
+    ALIGN -->|"support_sweep / measured q and inward goal"| WK
+    WK -->|"Collision checks or HOLD"| ALIGN
+    ALIGN -->|"One checked 2 s endpoint per affected arm"| JTC
     HW -->|"/joint_states / actual corrected angles"| ALIGN
     ALIGN -->|"In-range measured axes / recheck_start before lift"| RUN
     RUN -->|"Measured joints vs untrimmed TCP target"| FK
@@ -132,6 +137,7 @@ flowchart LR
   end
   C -->|"SSH / t0 RGB-D + camera_info"| CLI
   CLI -->|"SSH / python3 nuc.py active 2.0"| E
+  CLI -->|"SSH / host.py / startup_feedback.py --active"| RUN
   E -->|"SSH / raw before-after samples / capture.log"| CLI
   CLI -->|"SSH / t0 capture + print_scale_m / GREEN / RED / site codes"| RUN
   RUN -->|"SSH / checked active_path events + capture hash"| MAP
@@ -142,7 +148,15 @@ flowchart LR
 
 ## 可核對證據與重跑
 
-本輪資料根為 `~/.local/state/openarm-readiness/encoder-20261206-1628`。
+本輪資料根為 `~/.local/state/openarm-readiness/startup-20261206-1645`。16:41、16:42 的左 J3 均超界 0.717°。16:43 的右 J5 超界 0.0178°，校正期間 72 筆讀值皆停在 1.571107 rad，舊流程誤判到位。
+
+| 紀錄 | 驗證範圍 |
+|---|---|
+| `three-scans.log`、`replay-final.log` | 16:43 完整胸鏡與編碼器預檢通過。前兩輪只存一筆取樣，雙臂案例以 16:42 取樣複製成一對、配 16:43 胸鏡重建。兩者皆有取放、退爪與回程候選 |
+| `virtual-work-final.log` | 右 J5 及雙臂校正案例配模擬回授，入界後重新規劃。固定右 J5 讀值時沒有抬臂 |
+| `end-to-end.log` | 隔離 PR 179 項、本機 223 項通過。兩輪 GenericSystem 演練各完成三次中斷恢復及單包取放回位。新版實機校正與取放待驗收 |
+
+前一版資料根為 `~/.local/state/openarm-readiness/encoder-20261206-1628`。
 
 | 本輪紀錄 | 已完成結果與範圍 |
 |---|---|

@@ -19,7 +19,7 @@ from geometry import at_exposure, decode, rigid
 from scene import printed_face, rgb_guard, shelf, support_map
 
 from active.pouch import print_scale
-from route import JOINTS, REST_ENCODER_BAND, joint_limits, supported_arm_command
+from route import JOINTS, active_rest_target, joint_limits
 
 SRDF = "dba73d593eb3e8fd0f2a6eb3ffac360000e61fa38a8b6edb63fffef9e6755816"
 
@@ -56,9 +56,9 @@ def supported_observation(data, stamp, xml):
     a, b = ([float(row[n]) for n in axes] for row in (first, last))
     try:
         # Check both ends even if the interpolated exposure is inside bounds.
-        first_target = supported_arm_command(a, limits, previous=b)
-        last_target = supported_arm_command(b, limits, previous=a)
-        projected = supported_arm_command([measured[n] for n in axes], limits)
+        first_target = active_rest_target(a, limits, previous=b)
+        last_target = active_rest_target(b, limits, previous=a)
+        projected = active_rest_target([measured[n] for n in axes], limits)
     except RuntimeError as exc:
         raise ValueError(str(exc)) from exc
     changed = [
@@ -68,15 +68,6 @@ def supported_observation(data, stamp, xml):
     ]
     if not changed:
         return {"joints": measured}
-    for row in (first, last):
-        for side in (0, 7):
-            if any(
-                abs(row[axes[side + j]]) > bound
-                for j, bound in ((0, 0.20), (1, 0.20), (3, 0.28))
-            ):
-                raise ValueError("起姿偏離支撐垂姿，無法套用關節邊界校正。")
-    if np.max(np.abs(np.subtract(a, b))) > REST_ENCODER_BAND:
-        raise ValueError("起姿校正前兩筆關節讀值尚未穩定。")
     preview = {**measured, **dict(zip(axes, projected))}
     return {
         "joints": preview,

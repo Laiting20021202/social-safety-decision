@@ -12,6 +12,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE / "single"))
 from active.client import curve_samples, planning
+from active.recovery import align
 from kinematics import tip_error
 from native import report
 from route import JOINTS, LEFT_FINGER, SHELF
@@ -568,6 +569,12 @@ class Active:
             self.planner = stack.enter_context(
                 planning(self.folder, lambda: player.wait(0.02))
             )
+            if not self.node.mock:
+                aligned = align(player, self.planner, req, self.recovery_axes)
+                if aligned:
+                    self.recovery_axes.update(aligned)
+                    self.anchor = self.rest = tuple(player.command)
+                    refresh_start = True
             if refresh_start:
                 view = self.request("recheck_start", rest=self.rest)
                 report("supported_start_replanned", checks=view["state_checks"])

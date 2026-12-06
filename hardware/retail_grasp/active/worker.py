@@ -148,6 +148,10 @@ def route(task, cmd):
         raise ValueError("bad measured joint state")
     task.q.update(zip(JOINTS, q))
     op = cmd["op"]
+    if op == "support_sweep":
+        from active.recovery import check_sweep
+
+        return check_sweep(task, q, cmd["goal"])
     bag = corrected_grasp(grasp_transform(task.record()), cmd.get("pouch_adjustment"))
     if op == "view":
         return task.view()

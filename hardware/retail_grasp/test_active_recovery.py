@@ -1,0 +1,283 @@
+"""Reproduce the supported J3 and J5 starts without ROS publishers or hardware."""
+
+import time
+import unittest
+from types import SimpleNamespace as NS
+from unittest.mock import Mock, patch
+
+import numpy as np
+
+from active.prepare import supported_observation
+from active.recovery import align, check_sweep
+from route import (
+    ACTIVE_CORRECTION_TRAVEL,
+    ACTIVE_MAX_OFFSET,
+    ENCODER_TICK,
+    JOINTS,
+    active_rest_target,
+    joint_limits,
+    require_recovery_evidence,
+    supported_arm_command,
+)
+from single.planner import NAMES, Planning
+from test_active_encoder import HI, J3, STAMP, XML, scan
+
+LEFT = 1.5833142595559622
+RIGHT = 1.571107042038605
+J5 = "openarm_right_joint5"
+
+
+class SupportedFixture:
+    def __init__(self, left=LEFT, right=RIGHT):
+        data = scan(left, left)
+        for name in ("before", "after"):
+            data[name][list(data["names"]).index(J5), 1] = right
+        self.req = dict(
+            supported_observation(data, STAMP, XML),
+            active=True,
+            stamp_ns=time.time_ns(),
+            scene={},
+        )
+        self.raw = tuple(
+            self.req.get("measured_joints", self.req["joints"])[n] for n in JOINTS
+        )
+        self.goal = tuple(self.req["joints"][n] for n in JOINTS)
+        self.t = 0.0
+        self.start = None
+        self.positions = self.raw
+        self.advance = True
+        self.respond = True
+        self.speed = 0.0
+        self.node = NS(
+            limits=joint_limits(XML),
+            startup_pose=self.raw,
+            start_wire_stamps=(1.0,) * 16,
+            pump=self.pump,
+        )
+        self.player = NS(
+            node=self.node,
+            last_stamp=1,
+            lease=NS(lamp=b"GREEN"),
+            monitor=self.sample,
+            scene_resumes=0,
+            startup_interlock=Mock(),
+            command=self.goal,
+            finger=Mock(),
+            arm={"left": Mock(), "right": Mock()},
+        )
+        for arm in self.player.arm.values():
+            arm.publish.side_effect = self.sent
+        self.planner = Mock()
+        self.planner.request.return_value = {"motion_authority": False, "checked": 20}
+        self.events = []
+
+    def sample(self):
+        return self.positions, (self.speed,) * 15
+
+    def sent(self, msg):
+        self.start = self.t
+
+    def pump(self, dt):
+        self.t += dt
+        if self.advance:
+            self.node.start_wire_stamps = (self.t + 1.0,) * 16
+            self.player.last_stamp += 1
+        if self.start is not None and self.respond:
+            self.positions = tuple(
+                np.array(self.raw)
+                + (np.array(self.goal) - self.raw)
+                * min(1.0, (self.t - self.start) / 2.0)
+            )
+
+    def run(self):
+        clock = NS(monotonic=lambda: self.t, time_ns=time.time_ns)
+        with (
+            patch("active.recovery.time", clock),
+            patch(
+                "native.report",
+                side_effect=lambda event, **values: self.events.append(event),
+            ),
+        ):
+            return align(self.player, self.planner, self.req, ())
+
+    def no_commands(self):
+        for arm in self.player.arm.values():
+            arm.publish.assert_not_called()
+        self.player.finger.publish.assert_not_called()
+
+
+class ActiveRecoveryTests(unittest.TestCase):
+    def test_observed_pair_moves_only_inward_never_changes_legacy_limits(self):
+        f = SupportedFixture()
+        self.assertEqual(f.run(), {J3, J5})
+        self.assertEqual(
+            f.events, ["supported_rest_recovery", "supported_rest_recovered"]
+        )
+        self.assertGreaterEqual(f.t - f.start, 2.3)
+        for name, side, i in ((J3, "left", 2), (J5, "right", 4)):
+            pub = f.player.arm[side].publish
+            pub.assert_called_once()
+            msg = pub.call_args.args[0]
+            self.assertEqual(msg.joint_names[i], name)
+            (point,) = msg.points
+            self.assertEqual(point.time_from_start.sec, 2)
+            self.assertLessEqual(point.positions[i], HI - 4 * ENCODER_TICK + 1e-12)
+            self.assertLessEqual(
+                f.raw[JOINTS.index(name)] - point.positions[i],
+                ACTIVE_CORRECTION_TRAVEL + 1e-12,
+            )
+        f.player.finger.publish.assert_not_called()
+        with self.assertRaisesRegex(RuntimeError, J3):
+            supported_arm_command(f.raw[:-1], f.node.limits[:-1])
+
+    def test_one_count_residual_gets_an_interior_goal_and_only_right_moves(self):
+        f = SupportedFixture(left=1.5562294956893261)
+        self.assertEqual(f.run(), {J5})
+        f.player.arm["left"].publish.assert_not_called()
+        f.player.arm["right"].publish.assert_called_once()
+        self.assertAlmostEqual(f.player.command[11], HI - 0.005)
+        self.assertEqual(f.player.command[-1], f.raw[-1])
+
+    def test_right_motor_frozen_at_logged_value_never_reports_recovered(self):
+        f = SupportedFixture(left=1.5562294956893261)
+        f.respond = False
+        with self.assertRaisesRegex(RuntimeError, "openarm_right_joint5.*1.571107"):
+            f.run()
+        f.player.arm["right"].publish.assert_called_once()
+        self.assertNotIn("supported_rest_recovered", f.events)
+
+    def test_no_travel_for_normal_start(self):
+        f = SupportedFixture(left=1.55, right=1.56)
+        self.assertFalse(f.run())
+        f.no_commands()
+        f.planner.request.assert_not_called()
+
+    def test_pre_driver_gate_uses_matching_disabled_samples_only_for_active(self):
+        from startup_feedback import check_startup
+
+        f = SupportedFixture()
+        samples = {
+            n: (time.time(), v, 0, None) for n, v in f.req["measured_joints"].items()
+        }
+        check_startup(samples, f.node.limits, f.req)
+        with self.assertRaisesRegex(RuntimeError, J3):
+            check_startup(samples, f.node.limits)
+        for change in ({"stamp_ns": 0}, {"active": False}, {"support_recovery": {}}):
+            with self.assertRaises(RuntimeError):
+                check_startup(samples, f.node.limits, dict(f.req, **change))
+        samples[J5] = (time.time(), RIGHT, 1, None)
+        with self.assertRaisesRegex(RuntimeError, "drive state"):
+            check_startup(samples, f.node.limits, f.req)
+
+    def test_larger_offset_needs_both_matching_observations(self):
+        for key in ("before_rad", "after_rad"):
+            f = SupportedFixture()
+            f.req["support_recovery"]["joints"][J3][key] = HI
+            with self.assertRaisesRegex(RuntimeError, J3):
+                f.run()
+            f.no_commands()
+        f = SupportedFixture()
+        with self.assertRaisesRegex(RuntimeError, J3):
+            require_recovery_evidence(f.raw[:-1], f.node.limits[:-1], {})
+        for sign in (-1, 1):
+            bad = list(f.raw[:-1])
+            bad[2] = sign * (HI + ACTIVE_MAX_OFFSET + 1e-6)
+            with self.assertRaisesRegex(RuntimeError, J3):
+                active_rest_target(bad, f.node.limits[:-1])
+
+    def test_red_stale_stopped_stream_speed_or_expired_scene_blocks_every_publish(self):
+        for reason in (
+            "red",
+            "stale",
+            "moving",
+            "expired",
+            "support",
+            "nonfinite",
+            "collision",
+            "no_evidence",
+        ):
+            with self.subTest(reason=reason):
+                f = SupportedFixture()
+                if reason == "red":
+                    f.player.lease.lamp = b"RED"
+                if reason == "stale":
+                    f.advance = False
+                if reason == "moving":
+                    f.speed = 0.13
+                if reason == "expired":
+                    f.req["stamp_ns"] = 0
+                if reason == "support":
+                    f.positions = (0.21, *f.raw[1:])
+                if reason == "nonfinite":
+                    f.positions = (float("nan"), *f.raw[1:])
+                if reason == "collision":
+                    f.planner.request.side_effect = ValueError("collision")
+                if reason == "no_evidence":
+                    f.planner.request.return_value = {
+                        "motion_authority": False,
+                        "checked": 0,
+                    }
+                with self.assertRaises((ValueError, RuntimeError)):
+                    f.run()
+                f.no_commands()
+
+    def test_interrupted_check_is_discarded_before_publishing(self):
+        f = SupportedFixture()
+
+        def reply(cmd, poll):
+            if f.planner.request.call_count == 1:
+                f.player.scene_resumes += 1
+                self.assertTrue(poll())
+                f.no_commands()
+            return {"motion_authority": False, "checked": 18}
+
+        f.planner.request.side_effect = reply
+        self.assertEqual(f.run(), {J3, J5})
+        self.assertEqual(f.planner.request.call_count, 2)
+        self.assertEqual(f.player.arm["right"].publish.call_count, 1)
+
+    def test_new_readings_required_through_settling(self):
+        f = SupportedFixture()
+        f.player.arm["right"].publish.side_effect = lambda msg: setattr(
+            f, "advance", False
+        )
+        with self.assertRaisesRegex(RuntimeError, "期限"):
+            f.run()
+        self.assertNotIn("supported_rest_recovered", f.events)
+
+    def test_sweep_checks_raw_endpoint_and_independent_arm_progress(self):
+        f = SupportedFixture()
+        t = Planning.__new__(Planning)
+        t.req = f.req
+        t.limits = np.asarray(
+            [(-HI, HI) if "finger" not in name else (0.0, 0.044) for name in NAMES]
+        )
+        t.q = f.req["joints"].copy()
+        t.update = Mock()
+        seen = []
+
+        def check(state):
+            d = dict(zip(state.joint_state.name, state.joint_state.position))
+            seen.append((d[J3], d[J5]))
+            return True
+
+        t.check_state = check
+        result = check_sweep(t, f.raw, f.goal)
+        self.assertEqual(result["checked"], len(seen))
+        self.assertFalse(result["motion_authority"])
+        np.testing.assert_allclose(seen[0], (LEFT, RIGHT))
+        np.testing.assert_allclose(seen[-1], (f.goal[2], f.goal[11]))
+        self.assertIn((f.goal[2], RIGHT), seen)
+        self.assertIn((LEFT, f.goal[11]), seen)
+        self.assertEqual(t.q, f.req["joints"])
+        t.check_state = Mock(side_effect=[True, False])
+        t.failure = "openarm_body_link0/wrist_camera"
+        with self.assertRaisesRegex(ValueError, "wrist_camera"):
+            check_sweep(t, f.raw, f.goal)
+        self.assertEqual(t.q, f.req["joints"])
+        t.update.assert_called_with(f.req["scene"])
+        for i in (2, 7, 11, 14):
+            altered = list(f.goal)
+            altered[i] += 0.001
+            with self.assertRaisesRegex(ValueError, "endpoint"):
+                check_sweep(t, f.raw, altered)

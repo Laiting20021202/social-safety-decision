@@ -809,6 +809,14 @@ def sequence(task):
             observation_after_lift_required="path" in view,
             state_checks=task.count,
         )
+    if task.req.get("active") and task.req.get("support_recovery"):
+        from active.recovery import check_sweep
+
+        try:
+            check_sweep(task, [task.req["measured_joints"][k] for k in JOINTS],
+                        [task.req["joints"][k] for k in JOINTS])
+        except ValueError as exc:
+            return dict(motion_authority=False, left_view={"hold": [str(exc)]}, state_checks=task.count)
     if task.req.get("measured_raised_view"):
         view = {
             "mode": "observed after lift",

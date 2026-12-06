@@ -30,7 +30,7 @@ def joint_sample(*, supported_start=False):
 
     rows = probe_encoders()
     if supported_start:
-        from route import JOINTS, joint_limits, supported_arm_command
+        from route import JOINTS, active_rest_target, joint_limits
         from startup_feedback import require_supported_feedback
 
         # stdout carries the NPZ. Preserve even the first rejected reading in
@@ -39,7 +39,7 @@ def joint_sample(*, supported_start=False):
         try:
             require_supported_feedback(rows, enabled=False)
             limits = joint_limits(Path("native.urdf").read_text())
-            supported_arm_command(tuple(rows[n][1] for n in JOINTS[:-1]), limits[:-1])
+            active_rest_target(tuple(rows[n][1] for n in JOINTS[:-1]), limits[:-1])
         except (ValueError, RuntimeError) as exc:
             raise SystemExit(f"STARTUP_HOLD {exc}") from None
     else:

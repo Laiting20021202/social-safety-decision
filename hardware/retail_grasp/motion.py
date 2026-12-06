@@ -11,7 +11,7 @@ from std_msgs.msg import Float64MultiArray
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from native import TOPICS, report
-from route import REST_ENCODER_BAND, REST_LIMIT_MARGIN, supported_arm_command
+from route import FEEDBACK_GUARD, REST_ENCODER_BAND, REST_LIMIT_MARGIN, supported_arm_command
 from trajectory_profile import Profile, ARM_SPEED, FINGER_SPEED, BRAKE, HORIZON, taught_arm_rate
 from tracking import ToolProgress, tool_tolerance, TrackingProgress, ARM_TOL, MAX_LEAD, PAUSE_LEAD, TRIM_STEP, EndpointCorrection
 from grip import Grip, GripContactLost, LOAD_BAND, MAX_WIDTH, TAKEUP_BUDGET, PRELOAD, FIRM_LEAD, MAX_CLOSING_SHAFT, CLOSE_SPEED
@@ -194,7 +194,7 @@ class Player:
         if self.startup_deadline is None and now - self.last_stamp_change > .24:
             raise RuntimeError('encoder sequence stopped')
         for name, q, (lo, hi) in zip((*ARM['left'], *ARM['right']), actual, self.node.limits):
-            if q < lo - .015 or q > hi + .015:
+            if q < lo - FEEDBACK_GUARD or q > hi + FEEDBACK_GUARD:
                 raise RuntimeError(f'{name} encoder outside the URDF range: {q:.4f} rad')
         a, g = errors(actual, self.command)
         if g > .007:
@@ -729,7 +729,8 @@ def execute(node, rest, stages, payload, *, keep_driver=False, initial_command=N
         confirmed = player.confirm_supported_start(rest)
         motion_started = True
         player.lease.in_motion = True
-        player.align_supported_start(rest, confirmed)
+        # Active starts check the live camera and measured correction sweep
+        # with the local planner before sending any recovery target.
         if vars(node).get('active_control') is not None:
             ok = node.active_control.run(player)
             actual, a = finish_at_rest(node, rest)
@@ -739,6 +740,7 @@ def execute(node, rest, stages, payload, *, keep_driver=False, initial_command=N
             if not ok:
                 raise RuntimeError('No reliable raised wrist view. Returned to support without pickup.')
             return
+        player.align_supported_start(rest, confirmed)
         active_packet = 0
         grasped = False
         seat_target = None
