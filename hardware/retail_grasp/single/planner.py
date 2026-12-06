@@ -70,7 +70,7 @@ def timing(path, speed):
 
 
 class Planning:
-    def __init__(self, node, request):
+    def __init__(self, node, request, *, xml=None):
         from moveit_msgs.srv import ApplyPlanningScene, GetStateValidity, GetMotionPlan, GetPlanningScene
 
         self.node = node
@@ -86,7 +86,8 @@ class Planning:
                 raise RuntimeError("MoveIt unavailable: " + name)
             self.clients[kind] = client
         self.q = {k: float(request["joints"][k]) for k in NAMES}
-        xml = Path("/scan/native.urdf").read_text()
+        if xml is None:
+            xml = Path("/scan/native.urdf").read_text()
         self.model = Model(xml)
         tree = ElementTree.fromstring(xml)
         self.limits = np.array(
@@ -186,7 +187,7 @@ class Planning:
             )
         ]
         if bag is not None:
-            joints[FINGER] = 0.0025
+            joints[FINGER] = 0.0025 if finger is None else finger
             payload.append(
                 AttachedCollisionObject(
                     link_name=TIP,
@@ -230,6 +231,10 @@ class Planning:
         for key, q in (("start", start), ("goal", goal)):
             if not self.valid(side, q, bag):
                 raise ValueError(key + " collision " + self.failure)
+        if self.req.get("active") and not self.req.get("force_rrt"):
+            direct = np.array([start, goal])
+            if all(self.valid(side, q, bag) for q in dense(direct, spacing=0.012)):
+                return direct
         query = GetMotionPlan.Request()
         motion = query.motion_plan_request
         motion.group_name = side + "_arm"
@@ -453,7 +458,7 @@ class Planning:
 
     @staticmethod
     def record():
-        return json.loads(Path("/task/taught-route.json").read_text())["packets"][0]
+        return json.loads((Path(__file__).resolve().parents[1] / "taught-route.json").read_text())["packets"][0]
 
     def challenge(self, nominal, bag):
         # Insert a virtual obstruction at an interior tool pose, away from both endpoints.
@@ -524,10 +529,11 @@ class Planning:
         except ValueError as exc:
             return dict(hold=[str(exc)])
 
-    def transfer(self):
+    def transfer(self, *, start=None):
         record = self.record()
         steps = {s["name"]: s for s in record["segments"]}
-        start = np.array(steps["lift"]["q"][-1])
+        if start is None:
+            start = np.array(steps["lift"]["q"][-1])
         # Only the assisted pickup and lift endpoint are retained. No carry knots are read.
         tip_from_bag = np.linalg.solve(
             np.array(record["precision"]["pickup"]),

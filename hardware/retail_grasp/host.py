@@ -242,9 +242,17 @@ def run(mode):
     repair = mode != 'check' and os.getenv('OPENARM_ALLOW_LINK_RECOVERY') == '1'
     initial = snapshot('initial', inventory=False)
     container_id = select_container()
+    active = mode == 'run' and os.getenv('OPENARM_ROUTE') == 'active'
+    if active:
+        if owners() or os.environ.get('OPENARM_VERIFY_LED') != '1':
+            raise RuntimeError('active requires exclusive CAN and attended LED verification')
+        inside(container_id, '/', "ros2 pkg prefix moveit_ros_move_group; ros2 pkg prefix moveit_planners_ompl; "
+               "python3 -c 'import cv2, scipy, moveit_msgs; cv2.SIFT_create()'", check=True)
     if check_snapshot(initial, 'initial', allow_repair=repair):
         recover_idle_links(container_id)
     current = owners()
+    if active and current:
+        raise RuntimeError('another controller acquired CAN since t0')
     print('CAN host', os.uname().nodename, 'control owners', current, flush=True)
     if mode == 'check':
         if not current:
@@ -294,6 +302,7 @@ def run(mode):
         preflight('native_started')
         rc = inside(container_id, path, 'export OPENARM_SITE_READY=1; exec python3 -u cycle.py run --payload "$OPENARM_PAYLOAD"',
                  options=['-i','-e','OPENARM_PAYLOAD=' + os.environ['OPENARM_PAYLOAD'],
+                          '-e','OPENARM_ROUTE=' + os.getenv('OPENARM_ROUTE','legacy'),
                           '-e','OPENARM_VERIFY_LED=' + os.environ.get('OPENARM_VERIFY_LED','0')]).returncode
     finally:
         inside(container_id, path, 'tail -12 launch.log')

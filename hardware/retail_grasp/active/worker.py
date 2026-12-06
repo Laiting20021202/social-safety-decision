@@ -1,0 +1,240 @@
+"""Private planning process. Never connects to the controller graph or executes trajectories."""
+
+import json
+import os
+import sys
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(HERE / "single"), str(HERE)]
+from planner import TIP, Planning, dense, pose
+
+from route import ARM, FINGER, JOINTS
+
+
+def grasp_transform(record):
+    return np.linalg.solve(
+        record["precision"]["pickup"],
+        pose(record["feed_rotation"], record["feed_center_m"]),
+    )
+
+
+def validate(task, points, phase, bag, *, raised=False):
+    if points.ndim != 2 or points.shape[1] != 15 or not 1 <= len(points) <= 15000:
+        raise ValueError("invalid profile")
+    if not np.isfinite(points).all():
+        raise ValueError("non-finite profile")
+    if raised:
+        task.update(task.req["scene"], lift_buffer=0.020)
+    try:
+        for q in points:
+            task.q.update(zip(JOINTS, q))
+            if not task.valid("right", q[7:14], bag, float(q[-1])):
+                raise ValueError(f"{phase} collision: {task.failure}")
+    finally:
+        if raised:
+            task.update(task.req["scene"])
+    return {"checked": len(points)}
+
+
+def planned_connection(task, side, start, goal, carried=None):
+    errors = []
+    for _ in range(4):
+        try:
+            path = task.plan(side, start, goal, carried)
+            if not all(task.valid(side, p, carried) for p in dense(path, 0.010)):
+                raise ValueError("interpolated collision " + task.failure)
+            if np.sum(np.linalg.norm(np.diff(path, axis=0), axis=1)) > 6.0:
+                raise ValueError("excessive detour")
+            return path
+        except ValueError as exc:
+            errors.append(str(exc))
+            if str(exc).startswith(("start collision", "goal collision")):
+                break
+    raise ValueError("no checked connection: " + str(errors))
+
+
+def check_return(task, q, rest, placed):
+    """Temporarily add the placed bag. Validate both returns before pickup and again before release."""
+    from moveit_msgs.msg import CollisionObject
+    from moveit_msgs.srv import ApplyPlanningScene
+    from planner import box
+
+    lo, hi = np.array(placed)
+
+    def apply(obj):
+        req = ApplyPlanningScene.Request()
+        req.scene.is_diff = req.scene.robot_state.is_diff = True
+        req.scene.world.collision_objects = [obj]
+        if not task.call(ApplyPlanningScene, req).success:
+            raise RuntimeError("cannot update release forecast")
+
+    before = task.q.copy()
+    apply(box("forecast", (lo + hi) / 2, hi - lo + 0.020))
+    try:
+        task.q[FINGER] = 0.028
+        right = planned_connection(task, "right", q, np.array(rest[7:14]))
+        task.q.update(zip(ARM["right"], right[-1]))
+        task.update(task.req["scene"], lift_buffer=0.020)
+        left = planned_connection(
+            task, "left", np.array([task.q[k] for k in ARM["left"]]), np.array(rest[:7])
+        )
+        return {"right": right.tolist(), "left": left.tolist()}
+    finally:
+        task.q = before
+        apply(CollisionObject(id="forecast", operation=CollisionObject.REMOVE))
+        task.update(task.req["scene"])
+
+
+def withdrawal(task, seat, bag, rest):
+    """Retract the open jaws along the tool axis before planning the unloaded return."""
+    tool = task.fk("right", seat, TIP)
+    pouch = tool @ bag
+    half = np.abs(pouch[:3, :3]) @ np.array([0.020, 0.075, 0.100])
+    center = pouch[:3, 3]
+    placed = [(center - half).tolist(), (center + half).tolist()]
+    # Keep the empty fingers inside the intentional release contact region only
+    # while opening and backing out. Reject moves that drive further into the bag.
+    task.q[FINGER] = 0.028
+    reasons = []
+    for clearance in (0.12, 0.15, 0.18):
+        try:
+            path = [seat]
+            for distance in np.linspace(0.01, clearance, 14):
+                goal = tool.copy()
+                goal[:3, 3] -= distance * tool[:3, 2]
+                q = task.ik(path[-1], goal)
+                if max(abs(q - path[-1])) > 0.26:
+                    raise ValueError("withdrawal changed IK branch")
+                path.append(q)
+            for q in dense(path, spacing=0.012):
+                if not task.valid("right", q, finger=0.028):
+                    raise ValueError("withdrawal " + task.failure)
+            back = check_return(task, path[-1], rest, placed)
+            return {
+                "withdraw": np.array(path).tolist(),
+                "placed": placed,
+                "return_paths": back,
+            }
+        except ValueError as exc:
+            reasons.append(str(exc))
+    raise ValueError("no clear open-hand withdrawal: " + str(reasons))
+
+
+def route(task, cmd):
+    q = np.array(cmd["q"], dtype=float)
+    if q.shape != (15,) or not np.isfinite(q).all():
+        raise ValueError("bad measured joint state")
+    task.q.update(zip(JOINTS, q))
+    op = cmd["op"]
+    bag = grasp_transform(task.record())
+    if op == "view":
+        return task.view()
+    if op == "pickup":
+        return task.pickup()
+    if op == "validate":
+        return validate(
+            task,
+            np.asarray(cmd["points"]),
+            cmd["phase"],
+            bag if cmd["loaded"] else None,
+            raised=cmd["raised"],
+        )
+    if op == "refine":
+        # Reuse the checked seat and re-evaluate the approach from the actual
+        # lift feedback. Keep the shortest collision-free measured connection.
+        seed = np.asarray(cmd["path"])
+        if seed.ndim != 2 or seed.shape[1] != 7 or len(seed) < 2:
+            raise ValueError("missing carry proposal")
+        options = []
+        for k in range(len(seed) - 1, 0, -1):
+            candidate = np.vstack([q[7:14], seed[k:]])
+            if all(
+                task.valid("right", p, bag, float(q[-1]))
+                for p in dense(candidate, 0.012)
+            ):
+                length = np.linalg.norm(np.diff(candidate, axis=0), axis=1).sum()
+                options.append((length, candidate))
+                if k == len(seed) - 1:
+                    break
+        if options:
+            choice = min(options, key=lambda row: row[0])[1]
+            return {
+                "path": choice.tolist(),
+                "strategy": "DIRECT" if len(choice) == 2 else "REFINED",
+            }
+        return {
+            "path": planned_connection(task, "right", q[7:14], seed[-1], bag).tolist(),
+            "strategy": "REPLAN",
+        }
+    if op == "transfer":
+        answer = task.transfer(start=None if cmd.get("preview") else q[7:14])
+        if "hold" in answer or "waypoints" not in answer["final_descent"]:
+            raise ValueError(
+                "no supported transfer: "
+                + str(answer.get("hold", answer.get("final_descent")))
+            )
+        seat = np.array(answer["final_descent"]["waypoints"][-1])
+        answer.update(withdrawal(task, seat, bag, cmd["rest"]))
+        return answer
+    if op == "placed":
+        task.req["obstacles"].append(cmd["box"])
+        task.update(task.req["scene"])
+        return {"placed": True}
+    if op == "connect":
+        side = cmd["side"]
+        start = np.array([task.q[n] for n in ARM[side]])
+        goal = np.asarray(cmd["goal"])
+        if goal.shape != (7,) or not np.isfinite(goal).all():
+            raise ValueError("invalid endpoint")
+        carried = bag if cmd.get("loaded") else None
+        if side == "left":
+            task.update(task.req["scene"], lift_buffer=0.020)
+        try:
+            direct = np.array([start, goal])
+            if not cmd.get("replan") and all(
+                task.valid(side, p, carried) for p in dense(direct, 0.01)
+            ):
+                return {"strategy": "DIRECT", "path": direct.tolist()}
+            task.req["force_rrt"] = bool(cmd.get("replan"))
+            path = planned_connection(task, side, start, goal, carried)
+            return {"strategy": "REPLAN", "path": path.tolist()}
+        finally:
+            task.req.pop("force_rrt", None)
+            if side == "left":
+                task.update(task.req["scene"])
+    raise ValueError("unknown planning operation")
+
+
+def main():
+    if (os.environ.get("ROS_DOMAIN_ID"), os.environ.get("ROS_LOCALHOST_ONLY")) != (
+        "191",
+        "1",
+    ):
+        raise RuntimeError("planning requires its local ROS graph")
+    import rclpy
+
+    folder = Path(os.environ["OPENARM_MOVEIT_MODEL_DIR"])
+    rclpy.init()
+    node = rclpy.create_node("active_pouch_planning")
+    req = json.loads((folder / "request.json").read_text())
+    try:
+        task = Planning(node, req, xml=(folder / "native.urdf").read_text())
+        print("ANSWER " + json.dumps({"ready": True}), flush=True)
+        for line in sys.stdin:
+            try:
+                begin = task.count
+                result = route(task, json.loads(line))
+                result["state_checks"] = task.count - begin
+            except ValueError as exc:
+                result = {"error": str(exc)}
+            print("ANSWER " + json.dumps(result, allow_nan=False), flush=True)
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Use only archived data. Network and hardware interfaces remain unavailable.
+set -euo pipefail
+[[ $# == 1 ]] || { echo 'usage: active/replay-obstacle RUN/active-data' >&2; exit 2; }
+here=$(cd "$(dirname "$0")/.." && pwd)
+scan=$(realpath -- "$1")
+for item in native.urdf request.json plan.json data.npz; do test -f "$scan/$item"; done
+docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges \
+    --user "$(id -u):$(id -g)" -e HOME=/tmp -e ROS_DOMAIN_ID=189 -e ROS_LOCALHOST_ONLY=1 \
+    -e OPENBLAS_NUM_THREADS=1 -v "$here:/task:ro" -v "$scan:/scan:ro" --entrypoint bash \
+    laiting-isaac-verified-control:humble /opt/right-curl/app/env.sh bash -ec '
+      test ! -e /sys/class/net/can0 && test ! -e /sys/class/net/can1
+      ros2 launch /task/single/planning.launch.py >/tmp/plan.log 2>&1 &
+      planner=$!
+      trap "kill -INT $planner 2>/dev/null || true" EXIT
+      python3 -u /task/active/replay_obstacle.py
+    '

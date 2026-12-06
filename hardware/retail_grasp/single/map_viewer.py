@@ -181,7 +181,34 @@ def trace_for(plan, capture):
     return []
 
 
-def run(folder, live, plan):
+def active_trace(events, capture):
+    """Read only the latest planned segment from this run. Never publish a command."""
+    try:
+        with events.open("rb") as stream:
+            stream.seek(max(0, events.stat().st_size - 65536))
+            lines = stream.readlines()
+    except OSError:
+        return "waiting", []
+    for line in reversed(lines):
+        try:
+            item = json.loads(line)
+            if not isinstance(item, dict):
+                continue
+            event = item.get("event")
+            if event in ("active_obstruction_hold", "interrupted", "view_unavailable",
+                         "cycle_complete", "finished", "stage", "active_clear_stationary"):
+                return item.get("name", event), []
+            if event == "active_path" and item["capture_sha256"] == capture:
+                points = np.asarray(item["trace"], dtype=float)
+                if (points.ndim == 2 and points.shape[1] == 3 and 2 <= len(points) <= 60
+                        and np.isfinite(points).all() and np.max(abs(points)) < 2.0):
+                    return "planned " + item["phase"], points.tolist()
+        except (KeyError, ValueError, TypeError):
+            continue
+    return "waiting", []
+
+
+def run(folder, live, plan, active=False):
     import rclpy
     from sensor_msgs.msg import Image, PointCloud2
     from visualization_msgs.msg import MarkerArray
@@ -226,9 +253,13 @@ def run(folder, live, plan):
                     msg.header.stamp = now
                     pub.publish(msg)
                 path = []
-                if plan and plan.is_file():
+                label = ""
+                if active:
+                    label, path = active_trace(folder.parent / "events.log", capture)
+                elif plan and plan.is_file():
                     path = trace_for(plan, capture)
-                title = f"Temporal MASt3R    /    t0  {t0}" + ("    /    planned lift" if path else "")
+                    label = "planned lift" if path else ""
+                title = f"Temporal MASt3R    /    t0  {t0}    /    {label}"
                 markers.publish(labels(title, path))
             for i, pub in enumerate(pubs):
                 frame = frames[i]
@@ -274,15 +305,16 @@ def main():
     parser.add_argument("folder", type=Path)
     parser.add_argument("--live-rgb", action="store_true")
 
+    parser.add_argument("--active-run", action="store_true", help="show this trial's checked segments")
     args = parser.parse_args()
-    os.environ.update(ROS_DOMAIN_ID="187", ROS_LOCALHOST_ONLY="1", RMW_IMPLEMENTATION="rmw_fastrtps_cpp")
+    os.environ.update(ROS_DOMAIN_ID="188" if args.active_run else "187", ROS_LOCALHOST_ONLY="1", RMW_IMPLEMENTATION="rmw_fastrtps_cpp")
     os.environ.pop("FASTRTPS_DEFAULT_PROFILES_FILE", None)
     if (
         not (args.folder / "gpu.log").is_file()
         or "capture_sha256" not in (args.folder / "gpu.log").read_text()
     ):
         station.gpu(args.folder)
-    run(args.folder, args.live_rgb, args.folder / "plan.json")
+    run(args.folder, args.live_rgb, args.folder / "plan.json", args.active_run)
 
 
 if __name__ == "__main__":

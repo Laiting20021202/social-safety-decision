@@ -1,0 +1,123 @@
+"""Construct the single current RGB-D observation for an attended single-bag run."""
+
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+HERE = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(HERE / "single"), str(HERE)]
+import station
+from geometry import at_exposure, decode, rigid
+from scene import printed_face, rgb_guard, shelf, support_map
+
+SRDF = "dba73d593eb3e8fd0f2a6eb3ffac360000e61fa38a8b6edb63fffef9e6755816"
+
+
+def semantic(folder):
+    model = subprocess.check_output(
+        [
+            "docker",
+            "run",
+            "--rm",
+            "--network",
+            "none",
+            "--cap-drop",
+            "ALL",
+            "--entrypoint",
+            "cat",
+            "laiting-isaac-verified-control:humble",
+            "/opt/laiting/moveit/openarm_bimanual.srdf",
+        ],
+        timeout=15,
+    )
+    if hashlib.sha256(model).hexdigest() != SRDF:
+        raise RuntimeError("unexpected V10 semantic description")
+    (folder / "robot.srdf").write_bytes(model)
+
+
+def observation(folder):
+    source = folder / "data.npz"
+    with np.load(source, allow_pickle=False) as data:
+        chest = decode(data, "camera1", paired=False)
+        stamp = int(data["camera1_stamps"][0])
+        q = at_exposure(data["names"], data["before"], data["after"], stamp)
+        if rgb_guard(data, "camera1")["hold"]:
+            raise ValueError("chest changed or stalled during initialization")
+        (folder / "initial.jpg").write_bytes(data["camera1_jpeg"].tobytes())
+    base = rigid(
+        json.loads(
+            (station.ROOT / "hardware/hand_guided/chest-survey.json").read_text()
+        )["base_from_camera"]
+    )
+    reference = station.ROOT / "research/three_bag_imitation/cod_snack_reference.jpg"
+    shutil.copyfile(reference, folder / "reference.jpg")
+    poly, hits = printed_face(chest[0], reference)
+    scene = shelf(chest, base, poly)
+    slots, cells = support_map(chest, base, scene)
+    if not slots:
+        raise ValueError("no observed support in front of the reference pouch")
+    return {
+        "active": True,
+        "joints": q,
+        "scene": scene,
+        "obstacles": scene["obstacles"],
+        "slots": slots,
+        "deck_cells": cells,
+        "stamp_ns": stamp,
+        "print_inliers": hits,
+        "capture_sha256": station.digest(source),
+        "chest": {
+            "K": chest[2].tolist(),
+            "size": list(chest[1].shape),
+            "base_from_chest": base.tolist(),
+        },
+    }
+
+
+def main():
+    os.umask(0o077)
+    folder = Path(sys.argv[1])
+    folder.mkdir(mode=0o700)
+    semantic(folder)
+    if sys.argv[2:] == ["--mock"]:
+        return
+    if (
+        sys.argv[2:]
+        or not sys.stdin.isatty()
+        or os.environ.get("OPENARM_ROUTE") != "active"
+    ):
+        raise ValueError("run active from an attended terminal")
+    cv2.setNumThreads(1)
+    station.acquire(folder, True, 2.0, chest_only=True)
+    req = observation(folder)
+    result = station.plan(folder, req)
+    result["capture_sha256"] = req["capture_sha256"]
+    (folder / "plan.json").write_text(json.dumps(result, allow_nan=False))
+    for section in ("left_view", "assisted_pickup", "right_transfer"):
+        if "hold" in result[section]:
+            raise ValueError(f"{section}: {result[section]['hold']}")
+    if "waypoints" not in result["right_transfer"]["final_descent"]:
+        raise ValueError("no checked descent")
+    if not 0 < time.time_ns() - req["stamp_ns"] < 100e9:
+        raise ValueError("station capture expired")
+    print(
+        "t0",
+        result["left_view"]["strategy"],
+        "checked states",
+        result["state_checks"],
+        "candidate",
+        result["right_transfer"]["slot_m"],
+        flush=True,
+    )
+
+
+if __name__ == "__main__":
+    main()

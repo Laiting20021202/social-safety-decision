@@ -5,9 +5,30 @@ from scipy.interpolate import BPoly
 ARM_SPEED, ARM_ACCEL, ARM_JERK = .035, .014, .025  # rad and seconds
 FINGER_SPEED, FINGER_ACCEL, FINGER_JERK = .005, .010, .035  # metres and seconds
 HORIZON, BRAKE = .32, .36
+TRAVEL_RATE, CONTACT_RATE, SEAT_RATE = 5.25, 3.5, 2.0
+RAMP_RATE_LIMIT = 4.5
+TRAVEL_STAGES = {'taught_start', 'right_approach', 'lift', 'carry_to_shelf', 'withdraw_from_shelf',
+                 'clear_shelf', 'return_wrist', 'clear_before_home', 'return_to_start', 'natural_rest'}
 
 
-def derivative_bound(curve):
+def taught_arm_rate(stage):
+    if stage == 'seat_on_shelf':
+        return SEAT_RATE
+    return TRAVEL_RATE if stage in TRAVEL_STAGES else CONTACT_RATE
+
+
+def guarded_arm_rate(stage, loaded=False):
+    # Keep contact speeds and the existing acceleration and jerk envelopes.
+    # Empty transits can cruise faster; carrying limits the available preload.
+    if stage in ('taught_start','withdraw_from_shelf','clear_shelf','return_wrist',
+                 'clear_before_home','return_to_start','natural_rest'):
+        return 6.75 if not loaded else TRAVEL_RATE
+    if stage == 'carry_to_shelf':
+        return 5.8
+    return taught_arm_rate(stage)
+
+
+def segment_bounds(curve):
     # Each segment lies inside the convex hull of its Bernstein coefficients.
     # Subdivision tightens that bound without relying on a sampling interval.
     c = curve.c
@@ -18,8 +39,12 @@ def derivative_bound(curve):
             rows.append((prev[:-1] + prev[1:]) * .5)
         left = np.stack([r[0] for r in rows])
         right = np.stack([r[-1] for r in reversed(rows)])
-        c = np.concatenate([left, right], axis=1)
-    return np.max(np.abs(c), axis=(0, 1))
+        c = np.stack((left, right), axis=2).reshape(c.shape[0], -1, c.shape[-1])
+    return np.max(abs(c).reshape(c.shape[0], len(curve.x)-1, 8, c.shape[-1]), axis=(0, 2))
+
+
+def derivative_bound(curve):
+    return segment_bounds(curve).max(axis=0)
 
 
 def straight_cruise(start, end, velocities, limits, duration):
@@ -57,9 +82,11 @@ def straight_cruise(start, end, velocities, limits, duration):
 def retime_straight_spans(curve, limits):
     positions = curve(curve.x)
     velocities = curve.derivative()(curve.x)
+    endpoint_accel = curve.derivative(2)(curve.x)
     boundaries, waypoints, coefficients = [0.], [0.], []
     for i, duration in enumerate(np.diff(curve.x)):
-        cruise = straight_cruise(positions[i], positions[i+1], velocities[i:i+2], limits, duration)
+        cruise = (straight_cruise(positions[i], positions[i+1], velocities[i:i+2], limits, duration)
+                  if np.max(abs(endpoint_accel[i:i+2])) < 1e-9 else None)
         if cruise is None:
             coefficients.append(curve.c[:, i:i+1])
             boundaries.append(boundaries[-1] + duration)
@@ -71,32 +98,53 @@ def retime_straight_spans(curve, limits):
 
 
 class Profile:
-    def __init__(self, start, targets, arm_speed=ARM_SPEED, finger_speed=FINGER_SPEED, rate=1.):
+    def __init__(self, start, targets, arm_speed=ARM_SPEED, finger_speed=FINGER_SPEED, rate=1., arm_rate=1., blend=False, stop_at_knots=False):
         poses = np.asarray((tuple(start), *targets), dtype=float)
         delta = np.diff(poses, axis=0)
-        limits = [np.r_[np.full(len(start)-1, arm), finger]
-                  for arm, finger in ((arm_speed, finger_speed), (ARM_ACCEL, FINGER_ACCEL),
-                                      (ARM_JERK, FINGER_JERK))]
-        # Rest-to-rest minimum-jerk extrema give a per-segment initial timing.
-        durations = np.maximum.reduce([np.full(len(delta), .55),
-                    *(np.max(factor * np.abs(delta) / bound, axis=1) ** (1/order)
-                      for order, (bound, factor) in enumerate(zip(limits, (1.875, 5.774, 60.)), 1))])
-        slopes = delta / durations[:, None]
-        v = np.zeros_like(poses)
-        before, after = slopes[:-1], slopes[1:]
-        v[1:-1] = np.where(before * after > 0., np.sign(before) * np.minimum(abs(before), abs(after)), 0.)
-        times = np.r_[0., np.cumsum(durations)]
-        curve = BPoly.from_derivatives(times, [[q, u, np.zeros_like(q)] for q, u in zip(poses, v)])
-        # The blended internal velocities change the extrema. Stretch all intervals
-        # together until every derivative of the actual interpolant fits its limit.
-        stretch = max(1., *(float(np.max(derivative_bound(curve.derivative(i)) / bound)) ** (1/i)
-                            for i, bound in enumerate(limits, 1)))
-        curve, waypoints = retime_straight_spans(BPoly(curve.c, times * stretch), limits)
+        ramp_rate = min(arm_rate, RAMP_RATE_LIMIT)
+        limits = [np.r_[np.full(len(start)-1, arm * (arm_rate if order == 1 else ramp_rate**order)), finger]
+                  for order, (arm, finger) in enumerate(((arm_speed, finger_speed), (ARM_ACCEL, FINGER_ACCEL),
+                                                         (ARM_JERK, FINGER_JERK)), 1)]
+        # Through-knots retain their velocity. Only lengthen intervals whose
+        # actual quintic derivatives exceed a limit, including stops and reversals.
+        durations = np.maximum(.30 if blend else .55, np.max(abs(delta) / limits[0], axis=1))
+        for _ in range(6):
+            slopes = delta / durations[:, None]
+            v = np.zeros_like(poses)
+            before, after = slopes[:-1], slopes[1:]
+            v[1:-1] = np.where(before * after > 0., np.sign(before) * np.minimum(abs(before), abs(after)), 0.)
+            accelerations = np.zeros_like(poses)
+            if stop_at_knots:
+                # Preserve every straight collision-checked span on an OMPL route.
+                # Rounding a corner can cut into a nearby pouch or shelf.
+                v.fill(0.)
+            elif blend:
+                # Preserve through-velocity and curvature on monotone arm spans.
+                # Reversals, fingers and both endpoints keep a stationary ramp.
+                monotone = before[:,:-1]*after[:,:-1] > 0
+                denom = durations[:-1,None]+durations[1:,None]
+                accelerations[1:-1,:-1] = np.where(monotone,
+                    np.clip(2.*(after[:,:-1]-before[:,:-1])/denom,-limits[1][:-1],limits[1][:-1]),0.)
+            times = np.r_[0., np.cumsum(durations)]
+            curve = BPoly.from_derivatives(times, [[q, u, a] for q,u,a in zip(poses,v,accelerations)])
+            stretch = np.maximum.reduce([np.ones_like(durations), *(
+                np.max(segment_bounds(curve.derivative(i)) / bound, axis=1) ** (1/i)
+                for i, bound in enumerate(limits, 1))])
+            if stretch.max() < 1.00001:
+                break
+            durations *= stretch
+        # A final uniform stretch also covers adjacent-interval coupling.
+        curve, waypoints = retime_straight_spans(BPoly(curve.c, times * stretch.max()), limits)
         self.knots = waypoints / rate
         self.duration = float(self.knots[-1])
         self.curve = BPoly(curve.c, curve.x / rate)
         self.velocity = self.curve.derivative()
         self.acceleration = self.velocity.derivative()
+        # Increase refresh frequency with cruise speed and preserve the original
+        # physical angular travel reserved for the buffered braking segment.
+        self.window_scale = max(1., arm_speed * arm_rate / (ARM_SPEED * CONTACT_RATE))
+        self.horizon = HORIZON / self.window_scale
+        self.brake = BRAKE / self.window_scale
 
     def sample(self, t):
         t = float(np.clip(t, 0., self.duration))
@@ -104,12 +152,12 @@ class Profile:
 
     def window(self, elapsed):
         start = max(0., elapsed - .08)
-        end = min(self.duration, elapsed + HORIZON)
-        near_finish = self.duration - end <= BRAKE/2
+        end = min(self.duration, elapsed + self.horizon)
+        near_finish = self.duration - end <= self.brake/2
         until = self.duration if near_finish else end
         times = [start, *(k for k in self.curve.x[1:-1] if start < k < until), until]
         points = [(t, *self.sample(t)) for t in times]
         if not near_finish:
-            q = self.curve(end + BRAKE/2)
-            points.append((end + BRAKE, q, np.zeros_like(q), np.zeros_like(q)))
+            q = self.curve(end + self.brake/2)
+            points.append((end + self.brake, q, np.zeros_like(q), np.zeros_like(q)))
         return points, until

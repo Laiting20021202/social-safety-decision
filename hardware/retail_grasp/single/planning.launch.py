@@ -1,11 +1,15 @@
 """Launch only MoveIt, with execution disabled in the networkless planning container."""
 
+import os
 from pathlib import Path
 from launch import LaunchDescription
 from launch_ros.actions import Node
 
 
 def generate_launch_description():
+    folder = os.environ.get("OPENARM_MOVEIT_MODEL_DIR")
+    urdf = Path(folder or "/scan") / "native.urdf"
+    srdf = Path(folder) / "robot.srdf" if folder else Path("/opt/laiting/moveit/openarm_bimanual.srdf")
     return LaunchDescription(
         [
             Node(
@@ -13,10 +17,8 @@ def generate_launch_description():
                 executable="move_group",
                 parameters=[
                     {
-                        "robot_description": Path("/scan/native.urdf").read_text(),
-                        "robot_description_semantic": Path(
-                            "/opt/laiting/moveit/openarm_bimanual.srdf"
-                        ).read_text(),
+                        "robot_description": urdf.read_text(),
+                        "robot_description_semantic": srdf.read_text(),
                         "planning_pipelines": ["ompl"],
                         "default_planning_pipeline": "ompl",
                         "ompl.planning_plugin": "ompl_interface/OMPLPlanner",

@@ -42,6 +42,13 @@ def main():
         if trace:
             stream = resources.enter_context(Path(trace).open('x'))
             node.record_tracking(stream)
+        if os.environ.get('OPENARM_ROUTE') == 'active':
+            if opts.mode not in ('run', 'rehearse'):
+                raise ValueError('active requires a fresh supported startup')
+            from active.session import begin
+            begin(node, node.prepare(), opts.payload)
+            report('finished', mode=opts.mode)
+            return
         rest_command = node.prepare()
         stages = cycle(rest_command[:7], rest_command[7:14], rest_command[-1])
         node.validate_route(stages)

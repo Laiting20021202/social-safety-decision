@@ -5,13 +5,13 @@ umask 077
 usage() {
     cat <<'HELP'
 openarm-cod-test build-image [--source DIRECTORY] [--base IMAGE]
-openarm-cod-test rehearse [--backend project|lab] [--payload package|empty]
+openarm-cod-test rehearse [--backend project|lab] [--payload package|empty] [--route active|legacy]
 openarm-cod-test install-image
 openarm-cod-test check|rviz|feedback
 openarm-cod-test collect RUN_DIRECTORY
 openarm-cod-test stop-all
 openarm-cod-test stop-supported [RUN_DIRECTORY]
-openarm-cod-test run [--payload package|empty] [--site-ready] [--verify-led]
+openarm-cod-test run [--payload package|empty] [--route active|legacy] [--site-ready] [--verify-led]
 實機一律使用 NUC 常駐的 openarm-dev。舊的 --backend project 或 lab 也會使用 openarm-dev。
 HELP
 }
@@ -45,17 +45,24 @@ main() {
         rehearse|install-image|check|feedback|rviz|run) ;;
         *) usage >&2; exit 2 ;;
     esac
-    backend=; payload=package; ready=0; verify=0
+    backend=; payload=package; route=legacy; ready=0; verify=0
     while (( $# )); do
         case "$1" in
             --backend) [[ ${2:-} == project || ${2:-} == lab || ${2:-} == openarm-dev ]] || exit 2; backend=$2; shift 2 ;;
             --payload) [[ $mode == run || $mode == rehearse ]] && [[ ${2:-} == package || ${2:-} == empty ]] || exit 2
                        payload=$2; shift 2 ;;
+            --route) [[ $mode == run || $mode == rehearse ]] && [[ ${2:-} == active || ${2:-} == legacy ]] || exit 2
+                     route=$2; shift 2 ;;
             --site-ready) [[ $mode == run ]] || exit 2; ready=1; shift ;;
             --verify-led) [[ $mode == run ]] || exit 2; verify=1; shift ;;
             *) usage >&2; exit 2 ;;
         esac
     done
+    if [[ $route == active ]]; then
+        [[ $payload == package && $ready == 0 ]] || { echo 'active 需要單包實物與現場確認。' >&2; exit 2; }
+        [[ $mode == rehearse || ( $verify == 1 && -t 0 ) ]] || { echo 'active 實機需要互動終端與 --verify-led。' >&2; exit 2; }
+    fi
+    export OPENARM_ROUTE=$route
     if [[ $mode == rehearse ]]; then
         if [[ $backend == openarm-dev ]]; then backend=lab; fi
         export OPENARM_BACKEND=${backend:-project}
@@ -95,8 +102,15 @@ main() {
             else
                 echo '實物取放。請先放好第一包；右爪確認夾持後會抬起並搬到貨架。'
             fi
-            echo "本回合 openarm-dev / $payload。以 world 為準，收貨盤面 z=0.130 m，包裝中心 (0.245,-0.285,0.214) m，貨架支撐面 (0.407,-0.035,0.205) m。"
-            echo '確認取物盤與貨架已對齊。輸入 READY 授權必要時復原閒置 CAN、查詢雙臂編碼器並執行一次。'
+            if [[ $route != active ]]; then echo "本回合 openarm-dev / $payload。以 world 為準，收貨盤面 z=0.130 m，包裝中心 (0.245,-0.285,0.214) m，貨架支撐面 (0.407,-0.035,0.205) m。"; fi
+            if [[ $route == active ]]; then
+                echo '單包。兩臂須停用並由獨立支撐承重，CAN 無其他控制器。白桌取料位沿用第一包，貨架只留後包。'
+                echo '長邊著桌、紅色封口朝底座正 Y，袋面靠邊。手離開後才啟動。左手先抬起找視角，全程監看盲區。'
+                echo '放袋前需目視核對與本輪 PLACE 確認碼。輸入 RED 停止後續指令，危急時使用實體急停。'
+                echo '確認取料位與貨架、支架及線材淨空。輸入 READY 授權本輪查詢編碼器、使能及實機單包取放。'
+            else
+                echo '確認取物盤與貨架已對齊。輸入 READY 授權必要時復原閒置 CAN、查詢雙臂編碼器並執行一次。'
+            fi
         else
             echo '輸入 READY 授權必要時復原閒置 CAN，並查詢兩臂各 8 顆馬達。馬達維持目前狀態。'
         fi
@@ -106,17 +120,30 @@ main() {
         done
         still_requested || { echo '這輪已由 stop-all 取消。'; exit 1; }
         [[ ${answer:-} == READY ]] || exit 2
-        repair=1
+        if [[ $route != active ]]; then repair=1; fi
     fi
     mkdir -p "$data"
     run=$(mktemp -d "$data/$(date +%Y%m%d-%H%M%S)-XXXXXXXX")
     echo "本次紀錄 $run"
-    if [[ $mode == run ]]; then "$here/rviz.sh" 2>&1 | tee -a "$run/events.log"; fi
+    if [[ $mode == run && $route != active ]]; then "$here/rviz.sh" 2>&1 | tee -a "$run/events.log"; fi
     still_requested || { echo '這輪已由 stop-all 取消。'; exit 1; }
-    files=(ros-domain-id host.py native.py wire.py startup_feedback.py route.py shelf-route.json kinematics.py grip.py trajectory_profile.py
+    files=(ros-domain-id host.py native.py wire.py startup_feedback.py route.py shelf-route.json kinematics.py grip.py grip_response.py grip-response.json tracking.py trajectory_profile.py
            motion.py cycle.py gateway_idle.py measured-start.patch build-native.sh native.launch.py
            image/verify_runtime.py image/native-lock.json run-recorded.sh)
-    dir=$(tar cz -C "$here" "${files[@]}" -C "$root/.agents/skills/openarm-can-diagnostics/scripts" can_preflight.py |
+    visual_files=()
+    if [[ $mode == run && $route == active ]]; then
+        echo '讀取本輪編碼器與胸鏡，檢查取放候選。啟動驅動後請等 awaiting_lamp 再核對綠燈。'
+        python3 "$here/active/prepare.py" "$run/active-data"
+        still_requested || { echo '這輪已由 stop-all 取消。'; exit 1; }
+        bash "$here/active/display.sh" "$run/active-data" </dev/null || echo 'RViz 未啟動，請核對工作站圖形環境。' >&2
+        for source in "$here"/active/*.py; do files+=("active/${source##*/}"); done
+        visual_files=(-C "$here" taught.py taught-route.json single/geometry.py single/capture.py single/scene.py
+            single/station.py single/rgb_check.py single/planning.launch.py single/planner.py
+            -C "$root/hardware/hand_guided" chest_depth.py camera_domains.py
+            -C "$run" active-data/request.json active-data/robot.srdf active-data/native.urdf
+            active-data/reference.jpg active-data/initial.jpg)
+    fi
+    dir=$(tar cz -C "$here" "${files[@]}" -C "$root/.agents/skills/openarm-can-diagnostics/scripts" can_preflight.py "${visual_files[@]}" |
         "${remote[@]}" 'set -eu; d=$(mktemp -d /tmp/cod-trial-XXXXXXXX); tar xz --no-same-owner -C "$d"; echo "$d"')
     [[ $dir =~ ^/tmp/cod-trial-[[:alnum:]]{8}$ ]] || exit 1
     printf '%s\n' "$dir" > "$run/nuc-run.txt"
@@ -125,7 +152,7 @@ main() {
         if (( verify )); then
             while still_requested; do
                 if IFS= read -r -t .35 key; then
-                    case "$key" in GREEN|RED) printf '%s\n' "$key" ;; esac
+                    case "$key" in GREEN|RED|PLACE-[0-9A-F][0-9A-F][0-9A-F][0-9A-F]|RESUME-[0-9A-F][0-9A-F][0-9A-F][0-9A-F]) printf '%s\n' "$key" ;; esac
                 elif [[ ! -t 0 ]]; then return; fi
                 printf '.\n' || return
             done
@@ -135,7 +162,7 @@ main() {
         printf 'STOP\n'
     }
     set +e
-    heartbeat | "${remote[@]}" "OPENARM_ALLOW_LINK_RECOVERY=$repair OPENARM_VERIFY_LED=$verify OPENARM_PAYLOAD=$payload bash $dir/run-recorded.sh $mode" 2>&1 | tee -a "$run/events.log"
+    heartbeat | "${remote[@]}" "OPENARM_ALLOW_LINK_RECOVERY=$repair OPENARM_VERIFY_LED=$verify OPENARM_PAYLOAD=$payload OPENARM_ROUTE=$route bash $dir/run-recorded.sh $mode" 2>&1 | tee -a "$run/events.log"
     result=( "${PIPESTATUS[@]}" )
     set -e
     if (( result[1] == 255 )); then

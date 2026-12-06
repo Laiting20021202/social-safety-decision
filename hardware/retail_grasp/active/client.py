@@ -1,0 +1,107 @@
+"""Keep planning on a separate loopback graph, with no execution capabilities."""
+
+import json
+import os
+import select
+import signal
+import subprocess
+import sys
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parents[1]
+
+
+def stop(proc):
+    if proc.poll() is None:
+        os.killpg(proc.pid, signal.SIGINT)
+        try:
+            proc.wait(timeout=4)
+        except subprocess.TimeoutExpired:
+            os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait()
+
+
+class Planner:
+    def __init__(self, server, worker):
+        self.server = server
+        self.worker = worker
+
+    def request(self, cmd, poll, timeout=35):
+        if cmd is not None:
+            self.worker.stdin.write(json.dumps(cmd, allow_nan=False) + "\n")
+            self.worker.stdin.flush()
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            poll()
+            if self.worker.poll() is not None or self.server.poll() is not None:
+                raise RuntimeError("local planning process exited")
+            if not select.select([self.worker.stdout], [], [], 0.012)[0]:
+                continue
+            line = self.worker.stdout.readline()
+            if not line.startswith("ANSWER "):
+                continue
+            answer = json.loads(line[7:])
+            if "error" in answer or "hold" in answer:
+                raise ValueError(str(answer.get("error", answer.get("hold"))))
+            return answer
+        raise TimeoutError("local MoveIt timed out")
+
+
+@contextmanager
+def planning(folder, poll):
+    env = dict(
+        os.environ,
+        ROS_LOCALHOST_ONLY="1",
+        ROS_DOMAIN_ID="191",
+        OPENBLAS_NUM_THREADS="1",
+        OMP_NUM_THREADS="1",
+        OPENARM_MOVEIT_MODEL_DIR=str(folder),
+    )
+    for key in ("ROS_DISCOVERY_SERVER", "FASTRTPS_DEFAULT_PROFILES_FILE"):
+        env.pop(key, None)
+    with (folder / "planning.log").open("w") as log:
+        server = subprocess.Popen(
+            ["ros2", "launch", str(HERE / "single/planning.launch.py")],
+            env=env,
+            start_new_session=True,
+            stdin=subprocess.DEVNULL,
+            stdout=log,
+            stderr=log,
+        )
+        try:
+            worker = subprocess.Popen(
+                [sys.executable, "-u", str(HERE / "active/worker.py")],
+                env=env,
+                start_new_session=True,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=log,
+                text=True,
+            )
+            try:
+                client = Planner(server, worker)
+                if not client.request(None, poll).get("ready"):
+                    raise RuntimeError("planner not ready")
+                yield client
+            finally:
+                worker.stdin.close()
+                stop(worker)
+        finally:
+            stop(server)
+
+
+def curve_samples(path):
+    # Bound the total angular excursion by the Bernstein velocity hull. Use
+    # a separate limit for the two fingers driven by the one width command.
+    samples = []
+    for i, (a, b) in enumerate(zip(path.curve.x, path.curve.x[1:])):
+        bounds = np.max(abs(path.velocity.c[:, i]), axis=0) * (b - a)
+        n = max(1, int(np.ceil(max(sum(bounds[:-1]) / 0.012, bounds[-1] / 0.001))))
+        if n + len(samples) > 14999:
+            raise ValueError("excessive spline length")
+        samples.extend(path.curve(np.linspace(a, b, n, endpoint=False)).tolist())
+    return [*samples, path.curve(path.duration).tolist()]
