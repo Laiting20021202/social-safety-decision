@@ -4,6 +4,8 @@
 
 15:22 操作者執行舊版時，左臂已實體抬起，腕鏡 scan 約 0.878，之後複驗失敗，右臂沒有動作。當時未保存複驗影像，無法由該分數還原失敗原因。**本次搜尋、視野預測及手中袋修正均為離線修改，實機取放、閉環速度與接觸驗收尚未完成。**
 
+15:53 的另一筆起姿在驅動啟動前被拒絕，馬達未使能。左腕鏡預留包絡與機身模型交疊 4.41 mm，這是模型結果，實際接觸與間距尚未量測。本次加入停用支撐狀態下的重測入口。
+
 ## 終端指令與現場順序
 
 從專案根目錄先執行工作站隔離演練。需要已建置的 `laiting-openarm-test:humble` 與 `laiting-isaac-verified-control:humble`，演練建置入口見[取放說明](../README.md#工作站離線演練)，規劃與顯示依賴見[單包本機依賴](../single/README.md#本機依賴與證據)。
@@ -22,11 +24,15 @@
 
 實機請明確指定 `--route active`。此路線只接受 `package`，需要互動終端與 `--verify-led`，不能使用 `--site-ready` 跳過現場確認。
 
-1. 輸入 `READY` 授權本輪查詢編碼器、使能及單包取放。active 不執行 CAN 復原。初始化只取一次胸鏡 RGB-D，後續監看使用 RGB。空槽、起姿、資料時效、下降、退爪及兩臂回程都需通過預檢，缺失時在驅動啟動前停止。
+1. 輸入 `READY` 授權本輪查詢編碼器、使能及單包取放。active 不執行 CAN 復原。每次初始化取一組胸鏡 RGB-D 與關節資料，工作期間監看使用 RGB。空槽、起姿、資料時效、下降、退爪及兩臂回程都需通過預檢，缺失時在驅動啟動前停止。
 2. 等待 `awaiting_lamp`，目視核對兩臂關節燈號後輸入 `GREEN` 或 `RED`。左臂先搜尋並用新腕鏡影像複驗。健康腕鏡找不到印花時，仍可取預放在原登錄位置、且人員已撤出的第一包，取料及胸鏡視野預檢持續有效。
 3. 右臂先搬至架上方，再停穩由胸鏡確認手中袋。量測不足時維持夾持，`RESUME-XXXX` 只允許再次觀察，量測與完整重規劃通過後才下降。不得依預放假設盲放。
 4. 放袋前依終端提示目視確認包底確實受支撐、槽位空且雙手已撤出，輸入本輪 `PLACE-XXXX`。模型約 4 mm 的保守包絡間隙仍需這項現場接觸確認。
 5. 臨時障礙或監看失效時停止後續正常軌跡，等待清除並停穩。操作者確認路線與夾持後輸入本輪 `RESUME-XXXX`，程式作廢舊結果並由實測關節重算。若在胸前量測或對位規劃期間中斷，須重新取像。已開始的接觸、下降及退爪段保留未完成的必要路點，重建並檢查曲線。放袋確認時若中斷，須重新確認支撐並輸入新的 `PLACE-XXXX`。
+
+若起姿只出現機身與左腕鏡包絡交疊，程式仍保持 HOLD，符合條件時才顯示 `support_hint`。僅在驅動尚未啟動、雙臂紅燈停用、有獨立支撐且確認無實體卡碰時，依現場手動示教方式調整左腕支撐，使其維持垂姿並朝機器人自己的左側遠離機身。終端位移量是建議，沒有可執行軌跡，不會自動移臂。支架、線材、架緣須淨空，有卡碰或無法調整時輸入 `RED`。
+
+調整後撤手，依提示輸入 `RECHECK`。舊資料保存為 `blocked-start-N`，程式重新取得一組 t0 與關節，由實測起姿重算觀察、取料、下降及回程，通過後沿用本輪 `READY` 繼續。其他碰撞或一般取像失敗仍結束本輪。支撐建議的靜態檢查將腕鏡包絡各面額外留 10 mm，碰撞模型與檢查持續保留。
 
 `XXXX` 由當輪終端產生。`RED` 會中止後續指令，危急時使用實體急停。短軌跡窗的真機停止時間、距離及承重保持尚未驗收，不能據此承諾避人。卸力需先支撐承重，依實機筆記確認停用回報與紅燈。
 
@@ -59,12 +65,15 @@ flowchart LR
   subgraph WS["Workstation"]
     CLI["openarm-cod-test / active prepare"]
     PRE["laiting-isaac-verified-control:humble / MoveIt / network none / domain 189"]
+    BLOCK["Pre-drive HOLD / support_hint / no trajectory"]
     DISP["display.sh / user systemd service"]
     GPU["openarm-single-temporal:local / Temporal MASt3R / network none / RTX 4060 Ti"]
     MAP["map_viewer.py / localhost domain 188"]
     RV["Active RViz / domain 188"]
     CLI -->|"t0 request.json / chest.print_scale_m / collision checks"| PRE
-    PRE -->|"plan.json / lift + pickup + descent + withdrawal + both returns"| CLI
+    PRE -->|"Accepted plan.json / lift + pickup + descent + withdrawal + both returns"| CLI
+    PRE -->|"Isolated wrist-body start conflict"| BLOCK
+    BLOCK -->|"Manual support check / RECHECK / archive old scan / new t0"| CLI
     CLI -->|"active-data / events.log"| DISP
     DISP -->|"single-pouch rviz DIR --live-rgb --active-run"| MAP
     MAP -->|"Recorded t0 data.npz"| GPU
@@ -112,7 +121,18 @@ flowchart LR
 
 ## 可核對證據與重跑
 
-本次搜尋與手中袋修正的私有資料根為 `~/.local/state/openarm-readiness/wrist-20261206-1525`。
+起姿修正的私有資料根為 `~/.local/state/openarm-readiness/start-20261206-1554`。
+
+| 起姿修正紀錄 | 已完成結果與範圍 |
+|---|---|
+| `new-blocked0/plan.json`、`probe.log` | 15:53 保存資料重播確認 4.41 mm 模型交疊，保持 HOLD，沒有路徑或動作權 |
+| `rechecked.log` | 模擬左腕起姿外移 37.3／37.4／37.5 mm，三例通過完整規劃，含 4 mm 包絡間隙及兩臂回程。外移 10.7 mm 的案例仍 HOLD |
+| `known-good.log` | 15:22 起姿的離線重播通過整段路徑檢查，此項單獨測試不檢查存檔時效 |
+| `unit2.log` | 143 項測試通過，含支撐建議不代換量測起姿、其他碰撞拒絕，以及 RECHECK 保存舊資料和重新取樣的終端測試 |
+| `pty.log` | 實際 CLI 與 prepare／MoveIt 依序讀取 15:53、15:22 存檔，確認首筆歸檔、第二筆重算，最後因存檔過期拒絕啟動 |
+| `rehearse-pr-final.log`、`rehearse-work-final.log` | 隔離 PR 143 項、原工作樹 187 項測試通過，兩輪 mock 均完成三次恢復、取料、放袋及雙臂回位，記錄 `cycle_complete` 與 `finished` |
+
+現場支撐調整與重測後的實機動作仍待驗收。模擬位移僅供參考，現場間隙與接觸情形尚未量測。以下保留前一版搜尋與手中袋修正資料，根目錄為 `~/.local/state/openarm-readiness/wrist-20261206-1525`。
 
 | 本次紀錄 | 已完成結果與範圍 |
 |---|---|

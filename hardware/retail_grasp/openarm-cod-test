@@ -133,7 +133,28 @@ main() {
     visual_files=()
     if [[ $mode == run && $route == active ]]; then
         echo '讀取本輪編碼器與胸鏡，檢查取放候選。啟動驅動後請等 awaiting_lamp 再核對綠燈。'
-        python3 "$here/active/prepare.py" "$run/active-data"
+        local attempt=0 rc answer read_status
+        while true; do
+            still_requested || { echo '這輪已由 stop-all 取消。'; exit 1; }
+            if python3 "$here/active/prepare.py" "$run/active-data"; then
+                break
+            else
+                rc=$?
+            fi
+            # Only a pre-drive, isolated wrist/body start conflict is retryable.
+            (( rc == 75 )) || exit "$rc"
+            echo '確認雙臂仍停用、獨立支撐穩定、手已撤離且全程淨空。輸入 RECHECK 重測，通過後沿用本輪 READY 繼續啟動。輸入 RED 中止。'
+            answer=
+            while still_requested; do
+                if IFS= read -r -t .35 answer; then break; else read_status=$?; fi
+                (( read_status > 128 )) || exit 2
+            done
+            still_requested || { echo '這輪已由 stop-all 取消。'; exit 1; }
+            [[ $answer == RECHECK ]] || exit 2
+            attempt=$((attempt + 1))
+            mv -T -- "$run/active-data" "$run/blocked-start-$attempt"
+            echo '重新讀取本輪停用狀態的編碼器與胸鏡，從實測起姿重算完整取放和回程。'
+        done
         still_requested || { echo '這輪已由 stop-all 取消。'; exit 1; }
         bash "$here/active/display.sh" "$run/active-data" </dev/null || echo 'RViz 未啟動，請核對工作站圖形環境。' >&2
         for source in "$here"/active/*.py; do files+=("active/${source##*/}"); done

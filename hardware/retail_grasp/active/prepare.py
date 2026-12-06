@@ -85,7 +85,34 @@ def observation(folder):
     }
 
 
+class SupportRecheck(ValueError):
+    """The current capture stays blocked until a new supported measurement."""
+
+
 def check_plan(result):
+    view = result["left_view"]
+    hint = view.get("support_hint")
+    if (
+        hint
+        and view.get("strategy") == "HOLD"
+        and "path" not in view
+        and hint.get("motion_authority") is False
+        and view.get("hold")
+        in (
+            ["start collision openarm_body_link0/wrist_camera"],
+            ["start collision wrist_camera/openarm_body_link0"],
+        )
+    ):
+        distance = float(hint["outward_mm"])
+        if 15 <= distance <= 50:
+            depth = view.get("start_contact_mm")
+            overlap = f"約 {depth:.1f} mm" if depth is not None else ""
+            raise SupportRecheck(
+                f"驅動尚未啟動。左腕鏡預留空間與機身模型重疊{overlap}，並非實測接觸距離。\n"
+                "僅在確認兩臂紅燈停用、有獨立支撐承重且無實際卡碰時，依現場手動示教方式，"
+                f"保持垂姿，讓左腕支撐位置朝機器人自己的左側（遠離機身）外移約 {distance / 10:.1f} 公分。"
+                "確認支架、線材與架緣淨空。有卡碰或無法安全調整請輸入 RED。"
+            )
     for section in ("left_view", "assisted_pickup", "right_transfer"):
         if "hold" in result[section]:
             reasons = result[section]["hold"]
@@ -156,5 +183,8 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    except SupportRecheck as exc:
+        print(exc, file=sys.stderr, flush=True)
+        sys.exit(os.EX_TEMPFAIL)
     except ValueError as exc:
         sys.exit(f"本輪在驅動啟動前停止。{exc}")

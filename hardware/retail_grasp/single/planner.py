@@ -240,17 +240,63 @@ class Planning:
             self.q = saved
 
     def valid_state(self, side, q, bag=None, finger=None):
+        return self.check_state(self.state(side, q, bag, finger))
+
+    def check_state(self, state):
         from moveit_msgs.srv import GetStateValidity
 
-        req = GetStateValidity.Request(robot_state=self.state(side, q, bag, finger), group_name="")
+        req = GetStateValidity.Request(robot_state=state, group_name="")
         result = self.call(GetStateValidity, req)
         self.count += 1
         if not result.valid:
+            depths = [c.depth for c in result.contacts if np.isfinite(c.depth)]
+            self.contact_depth_mm = round(1000 * max(depths), 2) if depths else None
             self.failure = (
                 ",".join(sorted({c.contact_body_1 + "/" + c.contact_body_2 for c in result.contacts}))
                 or "invalid state"
             )
         return result.valid
+
+    def support_hint(self):
+        """Test stationary support alternatives offline. Never substitute a measured start."""
+        for names in ARM.values():
+            if any(abs(self.q[names[i]]) > b for i, b in ((0, .20), (1, .20), (3, .28))):
+                return None
+        start = np.array([self.q[n] for n in ARM["left"]])
+        lo, hi = self.limits[NAMES.index(ARM["left"][1])]
+        y0 = self.fk("left", start, HAND)[1, 3]
+        self.update(self.req["scene"], lift_buffer=.020)
+        try:
+            # Search only near the supported, hanging posture. No interpolation
+            # from the colliding start and no candidate joints in the response.
+            for outward in (.060, .070, .080, .050, .040):
+                test = start.copy()
+                test[1] -= outward
+                if abs(test[1]) > .20 or not lo <= test[1] <= hi:
+                    continue
+                y = self.fk("left", test, HAND)[1, 3]
+                if not .015 <= y - y0 <= .050:
+                    continue
+                state = self.state("left", test)
+                wrist = next(item.object for item in state.attached_collision_objects
+                             if item.object.id == "wrist_camera")
+                camera = wrist.primitives[0]
+                # Add 10 mm on every face for this stationary suggestion only.
+                camera.dimensions = [float(d) + .020 for d in camera.dimensions]
+                if not self.check_state(state):
+                    continue
+                if self.observer_bypass(test, D415_OBSERVER) is None:
+                    continue
+                return {
+                    "motion_authority": False,
+                    "outward_mm": round(float(y - y0) * 1000, 1),
+                    "hand_y_mm": round(float(y0) * 1000, 1),
+                    "suggested_hand_y_mm": round(float(y) * 1000, 1),
+                    "extra_wrist_margin_mm": 10,
+                }
+            return None
+        finally:
+            self.update(self.req["scene"])
 
     def observer_bypass(self, start, goal):
         """Try a shoulder detour on long left-arm lifts and returns, in either direction."""
@@ -402,6 +448,11 @@ class Planning:
         for q in dense(direct, spacing=LIFT_SPACING):
             tests += 1
             if not self.valid("left", q):
+                if tests == 1 and self.req.get("active"):
+                    # A path search cannot repair a colliding measured origin.
+                    return dict(meta, strategy="HOLD", direct_checks=1, direct_blocked=1,
+                                contacts=[self.failure], start_contact_mm=self.contact_depth_mm,
+                                hold=["start collision " + self.failure])
                 blocked.append(self.failure)
         meta.update(direct_checks=tests, direct_blocked=len(blocked), contacts=sorted(set(blocked)))
         path = direct
@@ -761,6 +812,13 @@ def sequence(task):
         observation_after_lift_required="path" in view,
     )
     if "hold" in view:
+        if task.req.get("active") and view["hold"] in (
+            ["start collision " + BASE + "/wrist_camera"],
+            ["start collision wrist_camera/" + BASE],
+        ):
+            hint = task.support_hint()
+            if hint is not None:
+                view["support_hint"] = hint
         result.update(
             assisted_pickup={"checked": [], "hold": ["left view unavailable"]},
             right_transfer={"hold": ["left view unavailable"]},
