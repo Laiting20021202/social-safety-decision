@@ -20,6 +20,8 @@
 
 ## 終端指令與現場順序
 
+本批實機實驗仍暫停，只更新模擬與 ROS 顯示。以下實機入口保留供恢復後核對，沒有實體端到端或隔日成功保證。
+
 從專案根目錄先執行工作站隔離演練。需要已建置的 `laiting-openarm-test:humble` 與 `laiting-isaac-verified-control:humble`，演練建置入口見[取放說明](../README.md#工作站離線演練)，規劃與顯示依賴見[單包本機依賴](../single/README.md#本機依賴與證據)。
 
 ```bash
@@ -156,6 +158,7 @@ flowchart LR
     GPU -->|"TEMPORAL_LIVE / stamped RGB pointmap + temporal labels"| MAP
     MAP -->|"/single_pouch/live/{surface,fixtures,pouches}"| RV
     MAP -->|"/robot_description / /tf / viewer graph only"| RV
+    MAP -->|"/single_pouch/t0/surface / optional /single_pouch/swept"| RV
     MAP -->|"Same exposure-aligned World result / --temporal-3d only"| FEED
     FEED -->|"active-data/control-scene.json / atomic latest scene"| PIPE
     CLI -->|"Operator codes + heartbeat / separate from scene packets"| PIPE
@@ -252,7 +255,9 @@ active 顯示保留 thin chest `rgbd` decoder，先以本輪 t0 深度與 MASt3R
 
 顯示依曝光時戳配對關節與 FK，容許兩者差最多 40 ms。幾何分組區分手臂、已夾袋、已登記放好的袋與遮蔽，這些點不建立新的前景障礙，既有 MoveIt 機體與袋體碰撞持續保留。RViz 仍可顯示已知袋體表面，分組並非語意辨識人手。配對不足標示 `unfiltered`，尺度配準失敗不畫估計障礙，也不供應原生控制場景。橘紅框是 Temporal 前景估計，紅色視線禁區屬預設模式。青色掃掠逐個繪製手部、手指及袋體，圖示移除採樣餘量，控制檢查仍保留完整餘量。
 
-`/single_pouch/preview` 的綠線是該輪 capture SHA 綁定、控制端已檢查的候選手部路徑，青色盒是較粗的手部掃掠包絡，黃色是當前 RGB 候選視線體，紅色是控制端 MoveIt 使用的禁入體。紫紅點只是估計表面落在手盒內的位置，可能含機器人本體，沒有物體分類或碰撞量測意義。地圖或關節過期會提示，沒有有效路徑事件時隱藏綠線及掃掠盒，尚待驗證的候選不畫成已檢查路徑。未加 `--temporal-3d` 時只供顯示。選用此旗標後，同一推論結果也供控制端重新檢查，恢復須通過新鮮度、停穩及路徑檢查，尚未驗收人員防護。
+domain 188 的原生 active 設定預設顯示 `/single_pouch/t0/surface` 灰色 t0 背景、`/single_pouch/live/surface` 即時估計、URDF／TF，以及 `/single_pouch/preview` 的綠色已驗候選和橘色碰撞盒。盒線完整顯示，最多前十六盒標出 X/Y/Z 毫米尺寸，這是模型包絡。fixtures／pouches 類別圖層仍發布，預設隱藏。
+
+青色手／袋掃掠與紫紅重疊點改到 `/single_pouch/swept`，可在 RViz Displays 開啟，預設關閉。重疊點可能含機器人本體，沒有物體分類或接觸量測意義。預設 RGB 模式的黃色候選與紅色視線禁區仍在 preview。地圖或關節過期會提示，無已驗路徑時隱藏綠線。未加 `--temporal-3d` 時只供顯示，選用旗標後同一推論也供控制端重新檢查，尚未驗收人員防護。
 
 已有同輪資料時可重開顯示。`RUN_DIR` 使用終端印出的回合目錄，此指令透過同一個使用者服務重開相機與關節觀察。重啟時歷史路徑不會重新顯示，之後收到新的已驗路徑才畫綠線。Temporal 模式共用此服務的推論，關閉或重啟期間控制端會因缺少新鮮 3D 資料而停止續發，待新資料及重規劃通過才接續。
 
@@ -277,6 +282,12 @@ flowchart LR
     WORKER["Humble container / active.worker / localhost domain 191 / execution disabled"]
     PRINT["Postrelease SIFT/PnP / chest + fixed side RGB / band fallback"]
     REPLAY["hand_demo.py / archived pointmap + scene boxes + geometric sweeps / offline MP4"]
+    VIEW["rviz.sh + rviz_view.py / ROS 2 Humble / loopback domain 198"]
+    SIMRV["decision.rviz / actual RViz runtime"]
+    STOCK["Pinned 3-pouch PhysX reference / stock mode / no Temporal bridge"]
+    STOCK -->|"Independent three-pouch report"| REF["Original PhysX reference score"]
+    ISAAC -->|"Cached or growing anchor, samples, scenes and telemetry"| VIEW
+    VIEW -->|"/openarm_sim/{cloud,reference,camera,routes,obstacles,status,executed} / /robot_description / /tf"| SIMRV
     ISAAC -->|"Settled RGB only / placement_inspections"| PRINT
     PRINT -->|"Accepted pose or template fallback / independent PhysX score"| ISAAC
     BRIDGE -->|"Same-sequence archived scenes and decisions / no RViz runtime"| REPLAY
@@ -295,11 +306,11 @@ Isaac 的 Temporal 觀察及重規劃接搬運與固定障礙下的放後空手�
 
 ## 可核對證據與重跑
 
-最新索引為 `~/.local/state/openarm-readiness/placement-recovery-20261206-2154`，詳細回合及 [存檔重播](../sim3d/README.md#存檔幾何重播)集中在 sim3d。`World` 保留有幾何支持的占用射線及不確定度，三筆獨立清除證據後才解除，遮蔽期間保留局部盒。sim3d bridge 將成功生成的場景在每次路線評估前保存，HOLD 也能核對當時點圖、數值尺寸與手／袋幾何。
+本批索引為 `~/.local/state/openarm-readiness/rviz-stock-20261206-2247`，[真正 ROS 2 RViz 入口](../sim3d/README.md#ros-2-humble-rviz)、三種新情境及詳細證據集中在 sim3d。先前擺放結果保留於 `placement-recovery-20261206-2154`。`World` 保留有幾何支持的占用射線及不確定度，三筆獨立清除證據後才解除，遮蔽期間保留局部盒。sim3d bridge 將成功生成的場景在每次路線評估前保存，HOLD 也能核對當時點圖、數值尺寸與手／袋幾何。
 
 `83911-3x-cHTmDmTu` 在三次人手伸入後完成放袋，兩筆 RGB 袋面定位接受，並通過獨立 PhysX 計分。另有同 seed 及 seed 83912 因貨架前遮住舊占用而 HOLD 的失敗回合。原生 GenericSystem 的 `generic-system.log` 通過 275 項測試並完成 `cycle_complete`，仍是合成幾何流程。
 
-`hand_demo.py` 將同一決策的存檔點圖、碰撞盒毫米尺寸、TCP 候選與抽樣手／袋掃掠，與 Isaac 和胸鏡影片並排，這段 MP4 沒有啟動 RViz runtime。實際 active RViz 仍是前述另一條服務。新模式沒有實體端到端驗收，停止距離、持續物理步進下的延遲及袋形誤差仍待測，原生速度維持正常。
+本批新增 domain 198 的實際 RViz 查看器，可固定 sample 或 follow 模擬輸出，與 domain 188 的原生 active 服務分開。`hand_demo.py` 仍是存檔幾何 MP4。原始三包 PhysX 參考及新 wrapper 在 seed 23 各做到 3／3、展差約 0.81 mm，但未整合進單包 RGB-only／障礙路線。新搬杯測試已有漏判及未完成回合，花瓶循序測試在改道到架面後回程中止，後筆雖完成放置但總計分未過。實機實驗仍暫停，原生速度維持正常，停止距離、模型延遲與實體端到端效果均未驗收。
 
 <details>
 <summary>先前版本的驗證紀錄</summary>

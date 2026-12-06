@@ -26,6 +26,17 @@ GRID = (48, 64, 32)
 HERE = Path(__file__).resolve().parent
 
 
+def capture_surface(folder, extrinsic):
+    with np.load(folder / "data.npz", allow_pickle=False) as data:
+        view = decode(data, "camera1", paired="fixed_left_stamps" in data)
+        bgr, z, _ = view
+        v, u = np.where((z > 0.16) & (z < 1.2))
+        u, v = u[::4], v[::4]
+        xyz = project(rigid(extrinsic), points(view, np.c_[u, v]))
+        keep = np.all((xyz > [-0.04, -0.5, -0.03]) & (xyz < [0.76, 0.45, 0.79]), axis=1)
+        return xyz[keep], bgr[v[keep], u[keep], ::-1]
+
+
 def read_map(folder):
     lines = (folder / "gpu.log").read_text().splitlines()
     info = json.loads(
@@ -276,6 +287,15 @@ def run(folder, live, plan, active=False):
         scene = Scene(capture)
         scene.attach(folder.parent / "events.log")
         robot = Robot(node, folder, req)
+        sweep_pub = node.create_publisher(MarkerArray, TOPIC + "/swept", 1)
+        try:
+            background = cloud(
+                *capture_surface(folder, req["chest"]["base_from_chest"])
+            )
+            reference_pub = node.create_publisher(PointCloud2, TOPIC + "/t0/surface", 1)
+        except (ValueError, KeyError, OSError) as error:
+            background = reference_pub = None
+            print("RViz t0 reference unavailable", error, flush=True)
         streams = {
             k: node.create_publisher(PointCloud2, TOPIC + "/live/" + k, 1)
             for k in CLOUDS
@@ -357,16 +377,27 @@ def run(folder, live, plan, active=False):
                         if not online.latest or online.status == "GPU error"
                         else "STALE map"
                     )
+                if state is not None:
+                    metric = state[2].get("metric")
+                    if metric is not None:
+                        status += f"  |  {len(metric['boxes_mm'])} collision boxes"
+                    elif control is not None:
+                        status += "  |  scale unavailable"
                 if not frames[2] or time.monotonic() - frames[2][0] > 0.35:
                     path = []
                     if scene.trace:
                         label = "path hidden / no joint feedback"
                 title = f"Temporal MASt3R   |   {status}\nOpenArm   |   {source}   |   {label}"
                 marker = labels(title, path)
-                scene.draw(marker, req["chest"], state, visible=bool(path))
-                for entry in marker.markers:
+                sweep = MarkerArray()
+                scene.draw(marker, req["chest"], state, visible=bool(path), sweep=sweep)
+                for entry in marker.markers + sweep.markers:
                     entry.lifetime.nanosec = 500_000_000
                 markers.publish(marker)
+                sweep_pub.publish(sweep)
+                if reference_pub is not None and tick % 10 == 0:
+                    background.header.stamp = now
+                    reference_pub.publish(background)
             elif tick % 5 == 0:
                 for pub, msg in pcs:
                     msg.header.stamp = now

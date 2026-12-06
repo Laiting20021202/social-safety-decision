@@ -26,6 +26,20 @@ Visualization Manager:
       Visual Enabled: true
       Collision Enabled: false
     - Class: rviz_default_plugins/PointCloud2
+      Name: Scene reference (t0 RGB-D)
+      Enabled: true
+      Topic:
+        Value: /single_pouch/t0/surface
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+        Depth: 1
+      Color Transformer: FlatColor
+      Color: 150; 166; 181
+      Alpha: 0.20
+      Position Transformer: XYZ
+      Style: Flat Squares
+      Size (m): 0.006
+    - Class: rviz_default_plugins/PointCloud2
       Name: MASt3R RGB surface estimate
       Enabled: true
       Topic:
@@ -40,7 +54,7 @@ Visualization Manager:
       Decay Time: 0.72
     - Class: rviz_default_plugins/PointCloud2
       Name: Temporal fixtures (blue)
-      Enabled: true
+      Enabled: false
       Topic:
         Value: /single_pouch/live/fixtures
         Reliability Policy: Best Effort
@@ -55,7 +69,7 @@ Visualization Manager:
       Decay Time: 0.72
     - Class: rviz_default_plugins/PointCloud2
       Name: Temporal pouch (orange)
-      Enabled: true
+      Enabled: false
       Topic:
         Value: /single_pouch/live/pouches
         Reliability Policy: Best Effort
@@ -69,10 +83,18 @@ Visualization Manager:
       Size (m): 0.014
       Decay Time: 0.72
     - Class: rviz_default_plugins/MarkerArray
-      Name: Checked path and collision volumes
+      Name: Checked green route and orange collision boxes (mm)
       Enabled: true
       Topic:
         Value: /single_pouch/preview
+        Reliability Policy: Reliable
+        Durability Policy: Volatile
+        Depth: 1
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Swept hand and pouch volumes
+      Enabled: false
+      Topic:
+        Value: /single_pouch/swept
         Reliability Policy: Reliable
         Durability Policy: Volatile
         Depth: 1
@@ -98,8 +120,8 @@ Visualization Manager:
       Class: rviz_default_plugins/Orbit
       Distance: 1.62
       Focal Point: {X: 0.28, Y: -0.015, Z: 0.24}
-      Pitch: 0.52
-      Yaw: 3.81
+      Pitch: 0.58
+      Yaw: 4.73
 Window Geometry:
   Width: 1440
   Height: 910

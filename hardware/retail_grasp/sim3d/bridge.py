@@ -156,13 +156,36 @@ def control(folder, stream):
                     from route import JOINTS, LEFT_FINGER, SHELF
 
                     xyz = []
+                    if os.environ.get("SIM_SCENE") == "handoff":
+                        links = [
+                            (
+                                name,
+                                (vertices.min(0) + vertices.max(0)) / 2
+                                + CORNERS * ((vertices.max(0) - vertices.min(0)) / 2),
+                            )
+                            for name, vertices in robot.links
+                            if name.startswith(
+                                (
+                                    "openarm_right_link5",
+                                    "openarm_right_link6",
+                                    "openarm_right_link7",
+                                    "openarm_right_hand",
+                                    "openarm_right_left_finger",
+                                    "openarm_right_right_finger",
+                                )
+                            )
+                        ]
+                    else:
+                        links = []
                     for pos in measured[:: max(1, len(measured) // 30)]:
                         frames = robot.model.frames(
                             dict(zip((*JOINTS, LEFT_FINGER), [*pos, q[15]]))
                         )
-                        tip = np.linalg.solve(
-                            frames["openarm_body_link0"], frames[SHELF["tip_link"]]
-                        )
+                        base = np.linalg.inv(frames["openarm_body_link0"])
+                        tip = base @ frames[SHELF["tip_link"]]
+                        for link, vertices in links:
+                            pose = base @ frames[link]
+                            xyz.extend(vertices @ pose[:3, :3].T + pose[:3, 3])
                         if loaded:
                             world_bag = tip @ bag
                             xyz.extend(

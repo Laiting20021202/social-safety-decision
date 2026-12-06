@@ -1,0 +1,98 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+Visualization Manager:
+  Global Options:
+    Fixed Frame: openarm_body_link0
+    Background Color: 38; 47; 57
+    Frame Rate: 20
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Base grid (100 mm)
+      Enabled: true
+      Cell Size: 0.1
+      Plane Cell Count: 14
+      Color: 94; 110; 127
+    - Class: rviz_default_plugins/RobotModel
+      Name: OpenArm V10 URDF
+      Enabled: true
+      Description Source: Topic
+      Description Topic:
+        Value: /robot_description
+        Durability Policy: Transient Local
+        Reliability Policy: Reliable
+      Visual Enabled: true
+      Collision Enabled: false
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Scene from t0 RGB-D (reference)
+      Enabled: true
+      Topic:
+        Value: /openarm_sim/reference
+        Reliability Policy: Reliable
+        Durability Policy: Transient Local
+      Color Transformer: FlatColor
+      Color: 150; 166; 181
+      Alpha: 0.20
+      Position Transformer: XYZ
+      Style: Flat Squares
+      Size (m): 0.006
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Temporal MASt3R (last registered RGB)
+      Enabled: true
+      Topic:
+        Value: /openarm_sim/cloud
+        Reliability Policy: Reliable
+        Durability Policy: Transient Local
+      Color Transformer: RGB8
+      Position Transformer: XYZ
+      Style: Flat Squares
+      Size (m): 0.007
+    - Class: rviz_default_plugins/MarkerArray
+      Name: "Routes (gray original, red blocked, cyan detour, green checked)"
+      Enabled: true
+      Topic:
+        Value: /openarm_sim/routes
+        Reliability Policy: Reliable
+        Durability Policy: Transient Local
+    - Class: rviz_default_plugins/MarkerArray
+      Name: "Collision boxes (orange, X/Y/Z in mm)"
+      Enabled: true
+      Topic:
+        Value: /openarm_sim/obstacles
+        Reliability Policy: Reliable
+        Durability Policy: Transient Local
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Safety decision and exposure
+      Enabled: true
+      Topic:
+        Value: /openarm_sim/status
+        Reliability Policy: Reliable
+        Durability Policy: Transient Local
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Actual encoder trajectory (purple)
+      Enabled: true
+      Topic:
+        Value: /openarm_sim/executed
+        Reliability Policy: Reliable
+        Durability Policy: Transient Local
+    - Class: rviz_default_plugins/Image
+      Name: Chest RGB and decision context
+      Enabled: true
+      Topic:
+        Value: /openarm_sim/camera
+        Reliability Policy: Reliable
+        Durability Policy: Transient Local
+  Tools:
+    - Class: rviz_default_plugins/Interact
+    - Class: rviz_default_plugins/MoveCamera
+    - Class: rviz_default_plugins/FocusCamera
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 1.50
+      Focal Point: {X: 0.22, Y: -0.09, Z: 0.34}
+      Pitch: 0.58
+      Yaw: 4.73
+Window Geometry:
+  Width: 1500
+  Height: 950

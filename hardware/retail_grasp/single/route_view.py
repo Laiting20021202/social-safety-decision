@@ -157,11 +157,11 @@ class Scene:
             self.trace, self.envelope, self.label = [], [], "waiting for next path"
         return self.label, self.trace
 
-    def draw(self, markers, chest, state=None, visible=True):
+    def draw(self, markers, chest, state=None, visible=True, *, sweep=None):
         from geometry_msgs.msg import Point
         from visualization_msgs.msg import Marker
 
-        def lines(key, boxes, color, width):
+        def lines(key, boxes, color, width, destination=markers):
             mark = Marker(type=Marker.LINE_LIST, id=key)
             mark.header.frame_id = "openarm_body_link0"
             mark.pose.orientation.w = 1.0
@@ -176,7 +176,7 @@ class Scene:
                 mark.points = []
             if not mark.points:
                 mark.action = Marker.DELETE
-            markers.markers.append(mark)
+            destination.markers.append(mark)
 
         bounds = self.envelope if visible else []
         from active.metric import bounds as metric_bounds
@@ -186,10 +186,26 @@ class Scene:
         lines(
             6,
             (((a + b) / 2, b - a, np.eye(3)) for a, b in local),
-            (1.0, 0.29, 0.07, 0.9),
-            0.0016,
+            (1.0, 0.64, 0.1, 0.92),
+            0.0028,
         )
-        lines(2, hand_boxes(chest, bounds), (0.17, 0.82, 1.0, 0.38), 0.0018)
+        for index, (lo, hi) in enumerate(local[:16], start=10):
+            size = " x ".join(str(round(1000 * v)) for v in hi - lo)
+            x, y, z = (lo + hi) / 2
+            mark = Marker(type=Marker.TEXT_VIEW_FACING, id=index, text=size + " mm")
+            mark.header.frame_id = "openarm_body_link0"
+            mark.pose.orientation.w = 1.0
+            mark.pose.position = Point(x=float(x), y=float(y), z=float(z + 0.03))
+            mark.scale.z = 0.011
+            mark.color.r, mark.color.g, mark.color.b, mark.color.a = (
+                1.0,
+                0.72,
+                0.22,
+                1.0,
+            )
+            markers.markers.append(mark)
+        swept = markers if sweep is None else sweep
+        lines(2, hand_boxes(chest, bounds), (0.17, 0.82, 1.0, 0.38), 0.0018, swept)
         for key, box, color in (
             (3, self.region, (1.0, 0.66, 0.06, 0.63)),
             (4, self.keepout, (1.0, 0.16, 0.15, 0.75)),
@@ -214,4 +230,4 @@ class Scene:
             if not mark.points:
                 mark.action = Marker.DELETE
             self.overlap_key, self.overlap_marker = key, mark
-        markers.markers.append(self.overlap_marker)
+        swept.markers.append(self.overlap_marker)

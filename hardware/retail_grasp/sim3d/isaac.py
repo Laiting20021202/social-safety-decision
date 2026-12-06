@@ -40,7 +40,32 @@ def run(lab):
     )
     (seed,) = args.seeds
     mode = os.environ["SIM_SCENE"]
-    trial = lab.Trial(world, seed, mode in ("hand", "detour"))
+    if mode == "stock":
+        if rate != 1:
+            raise ValueError("The three-pouch reference runs at 1x")
+        args.motion_policy, args.grip_policy = "seam", "adaptive"
+        trial = lab.Trial(world, seed, True)
+        trial.run()
+        report = json.loads((args.out / f"seed-{seed}.json").read_text())
+        summary = {
+            "seed": seed,
+            "scene": mode,
+            "speed": rate,
+            "physics_passed": report["passed"],
+            "placement_completed": len(report["supply_events"]) == 3
+            and all(row["passed"] for row in report["bag_results"]),
+            "bag_results": report["bag_results"],
+            "materials": [
+                {"bag": i + 1, "seed": seed * 10 + i, **packet.spec}
+                for i, packet in enumerate(trial.packets)
+            ],
+            "row_y_spread_m": report["row_y_spread_m"],
+            "failure": report["failure_reason"],
+        }
+        (args.out / "summary.json").write_text(json.dumps(summary, indent=2))
+        print("STOCK_RESULT", json.dumps(summary), flush=True)
+        return
+    trial = lab.Trial(world, seed, mode in ("hand", "detour", "vase", "handoff"))
     trial.dest = trial.dest[:1]
     from film import Film
     from sensor import Gate
@@ -173,7 +198,12 @@ def run(lab):
                     arm_rate=lab.taught_arm_rate(stage),
                     stop_at_knots=name == "carry",
                 )
-                if name == "carry" and gate and mode == "detour":
+                if name == "carry" and gate and mode in ("detour", "vase"):
+                    nominal = p.curve(np.linspace(0, p.duration, 41))
+                    np.savez(
+                        args.out / "carry-nominal.npz",
+                        tcp=[arm.fk(q[:-1])[:3, 3] for q in nominal],
+                    )
                     new = gate.recheck(p.curve(np.linspace(0, p.duration, 401)))
                     if new is None:
                         raise RuntimeError(
@@ -236,11 +266,29 @@ def run(lab):
                     trial.hold(0.35)
 
     step = trial.step
+    telemetry = (args.out / "telemetry.jsonl").open("w", buffering=1)
 
     def measured():
         if gate and gate.hand:
             gate.hand.step(trial.tick)
         step()
+        if trial.tick % 12 == 0:
+            q = trial.robot.get_joint_positions()
+            telemetry.write(
+                json.dumps(
+                    {
+                        "tick": trial.tick,
+                        "phase": trial.phase,
+                        "q": np.r_[
+                            q[trial.li],
+                            q[trial.ri],
+                            q[trial.grip[0]],
+                            q[trial.lgrip[0]],
+                        ].tolist(),
+                    }
+                )
+                + "\n"
+            )
         if trial.phase in timings:
             info = timings[trial.phase]
             err = abs(trial.robot.get_joint_positions()[trial.ri] - trial.q[trial.ri])
@@ -269,7 +317,13 @@ def run(lab):
             "hand_cycles": gate.hand.cycle if gate.hand else 0,
             "hand_samples": gate.hand_samples,
             "hand_misses": gate.hand_misses,
+            "human_actions": gate.hand.events if gate.hand else [],
             "human_contact_pairs": sorted(trial.visitor_contacts),
+            "prop_contacts": sorted(
+                k
+                for k in trial.contacts
+                if "VisitorVase" in k or "VisitorItem" in k or "VisitorCube" in k
+            ),
             "observations": gate.events,
             "segments": timings,
             "phase_ticks": phase_ticks,
@@ -278,8 +332,14 @@ def run(lab):
         (args.out / "summary.json").write_text(json.dumps(partial, indent=2))
         print("SINGLE_RESULT", json.dumps(partial), flush=True)
         return
+    finally:
+        telemetry.close()
     report = json.loads((args.out / f"seed-{seed}.json").read_text())
-    prop_contacts = [k for k in report["contact_pairs"] if "VisitorCube" in k]
+    prop_contacts = [
+        k
+        for k in report["contact_pairs"]
+        if any(token in k for token in ("VisitorCube", "VisitorVase", "VisitorItem"))
+    ]
     visitor_contacts = [k for k in report["contact_pairs"] if "VisitorHand" in k]
     # The original study explicitly requires three supply events. Keep that
     # report untouched and evaluate all applicable checks for one bag here.
@@ -295,12 +355,19 @@ def run(lab):
         and report["return_joint_max_error_rad"]
         < trial.limits["maximum_return_joint_error_rad"]
     )
-    if mode == "detour":
+    if mode in ("detour", "vase"):
         ok = ok and any(e["loaded"] and e["action"] == "reroute" for e in gate.events)
-    if mode in ("withdraw", "clear", "detour"):
+    if mode in ("withdraw", "clear", "detour", "vase"):
         ok = ok and gate.tested and any(e["action"] == "proceed" for e in gate.events)
     if mode == "hand":
         ok = ok and gate.hand_samples >= 6 and not gate.hand_misses
+    if mode == "handoff":
+        ok = (
+            ok
+            and gate.hand_samples >= 3
+            and not gate.hand_misses
+            and gate.hand.completed
+        )
     result = {
         "seed": seed,
         "speed": rate,
@@ -310,6 +377,7 @@ def run(lab):
         "hand_cycles": gate.hand.cycle if gate and gate.hand else 0,
         "hand_samples": gate.hand_samples if gate else 0,
         "hand_misses": gate.hand_misses if gate else 0,
+        "human_actions": gate.hand.events if gate and gate.hand else [],
         "segments": timings,
         "physics_passed": ok,
         "placement_completed": bool(report["bag_results"][0]["passed"]),

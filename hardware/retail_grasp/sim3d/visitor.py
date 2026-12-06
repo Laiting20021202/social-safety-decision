@@ -1,5 +1,6 @@
 """Animated LibHand with finger collision proxies, for Isaac Sim only."""
 
+from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
@@ -46,6 +47,7 @@ class Visitor:
         self.colliders = self.data["colliders"]
         self.mode = "parked"
         self.cycle = 0
+        self.events = []
         self.pose(PARK, 0.0)
         self.prev_flex = 0.0
 
@@ -102,3 +104,80 @@ class Visitor:
         self.cycle = cycle + 1
         self.prev_flex = float(angle)
         self.pose(PARK + (REACHES[cycle] - PARK) * reach, angle)
+
+
+class VisitorTask(Visitor):
+    """Perform a scripted pick, carry and place with a collision-active prop."""
+
+    offset = np.array([-0.068, 0.006, 0.020]) @ ORIENTATION.T
+    pickup = np.array([0.31, 0.155, 0.33])
+    across = np.array([0.31, -0.035, 0.345])
+    drop = np.array([0.38, 0.215, 0.33])
+    lifted = np.array([0.0, 0.0, 0.074])
+
+    def __init__(self, trial, hz, output):
+        from isaacsim.core.api.objects import FixedCuboid, FixedCylinder
+
+        super().__init__(trial, hz, output)
+        self.completed = False
+        for i, wrist in enumerate((self.pickup, self.drop)):
+            center = wrist + self.offset - [0.0, 0.0, 0.065]
+            FixedCuboid(
+                prim_path=f"/World/VisitorItemStand{i}",
+                name=f"visitor_stand_{i}",
+                position=center,
+                scale=np.array([0.078, 0.078, 0.080]),
+                color=np.array([0.19, 0.23, 0.27]),
+                size=1.0,
+            )
+        center = self.pickup + self.offset
+        self.item = FixedCylinder(
+            prim_path="/World/VisitorItem",
+            name="visitor_carried_cup",
+            position=center,
+            radius=0.024,
+            height=0.050,
+            color=np.array([0.04, 0.66, 0.58]),
+        )
+        self.item.initialize()
+        self.sequence = [
+            (0.0, PARK, 0.0, "reach"),
+            (0.75, self.pickup, 0.0, "close"),
+            (1.20, self.pickup, 0.86, "lift"),
+            (1.75, self.pickup + self.lifted, 0.86, "carry_into_corridor"),
+            (2.45, self.across, 0.86, "carry_out_of_corridor"),
+            (3.22, self.drop + self.lifted, 0.86, "lower"),
+            (3.65, self.drop, 0.86, "release"),
+            (4.02, self.drop, 0.0, "retract"),
+            (4.65, PARK, 0.0, "complete"),
+        ]
+
+    def step(self, tick):
+        if self.start is None or tick % 4:
+            return
+        t = (tick - self.start) / self.hz
+        for left, right in pairwise(self.sequence):
+            if t >= right[0]:
+                continue
+            first, a, grip_a, phase = left
+            last, b, grip_b, _ = right
+            s = np.clip((t - first) / (last - first), 0.0, 1.0)
+            s = s * s * (3 - 2 * s)
+            wrist = a + s * (b - a)
+            self.pose(wrist, grip_a + s * (grip_b - grip_a))
+            if 1.20 <= t < 3.65:
+                self.item.set_world_pose(position=wrist + self.offset)
+            elif t >= 3.65:
+                self.item.set_world_pose(position=self.drop + self.offset)
+            self.record(phase, tick, wrist)
+            return
+        self.pose(PARK, 0.0)
+        self.record("complete", tick, PARK)
+        self.completed, self.cycle, self.start = True, 1, None
+
+    def record(self, phase, tick, wrist):
+        if self.mode != phase:
+            self.events.append(
+                {"phase": phase, "tick": tick, "wrist_m": wrist.tolist()}
+            )
+        self.mode = phase

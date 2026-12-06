@@ -14,14 +14,19 @@ class Gate:
         self.events = []
         self.fixed = False
         self.pending = None
+        self.encoder = None
+        self.moving_rad_s = float("inf")
         self.hand = None
         self.hand_misses = 0
         self.hand_samples = 0
-        self.tested = self.mode == "detour"
-        if self.mode == "hand":
-            from visitor import Visitor
+        self.tested = self.mode in ("detour", "vase")
+        if self.mode in ("hand", "handoff"):
+            from visitor import Visitor, VisitorTask
 
-            self.hand = Visitor(trial, lab.HZ, self.folder)
+            kind = VisitorTask if self.mode == "handoff" else Visitor
+            self.hand = kind(trial, lab.HZ, self.folder)
+        if self.mode == "vase":
+            self.vase()
         self.prop = lab.FixedCuboid(
             prim_path="/World/VisitorCube",
             name="visitor_cube",
@@ -50,6 +55,42 @@ class Gate:
         )
         (self.folder / "anchor.tmp.npz").rename(self.folder / "anchor.npz")
 
+    def vase(self):
+        from isaacsim.core.api.objects import FixedCylinder
+
+        np = self.lab.np
+        # A narrow shelf lip holds the vase. Support it from the far side of
+        # the cell so the fixture does not protrude into the low shelf stroke.
+        self.lab.FixedCuboid(
+            prim_path="/World/VisitorVase_support",
+            name="vase_support",
+            position=np.array([0.172, 0.055, 0.154]),
+            size=1.0,
+            scale=np.array([0.038, 0.045, 0.308]),
+            color=np.array([0.19, 0.24, 0.28]),
+        )
+        self.lab.FixedCuboid(
+            prim_path="/World/VisitorVase_stand",
+            name="vase_shelf",
+            position=np.array([0.172, -0.005, 0.3125]),
+            size=1.0,
+            scale=np.array([0.065, 0.176, 0.009]),
+            color=np.array([0.19, 0.24, 0.28]),
+        )
+        for suffix, z, radius, height in (
+            ("body", 0.348, 0.029, 0.062),
+            ("neck", 0.385, 0.012, 0.023),
+        ):
+            prop = FixedCylinder(
+                prim_path=f"/World/VisitorVase_{suffix}",
+                name=f"vase_{suffix}",
+                position=np.array([0.172, -0.062, z]),
+                radius=radius,
+                height=height,
+                color=np.array([0.91, 0.43, 0.13]),
+            )
+            prop.initialize()
+
     def rgb(self):
         t = self.trial
         for obj in t.packets:
@@ -63,6 +104,15 @@ class Gate:
         self.seq += 1
         q = t.robot.get_joint_positions()
         current = np.r_[q[t.li], q[t.ri], q[t.grip[0]], q[t.lgrip[0]]]
+        if self.encoder is not None:
+            last_tick, last_right = self.encoder
+            dt = (t.tick - last_tick) / self.lab.HZ
+            self.moving_rad_s = (
+                float(np.max(abs(q[t.ri] - last_right)) / dt)
+                if 0.10 <= dt <= 0.25
+                else float("inf")
+            )
+        self.encoder = t.tick, q[t.ri].copy()
         name = f"sample-{self.seq:03d}"
         np.savez(
             self.folder / (name + ".tmp.npz"),
@@ -85,6 +135,12 @@ class Gate:
         item = json.loads(response.read_text())
         if item["seq"] != self.seq or item["tick"] != t.tick:
             raise ValueError("Wrong simulation observation")
+        item["sim_peak_velocity_rad_s"] = float(
+            np.max(abs(t.robot.get_joint_velocities()[t.ri]))
+        )
+        item["sim_observed_rate_rad_s"] = (
+            self.moving_rad_s if np.isfinite(self.moving_rad_s) else None
+        )
         self.events.append(item)
         self.fixed |= bool(item.get("fixed_count"))
         print("TEMPORAL_ACTION", json.dumps(item), flush=True)
@@ -93,17 +149,23 @@ class Gate:
     def recheck(self, path, *, challenge=False, loaded=True):
         t, np = self.trial, self.lab.np
         if challenge and self.hand is not None:
-            self.hand.start = t.tick
-            for _ in range(23):
-                t.hold(0.20)
+            start = self.hand.start = t.tick
+            steps, step = (32, 0.15) if self.mode == "handoff" else (23, 0.20)
+            for _ in range(steps):
+                t.hold(step)
                 action = self.observe(path, loaded)
                 # Score independently of the controller without supplying
                 # any proxy pose, keypoints, or timing to its inputs.
-                if self.hand.start is not None:
+                if self.mode == "handoff":
+                    danger = 2.02 <= (t.tick - start) / self.lab.HZ <= 2.78
+                elif self.hand.start is not None:
                     phase = ((t.tick - self.hand.start) / self.lab.HZ) % 1.50
-                    if 0.48 <= phase <= 0.93:
-                        self.hand_samples += 1
-                        self.hand_misses += int(action == "proceed")
+                    danger = 0.48 <= phase <= 0.93
+                else:
+                    danger = False
+                if danger:
+                    self.hand_samples += 1
+                    self.hand_misses += int(action == "proceed")
         elif challenge and self.mode != "clear":
             # The fixture moves into the *future* sweep. Ground truth is
             # available only to the test harness and collision scorer.
@@ -127,12 +189,14 @@ class Gate:
             action = self.observe(path, loaded)
             if action in ("capture", "proceed"):
                 return
-            # Require two collision observations and a stationary origin.
+            # Require two collision observations and a settled encoder window.
+            # The planning service checks the origin from each exposure again.
             if (
                 action == "reroute"
                 and i
                 and self.events[-2]["action"] == "reroute"
-                and np.max(abs(t.robot.get_joint_velocities()[t.ri])) < 0.045
+                and self.moving_rad_s < 0.025
+                and self.events[-1]["sim_peak_velocity_rad_s"] < 0.045
             ):
                 return self.events[-1]["path"]
         raise RuntimeError("No checked route from measured state")

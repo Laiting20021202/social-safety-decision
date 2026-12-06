@@ -21,9 +21,26 @@ Temporal 權重、固定版本 runtime 與 V10 mesh 的依賴沿用[單包本機
 
 第一個參數僅接受 1、3、4，用於 `approach` 和 `carry` 的名義指令時間。有固定障礙時，放後空手整理袋底與返回的兩段新連接也以 `Profile` 套用此倍率。夾持、下降、釋放、其餘回程和感知等待不隨此參數一起縮短，整個週期沒有三倍或四倍加速結論。`withdraw` 在未來搬運路段插入物體再移走，`clear` 保持空景，`detour` 要求改道並另外通過物理計分。實驗失敗時保留輸出並以非零狀態退出。
 
+## 新情境與三包參考
+
+`handoff` 是腳本人手搬杯干擾，先取下 LibHand rig。它依序伸手、合指、抬杯、穿過工作走廊、放低、張手及離開。手與杯都由運動學腳本定位，杯是碰撞啟用的固定圓柱代理，沒有以指力真正夾起物體。`human_actions`、指定取樣時刻及接觸紀錄獨立計分，不提供給控制器當輸入。
+
+```bash
+SIM_HAND_RIG=$(./hardware/retail_grasp/sim3d/prepare-hand.sh)
+SIM_HAND_RIG="$SIM_HAND_RIG" SIM_HAND_SEMANTICS=1 SIM_RVIZ=1 ACCEPT_EULA=Y ./hardware/retail_grasp/sim3d/run.sh 3 83911 handoff
+SIM_RVIZ=1 ACCEPT_EULA=Y ./hardware/retail_grasp/sim3d/run.sh 3 83911 vase
+ACCEPT_EULA=Y ./hardware/retail_grasp/sim3d/run.sh 1 23 stock
+```
+
+目前 `vase` 把固定圓柱瓶身與瓶頸放在跨出走廊的側架上，先呈現在 t0 感知中，將靜態場景納入後續規劃。通過條件另要求至少一次持袋改道及獨立 PhysX 計分。新的搬杯、花瓶情境尚未全部通過，重跑按序執行，避免多個 Isaac 與模型容器同時占滿 GPU。
+
+`stock` 以 1 倍執行固定版本的原三包 PhysX 參考，使用 `seam`／`adaptive` 策略及原物理計分。它直接跑三包原場景，不接單包 RGB-only、Temporal 障礙控制或其 RViz bridge。原始 seed 23 參考與新 wrapper 都有各自的 3／3 通過紀錄，結果仍限該條獨立參考。
+
+輸出預設在 `$OPENARM_SIM_SITE/outputs/temporal-control`，可用 `SIM_OUTPUT_ROOT` 改位置。`SIM_RVIZ=1` 只為有 Temporal bridge 的單包情境開啟下節查看器，`stock` 不會自動開這條顯示。
+
 ## 運動架構
 
-Isaac 採用 `three-bag-bc.npz` 的 indexed 示教策略。高斯 RBF 以動作相位輸出七軸關節參考，並以取料和貨架端點修正。接觸階段用受限 IK，進場與搬運用 `trajectory_profile.Profile` 做五次多項式時間化。搬運期間把 Temporal MASt3R 的場景送 MoveIt，候選路線被擋時從當下量測角度嘗試 RRTConnect 後重新驗碰。Isaac 最後以關節位置目標交由 PhysX 執行。原生 `active` 由示教路點、IK、MoveIt 與 ROS 2 JointTrajectoryController 短段回授執行。
+單包 Isaac 路由採用 `three-bag-bc.npz` 的 indexed 示教策略。高斯 RBF 以動作相位輸出七軸關節參考，並以取料和貨架端點修正。接觸階段用受限 IK，進場與搬運用 `trajectory_profile.Profile` 做五次多項式時間化。搬運期間把 Temporal MASt3R 的場景送 MoveIt，候選路線被擋時從當下量測角度嘗試 RRTConnect 後重新驗碰。Isaac 最後以關節位置目標交由 PhysX 執行。原生 `active` 由示教路點、IK、MoveIt 與 ROS 2 JointTrajectoryController 短段回授執行。
 
 ## 介面與判定
 
@@ -36,14 +53,17 @@ flowchart LR
     SNAP["world-NNN.json / save valid scene before evaluation"]
     REPLAY["hand_demo.py + safety_replay.py / archived geometry renderer"]
     MP4["Offline replay MP4 / no RViz runtime"]
+    VIEW["rviz.sh + rviz_view.py / ROS 2 Humble / loopback domain 198"]
+    RVIZ["decision.rviz / RViz runtime / file-follow or replay"]
     CONTROL["active.temporal_control.evaluate / proceed, hold, reroute"]
     HAND["interaction.py / existing MediaPipe on host CPU / optional"]
     HOI["Archived HOI-DETR JSON / input SHA / processed frames only"]
     VETO["hand_evidence / hand vs projected gripper and pouch route / HOLD veto"]
     OUT["summary.json / seed report / bridge.log / world and sample records"]
     subgraph ISAAC["Isaac Sim 4.5 container / network none"]
-      SCENE["Pinned study scene / existing USD + demo URDF"]
-      RIG["visitor.py / LibHand skin + 15 finger joints / capsule proxies"]
+      SCENE["Pinned single-pouch scene / existing USD + demo URDF / optional static vase"]
+      STOCK["Pinned three-pouch PhysX reference / 1x seam + adaptive / no Temporal"]
+      RIG["visitor.py / LibHand skin + finger proxies / optional scripted cup"]
       RIG -->|"Scripted pose on physics ticks / render and independent contacts"| SCENE
       GATE["sim3d.sensor.Gate / measured q + remaining checked profile"]
       PHYS["PhysX / independent contacts + support + stability scoring"]
@@ -66,7 +86,9 @@ flowchart LR
       WORKER -->|"/apply_planning_scene / temporal_workspace"| MOVEIT
       WORKER <-->|"/check_state_validity / /plan_kinematic_path"| MOVEIT
     end
-    RUN -->|"Read-only assets / separate output folder"| SCENE
+    RUN -->|"Single-pouch modes / read-only assets / separate output"| SCENE
+    RUN -->|"stock mode / original three-pouch reference"| STOCK
+    STOCK -->|"Independent 3-bag report / row_y_spread_m"| OUT
     GATE -->|"anchor.npz / t0 RGB-D + camera pose + K"| HOST
     GATE -->|"sample-NNN.npz / RGB only + q + tick + remaining path"| HOST
     HOST -->|"t0 anchor / then stamped adjacent chest JPEGs"| NET
@@ -88,6 +110,9 @@ flowchart LR
     OUT -->|"Same sequence pointmap + scene boxes + q/path + phase ticks"| REPLAY
     PHYS -->|"Archived Isaac footage / no new control"| REPLAY
     REPLAY -->|"Chest image + geometry + numeric box dimensions"| MP4
+    OUT -->|"anchor + model + same-exposure samples, maps and scenes / optional telemetry"| VIEW
+    VIEW -->|"/openarm_sim/{cloud,reference,camera,routes,obstacles,status,executed}"| RVIZ
+    VIEW -->|"/robot_description / /tf / no controller topics"| RVIZ
   end
 ```
 
@@ -150,6 +175,22 @@ PnP 需足夠且跨袋面的內點、重投影及先驗位姿門檻，兩鏡都�
 
 PhysX 另用袋體真值檢查提袋、夾持、朝向、底緣、架面及背板承重、穩定性、意外接觸與回位。`summary.json.physics_passed` 是單包適用條件的總判定，原 `seed-83911.json` 保留研究原本的三包供料條件。即使袋子擺正，與測試物碰撞仍會令整體失敗。範本校準與主要成功案例使用相同 seed，換初始條件的失敗必須一起看。
 
+## ROS 2 Humble RViz
+
+這是實際 ROS 2 RViz runtime。先設定前述素材位置，再指定有 `anchor.npz`、`model/` 及逐筆 sample／pointmap／world 檔的單包目錄。
+
+```bash
+CACHED_DIR="$OPENARM_SIM_SITE/outputs/temporal-control/83911-3x-nhfeDsua"
+./hardware/retail_grasp/sim3d/rviz.sh "$CACHED_DIR" --sample 1
+./hardware/retail_grasp/sim3d/rviz.sh "$CACHED_DIR" --follow
+```
+
+`--sample 1` 固定一個已保存曝光，`--follow` 跟讀仍在產生的新檔，省略兩者則按模擬 tick 重播。啟動模擬時設定 `SIM_RVIZ=1` 可自動 follow，查看器沒有連接實體馬達 graph。此入口用本機 Humble、loopback domain 198，與原生 active 顯示的 domain 188 分開。
+
+點雲及 t0 背景為 `/openarm_sim/cloud`、`/openarm_sim/reference`，RGB 為 `/openarm_sim/camera`，模型及姿態用 `/robot_description`、`/tf`。`/openarm_sim/routes` 將灰色名義參考、紅色受阻候選、青色改道及綠色已驗候選分開，`/openarm_sim/obstacles` 用橘框標每個模型盒的 X/Y/Z 毫米尺寸，`/openarm_sim/status` 標曝光與決策。紫線 `/openarm_sim/executed` 僅在有 `telemetry.jsonl` 且非單 sample 模式時顯示，來自模擬關節回授，並非實機軌跡。舊檔缺少 `carry-nominal.npz` 時，灰線以首筆候選作參照。
+
+配準失敗時保留最近一筆有效點圖或 t0 背景，明示 `LAST CLOUD`／`scale unavailable`，不能把舊圖或空盒當新清場證據。盒尺寸來自規劃包絡，沒有物體實測精度保證。RViz 子程序清除繼承的 `QT_QPA_PLATFORM_PLUGIN_PATH` 與 `QT_QPA_FONTDIR`，避免 OpenCV Qt 外掛與系統 RViz 衝突。
+
 ## 存檔幾何重播
 
 `hand_demo.py` 依同一決策序號讀取 `sample-NNN.npz`、`sample-NNN-map.json`、`world-NNN.json` 與摘要。右側畫出存檔點圖、當時 MoveIt 障礙盒及最大盒的 X/Y/Z 毫米尺寸，配合幾何 TCP 候選與抽樣手／袋掃掠，左側保留 Isaac 畫面和胸鏡影格。這是離線重播，沒有啟動 RViz runtime，候選線也不能當作實體已走過的軌跡。缺少舊版場景快照時標未知。
@@ -163,7 +204,26 @@ python3 hardware/retail_grasp/sim3d/hand_demo.py "$SIM_RUN_DIR" "$SIM_RUN_DIR/de
 
 ## 已完成證據
 
-最新索引為 `~/.local/state/openarm-readiness/placement-recovery-20261206-2154`。各 log 第一行指向完整 `Isaac output`，下表目錄位於 `$OPENARM_SIM_SITE/outputs/temporal-control`。摘要、逐幀場景與原始物理計分需按當時版本一起閱讀。
+本批索引為 `~/.local/state/openarm-readiness/rviz-stock-20261206-2247`。可將 `vase-replay` 傳給 `rviz.sh`，重播上一版花瓶支座案例；`OpenArm-RViz花瓶繞行.mp4` 為該次 RViz 視窗實錄。原始三包與搬杯影片也存於同一目錄。模擬目錄以各 log 第一行為準，部分使用私有 `/run/user/1004` 暫存目錄。沒有摘要的回合不列為通過。
+
+| 紀錄 | 已觀察結果與範圍 |
+|---|---|
+| `rviz-actual.log`、`rviz-first.png` | 真實 domain 198 RViz 顯示舊固定方塊的 3 倍改道存檔，sample 1 為 REROUTE、17,759 點及一個障礙盒，紅色原候選與青色替代路線可分辨。這是存檔顯示驗證 |
+| `stock-23.log` | 原始固定版本三包參考，三筆供料及三包物理計分全通過，`row_y_spread_m=0.0008077`，約 0.81 mm。單一 seed，沒有接單包視覺避障 |
+| `stock-run-23.log` | 新 `run.sh 1 23 stock` wrapper 也完成獨立 3／3，展差 0.8077 mm，三包材料參數 seed 為 230–232。沒有整合單包 RGB-only 或障礙控制 |
+| `handoff-83911.log`、`handoff-verified.log` | 兩筆都完成九個人手動作階段，但五個指定危險取樣漏一個。後筆有 69 張觀測、17 HOLD／52 PROCEED，未記錄人手代理接觸，架前 HOLD 中止，未完成放袋，物理計分失敗 |
+| `vase-83911.log` | 四個模擬容器同時占用 GPU 時，bridge／場景等待逾時，沒有新鮮 Temporal 決策，物理計分失敗。不能當作花瓶改道成功 |
+| `vase-sequential.log`、`RViz-花瓶改道.png` | 循序重跑有持袋改道並到達架面，但回程在多次有效連接後仍中止，24 張觀測，物理與完成計分未過。真實 RViz 顯示 11,911 點、紅色原候選／青色 spline 和兩個障礙盒 |
+| `vase-side-supported.log` | 現版側架，持袋段改道後到達架面，開爪後空手整理的路線仍被擋而 HOLD。無花瓶代理接觸，未完成整輪驗收。 |
+| `detour-final.log` | 現版重跑舊方塊場景，持袋段曾改道，但後續持袋路線與保留盒相交而 HOLD。先前通過的方塊回合保留於歷史結果。 |
+| `vase-final.log` | 後續摘要已完成放置，`placement_completed=true`，但總計分 `physics_passed=false`，17 張觀測含六次 reroute。持袋改道走完，空手整理時 PhysX 記到右手碰支座。該輪曾試行只看平均關節位移，接觸時瞬時速度約 0.66 rad/s，故現版同時要求瞬時速度低於 0.045 rad/s 及近期量測位移率低於 0.025 rad/s |
+
+本批沒有實體操作，active 實機實驗仍暫停，單包與三包的結果不能互相代替，也不保證下一次現場成功。
+
+<details>
+<summary>前版擺放、人手與固定案例</summary>
+
+前版索引為 `~/.local/state/openarm-readiness/placement-recovery-20261206-2154`。各 log 第一行指向完整 `Isaac output`，下表目錄位於 `$OPENARM_SIM_SITE/outputs/temporal-control`。摘要、逐幀場景與原始物理計分需按當時版本一起閱讀。
 
 | 回合或紀錄 | 結果與版本界線 |
 |---|---|
@@ -179,9 +239,6 @@ python3 hardware/retail_grasp/sim3d/hand_demo.py "$SIM_RUN_DIR" "$SIM_RUN_DIR/de
 | `unit-placement-workspace.log` | 較早的 261 項測試因缺 `visual_pouch`／`visual_release` 發生兩個 import error，該筆失敗保留，不能當作通過 |
 
 保存成功回合的物理追蹤在退爪後袋朝向約 −17°，整理下緣後約 +0.9°。PhysX 真值只供評分與離線核對。目前已驗證仍站在架面、接觸可達的袋體整理，掉落或大位移後的重抓尚未驗證。
-
-<details>
-<summary>前版固定案例與人手基線</summary>
 
 以下私有索引位於 `~/.local/state/openarm-readiness/temporal-control-20261206-1900`，保留當時結果。
 
