@@ -45,6 +45,10 @@ def main():
         if np.count_nonzero(depth) < 200:
             raise ValueError("insufficient depth coverage")
     model = CameraReconstructor("rgbd", Path("/model.pth"))
+    if sys.argv[1:] == ["--stream"]:
+        from temporal_stream import stream
+
+        return stream(model, current, pair[1][0], depth, pose, args, z.shape)
     samples = []
     for i in range(6):
         # Identical t0 input to isolate latency. Never add repeated observations to memory.

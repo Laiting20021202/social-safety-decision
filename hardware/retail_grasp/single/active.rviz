@@ -1,0 +1,105 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+Visualization Manager:
+  Global Options:
+    Fixed Frame: openarm_body_link0
+    Background Color: 38; 42; 48
+    Frame Rate: 12
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Ground (10 cm)
+      Enabled: true
+      Cell Size: 0.1
+      Plane Cell Count: 16
+      Color: 82; 91; 100
+    - Class: rviz_default_plugins/RobotModel
+      Name: OpenArm V10 (pose status above robot)
+      Enabled: true
+      Description Source: Topic
+      Description Topic:
+        Value: /robot_description
+        Durability Policy: Transient Local
+        Reliability Policy: Reliable
+        History Policy: Keep Last
+        Depth: 1
+      Visual Enabled: true
+      Collision Enabled: false
+    - Class: rviz_default_plugins/PointCloud2
+      Name: MASt3R RGB surface estimate
+      Enabled: true
+      Topic:
+        Value: /single_pouch/live/surface
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+        Depth: 1
+      Color Transformer: RGB8
+      Position Transformer: XYZ
+      Style: Flat Squares
+      Size (m): 0.006
+      Decay Time: 0.72
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Temporal fixtures (blue)
+      Enabled: true
+      Topic:
+        Value: /single_pouch/live/fixtures
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+        Depth: 1
+      Color Transformer: FlatColor
+      Color: 111; 174; 216
+      Alpha: 0.35
+      Position Transformer: XYZ
+      Style: Flat Squares
+      Size (m): 0.008
+      Decay Time: 0.72
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Temporal pouch (orange)
+      Enabled: true
+      Topic:
+        Value: /single_pouch/live/pouches
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+        Depth: 1
+      Color Transformer: FlatColor
+      Color: 255; 144; 51
+      Alpha: 1.0
+      Position Transformer: XYZ
+      Style: Flat Squares
+      Size (m): 0.014
+      Decay Time: 0.72
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Checked path and collision volumes
+      Enabled: true
+      Topic:
+        Value: /single_pouch/preview
+        Reliability Policy: Reliable
+        Durability Policy: Volatile
+        Depth: 1
+    - Class: rviz_default_plugins/Image
+      Name: Chest RGB
+      Enabled: true
+      Topic:
+        Value: /single_pouch/rgb/camera1
+        Reliability Policy: Best Effort
+        Depth: 1
+    - Class: rviz_default_plugins/Image
+      Name: Left wrist RGB
+      Enabled: true
+      Topic:
+        Value: /single_pouch/rgb/fixed_left
+        Reliability Policy: Best Effort
+        Depth: 1
+  Tools:
+    - Class: rviz_default_plugins/Interact
+    - Class: rviz_default_plugins/MoveCamera
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 1.62
+      Focal Point: {X: 0.28, Y: -0.015, Z: 0.24}
+      Pitch: 0.52
+      Yaw: 3.81
+Window Geometry:
+  Width: 1440
+  Height: 910

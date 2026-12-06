@@ -66,6 +66,8 @@ def summarize(run):
     stop = interrupted = cycle = None
     contact = lifted = opened = finished = False
     alignment = None
+    swept_segments = 0
+    outside = None
     malformed = 0
     for line in lines(source):
         if line.startswith("STOP:"):
@@ -109,6 +111,10 @@ def summarize(run):
             )
         elif event == "chest_alignment":
             alignment = row
+        elif event == "active_swept_volume":
+            swept_segments += 1
+        elif event == "active_change_outside_route":
+            outside = row
         elif event == "active_obstacle_replan" and holds:
             holds[-1]["obstacle"] = row
             holds[-1]["recovery"] = "obstacle"
@@ -165,6 +171,8 @@ def summarize(run):
         "active_source_manifest": (run / "active-source.sha256").is_file(),
         "tracking_available": (run / "tracking.jsonl").is_file(),
         "last_chest_alignment": alignment,
+        "swept_segments": swept_segments,
+        "last_outside_route": outside,
         "rgb_hold_image": "rgb-holds.png"
         if (run / "rgb-holds.png").is_file()
         else None,

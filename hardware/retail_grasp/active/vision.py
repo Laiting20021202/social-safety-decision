@@ -492,6 +492,13 @@ class Cameras:
             return None
         return stamps
 
+    def prepare_sweep(self, points):
+        from active.sweep import RouteSweep
+
+        return self.pool.submit(
+            RouteSweep, self.project, self.chest, points, self.carrying
+        )
+
     def carry_coverage(self, left, plan, player):
         """Estimate the same mask union as blocked() before committing to pickup."""
         path = [

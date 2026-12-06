@@ -1,0 +1,110 @@
+"""ROS-free checks of stream provenance, calibrated geometry and display state."""
+
+import base64
+import io
+import json
+import struct
+import tempfile
+import time
+import unittest
+import zlib
+from pathlib import Path
+
+import numpy as np
+from live_view import GRID, OnlineMap, decode_map, positions
+from map_viewer import receive
+from route_view import Scene, hand_boxes, overlap, wireframe
+
+from route import JOINTS, LEFT_FINGER
+
+
+def encode(a):
+    return base64.b64encode(zlib.compress(a.tobytes())).decode()
+
+
+class Stream(unittest.TestCase):
+    def test_fresh_map_requires_matched_inference_and_exact_volume(self):
+        item = {
+            "stamp_ns": 123,
+            "xyz_mm": encode(np.array([[140, 20, 310]], "<i2")),
+            "rgb": encode(np.array([1, 2, 3], "u1")),
+            "labels": encode(np.zeros(GRID, "u1")),
+        }
+        live = decode_map(item, 123)
+        np.testing.assert_allclose(live["surface"][0], [[0.14, 0.02, 0.31]])
+        with self.assertRaises(ValueError):
+            decode_map(item, 124)
+        for size in (-1, 1):
+            item["labels"] = encode(np.zeros(int(np.prod(GRID)) + size, "u1"))
+            with self.assertRaises(ValueError):
+                decode_map(item, 123)
+        obj = OnlineMap.__new__(OnlineMap)
+        obj.latest = (time.monotonic() - 2, 123, live, 240.0)
+        self.assertIsNone(obj.fresh())
+        obj.latest = (time.monotonic(), 124, live, 240.0)
+        self.assertEqual(obj.fresh()[1], 124)
+
+    def test_joints_are_optional_complete_finite_and_monotonic(self):
+        q = dict.fromkeys((*JOINTS, LEFT_FINGER), 0.1)
+        frames = [None] * 3
+        data = json.dumps(q).encode()
+
+        def packet(ns):
+            return struct.pack("!BQI", 2, ns, len(data)) + data
+
+        receive(io.BytesIO(packet(17) + packet(16) + packet(18)[:-1]), frames)
+        self.assertEqual(frames[2][1:], (17, q))
+        for value in (None, float("inf"), "0.2"):
+            with self.assertRaises(ValueError):
+                positions({**q, LEFT_FINGER: value})
+        del q[LEFT_FINGER]
+        with self.assertRaises(ValueError):
+            positions(q)
+
+    def test_world_observations_and_optical_sweep_share_the_same_transform(self):
+        pose = np.eye(4)
+        pose[:3, :3] = [[0, 0, 1], [0, 1, 0], [-1, 0, 0]]
+        pose[:3, 3] = [0.1, 0, 0.3]
+        chest = {"base_from_chest": pose}
+        boxes = [[-50, -30, 390, 50, 30, 410]]
+        surface = np.array([[0.5, 0, 0.30], [0.34, 0, 0.3], [0.5, 0.18, 0.3]])
+        np.testing.assert_allclose(overlap(chest, boxes, surface), surface[:1])
+        self.assertEqual(len(wireframe(hand_boxes(chest, boxes))), 24)
+        with self.assertRaises(ValueError):
+            list(hand_boxes(chest, [[2, 0, 0, 1, 1, 1]]))
+
+    def test_live_path_obstacle_then_checked_detour_and_cleanup(self):
+        scene = Scene("a")
+        path = {
+            "event": "active_path",
+            "capture_sha256": "a",
+            "trace": [[0, 0, 0], [0, 0, 0.1]],
+            "phase": "carry",
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            events = Path(temp) / "events.log"
+            events.write_text(json.dumps(path))
+            self.assertEqual(scene.read(events)[1], [])
+            with events.open("a") as log:
+                log.write("\n")
+            self.assertEqual(scene.read(events)[1], path["trace"])
+            restarted = Scene("a")
+            restarted.attach(events)
+            self.assertEqual(restarted.read(events)[1], [])
+            self.assertEqual(scene.read(events)[1], path["trace"])
+            box = [210, 50, 10, 20]
+            scene.update(
+                {"event": "active_obstruction_hold", "rgb_change": {"bbox_xywh": box}}
+            )
+            self.assertFalse(scene.trace)
+            self.assertEqual(scene.region, box)
+            scene.update({"event": "active_obstacle_replan", "bbox_xywh": box})
+            detour = [[0, 0, 0], [0.1, 0.1, 0.05], [0, 0, 0.1]]
+            scene.update({**path, "trace": detour, "keepout": box})
+            self.assertEqual(scene.trace, detour)
+            self.assertEqual(scene.keepout, box)
+            scene.update({"event": "interrupted"})
+            self.assertFalse(scene.trace)
+            self.assertIsNone(scene.keepout)
+            scene.update({**path, "capture_sha256": "old"})
+            self.assertFalse(scene.trace)

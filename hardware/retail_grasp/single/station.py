@@ -139,7 +139,7 @@ def assets():
     return vendor, weight, runtime
 
 
-def gpu(folder):
+def gpu_command(folder):
     vendor, weight, runtime = assets()
     cmd = [
         "docker",
@@ -167,6 +167,11 @@ def gpu(folder):
         (ROOT / "hardware/hand_guided/chest-survey.json", "/survey.json"),
     ):
         cmd += ["-v", f"{src.resolve()}:{target}:ro"]
+    return cmd
+
+
+def gpu(folder):
+    cmd = gpu_command(folder)
     with (folder / "gpu.log").open("w") as stream:
         subprocess.run([*cmd, IMAGE], stdout=stream, stderr=subprocess.STDOUT, timeout=120, check=True)
     line = (folder / "gpu.log").read_text().split("TEMPORAL_RESULT ")[-1].splitlines()[0]

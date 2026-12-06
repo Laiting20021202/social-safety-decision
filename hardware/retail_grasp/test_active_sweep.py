@@ -1,0 +1,153 @@
+"""Geometry and invalidation on the same monitor, without hardware access."""
+
+import unittest
+from types import SimpleNamespace as NS
+from unittest.mock import Mock, patch
+
+import numpy as np
+
+from active.background import chest_change
+from active.session import Active
+from active.sweep import RouteSweep
+from active.vision import CORNERS
+from route import JOINTS, SHELF
+from test_active_obstacle import scene, shift
+
+
+def pose(x=0.0, z=1.0):
+    T = np.eye(4)
+    T[:3, 3] = [x, 0, z]
+    return T
+
+
+def at(x):
+    return np.r_[x, np.zeros(14)]
+
+
+def region(x, extra=None):
+    mask = np.zeros((180, 320), "u1")
+    pixels = mask.copy()
+    pixels[85:95, x - 5 : x + 5] = 1
+    if extra is not None:
+        pixels[85:95, extra - 5 : extra + 5] = 1
+    return {"bbox_xywh": [x - 5, 85, 10, 10], "area_px": 100}, (
+        None,
+        None,
+        None,
+        mask,
+        pixels,
+    )
+
+
+class SweptVolume(unittest.TestCase):
+    def setUp(self):
+        self.chest = {
+            "K": [[230, 0, 160], [0, 230, 90], [0, 0, 1]],
+            "size": [180, 320],
+            "base_from_chest": np.eye(4),
+        }
+
+        def frames(q):
+            hand = pose(q[JOINTS[0]])
+            return {
+                "openarm_body_link0": np.eye(4),
+                "openarm_right_hand": hand,
+                SHELF["tip_link"]: hand,
+                "openarm_left_hand": pose(-0.42),
+            }
+
+        self.project = NS(
+            links=[("openarm_right_hand", CORNERS * 0.01)],
+            model=NS(frames=frames),
+            lf=0.0,
+            bag=pose(0.36, 0.0),
+        )
+        self.still = RouteSweep(self.project, self.chest, [at(0)], False)
+
+    def test_same_size_different_paths_and_measured_start(self):
+        center = region(160)
+        self.assertEqual(self.still.assess(center, at(0)), "intersects_3d")
+        self.assertEqual(
+            center[0]["potential_overlap"]["component"], "openarm_right_hand"
+        )
+        self.assertEqual(self.still.assess(region(250), at(0)), "outside_3d")
+        self.assertEqual(self.still.assess(region(250, 160), at(0)), "intersects_3d")
+        self.assertEqual(self.still.assess(region(250), at(0.39)), "intersects_3d")
+        path = [at(x) for x in np.linspace(-0.4, 0.4, 121)]
+        travel = RouteSweep(self.project, self.chest, path, False)
+        self.assertEqual(travel.assess(region(160), at(-0.4)), "intersects_3d")
+        self.assertEqual(len(travel.hand_envelope(False)), 6)
+        self.assertEqual(travel.hand_envelope(True), [])
+
+    def test_held_bag_and_wrist_mount_are_part_of_the_sweep(self):
+        self.project.links.append(("openarm_left_hand", CORNERS * [0.1, 0.1, 0.08]))
+        guarded = RouteSweep(self.project, self.chest, [at(0)], True)
+        for x in (60, 243):
+            self.assertEqual(self.still.assess(region(x), at(0)), "outside_3d")
+            self.assertEqual(guarded.assess(region(x), at(0)), "intersects_3d")
+        self.assertGreater(guarded.hand_envelope(False)[0][3], 360)
+        self.assertLess(guarded.hand_envelope(True)[0][0], -500)
+
+    def test_partial_unseen_and_malformed_are_not_clear(self):
+        change = region(241)
+        change[1][3][85, 232] = 1
+        self.assertEqual(self.still.assess(change, at(0)), "partial_view")
+        change[1][3][:] = 1
+        self.assertEqual(self.still.assess(change, at(0)), "limited_view")
+        self.assertEqual(self.still.assess(region(6), at(0)), "partial_view")
+        with self.assertRaises(ValueError):
+            RouteSweep(self.project, self.chest, [at(float("nan"))], False)
+        with self.assertRaises(ValueError):
+            RouteSweep(self.project, self.chest, [], False)
+
+    @patch("active.session.report")
+    def test_only_current_validated_transit_can_exclude_a_change(self, report):
+        trial = Active(NS(mock=False), at(0), [])
+        trial.vision = cam = NS(
+            reason="RGB change 100 px",
+            change=region(245),
+            fresh_pair=Mock(return_value=(1, 2)),
+        )
+        trial.transit = True
+        self.assertFalse(trial.outside_route(at(0)))
+        trial.sweep = self.still
+        self.assertTrue(trial.outside_route(at(0)))
+        report.assert_called_once()
+        trial.obstacle = object()
+        self.assertFalse(trial.outside_route(at(0)))
+        trial.obstacle = None
+        trial.transit = False
+        self.assertFalse(trial.outside_route(at(0)))
+        trial.transit = True
+        cam.fresh_pair.side_effect = [(1, 2), None]
+        self.assertFalse(trial.outside_route(at(0)))
+        cam.reason = "stale RGB camera1"
+        self.assertFalse(trial.outside_route(at(0)))
+
+    def test_new_scene_discards_already_computed_sweep(self):
+        trial = Active(NS(mock=False), at(0), [])
+        trial.transit = True
+        trial.player = NS(scene_resumes=0)
+        trial.vision = Mock()
+        trial.sweep = self.still
+
+        def changed(*args, **kw):
+            trial.player.scene_resumes += 1
+
+        with (
+            patch("active.session.curve_samples", return_value=[at(0)]),
+            patch.object(trial, "request", changed),
+        ):
+            self.assertFalse(trial.validate(None))
+        self.assertIsNone(trial.sweep)
+        trial.vision.prepare_sweep.return_value.result.assert_not_called()
+
+    def test_motion_of_the_print_does_not_hide_an_independent_intrusion(self):
+        original = scene()
+        im = shift(original, -2.4)
+        mask = np.zeros(im.shape[:2], "u1")
+        self.assertTrue(chest_change(original, im, mask)[1]["corrected"])
+        im[77:87, 117:127] = 225
+        (area, _, _), fit = chest_change(original, im, mask)
+        self.assertFalse(fit["corrected"])
+        self.assertGreaterEqual(area, 100)

@@ -145,6 +145,8 @@ class Active:
         self.last_status = None
         self.obstacle = None
         self.transit = False
+        self.sweep = None
+        self.last_clear_log = None
 
     def motion_status(self, actual, desired, velocity, speed_limit):
         if self.vision is None:
@@ -235,6 +237,35 @@ class Active:
             return None
         return Region.observe(vision.change)
 
+    def outside_route(self, actual):
+        """Only an active, validated profile may exclude off-route motion."""
+        camera = self.vision
+        if (
+            self.sweep is None
+            or self.obstacle is not None
+            or not self.transit
+            or not (camera.reason or "").startswith("RGB change ")
+            or not camera.change
+            or not camera.fresh_pair()
+        ):
+            return False
+        verdict = self.sweep.assess(camera.change, actual)
+        info = camera.change[0]
+        info["path_check"] = verdict
+        if verdict != "outside_3d" or not camera.fresh_pair():
+            return False
+        now = time.monotonic()
+        if self.last_clear_log is None or now - self.last_clear_log >= 2.0:
+            report(
+                "active_change_outside_route",
+                phase=self.phase,
+                area_px=info["area_px"],
+                bbox_xywh=info["bbox_xywh"],
+                checked_poses=self.sweep.samples,
+            )
+            self.last_clear_log = now
+        return True
+
     def checkpoint(
         self, player, actual, velocity, *, retry_print=False, wait_for_clear=False
     ):
@@ -267,12 +298,13 @@ class Active:
                     and self.obstacle.matches(self.visible_obstacle())
                 ):
                     return actual, velocity
-            elif not blocked:
+            elif not blocked or self.outside_route(actual):
                 return actual, velocity
             else:
                 refreshed = self.refresh_delayed_wrist(player, actual, velocity)
                 if refreshed is not None:
                     return refreshed
+        self.sweep = None
         previous = self.obstacle
         rejected = previous if wait_for_clear else None
         self.obstacle = None
@@ -284,7 +316,12 @@ class Active:
             reason = self.vision.reason or "障礙物位置或可見範圍改變"
             if reason and reason.startswith("RGB change "):
                 change = self.vision.record_change()
-                reason = f"胸鏡畫面變化（{reason}），無法判斷物體種類"
+                info = change if isinstance(change, dict) else {}
+                overlap = info.get("potential_overlap")
+                if overlap:
+                    reason = f"視線禁區可能與 {overlap['component']} 的 3D 範圍重疊"
+                else:
+                    reason = "目前視野或路線資料不足，無法排除碰撞"
             print(
                 f"暫停送出軌跡。{reason}。停穩後自動重看與規劃，不用輸入恢復碼。請保持淨空。",
                 flush=True,
@@ -306,6 +343,7 @@ class Active:
         window = ObservationWindow()
         stopped = False
         next_status = detected
+        next_region = detected
         blocked_samples = moving_samples = 0
         end = time.monotonic() + 60
         while time.monotonic() < end:
@@ -367,6 +405,22 @@ class Active:
                     ready = (
                         ready and clear_since is not None and now - clear_since >= 0.70
                     )
+            if not simulated and self.capture and now >= next_region:
+                camera = self.vision
+                region = (
+                    camera.change[0]
+                    if camera.change
+                    and camera.fresh_pair()
+                    and (camera.reason or "").startswith("RGB change ")
+                    else {}
+                )
+                report(
+                    "active_region",
+                    capture_sha256=self.capture,
+                    bbox_xywh=region.get("bbox_xywh"),
+                    stamp_ns=region.get("stamp_ns"),
+                )
+                next_region = now + 0.2
             if not simulated and now >= next_status:
                 report(
                     "active_hold_status",
@@ -386,6 +440,8 @@ class Active:
                     else 0,
                     awaiting_confirmation=False,
                     fresh_pairs=window.count,
+                    fresh_camera_pair=bool(self.vision.fresh_pair()),
+                    stationary_candidate=obstacle is not None,
                     rgb_check=self.vision.alignment
                     if isinstance(self.vision.alignment, dict)
                     else None,
@@ -527,6 +583,7 @@ class Active:
         return out
 
     def validate(self, path):
+        self.sweep = None
         epoch = self.player.scene_resumes
         points = curve_samples(path)
         if self.loaded and self.raised:
@@ -535,6 +592,11 @@ class Active:
             right = np.asarray(points)[:, 7:14]
             if np.max(abs(right - right[0])) > 1e-6:
                 raise ValueError("loaded camera motion would also move the right arm")
+        # Prepare the geometric broad phase on a separate thread while the
+        # independent MoveIt process checks the exact same command samples.
+        pending = None
+        if self.vision is not None and self.transit:
+            pending = self.vision.prepare_sweep(points)
         self.request(
             "validate",
             phase=self.phase,
@@ -544,6 +606,15 @@ class Active:
         )
         if self.player.scene_resumes != epoch:
             return False
+        if pending is not None:
+            while not pending.done():
+                self.player.wait(0.012)
+                if self.player.scene_resumes != epoch:
+                    pending.cancel()
+                    return False
+            self.sweep = pending.result()
+            self.last_clear_log = None
+            report("active_swept_volume", phase=self.phase, samples=self.sweep.samples)
         if self.capture:
             trace = []
             link = "openarm_left_hand" if self.raised else SHELF["tip_link"]
@@ -561,6 +632,11 @@ class Active:
                 phase=self.phase,
                 capture_sha256=self.capture,
                 trace=trace,
+                hand_boxes_mm=self.sweep.hand_envelope(self.raised)
+                if self.sweep
+                else [],
+                keepout=self.obstacle.box if self.obstacle else None,
+                duration_s=float(path.duration),
             )
 
         return True
@@ -739,6 +815,7 @@ class Active:
         ]
 
     def stage(self, phase):
+        self.sweep = None
         self.phase = phase
         self.node.stage = "bag1/" + phase
         report("stage", name=phase, packet=1)
@@ -761,6 +838,7 @@ class Active:
             player.follow(pts)
         finally:
             self.transit = False
+            self.sweep = None
         actual = player.settled(pts[-1], dwell=dwell, precision=precision)
         self.anchor = pts[-1]
         self.at_observer_stop = (

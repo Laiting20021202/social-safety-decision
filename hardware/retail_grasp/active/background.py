@@ -7,7 +7,7 @@ CHANGE_LEVEL = 26
 ALARM_AREA = 60
 # Measured on the 320 x 180 monitoring image. No rotation, scale, exposure
 # adjustment or accumulation of motion relative to the previous frame.
-MAX_SHIFT_PX = 1.5
+MAX_SHIFT_PX = 2.75
 
 
 def _regions(delta, mask):
@@ -39,27 +39,35 @@ def _motion(reference, image, excluded):
     points = cv2.goodFeaturesToTrack(gray, 220, 0.01, 8, mask=available, blockSize=5)
     if points is None or len(points) < 24:
         return None
+    live = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    settings = {
+        "winSize": (15, 15),
+        "maxLevel": 0,
+        "criteria": (cv2.TERM_CRITERIA_COUNT | cv2.TERM_CRITERIA_EPS, 20, 0.01),
+    }
     target, status, error = cv2.calcOpticalFlowPyrLK(
-        gray,
-        cv2.cvtColor(image, cv2.COLOR_BGR2GRAY),
-        points,
-        None,
-        winSize=(15, 15),
-        maxLevel=0,
-        criteria=(cv2.TERM_CRITERIA_COUNT | cv2.TERM_CRITERIA_EPS, 12, 0.03),
+        gray, live, points, None, **settings
     )
     if target is None or status is None or error is None:
         return None
+    # Check correspondence in both directions. Corners that slide along
+    # a printed edge are unreliable evidence for camera motion.
+    back, tracked, _ = cv2.calcOpticalFlowPyrLK(live, gray, target, None, **settings)
+    if back is None or tracked is None:
+        return None
     vectors = (target - points)[:, 0]
     valid = (status[:, 0] == 1) & (error[:, 0] < 12) & np.isfinite(vectors).all(axis=1)
+    valid &= (tracked[:, 0] == 1) & (
+        np.linalg.norm((back - points)[:, 0], axis=1) < 0.12
+    )
     if valid.sum() < 24:
         return None
     shift = np.median(vectors[valid], axis=0)
     if not 0.35 <= np.linalg.norm(shift) <= MAX_SHIFT_PX:
         return None
-    agree = valid & (np.linalg.norm(vectors - shift, axis=1) < 0.4)
+    agree = valid & (np.linalg.norm(vectors - shift, axis=1) < 0.6)
     support = points[agree, 0]
-    if len(support) < max(24, 0.70 * len(points)):
+    if len(support) < max(24, 0.70 * valid.sum()):
         return None
     h, w = gray.shape
     quadrants = (support[:, 0] >= w / 2).astype(int) + 2 * (support[:, 1] >= h / 2)
@@ -67,7 +75,7 @@ def _motion(reference, image, excluded):
         np.ptp(support, axis=0) < (0.35 * w, 0.35 * h)
     ):
         return None
-    return shift, len(support), len(points)
+    return shift, len(support), int(valid.sum())
 
 
 def chest_change(reference, image, mask):
@@ -86,13 +94,9 @@ def chest_change(reference, image, mask):
             inliers=support,
             features=total,
         )
-        # Warp only the original reference. Preserve every live pixel and the
-        # original robot mask. An alarm outside the valid overlap stays latched.
+        # Compare only the original reference against the current frame.
+        # Preserve the raw difference wherever the warp has no source.
         h, w = mask.shape
-        y, x = np.nonzero(alarm)
-        x0, y0 = x - shift[0], y - shift[1]
-        if x0.min() < 0 or y0.min() < 0 or x0.max() > w - 1 or y0.max() > h - 1:
-            return raw, info
         aligned = cv2.warpAffine(
             reference,
             np.c_[np.eye(2), shift],
@@ -101,12 +105,34 @@ def chest_change(reference, image, mask):
             borderMode=cv2.BORDER_REPLICATE,
         )
         residual = cv2.absdiff(aligned, image).max(axis=2)
+        y, x = np.ogrid[:h, :w]
+        outside = (
+            (x < shift[0])
+            | (x > w - 1 + shift[0])
+            | (y < shift[1])
+            | (y > h - 1 + shift[1])
+        )
+        residual[outside] = cv2.absdiff(reference[outside], image[outside]).max(axis=1)
         remaining, _ = _regions(residual, mask)
         peak = int(residual[alarm].max())
         info.update(residual_px=remaining[0], peak_at_alarm=peak)
-        # A single unexplained pixel in an original alarm, or an alarm
-        # anywhere after registration, retains the original stop.
-        if peak <= CHANGE_LEVEL and remaining[0] < ALARM_AREA:
+        # Test every component again after alignment. Never merge unexplained
+        # motion into the background. A genuine intrusion superimposed on
+        # moving print must still reach the 3D planner on this very frame.
+        if remaining[0] >= ALARM_AREA:
+            return remaining, info
+        # A small number of isolated interpolation errors on high-contrast
+        # edges may survive. Do not allow even a 3x3 unexplained patch in a
+        # raw alarm to disappear just because registration split it up.
+        unexplained = alarm & (residual > CHANGE_LEVEL)
+        info["unexplained_px"] = int(unexplained.sum())
+        patch = cv2.erode(
+            unexplained.astype("u1"),
+            np.ones((3, 3), "u1"),
+            borderType=cv2.BORDER_CONSTANT,
+            borderValue=0,
+        )
+        if not patch.any():
             info["corrected"] = True
             return remaining, info
     except cv2.error:

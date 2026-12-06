@@ -1,0 +1,154 @@
+"""Test RGB sight lines against both arms' validated 3D trajectory in metres."""
+
+from itertools import product
+
+import cv2
+import numpy as np
+
+from active.background import ALARM_AREA
+from active.obstacle import BORDER_PX, SIZE, volumes
+from route import JOINTS, LEFT_FINGER, SHELF
+
+# curve_samples limits total angular travel per interval to 0.012 rad.
+# A 2 m reach bound plus 1 mm of finger motion gives a 25 mm interpolation
+# allowance. The RGB ray slabs separately include their calibration margin.
+SAMPLE_MARGIN = 0.025
+# 26-DOP. Diagonal separating axes keep the tilted wrist camera's empty
+# bounding-box corners from occupying every ray at the chest optical origin.
+AXES = np.array([v for v in product((-1, 0, 1), repeat=3) if v > (0, 0, 0)], float)
+AXES /= np.linalg.norm(AXES, axis=1)[:, None]
+
+
+class RouteSweep:
+    """Union of optical-frame boxes, bound to one checked command profile."""
+
+    def __init__(self, project, chest, points, carrying):
+        self.project = project
+        self.chest = chest
+        self.optical = np.linalg.inv(np.asarray(chest["base_from_chest"], float))
+        links = list(project.links)  # Includes the wrist camera hull.
+        if carrying:
+            from active.vision import CORNERS
+
+            cuboid = CORNERS * [0.020, 0.075, 0.100]
+            pose = project.bag.copy()
+            links.append((SHELF["tip_link"], cuboid @ pose[:3, :3].T + pose[:3, 3]))
+        self.names = [n for n, _ in links]
+        self.components = self.names.copy()
+        if carrying:
+            self.components[-1] = "carried_pouch"
+        # Projection appends the camera hull after the native collision meshes.
+        if self.names.count("openarm_left_hand") > 1:
+            idx = len(self.names) - 1 - self.names[::-1].index("openarm_left_hand")
+            self.components[idx] = "wrist_camera"
+        lo = np.stack([np.min(v, axis=0) for _, v in links])
+        hi = np.stack([np.max(v, axis=0) for _, v in links])
+        self.center, self.half = (lo + hi) * 0.5, (hi - lo) * 0.5
+        poses = np.asarray(points, dtype=float)
+        if (
+            poses.ndim != 2
+            or poses.shape[1] != 15
+            or not len(poses)
+            or not np.isfinite(poses).all()
+        ):
+            raise ValueError("missing validated arm profile")
+        self.samples = len(poses)
+        # Group successive boxes for the same link. This can only enlarge
+        # the forbidden volume. Each block overlaps the next by one pose.
+        chunks = []
+        for i in range(0, len(poses), 24):
+            block = np.array([self.at(q) for q in poses[i : i + 25]])
+            chunks.append(np.stack((block[:, 0].min(axis=0), block[:, 1].max(axis=0))))
+        self.bounds = np.concatenate(chunks, axis=1)
+        if not np.isfinite(self.bounds).all():
+            raise ValueError("invalid swept volume")
+
+    def hand_envelope(self, left):
+        """Display a coarser enclosure of the hand, fingers and payload in camera axes."""
+        side = "openarm_left_" if left else "openarm_right_"
+        keep = [
+            i
+            for i, n in enumerate(self.names)
+            if n.startswith(side)
+            and ("finger" in n or "hand" in n or n == SHELF["tip_link"])
+        ]
+        if not keep:
+            return []
+        axes = [int(np.argmax(AXES @ v)) for v in np.eye(3)]
+        boxes = self.bounds.reshape(2, -1, len(self.names), len(AXES))[:, :, keep, :][
+            :, :, :, axes
+        ]
+        result = []
+        for block in np.array_split(boxes, min(10, boxes.shape[1]), axis=1):
+            lo, hi = block[0].min(axis=(0, 1)), block[1].max(axis=(0, 1))
+            result.append(
+                np.r_[np.floor(lo * 1000), np.ceil(hi * 1000)].astype(int).tolist()
+            )
+        return result
+
+    def at(self, q):
+        frames = self.project.model.frames(
+            dict(zip((*JOINTS, LEFT_FINGER), [*q, self.project.lf]))
+        )
+        camera = self.optical @ np.linalg.inv(frames["openarm_body_link0"])
+        transforms = camera @ np.stack([frames[n] for n in self.names])
+        rotations = transforms[:, :3, :3]
+        center = (rotations @ self.center[:, :, None])[:, :, 0] + transforms[:, :3, 3]
+        extent = (np.abs(AXES @ rotations) @ self.half[:, :, None])[
+            :, :, 0
+        ] + SAMPLE_MARGIN
+        mid = center @ AXES.T
+        return np.stack((mid - extent, mid + extent))
+
+    def intersects(self, rectangle, actual, details=None):
+        # Compare in the optical coordinate system of the same twenty
+        # 3D slabs used by MoveIt. A 2D pixel never supplies a distance.
+        lo, hi = np.concatenate((self.bounds, actual), axis=1)
+        for i, (center, size, _) in enumerate(volumes(self.chest, rectangle)):
+            mid = self.optical[:3, :3] @ center + self.optical[:3, 3]
+            center_d = AXES @ mid
+            extent = np.abs(AXES) @ (size / 2)
+            hit = np.all((lo <= center_d + extent) & (hi >= center_d - extent), axis=1)
+            if hit.any():
+                if details is not None:
+                    k = int(hit.argmax())
+                    details["potential_overlap"] = {
+                        "component": self.components[k % len(self.names)],
+                        "source": "measured"
+                        if k >= self.bounds.shape[1]
+                        else "planned",
+                        "ray_slab_mm": [100 * i, 100 * (i + 1)],
+                        "bbox_xywh": [int(x) for x in rectangle],
+                    }
+                return True
+        return False
+
+    def assess(self, change, q):
+        """Exclude a change only if all complete regions miss the entire sweep."""
+        details, (_, _, _, mask, pixels) = change
+        details.pop("potential_overlap", None)
+        if mask.mean() > 0.72:
+            return "limited_view"
+        _, _, stats, _ = cv2.connectedComponentsWithStats(pixels)
+        regions = [r for r in stats[1:] if r[4] >= ALARM_AREA]
+        if (
+            not 1 <= len(regions) <= 6
+            or sum(int(r[2]) * int(r[3]) for r in regions) > 0.05 * mask.size
+        ):
+            return "ambiguous_extent"
+        actual = self.at(q)
+        if not np.isfinite(actual).all():
+            return "invalid_pose"
+        pad = BORDER_PX
+        for x, y, w, h, _ in regions:
+            if (
+                x < pad
+                or y < pad
+                or x + w + pad > SIZE[0]
+                or y + h + pad > SIZE[1]
+                or mask[y - pad : y + h + pad, x - pad : x + w + pad].any()
+            ):
+                return "partial_view"
+            if self.intersects((x, y, w, h), actual, details):
+                return "intersects_3d"
+        return "outside_3d"
