@@ -8,6 +8,8 @@
 
 16:07 的實機回合在 `transfer` 規劃期間四次出現腕鏡逾時，影像年齡依序為 224.7／236.0／223.6／224.9 ms。三次人工恢復後，第四次等待到期而停止，後續確認該輪驅動已退出。紀錄在 `~/.local/state/openarm-cod-grasp/20261206-160742-a5ZHY2kr/events.log`。本次改為獨立接收兩路 RGB，實機取放仍待操作者驗收。
 
+16:27 舊版在第一組編碼器讀值時拒絕左 J3，未啟動驅動。當時沒有保存該角度，無法還原超界幅度。本次修正 active 專用的支撐起姿掃描，實機校正與取放尚待驗收。
+
 ## 終端指令與現場順序
 
 從專案根目錄先執行工作站隔離演練。需要已建置的 `laiting-openarm-test:humble` 與 `laiting-isaac-verified-control:humble`，演練建置入口見[取放說明](../README.md#工作站離線演練)，規劃與顯示依賴見[單包本機依賴](../single/README.md#本機依賴與證據)。
@@ -27,10 +29,12 @@
 實機請明確指定 `--route active`。此路線只接受 `package`，需要互動終端與 `--verify-led`，不能使用 `--site-ready` 跳過現場確認。
 
 1. 輸入 `READY` 授權本輪查詢編碼器、使能及單包取放。active 不執行 CAN 復原。每次初始化取一組胸鏡 RGB-D 與關節資料，工作期間監看使用 RGB。空槽、起姿、資料時效、下降、退爪及兩臂回程都需通過預檢，缺失時在驅動啟動前停止。
-2. 等待 `awaiting_lamp`，目視核對兩臂關節燈號後輸入 `GREEN` 或 `RED`。左臂先搜尋並用新腕鏡影像複驗。健康腕鏡找不到印花時，仍可取預放在原登錄位置、且人員已撤出的第一包，取料及胸鏡視野預檢持續有效。
+2. 等待 `awaiting_lamp`，目視核對兩臂關節燈號後輸入 `GREEN` 或 `RED`。需要時先做既有支撐位校正，取像或驅動交接時需要校正的軸都須實測回到 URDF 範圍內，並通過 `recheck_start` 全程重規劃才抬臂。之後左腕搜尋並以新影像複驗。健康腕鏡找不到印花時，仍可在人員已撤出後取原登錄位置的預放第一包，取料及胸鏡視野預檢持續有效。
 3. 提袋後先確認右臂停穩、夾持有效，再複查腕鏡與胸鏡遮罩。需要時左腕從當前停穩點換視角，右臂命令保持，連同手中袋重新驗碰並重算搬運及回程。右臂到架上方後，仍須停穩由胸鏡確認手中袋。量測不足時維持夾持，`RESUME-XXXX` 只允許再次觀察，量測與完整重規劃通過後才下降。
 4. 放袋前依終端提示目視確認包底確實受支撐、槽位空且雙手已撤出，輸入本輪 `PLACE-XXXX`。模型約 4 mm 的保守包絡間隙仍需這項現場接觸確認。
 5. 臨時障礙或監看失效時停止後續正常軌跡，等待清除並停穩。操作者確認路線與夾持後輸入本輪 `RESUME-XXXX`，程式作廢舊結果並由實測關節重算。若在胸前量測或對位規劃期間中斷，須重新取像。已開始的接觸、下降及退爪段保留未完成的必要路點，重建並檢查曲線。放袋確認時若中斷，須重新確認支撐並輸入新的 `PLACE-XXXX`。
+
+active 支撐掃描沿用既有啟動校正的 0.5° 超界上限，要求馬達停用、支撐垂姿、取像前後兩組讀值合格且穩定。成功取像時，`data.npz` 保留兩組原始讀值。需要校正時，`request.json` 的 `measured_joints` 保存曝光時刻的插值，供影像遮罩使用。`support_recovery` 記錄預檢角度且 `motion_authority=false`。投影只供預檢，不能直接作為抬臂起姿。失敗時的第一筆讀值也保存於 `active-data/capture.log`，超界、未停穩或資料失效仍停止。其他路線與一般 survey 保留原有條件。
 
 若起姿只出現機身與左腕鏡包絡交疊，且找到可行的支撐位置建議，程式會保持 HOLD 並自動重測一次，舊資料保存為 `blocked-start-auto`，期間保持淨空且勿碰手臂。持續失敗才依條件顯示 `support_hint`。僅在驅動尚未啟動、雙臂紅燈停用、有獨立支撐且確認無實體卡碰時，依現場手動示教方式調整左腕支撐，使其維持垂姿並朝機器人自己的左側遠離機身。終端位移量是建議，沒有可執行軌跡，不會自動移臂。支架、線材、架緣須淨空，有卡碰或無法調整時輸入 `RED`。
 
@@ -76,7 +80,7 @@ flowchart LR
     GPU["openarm-single-temporal:local / Temporal MASt3R / network none / RTX 4060 Ti"]
     MAP["map_viewer.py / localhost domain 188"]
     RV["Active RViz / domain 188"]
-    CLI -->|"t0 request.json / chest.print_scale_m / collision checks"| PRE
+    CLI -->|"request.json / measured_joints + preview joints + support_recovery / t0 print_scale_m"| PRE
     PRE -->|"Accepted plan.json / lift + pickup + descent + withdrawal + both returns"| CLI
     PRE -->|"Isolated wrist-body start conflict"| BLOCK
     BLOCK -->|"One automatic retake / blocked-start-auto / new t0"| CLI
@@ -91,8 +95,9 @@ flowchart LR
   subgraph NUC["OpenArm NUC / openarm-dev"]
     C["Chest D415 / camera1 / domain 4"]
     W["Left wrist D415 / fixed_left / domain 4"]
-    E["Disabled motor encoder query / can0 + can1"]
+    E["capture.py --supported-start / disabled motors / two samples on can0 + can1"]
     RUN["Native active session / RGB monitor / domain 4"]
+    ALIGN["GREEN / supported-rest correction / measured URDF-bound gate"]
     RGB["active_rgb_reader / subscription executor thread / domain 4"]
     VIEW["Stopped viewpoint search / chest-mask forecast / held-pouch checks"]
     FK["Fresh encoder FK monitor / bounded joint trim"]
@@ -113,6 +118,9 @@ flowchart LR
     VIEW -->|"Checked left-only path / rebuild transfer and returns"| RUN
     RUN -->|"t0 print_scale_m + measured FK + nominal grasp"| POUCH
     POUCH -->|"pouch_adjustment / three-frame consensus or reobserve"| RUN
+    RUN -->|"Scan or handover recovery axes"| ALIGN
+    HW -->|"/joint_states / actual corrected angles"| ALIGN
+    ALIGN -->|"In-range measured axes / recheck_start before lift"| RUN
     RUN -->|"Measured joints vs untrimmed TCP target"| FK
     FK -->|"Finish brake / settle / trim / request replan"| RUN
     RUN <-->|"JSON / request_id + q + trim + pouch_adjustment / recheck_start or replan / HOLD"| WK
@@ -123,7 +131,8 @@ flowchart LR
     HW -->|"/joint_states"| RUN
   end
   C -->|"SSH / t0 RGB-D + camera_info"| CLI
-  E -->|"SSH / exposure-bracketing joint samples"| CLI
+  CLI -->|"SSH / python3 nuc.py active 2.0"| E
+  E -->|"SSH / raw before-after samples / capture.log"| CLI
   CLI -->|"SSH / t0 capture + print_scale_m / GREEN / RED / site codes"| RUN
   RUN -->|"SSH / checked active_path events + capture hash"| MAP
   C & W -->|"SSH / existing compressed RGB topics"| MAP
@@ -133,7 +142,25 @@ flowchart LR
 
 ## 可核對證據與重跑
 
-本輪資料根為 `~/.local/state/openarm-readiness/rgb-20261206-1612`。
+本輪資料根為 `~/.local/state/openarm-readiness/encoder-20261206-1628`。
+
+| 本輪紀錄 | 已完成結果與範圍 |
+|---|---|
+| `replay.log` | 16:07 影像配合 16:27 相同 URDF，合成 J3 小超界及邊界案例通過路徑預檢，含 4 mm 包絡間隙、退爪與兩臂回程。合成 1.579526 rad 超過 0.5° 上限仍拒絕 |
+| `unit2.log` | 隔離 PR 169 項測試通過，含原始角度保存、兩組讀值穩定性、實測交接差異，以及校正軸未回界內時禁止提交 `recheck_start` |
+
+以上測試使用保存影像與合成 J3 讀值，無法還原 16:27 當時角度。下列隔離演練未驗收實體校正或接觸。
+
+| 紀錄 | 後續驗證 |
+|---|---|
+| `transport.log`、`pty.log` | 以本機替代 SSH，拒絕第一次超限讀值時仍保留 16 顆馬達資料。另一輪以保存影像預檢後，過期資料沒有送到實機 |
+| `virtual.log` | 模擬校正後 1.571106 rad 仍超界，沒有送出抬臂路徑。回到 1.570726 rad 時，MoveIt 的 `recheck_start` 完成 9,306 次狀態檢查 |
+| `rehearse-pr-final.log`、`rehearse-work-final.log`、`end-to-end.log` | 隔離 PR 169 項、原工作樹 213 項測試通過。GenericSystem 兩輪各完成三次中斷恢復、單包取放及回位。持袋換視角時，左腕調整 0.12 rad，右臂命令差異小於 1e−6 rad |
+
+<details>
+<summary>先前版本的驗證紀錄</summary>
+
+前一版資料根為 `~/.local/state/openarm-readiness/rgb-20261206-1612`。
 
 | 本輪紀錄 | 已完成結果與範圍 |
 |---|---|
@@ -145,9 +172,6 @@ flowchart LR
 | `rehearse-pr-final.log`、`rehearse-work-final.log`、`end-to-end.log` | 最終隔離 PR 158 項、原工作樹 202 項測試通過，兩輪完成三次中斷與整輪 mock。另稽核持袋時左腕換角 0.12 rad，右臂命令差異小於 1e−6 |
 
 真相機測試只驗接收程序，其他結果使用保存資料與合成回授。新版尚未完成實機取放或接觸驗收。
-
-<details>
-<summary>先前版本的驗證紀錄</summary>
 
 起姿修正的私有資料根為 `~/.local/state/openarm-readiness/start-20261206-1554`。
 

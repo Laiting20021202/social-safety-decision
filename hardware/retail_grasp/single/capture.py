@@ -3,6 +3,8 @@
 from collections import deque
 from itertools import product
 import argparse
+import json
+from pathlib import Path
 import os
 import sys
 import time
@@ -21,23 +23,38 @@ def ns(m):
     return m.header.stamp.sec * 10**9 + m.header.stamp.nanosec
 
 
-def joint_sample():
+def joint_sample(*, supported_start=False):
     from startup_feedback import probe_encoders
     from wire import BUS, checked
     from xml.etree import ElementTree
 
     rows = probe_encoders()
-    checked(rows, time.time(), enabled=False)
+    if supported_start:
+        from route import JOINTS, joint_limits, supported_arm_command
+        from startup_feedback import require_supported_feedback
+
+        # stdout carries the NPZ. Preserve even the first rejected reading in
+        # the operator's private capture log, before any limit projection.
+        print("ENCODER_SAMPLE " + json.dumps(rows), file=sys.stderr, flush=True)
+        try:
+            require_supported_feedback(rows, enabled=False)
+            limits = joint_limits(Path("native.urdf").read_text())
+            supported_arm_command(tuple(rows[n][1] for n in JOINTS[:-1]), limits[:-1])
+        except (ValueError, RuntimeError) as exc:
+            raise SystemExit(f"STARTUP_HOLD {exc}") from None
+    else:
+        checked(rows, time.time(), enabled=False)
     names = [name for group in BUS.values() for name in group]
     if set(rows) != set(names):
         raise ValueError("missing encoder replies")
-    # A manually supported observation pose can be away from rest. Never form a command.
-    robot = ElementTree.parse("native.urdf")
-    for name in names:
-        limit = robot.find(f"./joint[@name='{name}']/limit")
-        margin = 0.002 if "finger" in name else 0.0025
-        if not float(limit.get("lower")) - margin <= rows[name][1] <= float(limit.get("upper")) + margin:
-            raise ValueError(f"encoder outside V10 bounds: {name}")
+    if not supported_start:
+        # A manual survey can be away from supported rest. Keep its original bounds.
+        robot = ElementTree.parse("native.urdf")
+        for name in names:
+            limit = robot.find(f"./joint[@name='{name}']/limit")
+            margin = 0.002 if "finger" in name else 0.0025
+            if not float(limit.get("lower")) - margin <= rows[name][1] <= float(limit.get("upper")) + margin:
+                raise ValueError(f"encoder outside V10 bounds: {name}")
     return names, np.array([[round(rows[n][0] * 1e9), rows[n][1]] for n in names])
 
 
@@ -48,7 +65,7 @@ def check_owner(node, name, suffix):
     return bytes(keys[0].endpoint_gid)
 
 
-def collect(node, encoders, seconds, *, chest_only=False):
+def collect(node, encoders, seconds, *, chest_only=False, supported_start=False):
     import message_filters
     import rclpy
     from rclpy.qos import qos_profile_sensor_data as qos
@@ -92,7 +109,7 @@ def collect(node, encoders, seconds, *, chest_only=False):
     previous = pairs["camera1"][-1][0]
     out = {"previous": np.frombuffer(previous.data, "u1"), "previous_ns": ns(previous)}
     if encoders:
-        names, before = joint_sample()
+        names, before = joint_sample(supported_start=supported_start)
     start = time.time_ns()
     for hist in pairs.values():
         hist.clear()
@@ -113,7 +130,7 @@ def collect(node, encoders, seconds, *, chest_only=False):
     if any(check_owner(node, *k) != gid for k, gid in ids.items()):
         raise ValueError("D415 publisher changed during capture")
     if encoders:
-        _, after = joint_sample()
+        _, after = joint_sample(supported_start=supported_start)
         out.update(names=names, before=before, after=after)
     for c, (color, info, depth) in zip(cameras, candidates[-1]):
         if any(m.header.frame_id != c + "_color_optical_frame" for m in (color, info, depth)):
@@ -204,8 +221,11 @@ def main():
     p.add_argument("--encoders", action="store_true")
     p.add_argument("--baseline", action="store_true")
     p.add_argument("--chest-only", action="store_true")
+    p.add_argument("--supported-start", action="store_true")
     p.add_argument("--seconds", type=float, default=2.0)
     args = p.parse_args()
+    if args.supported_start and (not args.encoders or not args.chest_only or args.baseline):
+        p.error("--supported-start requires a chest-only encoder scan")
     if not 0.5 <= args.seconds <= 10:
         p.error("RGB interval must be 0.5 to 10 seconds")
     binary = os.fdopen(os.dup(1), "wb")
@@ -219,7 +239,8 @@ def main():
     rclpy.init(domain_id=4)
     node = rclpy.create_node("single_pouch_snapshot")
     try:
-        values = collect(node, args.encoders, args.seconds, chest_only=args.chest_only)
+        values = collect(node, args.encoders, args.seconds, chest_only=args.chest_only,
+                         supported_start=args.supported_start)
         np.savez(binary, **values)
         binary.close()
     finally:

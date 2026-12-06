@@ -19,7 +19,9 @@ IMAGE = "openarm-single-temporal:local"
 sys.path.insert(0, str(RETAIL))
 
 
-def acquire(folder, encoders, seconds, *, baseline=False, chest_only=False):
+def acquire(folder, encoders, seconds, *, baseline=False, chest_only=False, supported_start=False):
+    if supported_start and not chest_only:
+        raise ValueError("supported start requires the attended chest scan")
     if chest_only and (not encoders or baseline):
         raise ValueError("lift preview requires encoders and a chest observation")
     if baseline and not encoders:
@@ -64,7 +66,9 @@ def acquire(folder, encoders, seconds, *, baseline=False, chest_only=False):
             [
                 "python3",
                 "nuc.py",
-                "baseline"
+                "active"
+                if supported_start
+                else "baseline"
                 if baseline
                 else "lift"
                 if chest_only
@@ -75,8 +79,11 @@ def acquire(folder, encoders, seconds, *, baseline=False, chest_only=False):
             ]
         )
         result = subprocess.run(
-            [*SSH, f"set -e; cd {remote}; tar xf -; {command}"], stdin=buf, timeout=65
+            [*SSH, f"set -e; cd {remote}; tar xf -; {command}"], stdin=buf, timeout=65,
+            stderr=subprocess.PIPE if supported_start else None,
         )
+    if supported_start:
+        (folder / "capture.log").write_bytes(result.stderr)
     for name in ("before.json", "after.json", "native.urdf", "data.npz"):
         if result.returncode and name == "data.npz":
             continue
@@ -84,6 +91,14 @@ def acquire(folder, encoders, seconds, *, baseline=False, chest_only=False):
             copy = subprocess.run([*SSH, f"cat {remote}/{name}"], stdout=stream, timeout=25)
         if not result.returncode:
             copy.check_returncode()
+    if result.returncode and supported_start:
+        lines = result.stderr.decode(errors="replace").splitlines()
+        reason = next((line.removeprefix("STARTUP_HOLD ") for line in lines
+                       if line.startswith("STARTUP_HOLD ")), None)
+        if reason is None:
+            reason = next((line for line in lines if line.startswith(
+                ("RuntimeError:", "ValueError:", "TimeoutError:", "ssh:"))), "NUC 取像失敗")
+        raise ValueError(f"{reason} 本次紀錄見 active-data/capture.log。")
     result.check_returncode()
     # Remove only our successful temporary transfer. Errors keep a private diagnostic copy.
     subprocess.run([*SSH, f"rm -rf -- {remote}"], check=True)

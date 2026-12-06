@@ -19,6 +19,7 @@ from geometry import at_exposure, decode, rigid
 from scene import printed_face, rgb_guard, shelf, support_map
 
 from active.pouch import print_scale
+from route import JOINTS, REST_ENCODER_BAND, joint_limits, supported_arm_command
 
 SRDF = "dba73d593eb3e8fd0f2a6eb3ffac360000e61fa38a8b6edb63fffef9e6755816"
 
@@ -45,12 +46,62 @@ def semantic(folder):
     (folder / "robot.srdf").write_bytes(model)
 
 
+def supported_observation(data, stamp, xml):
+    """Keep raw exposure geometry separate from the non-executable MoveIt preview."""
+    names, before, after = data["names"], data["before"], data["after"]
+    measured = at_exposure(names, before, after, stamp)
+    axes = JOINTS[:-1]
+    limits = joint_limits(xml)[:-1]
+    first, last = (dict(zip(names, sample[:, 1])) for sample in (before, after))
+    a, b = ([float(row[n]) for n in axes] for row in (first, last))
+    try:
+        # Check both ends even if the interpolated exposure is inside bounds.
+        first_target = supported_arm_command(a, limits, previous=b)
+        last_target = supported_arm_command(b, limits, previous=a)
+        projected = supported_arm_command([measured[n] for n in axes], limits)
+    except RuntimeError as exc:
+        raise ValueError(str(exc)) from exc
+    changed = [
+        n
+        for i, n in enumerate(axes)
+        if first_target[i] != a[i] or last_target[i] != b[i]
+    ]
+    if not changed:
+        return {"joints": measured}
+    for row in (first, last):
+        for side in (0, 7):
+            if any(
+                abs(row[axes[side + j]]) > bound
+                for j, bound in ((0, 0.20), (1, 0.20), (3, 0.28))
+            ):
+                raise ValueError("起姿偏離支撐垂姿，無法套用關節邊界校正。")
+    if np.max(np.abs(np.subtract(a, b))) > REST_ENCODER_BAND:
+        raise ValueError("起姿校正前兩筆關節讀值尚未穩定。")
+    preview = {**measured, **dict(zip(axes, projected))}
+    return {
+        "joints": preview,
+        "measured_joints": measured,
+        "support_recovery": {
+            "motion_authority": False,
+            "joints": {
+                n: {
+                    "before_rad": first[n],
+                    "after_rad": last[n],
+                    "exposure_rad": measured[n],
+                    "preview_rad": preview[n],
+                }
+                for n in changed
+            },
+        },
+    }
+
+
 def observation(folder):
     source = folder / "data.npz"
     with np.load(source, allow_pickle=False) as data:
         chest = decode(data, "camera1", paired=False)
         stamp = int(data["camera1_stamps"][0])
-        q = at_exposure(data["names"], data["before"], data["after"], stamp)
+        start = supported_observation(data, stamp, (folder / "native.urdf").read_text())
         if rgb_guard(data, "camera1")["hold"]:
             raise ValueError("chest changed or stalled during initialization")
         (folder / "initial.jpg").write_bytes(data["camera1_jpeg"].tobytes())
@@ -68,7 +119,7 @@ def observation(folder):
         raise ValueError("no observed support in front of the reference pouch")
     return {
         "active": True,
-        "joints": q,
+        **start,
         "scene": scene,
         "obstacles": scene["obstacles"],
         "slots": slots,
@@ -147,8 +198,14 @@ def main():
         raise ValueError("run active from an attended terminal")
     cv2.setNumThreads(1)
     os.environ.update(LC_ALL="C.UTF-8", LANG="C.UTF-8")
-    station.acquire(folder, True, 2.0, chest_only=True)
+    station.acquire(folder, True, 2.0, chest_only=True, supported_start=True)
     req = observation(folder)
+    for name, record in req.get("support_recovery", {}).get("joints", {}).items():
+        print(
+            f"{name} 兩筆實測 {record['before_rad']:.6f} / {record['after_rad']:.6f} rad，"
+            f"預檢採 {record['preview_rad']:.6f} rad。啟動後須確認實測已回到範圍內並重算全程。",
+            flush=True,
+        )
     result = station.plan(folder, req)
     result["capture_sha256"] = req["capture_sha256"]
     (folder / "plan.json").write_text(json.dumps(result, allow_nan=False))

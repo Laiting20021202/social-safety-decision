@@ -76,6 +76,7 @@ class Player:
     def __init__(self, node, rest):
         self.node = node
         self.active = vars(node).get('active_control')
+        self.recovery_axes = ()
         self.command = rest
         self.grip = None
         self.pickup_hold = None
@@ -112,8 +113,9 @@ class Player:
         affected = [i for i, q in enumerate(target)
                     if q != actual[i] or self.command[i] != measured_rest[i]]
         self.node.stage = 'supported_rest_recovery'
-        report('supported_rest_recovery', joints=[name for i, name in enumerate((*ARM['left'], *ARM['right']))
-                                                  if i in affected])
+        self.recovery_axes = tuple(name for i, name in enumerate((*ARM['left'], *ARM['right']))
+                                   if i in affected)
+        report('supported_rest_recovery', joints=list(self.recovery_axes))
         # A single timed endpoint lets each JTC interpolate from its current
         # hold. The gripper and arms that need no correction keep their hold.
         duration = 2

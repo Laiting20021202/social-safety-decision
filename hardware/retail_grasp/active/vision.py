@@ -271,7 +271,8 @@ class Cameras:
         self.chest = req["chest"]
         self.print_tracker = None
         self.watch_wrist = False
-        self.initial = self.project.mask([req["joints"][n] for n in JOINTS])
+        exposure = req.get("measured_joints", req["joints"])
+        self.initial = self.project.mask([exposure[n] for n in JOINTS])
         self.last_mask = self.initial
         self.last_stamp = 0
         self.released = None

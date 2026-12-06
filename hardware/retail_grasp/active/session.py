@@ -23,14 +23,15 @@ class ReplanPlacement(Exception):
 
 
 def require_start(req, rest, now_ns):
-    q = np.array([req["joints"][n] for n in JOINTS])
+    measured = req.get("measured_joints", req["joints"])
+    q = np.array([measured[n] for n in JOINTS])
     delta = abs(q - rest)
     if not np.isfinite(delta).all() or delta[-1] > 0.002:
         raise RuntimeError("measured support pose changed after t0")
     if not 0 < now_ns - req["stamp_ns"] < 180e9:
         raise RuntimeError("expired t0 observation")
     if max(delta[:-1]) <= 0.025:
-        return False
+        return bool(req.get("support_recovery"))
     # A changed left shoulder/elbow can invalidate the entire t0 forecast.
     # Only allow a new solve in the supported hanging region, never a
     # correction toward the old measurements.
@@ -84,6 +85,7 @@ class Active:
         self.descent_steps = None
         self.at_observer_stop = False
         self.wrist_refreshes = 0
+        self.recovery_axes = ()
 
     def refresh_delayed_wrist(self, player, actual, velocity):
         """Wait without publishing at a verified, empty, settled observation stop."""
@@ -253,6 +255,13 @@ class Active:
                 bounded = [
                     max(lo, min(x, hi)) for x, (lo, hi) in zip(q, self.node.limits)
                 ]
+                if op == "recheck_start" and self.recovery_axes:
+                    for name in self.recovery_axes:
+                        i = JOINTS.index(name)
+                        if not np.isfinite(q[i]) or bounded[i] != q[i]:
+                            raise ValueError(
+                                f"{name} 校正後實測 {q[i]:.6f} rad 仍超界，維持支撐，尚未抬臂。"
+                            )
                 if np.max(abs(np.subtract(bounded, q))) > 0.0088:
                     raise ValueError("measured joints outside planning range")
                 try:
@@ -544,7 +553,15 @@ class Active:
                 from active.vision import Cameras
 
                 req = json.loads((self.folder / "request.json").read_text())
-                refresh_start = require_start(req, self.rest, time.time_ns())
+                refresh_start = require_start(
+                    req, self.node.startup_pose, time.time_ns()
+                )
+                # The native handover may have needed alignment even when
+                # both earlier camera samples were inside their limits.
+                self.recovery_axes = set(player.recovery_axes).union(
+                    req.get("support_recovery", {}).get("joints", {})
+                )
+                refresh_start = refresh_start or bool(self.recovery_axes)
                 self.capture = req["capture_sha256"]
                 self.vision = stack.enter_context(Cameras(self.node, self.folder, req))
                 self.vision.ready(player)
