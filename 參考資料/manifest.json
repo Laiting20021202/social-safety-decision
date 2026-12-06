@@ -1,0 +1,347 @@
+{
+  "schema": 1,
+  "collected_date": "2026-12-06",
+  "timezone": "Asia/Taipei",
+  "scope": "RGB-only stocking and reactive manipulation literature",
+  "pdf_count": 10,
+  "pdf_storage": "Local ignored copies under papers; metadata and BibTeX are tracked",
+  "papers": [
+    {
+      "id": "2609.37292v2",
+      "bibtex_key": "luo2026bavobench",
+      "kind": "paper",
+      "title": "Recovering the View: Benchmarking Physical Active Vision for Occlusion Recovery in Robotic Manipulation",
+      "authors": [
+        "Luo, Kaijun",
+        "Huang, Yudi",
+        "Zhong, Qijun",
+        "Song, Xinshuai",
+        "Liu, Yang",
+        "Lin, Liang"
+      ],
+      "version": "v2",
+      "first_posted_date": "2026-09-29",
+      "source_url": "https://arxiv.org/abs/2609.37292v2",
+      "pdf_url": "https://arxiv.org/pdf/2609.37292v2",
+      "local_file": "papers/bavo_bench_2609.37292v2.pdf",
+      "sha256": "e21be8aefb3be3487cad37a67d00e1ad55b09e583d29a4d33729d75e7ad27e6b",
+      "bytes": 5670681,
+      "pages": 17,
+      "retrieved_date": "2026-12-06",
+      "role": "Occlusion evaluation and camera-attributable visibility gain"
+    },
+    {
+      "id": "molmo3-ai2-report",
+      "bibtex_key": "kim2026molmo3",
+      "kind": "paper",
+      "title": "Molmo3: Unifying Visual Grounding and 3D Understanding in a Fully Open Vision-Language Model",
+      "authors": [
+        "Kim, Chris Dongjoo",
+        "Lee, Sangho",
+        "Clark, Christopher",
+        "Yun, Heeseung",
+        "Son, Jaehyeon",
+        "Choi, Suhwan",
+        "Jung, Yeonseok",
+        "Anderson, Taira",
+        "Lee, Sangkyu",
+        "Huang, Weikai",
+        "Khosla, Savya",
+        "Yang, Yue",
+        "Shao, Vincent",
+        "Cho, Jaemin",
+        "Tripathi, Rohun",
+        "Ren, Zhongzheng",
+        "Park, Jae Sung",
+        "Han, Winson",
+        "Kira, Zsolt",
+        "Kim, Gunhee",
+        "Krishna, Ranjay",
+        "Smith, Noah A."
+      ],
+      "version": "Author-hosted report; SHA-256 pinned",
+      "first_posted_date": null,
+      "source_url": "https://allenai.org/papers/molmo3",
+      "pdf_url": "https://allenai.org/papers/molmo3",
+      "local_file": "papers/molmo3_ai2_report.pdf",
+      "sha256": "6c88a0d7350a24ca966eb04a7e58c001a479e271c1be06ea3f3faac293c63db4",
+      "bytes": 4234993,
+      "pages": 94,
+      "retrieved_date": "2026-12-06",
+      "role": "Offline grounding, segmentation, spatial questions; not a dense collision controller"
+    },
+    {
+      "id": "2303.04137v5",
+      "bibtex_key": "chi2024diffusionpolicy",
+      "kind": "paper",
+      "title": "Diffusion Policy: Visuomotor Policy Learning via Action Diffusion",
+      "authors": [
+        "Chi, Cheng",
+        "Xu, Zhenjia",
+        "Feng, Siyuan",
+        "Cousineau, Eric",
+        "Du, Yilun",
+        "Burchfiel, Benjamin",
+        "Tedrake, Russ",
+        "Song, Shuran"
+      ],
+      "version": "v5",
+      "first_posted_date": "2023-03-07",
+      "source_url": "https://arxiv.org/abs/2303.04137v5",
+      "pdf_url": "https://arxiv.org/pdf/2303.04137v5",
+      "local_file": "papers/diffusion_policy_2303.04137v5.pdf",
+      "sha256": "b65c474b696a4802d8f1457d86b637ce2c5521412570d3aa928cd54563babc8f",
+      "bytes": 6192199,
+      "pages": 19,
+      "retrieved_date": "2026-12-06",
+      "role": "Action diffusion baseline"
+    },
+    {
+      "id": "2604.25050v3",
+      "bibtex_key": "wang2026discretertc",
+      "kind": "paper",
+      "title": "DiscreteRTC: Discrete Diffusion Policies are Natural Asynchronous Executors",
+      "authors": [
+        "Wang, Pengcheng",
+        "Hong, Kaiwen",
+        "Peng, Chensheng",
+        "Driggs-Campbell, Katherine",
+        "Tomizuka, Masayoshi",
+        "Xu, Chenfeng",
+        "Tang, Chen"
+      ],
+      "version": "v3",
+      "first_posted_date": "2026-04-27",
+      "source_url": "https://arxiv.org/abs/2604.25050v3",
+      "pdf_url": "https://arxiv.org/pdf/2604.25050v3",
+      "local_file": "papers/discretertc_2604.25050v3.pdf",
+      "sha256": "dcef790bc92fd221f7138d98613564f5db04c900adbd7b4614a46dd6b669d831",
+      "bytes": 4097560,
+      "pages": 17,
+      "retrieved_date": "2026-12-06",
+      "role": "Asynchronous discrete action chunks"
+    },
+    {
+      "id": "2603.07866v4",
+      "bibtex_key": "almeida2026languageguided",
+      "kind": "paper",
+      "title": "Language-Guided Grasping under Partial Observation for Mobile Manipulation in Field Inspection and Maintenance",
+      "authors": [
+        "Almeida, Dilermando",
+        "Negri, Juliano",
+        "Lazzarini, Guilherme",
+        "Segreto, Thiago H.",
+        "Bezerra, Ranulfo",
+        "Lahr, Gustavo J. G.",
+        "Godoy, Ricardo V.",
+        "Becker, Marcelo"
+      ],
+      "version": "v4",
+      "first_posted_date": "2026-03-09",
+      "source_url": "https://arxiv.org/abs/2603.07866v4",
+      "pdf_url": "https://arxiv.org/pdf/2603.07866v4",
+      "local_file": "papers/language_guided_grasping_2603.07866v4.pdf",
+      "sha256": "5b2224712b62b2641f69f9213ee70c33b1d7113c18a4f293f21fd1e0ffbf7c8c",
+      "bytes": 10417806,
+      "pages": 8,
+      "retrieved_date": "2026-12-06",
+      "role": "Execution-aware grasp selection; static RGB-D reference"
+    },
+    {
+      "id": "2611.05155v2",
+      "bibtex_key": "dey2026asynchronous",
+      "kind": "paper",
+      "title": "Asynchronous Reasoning and Control for Efficient Robot Manipulation",
+      "authors": [
+        "Dey, Sombit",
+        "Van Gool, Luc",
+        "Paudel, Danda Pani"
+      ],
+      "version": "v2",
+      "first_posted_date": "2026-11-03",
+      "source_url": "https://arxiv.org/abs/2611.05155v2",
+      "pdf_url": "https://arxiv.org/pdf/2611.05155v2",
+      "local_file": "papers/asynchronous_reasoning_control_2611.05155v2.pdf",
+      "sha256": "d577b97accdab6cf7408d58a847874211c077b6db1a1d92520838bd1c6f01997",
+      "bytes": 5088692,
+      "pages": 22,
+      "retrieved_date": "2026-12-06",
+      "role": "Asynchronous reasoning and control; memory age"
+    },
+    {
+      "id": "2607.26055v1",
+      "bibtex_key": "park2026pir2",
+      "kind": "paper",
+      "title": "πR²: Reactive Real-time Flow Policies",
+      "authors": [
+        "Park, Sungjae",
+        "Tulsiani, Shubham"
+      ],
+      "version": "v1",
+      "first_posted_date": "2026-07-28",
+      "source_url": "https://arxiv.org/abs/2607.26055v1",
+      "pdf_url": "https://arxiv.org/pdf/2607.26055v1",
+      "local_file": "papers/pi_r2_2607.26055v1.pdf",
+      "sha256": "cad352444bb5990cac9f8ccd05c5582189745448a987ed41a518e5ca1deebf4c",
+      "bytes": 6762612,
+      "pages": 20,
+      "retrieved_date": "2026-12-06",
+      "role": "Fast proprioception and slow visual conditioning"
+    },
+    {
+      "id": "2511.10647v1",
+      "bibtex_key": "lin2025depthanything3",
+      "kind": "paper",
+      "title": "Depth Anything 3: Recovering the Visual Space from Any Views",
+      "authors": [
+        "Lin, Haotong",
+        "Chen, Sili",
+        "Liew, Junhao",
+        "Chen, Donny Y.",
+        "Li, Zhenyu",
+        "Shi, Guang",
+        "Feng, Jiashi",
+        "Kang, Bingyi"
+      ],
+      "version": "v1",
+      "first_posted_date": "2025-11-13",
+      "source_url": "https://arxiv.org/abs/2511.10647v1",
+      "pdf_url": "https://arxiv.org/pdf/2511.10647v1",
+      "local_file": "papers/depth_anything3_2511.10647v1.pdf",
+      "sha256": "afa74735e20b667b91183f604224abbcd61d4f927c23a3c635015d0c9d83d083",
+      "bytes": 20403091,
+      "pages": 32,
+      "retrieved_date": "2026-12-06",
+      "role": "RGB geometry and metric-depth candidate"
+    },
+    {
+      "id": "2612.04360v1",
+      "bibtex_key": "fang2026anyh",
+      "kind": "paper",
+      "title": "AnyH: One Action-Chunking Policy for Any Execution Horizon",
+      "authors": [
+        "Fang, Guian",
+        "Ci, Hai",
+        "Shou, Mike Zheng"
+      ],
+      "version": "v1",
+      "first_posted_date": "2026-12-02",
+      "source_url": "https://arxiv.org/abs/2612.04360v1",
+      "pdf_url": "https://arxiv.org/pdf/2612.04360v1",
+      "local_file": "papers/anyh_2612.04360v1.pdf",
+      "sha256": "e6971eb0b38b167e8aad632cfa3e2aab8f0012d45112fab65202ecdbbde4d091",
+      "bytes": 2475485,
+      "pages": 12,
+      "retrieved_date": "2026-12-06",
+      "role": "Horizon-conditioned action generation"
+    },
+    {
+      "id": "2508.05396v1",
+      "bibtex_key": "duan2025rtidp",
+      "kind": "paper",
+      "title": "Real-Time Iteration Scheme for Diffusion Policy",
+      "authors": [
+        "Duan, Yufei",
+        "Yin, Hang",
+        "Kragic, Danica"
+      ],
+      "version": "v1",
+      "first_posted_date": "2025-08-07",
+      "source_url": "https://arxiv.org/abs/2508.05396v1",
+      "pdf_url": "https://arxiv.org/pdf/2508.05396v1",
+      "local_file": "papers/rti_diffusion_policy_2508.05396v1.pdf",
+      "sha256": "fead685336b005d727025133215739cc58b4aadac3b133db132c2e7c3bdda252",
+      "bytes": 456811,
+      "pages": 7,
+      "retrieved_date": "2026-12-06",
+      "role": "Warm-start diffusion inference"
+    },
+    {
+      "id": "voxwam",
+      "bibtex_key": "voxwam2026project",
+      "kind": "project",
+      "title": "VoxWAM: 4D Semantic Occupancy Fields for World-Action Manipulation from Multi-View RGB",
+      "source_url": "https://yanty123.github.io/voxwam/",
+      "code_url": "https://github.com/yanty123/voxwam",
+      "code_commit": "38771f973e7bfd24f2d70614215dcbe4695ee0a1",
+      "pdf_status": "No formal paper PDF found as of 2026-12-06",
+      "local_file": "source-snapshots/voxwam-project.html",
+      "retrieved_date": "2026-12-06",
+      "sha256": "bcdb2ae8ae6eadbe518c2334b261311961dd775ca3a68fd8aa282907f6ca6dec"
+    },
+    {
+      "id": "infrabot",
+      "bibtex_key": "infrabot2026software",
+      "kind": "software",
+      "title": "InfraBot: Open-source 7-axis robot arm",
+      "source_url": "https://github.com/YaolinDong/infrabot",
+      "code_commit": "5f1f221f5a4265a1c3aee7f068da0439deddce19",
+      "pdf_status": "Software and hardware documentation; no research paper identified",
+      "local_file": "source-snapshots/infrabot-README.md",
+      "retrieved_date": "2026-12-06",
+      "sha256": "c782992b3048f497b1c509cf953ce1dddc4df1a7f50413547e1be092316285a8"
+    }
+  ],
+  "source_snapshots": [
+    {
+      "file": "voxwam-project.html",
+      "url": "https://yanty123.github.io/voxwam/",
+      "sha256": "bcdb2ae8ae6eadbe518c2334b261311961dd775ca3a68fd8aa282907f6ca6dec",
+      "bytes": 20950,
+      "retrieved_date": "2026-12-06"
+    },
+    {
+      "file": "voxwam-README.md",
+      "url": "https://raw.githubusercontent.com/yanty123/voxwam/38771f973e7bfd24f2d70614215dcbe4695ee0a1/README.md",
+      "sha256": "c3abd4f99958f462e518b2e399b0f98ed9510157b869bd1174b5fb7f88387f2e",
+      "bytes": 8323,
+      "retrieved_date": "2026-12-06"
+    },
+    {
+      "file": "infrabot-README.md",
+      "url": "https://raw.githubusercontent.com/YaolinDong/infrabot/5f1f221f5a4265a1c3aee7f068da0439deddce19/README.md",
+      "sha256": "c782992b3048f497b1c509cf953ce1dddc4df1a7f50413547e1be092316285a8",
+      "bytes": 13914,
+      "retrieved_date": "2026-12-06"
+    },
+    {
+      "file": "infrabot-impedance-control.md",
+      "url": "https://raw.githubusercontent.com/YaolinDong/infrabot-firmware/main/docs/impedance-control.md",
+      "sha256": "07ad3da9d0cd6028f40651cca00ead0526a1ef781f4a559bb7545b6456c0637f",
+      "bytes": 8461,
+      "retrieved_date": "2026-12-06"
+    },
+    {
+      "file": "infrabot-ros2-README.md",
+      "url": "https://raw.githubusercontent.com/YaolinDong/infrabot-ros2/main/README.md",
+      "sha256": "5614bdbadab3ac3883f19e59f9e70981a5e183c7265c4af4de9e200a446429ba",
+      "bytes": 4865,
+      "retrieved_date": "2026-12-06"
+    },
+    {
+      "file": "molmo3-README.md",
+      "url": "https://raw.githubusercontent.com/allenai/molmo3/7893ae913cc9246ad375732323c204c10253be60/README.md",
+      "sha256": "081de1f632baae0d32763099fe37a3635ea99506a966e5e71198022744bc1cbc",
+      "bytes": 1028,
+      "retrieved_date": "2026-12-06"
+    },
+    {
+      "file": "molmo3-4B-model-card.md",
+      "url": "https://huggingface.co/allenai/Molmo3-4B/raw/main/README.md",
+      "sha256": "8b070f4da97564d47418d94da251b0f779a2220f8914fe27a3f5a556aeffd745",
+      "bytes": 40446,
+      "retrieved_date": "2026-12-06"
+    },
+    {
+      "file": "da3metric-large-model-card.md",
+      "url": "https://huggingface.co/depth-anything/DA3METRIC-LARGE/raw/main/README.md",
+      "sha256": "4fdd25492cf6401d1459483fd829f6abb399bda8218e1a3ef5ad4a66e9aa5a2a",
+      "bytes": 4789,
+      "retrieved_date": "2026-12-06"
+    }
+  ],
+  "code_revisions": {
+    "bavo_bench": "5522ac7031a2978ad603282fc8bd8585364d844e",
+    "molmo3": "7893ae913cc9246ad375732323c204c10253be60"
+  }
+}
