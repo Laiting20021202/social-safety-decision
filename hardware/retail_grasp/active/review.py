@@ -65,6 +65,7 @@ def summarize(run):
     stages, repairs, holds, plans = [], [], [], []
     stop = interrupted = cycle = None
     contact = lifted = opened = finished = False
+    alignment = None
     malformed = 0
     for line in lines(source):
         if line.startswith("STOP:"):
@@ -106,15 +107,38 @@ def summarize(run):
                     for k in ("phase", "reason", "camera_timing", "rgb_change")
                 }
             )
+        elif event == "chest_alignment":
+            alignment = row
+        elif event == "active_obstacle_replan" and holds:
+            holds[-1]["obstacle"] = row
+            holds[-1]["recovery"] = "obstacle"
+        elif event == "active_detour_blocked" and holds:
+            holds[-1]["detour_rejected"] = row.get("reason")
+        elif (
+            event == "active_resume"
+            and holds
+            and holds[-1]["phase"] == row.get("phase")
+        ):
+            holds[-1]["resume_strategy"] = row.get("strategy")
         elif event == "active_hold_status" and holds:
             holds[-1]["last_status"] = row
         elif event == "active_resume_ready" and holds:
             holds[-1]["resume_ready_ms"] = row.get("elapsed_ms")
         elif event == "active_clear_stationary" and holds:
+            holds[-1]["recovery"] = "clear"
             holds[-1]["resumed"] = True
         elif event == "active_hold_low_velocity" and holds:
             holds[-1]["low_velocity_ms"] = row.get("elapsed_ms")
         elif event == "active_plan":
+            if (
+                holds
+                and row.get("op") == "validate"
+                and holds[-1]["phase"] == row.get("phase")
+                and holds[-1].get("recovery") == "obstacle"
+                and "detour_rejected" not in holds[-1]
+            ):
+                holds[-1]["resumed"] = True
+                holds[-1].setdefault("validated_checks", row.get("checks"))
             plans.append(
                 {
                     k: row.get(k)
@@ -140,6 +164,7 @@ def summarize(run):
         "source": source.name if source.is_file() else None,
         "active_source_manifest": (run / "active-source.sha256").is_file(),
         "tracking_available": (run / "tracking.jsonl").is_file(),
+        "last_chest_alignment": alignment,
         "rgb_hold_image": "rgb-holds.png"
         if (run / "rgb-holds.png").is_file()
         else None,

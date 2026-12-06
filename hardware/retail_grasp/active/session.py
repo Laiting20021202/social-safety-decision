@@ -12,13 +12,34 @@ import numpy as np
 HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE / "single"))
 from active.client import curve_samples, planning
+from active.obstacle import ObservationWindow, Region
 from active.recovery import align
 from kinematics import tip_error
 from native import report
-from route import JOINTS, LEFT_FINGER, SHELF
+from route import JOINTS, LEFT_FINGER, PINCH, SHELF
 from taught import load_route, stages_from_recording
 
 SHOULDER_OFFSETS = (0.16, 0.20, 0.12, 0.24, 0.28)
+TRANSITS = {
+    "left_observe",
+    "left_aim",
+    "taught_start",
+    "right_approach",
+    "carry_to_shelf",
+    "return_wrist",
+    "natural_rest",
+}
+# Only previously modelled, continuously visible objects can persist into a
+# contact sequence. Keep the exact contact targets and check each profile.
+FOLLOW_THROUGH = TRANSITS | {
+    "grasp",
+    "lift",
+    "inspect_pouch",
+    "seat_on_shelf",
+    "confirm_placement",
+    "release_on_shelf",
+    "withdraw_from_shelf",
+}
 
 
 def initial_coverage(folder, capture):
@@ -122,6 +143,8 @@ class Active:
         self.carry_best = None
         self.carry_stalls = 0
         self.last_status = None
+        self.obstacle = None
+        self.transit = False
 
     def motion_status(self, actual, desired, velocity, speed_limit):
         if self.vision is None:
@@ -203,7 +226,18 @@ class Active:
                 return q, speed
         return None
 
-    def checkpoint(self, player, actual, velocity, *, retry_print=False):
+    def visible_obstacle(self):
+        vision = self.vision
+        if (
+            not (vision.reason or "").startswith("RGB change ")
+            or not vision.fresh_pair()
+        ):
+            return None
+        return Region.observe(vision.change)
+
+    def checkpoint(
+        self, player, actual, velocity, *, retry_print=False, wait_for_clear=False
+    ):
         simulated = (
             self.node.mock
             and self.phase == "carry_to_shelf"
@@ -220,27 +254,39 @@ class Active:
             simulated = True
             self.mock_validation_pending = False
             self.mock_validation_holds.remove(self.phase)
-        if (
-            not simulated
-            and not retry_print
-            and (self.vision is None or not self.vision.blocked(actual))
-        ):
-            return actual, velocity
-        if not simulated and not retry_print:
-            refreshed = self.refresh_delayed_wrist(player, actual, velocity)
-            if refreshed is not None:
-                return refreshed
+        if not simulated and not retry_print and not wait_for_clear:
+            if self.vision is None:
+                return actual, velocity
+            blocked = self.vision.blocked(actual)
+            if self.obstacle is not None:
+                # A corridor is valid only for the same still-visible object.
+                # Disappearance, drift or occlusion invalidates it as well.
+                if (
+                    self.phase in FOLLOW_THROUGH
+                    and blocked
+                    and self.obstacle.matches(self.visible_obstacle())
+                ):
+                    return actual, velocity
+            elif not blocked:
+                return actual, velocity
+            else:
+                refreshed = self.refresh_delayed_wrist(player, actual, velocity)
+                if refreshed is not None:
+                    return refreshed
+        previous = self.obstacle
+        rejected = previous if wait_for_clear else None
+        self.obstacle = None
         if simulated and not validation_hold:
             self.injected = True
         detected = time.monotonic()
         change = None
         if not simulated and not retry_print:
-            reason = self.vision.reason
+            reason = self.vision.reason or "障礙物位置或可見範圍改變"
             if reason and reason.startswith("RGB change "):
                 change = self.vision.record_change()
                 reason = f"胸鏡畫面變化（{reason}），無法判斷物體種類"
             print(
-                f"暫停送出新軌跡，等待停穩與畫面恢復。原因為 {reason}。請勿伸手靠近。",
+                f"暫停送出軌跡。{reason}。停穩後自動重看與規劃，不用輸入恢復碼。請保持淨空。",
                 flush=True,
             )
         report(
@@ -257,7 +303,7 @@ class Active:
             rgb_change=change,
         )
         clear_since = None
-        token = None
+        window = ObservationWindow()
         stopped = False
         next_status = detected
         blocked_samples = moving_samples = 0
@@ -279,19 +325,58 @@ class Active:
                 )
                 stopped = True
             blocked = not simulated and self.vision.blocked(actual)
+            hidden = previous is not None and not previous.observable(
+                self.vision, clearing=not blocked
+            )
+            blocked = blocked or hidden
             now = time.monotonic()
             blocked_samples += int(blocked)
             moving_samples += int(moving)
             if blocked or moving:
-                clear_since = token = None
+                clear_since = None
             elif clear_since is None:
                 clear_since = now
+            # A fresh, unchanged pair is required even when callbacks are
+            # faster than the camera. Wait through motion and invalid views.
+            obstacle = None
+            if blocked and not moving and not hidden and retry_print and previous:
+                if previous.matches(self.visible_obstacle()):
+                    obstacle = previous
+            elif (
+                blocked
+                and not moving
+                and not hidden
+                and self.transit
+                and not retry_print
+            ):
+                obstacle = self.visible_obstacle()
+                if (
+                    rejected
+                    and obstacle
+                    and max(abs(a - b) for a, b in zip(rejected.box, obstacle.box)) <= 2
+                ):
+                    obstacle = None
+            if moving or (blocked and obstacle is None):
+                window.reset()
+                ready = False
+            elif simulated:
+                ready = clear_since is not None and now - clear_since >= 0.70
+            else:
+                ready = window.add(self.vision.fresh_pair(), obstacle)
+                if obstacle is None:
+                    ready = (
+                        ready and clear_since is not None and now - clear_since >= 0.70
+                    )
             if not simulated and now >= next_status:
                 report(
                     "active_hold_status",
                     phase=self.phase,
                     elapsed_ms=round(1000 * (now - detected), 1),
-                    reason=self.vision.reason if blocked else None,
+                    reason="previous obstacle not visibly clear"
+                    if hidden
+                    else self.vision.reason
+                    if blocked
+                    else None,
                     peak_rad_s=round(peak, 5),
                     moving=moving,
                     blocked_samples=blocked_samples,
@@ -299,41 +384,44 @@ class Active:
                     clear_ms=round(1000 * (now - clear_since), 1)
                     if clear_since is not None
                     else 0,
-                    awaiting_confirmation=token is not None,
+                    awaiting_confirmation=False,
+                    fresh_pairs=window.count,
+                    rgb_check=self.vision.alignment
+                    if isinstance(self.vision.alignment, dict)
+                    else None,
+                    waiting_for_clear=wait_for_clear,
                 )
                 next_status = now + 3.0
-            if clear_since is None:
+            if not ready:
                 continue
-            if now - clear_since < 0.70:
-                continue
-            if token is None:
-                token = "RESUME-" + secrets.token_hex(2).upper()
-                player.lease.resume = None
-                if simulated:
-                    player.lease.resume = token.encode()
-                else:
-                    report(
-                        "active_resume_ready",
-                        phase=self.phase,
-                        elapsed_ms=round(1000 * (now - detected), 1),
-                    )
-                    if retry_print:
-                        print(
-                            "胸鏡無法確認手中袋面，維持夾持。請勿伸手靠近。恢復後只會重新取像，量測通過才會下降。",
-                            flush=True,
-                        )
-                    print(
-                        f"已停穩。確認障礙已移除、雙臂路徑淨空且夾持正常後輸入 {token}，中止請輸入 RED。",
-                        flush=True,
-                    )
-            elif player.lease.resume == token.encode():
-                player.lease.resume = None
-                player.scene_resumes += 1
-                self.coverage_hint = None
-                player.command = (*actual[:-1], player.command[-1])
-                player.brake_pose = actual[:-1]
-                report("active_clear_stationary", phase=self.phase)
-                return actual, velocity
+            self.obstacle = window.region
+            player.lease.resume = None
+            player.scene_resumes += 1
+            self.coverage_hint = None
+            player.command = (*actual[:-1], player.command[-1])
+            player.brake_pose = actual[:-1]
+            if self.obstacle is not None:
+                report(
+                    "active_obstacle_replan",
+                    phase=self.phase,
+                    bbox_xywh=self.obstacle.box,
+                    fresh_pairs=window.count,
+                    epoch=player.scene_resumes,
+                )
+                print(
+                    "障礙輪廓穩定，先把整段視線列為禁入範圍。路徑檢查通過才繼續。",
+                    flush=True,
+                )
+            else:
+                report(
+                    "active_clear_stationary",
+                    phase=self.phase,
+                    fresh_pairs=window.count,
+                    epoch=player.scene_resumes,
+                )
+                if not simulated:
+                    print("畫面已恢復且雙臂停穩，從實測位置重新檢查。", flush=True)
+            return actual, velocity
         raise RuntimeError("obstruction hold expired")
 
     def request(self, op, **details):
@@ -350,8 +438,8 @@ class Active:
                 self.mock_validation_pending = True
             self.node.pump(0.003)
             self.player.monitor()
-            # Keep the worker pipe synchronized even when the operator resumes
-            # during a request. The result is consumed, then invalidated below.
+            # A scene may change during a request. Consume the old reply
+            # before retrying to keep the worker pipe synchronized.
             return self.player.scene_resumes != previous
 
         while True:
@@ -376,11 +464,33 @@ class Active:
                     raise ValueError("measured joints outside planning range")
                 try:
                     started = time.monotonic()
-                    out = self.planner.request(dict(op=op, q=bounded, **details), poll)
-                except ValueError:
+                    command = dict(op=op, q=bounded, **details)
+                    if self.vision is not None:
+                        command["rgb_obstacle"] = (
+                            self.obstacle.box if self.obstacle else None
+                        )
+                    out = self.planner.request(command, poll)
+                except ValueError as exc:
                     # A rejected plan from a superseded scene has no authority either.
                     if epoch == self.player.scene_resumes:
-                        raise
+                        if self.obstacle is None or op not in (
+                            "connect",
+                            "validate",
+                            "approach",
+                            "pickup",
+                            "transfer",
+                            "refine",
+                        ):
+                            raise
+                        report(
+                            "active_detour_blocked", phase=self.phase, reason=str(exc)
+                        )
+                        print(
+                            "目前沒有通過檢查的繞行路線，保持停止，等畫面清空後自動重算。",
+                            flush=True,
+                        )
+                        actual, speed = self.player.feedback(observe=False)
+                        self.checkpoint(self.player, actual, speed, wait_for_clear=True)
                 else:
                     if epoch == self.player.scene_resumes:
                         break
@@ -467,6 +577,25 @@ class Active:
             "carry_to_shelf",
             "return_wrist",
         )
+        if (
+            self.obstacle is not None
+            and self.phase == "right_approach"
+            and not correcting
+        ):
+            # Preserve all remaining taught pickup knots. Only the spans
+            # between them may be rerouted with the empty right arm.
+            result = self.request(
+                "approach",
+                path=[list(q[7:14]) for q in remaining],
+                trim=list(self.player.trim[:-1]),
+            )
+            report(
+                "active_resume",
+                phase=self.phase,
+                strategy=result["strategy"],
+                remaining=len(result["path"]) - 1,
+            )
+            return self.targets("right", result["path"][1:], remaining[-1][-1])
         if correcting or not transit:
             report(
                 "active_resume",
@@ -483,10 +612,10 @@ class Active:
             side=side,
             goal=list(goal),
             loaded=self.loaded,
-            replan=self.phase == "carry_to_shelf",
+            replan=self.phase == "carry_to_shelf" and self.obstacle is None,
             **(
                 {"trim": self.player.trim[:-1]}
-                if self.phase == "carry_to_shelf"
+                if self.phase == "carry_to_shelf" or self.obstacle is not None
                 else {}
             ),
         )
@@ -625,7 +754,13 @@ class Active:
             raise ValueError("empty active segment")
         if precision == "seat":
             self.node.precision_frames["seat"] = self.node.tip(pts[-1])
-        player.follow(pts)
+        self.transit = phase in TRANSITS
+        try:
+            if self.transit and self.obstacle is not None:
+                pts = self.resume(pts)
+            player.follow(pts)
+        finally:
+            self.transit = False
         actual = player.settled(pts[-1], dwell=dwell, precision=precision)
         self.anchor = pts[-1]
         self.at_observer_stop = (
@@ -976,6 +1111,7 @@ class Active:
         from active.pouch import corrected_grasp
 
         self.stage("inspect_pouch")
+        attempts = 0
         p = self.player
         while True:
             epoch = p.scene_resumes
@@ -989,7 +1125,13 @@ class Active:
             if epoch != p.scene_resumes:
                 continue
             if adjustment is None:
-                report("held_print_unresolved", phase=self.phase)
+                attempts += 1
+                report("held_print_unresolved", phase=self.phase, attempt=attempts)
+                if attempts >= 3:
+                    raise RuntimeError(
+                        "held print unresolved after three fresh observations"
+                    )
+                print("維持夾持，自動重拍袋面。未確認前不下降。", flush=True)
                 self.checkpoint(p, q, velocity, retry_print=True)
                 continue
             if p.grip is None or p.grip.hold is None or p.grip.lost is not None:
@@ -1044,6 +1186,27 @@ class Active:
                 if attempt:
                     raise
 
+    def check_closure(self):
+        """Recheck both measured and commanded finger sweeps in the new scene."""
+        if self.obstacle is None:
+            return
+        while True:
+            actual, _ = self.player.monitor()
+            width = max(self.player.command[-1], actual[-1])
+            n = 1 + int(np.ceil(abs(width - PINCH) / 0.001))
+            points = [
+                [*q[:-1], w]
+                for q in (actual, self.player.command)
+                for w in np.linspace(width, PINCH, n)
+            ]
+            if (
+                self.request(
+                    "validate", points=points, phase="grasp", raised=False, loaded=False
+                )
+                is not None
+            ):
+                return
+
     def pick_and_place(self, observer):
         p = self.player
         pickup, plan = self.prepare_pickup(observer)
@@ -1058,6 +1221,7 @@ class Active:
             dwell=0.8,
         )
         self.stage("grasp")
+        self.check_closure()
         if self.node.mock:
             self.node.fixture_width = 0.009
         width = p.close_at_pickup("package")

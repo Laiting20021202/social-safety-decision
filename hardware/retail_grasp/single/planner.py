@@ -153,13 +153,18 @@ class Planning:
         r.scene.robot_state.is_diff = True
         r.scene.world.collision_objects = obstacles
         # Only the immobile pedestal is bolted to the work support. Keep *all* moving links active.
+        r.scene.allowed_collision_matrix = self.pedestal_matrix(("support", "feed_table"))
+        if not self.call(ApplyPlanningScene, r).success:
+            raise RuntimeError("MoveIt scene rejected")
+
+    def pedestal_matrix(self, fixtures):
         from moveit_msgs.srv import GetPlanningScene
         from moveit_msgs.msg import PlanningSceneComponents, AllowedCollisionEntry
 
         query = GetPlanningScene.Request()
         query.components.components = PlanningSceneComponents.ALLOWED_COLLISION_MATRIX
         acm = self.call(GetPlanningScene, query).scene.allowed_collision_matrix
-        for fixture in ("support", "feed_table"):
+        for fixture in fixtures:
             for n in (BASE, fixture):
                 if n not in acm.entry_names:
                     acm.entry_names.append(n)
@@ -171,9 +176,7 @@ class Planning:
             i, j = acm.entry_names.index(BASE), acm.entry_names.index(fixture)
             acm.entry_values[i].enabled[j] = True
             acm.entry_values[j].enabled[i] = True
-        r.scene.allowed_collision_matrix = acm
-        if not self.call(ApplyPlanningScene, r).success:
-            raise RuntimeError("MoveIt scene rejected")
+        return acm
 
     def state(self, side, q, bag=None, finger=None):
         from sensor_msgs.msg import JointState

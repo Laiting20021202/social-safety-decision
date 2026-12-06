@@ -193,7 +193,7 @@ class CarryRecoveryTests(unittest.TestCase):
         self.assertIsNone(t.coverage_hint)
         self.assertEqual(t.vision.carry_coverage.call_args.args[1], {"new": True})
 
-    def test_real_rgb_difference_blocks_new_windows_until_clear_and_confirmed(self):
+    def test_real_rgb_difference_blocks_new_windows_until_stable_automatic_replan(self):
         t, p, plant = self.t, self.p, self.plant
         cam = t.vision = Cameras.__new__(Cameras)
         cam.enabled = cam.watch_wrist = cam.carrying = True
@@ -228,8 +228,6 @@ class CarryRecoveryTests(unittest.TestCase):
             if 0.6 <= plant.clock.t < 1.6:
                 frame[70:110, 140:185] = 255
             cam.frames = {CHEST: (now(), frame), WRIST: (now(), image)}
-            if p.lease.resume is None and plant.clock.t >= 2.5:
-                p.lease.resume = b"RESUME-ABCD"
 
         plant.pump = pump
         pump(0.001)
@@ -243,14 +241,13 @@ class CarryRecoveryTests(unittest.TestCase):
             return {"strategy": "REPLAN", "path": [plant.q[7:14], self.target[7:14]]}
 
         t.request = Mock(side_effect=solve)
-        with (
-            patch("active.vision.time.time_ns", side_effect=now),
-            patch("active.session.secrets.token_hex", return_value="abcd"),
-        ):
+        with patch("active.vision.time.time_ns", side_effect=now):
             p.follow([self.target])
         self.assertEqual(p.scene_resumes, 1)
         self.assertEqual(len(resume), 1)
-        self.assertGreaterEqual(resume[0], 2.5)
+        self.assertGreaterEqual(resume[0], 2.30)
+        self.assertLess(resume[0], 2.50)
+        self.assertIsNone(p.lease.resume)
         self.assertFalse(any(0.6 <= at < resume[0] for at in sent))
         self.assertTrue(any(at >= resume[0] for at in sent))
         self.assertEqual(

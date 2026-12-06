@@ -22,11 +22,16 @@ def grasp_transform(record):
     )
 
 
-def validate(task, points, phase, bag, *, raised=False):
+def validate(task, points, phase, bag, *, raised=False, pickup_bag=None):
     if points.ndim != 2 or points.shape[1] != 15 or not 1 <= len(points) <= 15000:
         raise ValueError("invalid profile")
     if not np.isfinite(points).all():
         raise ValueError("non-finite profile")
+    check = None
+    if pickup_bag is not None:
+        from active.obstacle import pouch_check
+
+        check = pouch_check(task.req["chest"], task.rgb_obstacle)
     if raised:
         task.update(task.req["scene"], lift_buffer=0.020)
     try:
@@ -34,6 +39,8 @@ def validate(task, points, phase, bag, *, raised=False):
             task.q.update(zip(JOINTS, q))
             if not task.valid("right", q[7:14], bag, float(q[-1])):
                 raise ValueError(f"{phase} collision: {task.failure}")
+            if check and not check(task.fk("right", q[7:14], TIP) @ pickup_bag):
+                raise ValueError(f"{phase} collision: carried_pouch/chest_rgb_obstacle")
     finally:
         if raised:
             task.update(task.req["scene"])
@@ -144,7 +151,11 @@ def checked_transfer(task, rest, start=None, *, bag=None):
 
 def route(task, cmd):
     """Scope controller-order compensation to one planning request."""
-    if cmd["op"] not in ("refine", "transfer", "connect"):
+    if "rgb_obstacle" in cmd:
+        from active.obstacle import sync_obstacle
+
+        sync_obstacle(task, cmd["rgb_obstacle"])
+    if cmd["op"] not in ("refine", "transfer", "connect", "approach"):
         return solve(task, cmd)
     from tracking import MAX_LEAD
 
@@ -221,6 +232,26 @@ def solve(task, cmd):
             task.q = before
     if op == "pickup":
         return task.pickup()
+    if op == "approach":
+        targets = np.asarray(cmd["path"], dtype=float)
+        if (
+            targets.ndim != 2
+            or targets.shape[1] != 7
+            or not 1 <= len(targets) <= 250
+            or not np.isfinite(targets).all()
+        ):
+            raise ValueError("invalid pickup reconnection")
+        # Never skip a pickup knot or move the left observer to clear a span.
+        path = [q[7:14]]
+        rerouted = False
+        for goal in targets:
+            segment = planned_connection(task, "right", path[-1], goal)
+            rerouted |= len(segment) > 2
+            path.extend(segment[1:])
+        return {
+            "path": np.asarray(path).tolist(),
+            "strategy": "REPLAN" if rerouted else "REBUILD",
+        }
     if op == "validate":
         return validate(
             task,
@@ -228,6 +259,9 @@ def solve(task, cmd):
             cmd["phase"],
             bag if cmd["loaded"] else None,
             raised=cmd["raised"],
+            pickup_bag=bag
+            if cmd.get("rgb_obstacle") is not None and cmd["phase"] in ("grasp", "lift")
+            else None,
         )
     if op == "refine":
         # Reuse the checked seat and re-evaluate the approach from the actual

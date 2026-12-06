@@ -11,6 +11,7 @@ import cv2
 import numpy as np
 from scipy.spatial import ConvexHull
 
+from active.background import ALARM_AREA, change_region, chest_change
 from active.worker import grasp_transform
 from kinematics import transform
 from route import JOINTS, LEFT_FINGER, SHELF
@@ -67,17 +68,6 @@ def small(frame):
 
 def foreground(reference, image, mask):
     return change_region(reference, image, mask)[0]
-
-
-def change_region(reference, image, mask):
-    delta = cv2.absdiff(reference, image).max(axis=2)
-    changed = ((delta > 26) & (mask == 0)).astype("u1")
-    clean = cv2.morphologyEx(changed, cv2.MORPH_OPEN, np.ones((3, 3), "u1"))
-    n, _, stats, _ = cv2.connectedComponentsWithStats(clean)
-    if n == 1:
-        return 0, None, clean
-    largest = stats[1 + stats[1:, cv2.CC_STAT_AREA].argmax()]
-    return int(largest[cv2.CC_STAT_AREA]), largest[:4].tolist(), clean
 
 
 def vertices(xml):
@@ -268,6 +258,9 @@ class Cameras:
     last_image = None
     change = None
     evidence = None
+    alignment = None
+    corrected_count = 0
+    last_alignment_report = 0
 
     def __init__(self, node, folder, req):
         from capture import CAMERAS, RGB, check_owner
@@ -421,7 +414,27 @@ class Cameras:
             mask = self.project.mask(q, self.carrying, self.released)
             ignore = mask | self.initial | self.last_mask
             image = small(frame)
-            count, box, clean = change_region(self.reference, image, ignore)
+            (count, box, clean), self.alignment = chest_change(
+                self.reference, image, ignore
+            )
+            # An object disappearing behind a projected arm is not a clear view.
+            self.observed_mask = ignore
+            self.observed_changes = clean
+            if self.alignment and self.alignment["corrected"]:
+                self.corrected_count += 1
+                if (
+                    not self.last_alignment_report
+                    or stamp - self.last_alignment_report >= 3_000_000_000
+                ):
+                    from native import report
+
+                    report(
+                        "chest_alignment",
+                        stamp_ns=stamp,
+                        count=self.corrected_count,
+                        **self.alignment,
+                    )
+                    self.last_alignment_report = stamp
             if (
                 self.evidence
                 and self.evidence[-1][2] is None
@@ -429,8 +442,9 @@ class Cameras:
             ):
                 self.evidence[-1][2] = image
             self.change = None
-            if count >= 60:
+            if count >= ALARM_AREA:
                 details = {
+                    "alignment": self.alignment,
                     "stamp_ns": stamp,
                     "previous_ns": self.last_stamp or None,
                     "frame_size": FRAME_SIZE,
@@ -446,11 +460,15 @@ class Cameras:
             self.last_stamp = stamp
             self.image_reason = (
                 f"RGB change {count} px"
-                if count >= 60
+                if count >= ALARM_AREA
                 else "insufficient visible area"
                 if ignore.mean() > 0.72
                 else None
             )
+        # Registration takes time. Do not authorize a now-stale frame.
+        if time.time_ns() - stamp > MAX_AGE_NS:
+            self.reason = f"stale RGB {CHEST}"
+            return True
         self.reason = self.image_reason
         if self.reason is None and (self.require_wrist or self.watch_wrist):
             if WRIST in self.errors or WRIST not in self.frames:
@@ -462,6 +480,17 @@ class Cameras:
                 elif self.require_wrist and image[::8, ::8].std() < 8:
                     self.reason = "wrist covered"
         return self.reason is not None
+
+    def fresh_pair(self):
+        now = time.time_ns()
+        if self.errors or any(name not in self.frames for name in (CHEST, WRIST)):
+            return None
+        stamps = tuple(self.frames[name][0] for name in (CHEST, WRIST))
+        if not all(-25_000_000 <= now - t <= MAX_AGE_NS for t in stamps):
+            return None
+        if self.require_wrist and self.frames[WRIST][1][::8, ::8].std() < 8:
+            return None
+        return stamps
 
     def carry_coverage(self, left, plan, player):
         """Estimate the same mask union as blocked() before committing to pickup."""
