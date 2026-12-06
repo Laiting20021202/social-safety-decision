@@ -100,7 +100,18 @@ def summarize(run):
                 {k: row.get(k) for k in ("phase", "trigger_mm", "brake_error_mm")}
             )
         elif event == "active_obstruction_hold":
-            holds.append({k: row.get(k) for k in ("phase", "reason", "camera_timing")})
+            holds.append(
+                {
+                    k: row.get(k)
+                    for k in ("phase", "reason", "camera_timing", "rgb_change")
+                }
+            )
+        elif event == "active_hold_status" and holds:
+            holds[-1]["last_status"] = row
+        elif event == "active_resume_ready" and holds:
+            holds[-1]["resume_ready_ms"] = row.get("elapsed_ms")
+        elif event == "active_clear_stationary" and holds:
+            holds[-1]["resumed"] = True
         elif event == "active_hold_low_velocity" and holds:
             holds[-1]["low_velocity_ms"] = row.get("elapsed_ms")
         elif event == "active_plan":
@@ -129,6 +140,9 @@ def summarize(run):
         "source": source.name if source.is_file() else None,
         "active_source_manifest": (run / "active-source.sha256").is_file(),
         "tracking_available": (run / "tracking.jsonl").is_file(),
+        "rgb_hold_image": "rgb-holds.png"
+        if (run / "rgb-holds.png").is_file()
+        else None,
         "malformed_records": malformed,
         "cycle_complete": complete,
         "interrupted_at": interrupted,

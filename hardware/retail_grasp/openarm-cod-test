@@ -177,7 +177,7 @@ main() {
         visual_files=(-C "$here" taught.py taught-route.json single/geometry.py single/capture.py single/scene.py
             single/station.py single/rgb_check.py single/planning.launch.py single/planner.py
             -C "$root/hardware/hand_guided" chest_depth.py camera_domains.py
-            -C "$run" active-data/request.json active-data/robot.srdf active-data/native.urdf
+            -C "$run" active-data/request.json active-data/plan.json active-data/robot.srdf active-data/native.urdf
             active-data/reference.jpg active-data/initial.jpg)
     fi
     dir=$(tar cz -C "$here" "${files[@]}" -C "$root/.agents/skills/openarm-can-diagnostics/scripts" can_preflight.py "${visual_files[@]}" |

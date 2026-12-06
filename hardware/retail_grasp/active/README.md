@@ -12,6 +12,8 @@
 
 17:02 實機回合已確認接觸並提袋，搬運時三次 FK 偏差為 17.28／16.30／15.30 mm，停穩後各為 4.72／6.74／5.12 mm。舊版兩次完整 `transfer` 重算耗時 7.70／8.53 秒，第三次耗盡重算次數而中止，尚未到手中袋檢查或放袋。紀錄在 `~/.local/state/openarm-cod-grasp/20261206-170234-ag7oUoX1/events.log`。本次修改仍待實機驗收。
 
+17:30 回合 `20261206-173007-NsjycmG7` 在左腕換視角時觸發胸鏡 `RGB change 119 px`，暫停 60 秒後逾時，尚未取袋。操作者回報當時沒有人手伸入。舊版沒有保存觸發影格和等待條件，無法還原變化來源。新版會先估算左肩角度對胸鏡視野的影響，並保存暫停時的影像與關節資料。實機效果待驗證。
+
 ## 終端指令與現場順序
 
 從專案根目錄先執行工作站隔離演練。需要已建置的 `laiting-openarm-test:humble` 與 `laiting-isaac-verified-control:humble`，演練建置入口見[取放說明](../README.md#工作站離線演練)，規劃與顯示依賴見[單包本機依賴](../single/README.md#本機依賴與證據)。
@@ -52,7 +54,9 @@ active 在雙臂已停用、有獨立支撐且停穩的垂姿下，容許旋轉�
 
 ## 感知與規劃範圍
 
-左腕沿用 `/camera/fixed_left` namespace。印花特徵數、面積與置中程度用於搜尋排序，選定視角前須另取新影像複驗，失敗後繼續換角度。分數只反映印花可見度。取料前預測整段攜袋路徑的胸鏡遮罩，必要時移開左臂並重算兩份取放預覽，模型遮罩需不超過 68%，線上超過 72% 會中斷。這些比例來自模型投影，實際盲區仍須現場監看。
+左腕沿用 `/camera/fixed_left` namespace。左臂抬起後，程式依本輪 `plan.json` 的搬運路徑預測胸鏡遮擋。只採用與取像指紋相符的資料。若起姿經過修正，則改用重新規劃的預覽。預測遮擋過多時，先從實測姿勢檢查左肩調整路線，再於新角度附近搜尋包裝印花並取新影像複驗。這段期間右臂保持原位。取料與搬運路線另依新姿勢重新規劃。
+
+印花分數只反映可見度，失敗後繼續換角度，腕鏡正常收圖但所有角度都找不到印花時，仍沿用原取料位，下降前仍需胸鏡持袋量測。搬運預測要求遮罩不超過 68%。即時監看時，遮罩超過 72% 即暫停。未遮罩區域內任一色彩通道差值大於 26，經 3×3 開運算後，最大連通區達 60 像素也會暫停。`active_visibility_first` 的 `before/predicted` 是搬運投影遮罩比例，`RGB change` 是畫面差分連通區，兩者分開判讀。中斷後預覽提示作廢，仍須清場及本輪 `RESUME-XXXX`。
 
 胸鏡沿用歷史 [chest-survey.json](../../hand_guided/chest-survey.json) 外參，支架、線材與安裝幾何仍待實機驗收。投影遮罩可能同時遮住人手。本批僅借用 [BAVO-Bench v2](https://arxiv.org/abs/2609.37292v2) 的共同機器人座標及主動換視角概念，尚未重現其 A-FAR 策略或 CVG 評估。
 
@@ -80,13 +84,17 @@ OMPL 路點間採零速分段，再檢查實際送出的曲線與攜袋包絡，
 
 一般結束或出錯離開時，工作站用 `active/review.py` 寫入該輪 `active-review.json`。補收紀錄後也會更新。摘要優先讀 `nuc-events.log`，缺檔或空檔時改讀 `events.log`，避免同一個事件計算兩次。取像時已中止的回合可從 `capture.log`、`plan.json` 或啟動訊息查原因。各段秒數包含當段等待和規劃，沒有資料的欄位無法判定實際狀態。`cycle_complete` 僅代表程式回報單包放爪和回位完成，袋子是否穩定仍需現場確認。
 
+RGB 警報會把 `rgb_change` 的時戳、320×180 影格座標下的 `bbox_xywh/area_px`、排除遮罩比例、關節與 `panel` 編號存入事件。最多暫存八組診斷，離開相機監看程序時才嘗試寫出 `rgb-holds.png`，強制終止可能沒有圖片。每組上排為前幀／觸發幀／下一幀，缺失留黑，下排為初始化參考／排除遮罩／變化連通遮罩。圖片由 NUC 經既有 `host.py`、`trial_records.py` 收回本輪私有目錄。
+
+等待時約每三秒記錄 `active_hold_status`，包括原因、`peak_rad_s`、`moving`、`blocked_samples/moving_samples`、`clear_ms` 及 `awaiting_confirmation`，用來分辨畫面未清、尚未停穩或等待確認。`active_resume_ready` 表示確認碼已可輸入。摘要的 `observation_holds` 保留 `rgb_change`、`last_status`、`resume_ready_ms/resumed`，`rgb_hold_image` 指向診斷圖。這些欄位不辨識人手，也不改停止條件。
+
 工作站如突然斷電或程序被強制終止，可在已有檔案的情況下手動重建摘要。下例只讀已存的實機紀錄並更新衍生摘要，沒有硬體命令。
 
 ```bash
 python3 hardware/retail_grasp/active/review.py "$HOME/.local/state/openarm-cod-grasp/20261206-170234-ag7oUoX1"
 ```
 
-下一次調整先比對啟動指紋、最後完成的階段、追蹤修正和觀察暫停原因，再用該輪量測重算或加入對應的模擬測試。紀錄程序不改控制參數。12 月 6 日的 12 輪舊紀錄已在原工作站補建摘要，舊版沒有指紋。16:27 回合的超界關節名稱來自操作者終端，原檔未留角度。
+下一次調整先比對啟動指紋、最後完成的階段、追蹤修正和觀察暫停原因，再用該輪量測重算或加入對應的模擬測試。紀錄程序不改控制參數。12 月 6 日共彙整 13 輪實機紀錄，前 12 輪已在原工作站補建摘要，第 13 輪開始保存程式指紋。16:27 回合的超界關節名稱來自操作者終端，原檔未留角度。
 
 ## 部署與 RViz
 
@@ -97,8 +105,8 @@ flowchart LR
   subgraph WS["Workstation"]
     CLI["openarm-cod-test / active prepare"]
     REVIEW["active/review.py / offline trial summary"]
-    LOG["Per-run active-review.json / active-source.sha256"]
-    CLI -->|"active-prepare.log / capture.log / plan.json / events.log"| REVIEW
+    LOG["active-review.json / active-source.sha256 / rgb-holds.png"]
+    CLI -->|"active-prepare.log / capture.log / plan.json / nuc-events.log or events.log / RGB evidence"| REVIEW
     CLI -->|"Local source hashes before capture"| LOG
     REVIEW -->|"Trial result / holds / repairs / planning times"| LOG
     PRE["laiting-isaac-verified-control:humble / MoveIt / network none / domain 189"]
@@ -126,10 +134,12 @@ flowchart LR
     RUN["Native active session / RGB monitor / domain 4"]
     ALIGN["GREEN / supported-rest correction / measured URDF-bound gate"]
     RGB["active_rgb_reader / subscription executor thread / domain 4"]
-    VIEW["Stopped viewpoint search / chest-mask forecast / held-pouch checks"]
+    VIEW["Capture-bound visibility hint / stopped shoulder and wrist search"]
     FK["Fresh encoder FK monitor / bounded joint trim"]
     CARRY["Stopped carry repair / same inspection goal / progress limits"]
     POUCH["Chest held-print registration / bag-frame dy, dz, roll"]
+    EVID["RGB hold cache / up to eight diagnostic panels"]
+    PNG["Private rgb-holds.png / write on camera exit"]
     subgraph PLAN["Localhost domain 191 / planning only"]
       WK["active worker"]
       MG["MoveIt move_group"]
@@ -141,8 +151,10 @@ flowchart LR
     C -->|"/camera/camera1/color/image_raw/compressed"| RGB
     W -->|"/camera/fixed_left/color/image_raw/compressed"| RGB
     RGB -->|"Latest frames + source stamps + latched faults"| RUN
+    RUN -->|"Unclassified RGB change / frames + masks + timing + q"| EVID
+    EVID -->|"Before / trigger / after + reference / ignore / change"| PNG
     RGB -->|"Fresh chest image cache"| POUCH
-    RUN -->|"Measured stop / stable grip after lift"| VIEW
+    RUN -->|"Same-capture plan.json / measured stop / stable grip after lift"| VIEW
     VIEW -->|"Checked left-only path / rebuild transfer and returns"| RUN
     RUN -->|"t0 print_scale_m + measured FK + nominal grasp"| POUCH
     POUCH -->|"pouch_adjustment / three-frame consensus or reobserve"| RUN
@@ -169,9 +181,10 @@ flowchart LR
   CLI -->|"SSH / python3 nuc.py active 2.0"| E
   CLI -->|"SSH / host.py / startup_feedback.py --active"| RUN
   E -->|"SSH / raw before-after samples / capture.log"| CLI
-  CLI -->|"SSH / t0 capture + print_scale_m / GREEN / RED / site codes"| RUN
+  CLI -->|"SSH / plan.json + capture SHA + t0 data / GREEN / RED / site codes"| RUN
   RUN -->|"SSH / checked active_path events + capture hash"| MAP
   RUN -->|"SSH / trial_records.py / nuc-events.log + tracking.jsonl"| CLI
+  PNG -->|"host.py / trial_records.py / SSH collect"| CLI
   C & W -->|"SSH / existing compressed RGB topics"| MAP
 ```
 
@@ -179,7 +192,22 @@ flowchart LR
 
 ## 可核對證據與重跑
 
-本輪資料根為 `~/.local/state/openarm-readiness/carry-20261206-1708`。
+本輪資料根為 `~/.local/state/openarm-readiness/foreground-20261206-1733`。
+
+| 本輪紀錄 | 已完成結果與範圍 |
+|---|---|
+| `visibility.log`、`prepared-first.log`、`blind-replay.log` | 使用當輪抬臂實測起點，在本機 MoveIt 檢查調整左肩後，印花可見及不可見兩種模擬情境的路線，右臂命令固定。81.26% 為原位搬運遮罩預測，64.56% 為調整左肩後預測，不能解讀成 119 px 警報的原因 |
+| `final-replay-ok.log`、`final-replay-zero.log` | 使用者工作樹以印花分數 0.82 或全 0 的假設重播，調整左肩後預估遮罩比例為 64.56%，重新規劃後搬運遮罩分別為 63.08%／62.96%。仍為保存起姿與合成影像分數的路徑驗證 |
+| `guard-test.log` | 單色矩形經實際監視程式的模糊、投影遮罩及連通區檢查觸發 119 px，合成清場並確認後恢復。120 組生成影像對的新舊偵測數值一致 |
+| `unit-code.log`、`rehearse-pr-final.log`、`rehearse-work-final.log`、`end-to-end.log` | PR 199 項、原工作樹 243 項測試通過，兩輪 GenericSystem 各完成三次中斷恢復、單包取放及回位 |
+| `實機測試回顧.md`、`historical-reviews.json`、`historical-inputs.sha256` | 工作站保存 13 輪測試對照與 44 份原始檔雜湊。第 13 輪的程式指紋與修正前工作檔一致 |
+
+上述驗證均在離線環境完成。腕鏡印花分數為模擬輸入，矩形用於測試畫面變化。舊回合缺少觸發影像，實機變化來源及新版改善效果仍待確認。
+
+<details>
+<summary>先前版本的驗證紀錄</summary>
+
+前版資料根為 `~/.local/state/openarm-readiness/carry-20261206-1708`。
 
 | 本輪紀錄 | 已完成結果與範圍 |
 |---|---|
@@ -191,9 +219,6 @@ flowchart LR
 | `實機測試回顧.md`、`historical-reviews.json`、`historical-inputs.sha256` | 12 輪實機測試對照與 33 份原始檔雜湊，早期缺失欄位保留未知 |
 
 上述計時為本機保存狀態的新解，包含合成回授與終點，不能等同 NUC 實機速度。尚未驗收新版實機放袋或人手即時避讓。
-
-<details>
-<summary>先前版本的驗證紀錄</summary>
 
 前版資料根為 `~/.local/state/openarm-readiness/startup-20261206-1645`。16:41、16:42 的左 J3 均超界 0.717°。16:43 的右 J5 超界 0.0178°，校正期間 72 筆讀值皆停在 1.571107 rad，舊流程誤判到位。
 

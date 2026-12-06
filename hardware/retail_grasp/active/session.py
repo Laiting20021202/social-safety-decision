@@ -18,6 +18,36 @@ from native import report
 from route import JOINTS, LEFT_FINGER, SHELF
 from taught import load_route, stages_from_recording
 
+SHOULDER_OFFSETS = (0.16, 0.20, 0.12, 0.24, 0.28)
+
+
+def initial_coverage(folder, capture):
+    """Use this capture's preview only to rank left-arm observations."""
+    try:
+        data = json.loads((folder / "plan.json").read_text())
+        if not capture or data["capture_sha256"] != capture:
+            return None
+        plan = data["right_transfer"]
+        paths = (plan["carry"], plan["approach"], plan["final_descent"]["waypoints"])
+        for path in paths:
+            q = np.asarray(path)
+            if (
+                q.ndim != 2
+                or q.shape[1] != 7
+                or not q.size
+                or q.dtype.kind not in "iuf"
+                or not np.isfinite(q).all()
+                or np.any(np.abs(q.astype(float)) > 2 * np.pi)
+            ):
+                return None
+        return {
+            "carry": paths[0],
+            "approach": paths[1],
+            "final_descent": {"waypoints": paths[2]},
+        }
+    except (OSError, ValueError, KeyError, TypeError, OverflowError):
+        return None
+
 
 class ReplanPlacement(Exception):
     """A stopped, compensated arm needs a new complete placement forecast."""
@@ -203,9 +233,14 @@ class Active:
         if simulated and not validation_hold:
             self.injected = True
         detected = time.monotonic()
+        change = None
         if not simulated and not retry_print:
+            reason = self.vision.reason
+            if reason and reason.startswith("RGB change "):
+                change = self.vision.record_change()
+                reason = f"胸鏡畫面變化（{reason}），無法判斷物體種類"
             print(
-                f"暫停送出新軌跡，等待停穩與畫面恢復。原因為 {self.vision.reason}。請勿伸手靠近。",
+                f"暫停送出新軌跡，等待停穩與畫面恢復。原因為 {reason}。請勿伸手靠近。",
                 flush=True,
             )
         report(
@@ -219,17 +254,21 @@ class Active:
             if retry_print
             else self.vision.reason or "observation did not stabilize",
             camera_timing=None if simulated else self.vision.timing(),
+            rgb_change=change,
         )
         clear_since = None
         token = None
         stopped = False
+        next_status = detected
+        blocked_samples = moving_samples = 0
         end = time.monotonic() + 60
         while time.monotonic() < end:
             self.node.pump(0.015)
             actual, velocity = player.feedback(observe=False)
             if player.grip is not None:
                 player.grip.check(self.node.finger_sample)
-            moving = max(map(abs, velocity[:-1])) > 0.045
+            peak = float(max(map(abs, velocity[:-1])))
+            moving = peak > 0.045
             if not moving and not stopped:
                 # A sampled velocity threshold, not a measured stopping distance.
                 report(
@@ -239,12 +278,33 @@ class Active:
                     mock=bool(simulated),
                 )
                 stopped = True
-            if (not simulated and self.vision.blocked(actual)) or moving:
+            blocked = not simulated and self.vision.blocked(actual)
+            now = time.monotonic()
+            blocked_samples += int(blocked)
+            moving_samples += int(moving)
+            if blocked or moving:
                 clear_since = token = None
-                continue
+            elif clear_since is None:
+                clear_since = now
+            if not simulated and now >= next_status:
+                report(
+                    "active_hold_status",
+                    phase=self.phase,
+                    elapsed_ms=round(1000 * (now - detected), 1),
+                    reason=self.vision.reason if blocked else None,
+                    peak_rad_s=round(peak, 5),
+                    moving=moving,
+                    blocked_samples=blocked_samples,
+                    moving_samples=moving_samples,
+                    clear_ms=round(1000 * (now - clear_since), 1)
+                    if clear_since is not None
+                    else 0,
+                    awaiting_confirmation=token is not None,
+                )
+                next_status = now + 3.0
             if clear_since is None:
-                clear_since = time.monotonic()
-            if time.monotonic() - clear_since < 0.70:
+                continue
+            if now - clear_since < 0.70:
                 continue
             if token is None:
                 token = "RESUME-" + secrets.token_hex(2).upper()
@@ -252,6 +312,11 @@ class Active:
                 if simulated:
                     player.lease.resume = token.encode()
                 else:
+                    report(
+                        "active_resume_ready",
+                        phase=self.phase,
+                        elapsed_ms=round(1000 * (now - detected), 1),
+                    )
                     if retry_print:
                         print(
                             "胸鏡無法確認手中袋面，維持夾持。請勿伸手靠近。恢復後只會重新取像，量測通過才會下降。",
@@ -264,6 +329,7 @@ class Active:
             elif player.lease.resume == token.encode():
                 player.lease.resume = None
                 player.scene_resumes += 1
+                self.coverage_hint = None
                 player.command = (*actual[:-1], player.command[-1])
                 player.brake_pose = actual[:-1]
                 report("active_clear_stationary", phase=self.phase)
@@ -620,6 +686,18 @@ class Active:
         self.selected = None
         ranked = []
         for index, goal in enumerate(candidate_views(observer)):
+            if index and self.coverage_hint is not None:
+                masked = self.vision.carry_coverage(
+                    goal, self.coverage_hint, self.player
+                )
+                if self.coverage_hint is not None and masked > 0.68:
+                    report(
+                        "view_rejected",
+                        index=index,
+                        reason="carry visibility",
+                        masked=round(masked, 4),
+                    )
+                    continue
             if not self.aim(index, goal):
                 continue
             score = self.wrist_score(index, "scan")
@@ -679,6 +757,8 @@ class Active:
                 report("supported_start_replanned", checks=view["state_checks"])
             else:
                 view = self.request("view")
+                if not self.node.mock:
+                    self.coverage_hint = initial_coverage(self.folder, self.capture)
             if view.get("nominal_hold"):
                 report(
                     "alternate_observer",
@@ -691,13 +771,40 @@ class Active:
             self.observe_then_pick(np.asarray(view["path"][-1]))
             return True
 
+    def observation_center(self, observer):
+        """Skip a wrist sweep in a pose that will hide the planned carry."""
+        hint = self.coverage_hint
+        if self.vision is None or hint is None:
+            return observer
+        actual, _ = self.player.monitor()
+        before = self.vision.carry_coverage(actual[:7], hint, self.player)
+        if before <= 0.68:
+            return observer
+        for index, offset in enumerate(SHOULDER_OFFSETS, start=7):
+            goal = observer.copy()
+            goal[1] -= offset
+            masked = self.vision.carry_coverage(goal, hint, self.player)
+            if self.coverage_hint is None:
+                break
+            if masked <= 0.68 and self.aim(index, goal):
+                report(
+                    "active_visibility_first",
+                    index=index,
+                    before=round(before, 4),
+                    predicted=round(masked, 4),
+                    left=goal.tolist(),
+                )
+                return goal
+        return observer
+
     def observe_then_pick(self, observer):
-        if not self.seek(observer):
+        center = self.observation_center(observer)
+        if not self.seek(center):
             # The operator stocks the taught feed before READY. A missing
             # wrist print is not evidence that the assisted feed is empty.
             report("assisted_pickup_without_wrist_print", candidates_exhausted=True)
-            if not np.allclose(self.anchor[:7], observer):
-                self.connect("left_observe", "left", observer)
+            if not np.allclose(self.anchor[:7], center):
+                self.connect("left_observe", "left", center)
             if self.vision is not None:
                 self.vision.watch_wrist = True
         self.pick_and_place(observer)
@@ -747,7 +854,7 @@ class Active:
             actual, _ = self.player.monitor()
             if coverage(actual[:7]) <= 0.68:
                 return pickup, plan
-        for index, offset in enumerate((0.16, 0.20, 0.12, 0.24, 0.28), start=7):
+        for index, offset in enumerate(SHOULDER_OFFSETS, start=7):
             goal = np.array(self.anchor[:7])
             goal[1] = observer[1] - offset
             if coverage(goal) > 0.68 or not self.aim(index, goal):

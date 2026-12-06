@@ -66,11 +66,18 @@ def small(frame):
 
 
 def foreground(reference, image, mask):
+    return change_region(reference, image, mask)[0]
+
+
+def change_region(reference, image, mask):
     delta = cv2.absdiff(reference, image).max(axis=2)
     changed = ((delta > 26) & (mask == 0)).astype("u1")
     clean = cv2.morphologyEx(changed, cv2.MORPH_OPEN, np.ones((3, 3), "u1"))
     n, _, stats, _ = cv2.connectedComponentsWithStats(clean)
-    return 0 if n == 1 else int(stats[1:, cv2.CC_STAT_AREA].max())
+    if n == 1:
+        return 0, None, clean
+    largest = stats[1 + stats[1:, cv2.CC_STAT_AREA].argmax()]
+    return int(largest[cv2.CC_STAT_AREA]), largest[:4].tolist(), clean
 
 
 def vertices(xml):
@@ -258,6 +265,9 @@ class Cameras:
     """The projection is only an image-change interlock. Blind volumes require supervision."""
 
     checked_count = 0
+    last_image = None
+    change = None
+    evidence = None
 
     def __init__(self, node, folder, req):
         from capture import CAMERAS, RGB, check_owner
@@ -306,6 +316,48 @@ class Cameras:
     def __exit__(self, *args):
         self.reader.close()
         self.pool.shutdown(wait=False, cancel_futures=True)
+        if self.evidence:
+            # No PNG encoding or filesystem access on the motion/hold loop.
+            try:
+                self.save_evidence()
+            except (OSError, cv2.error, ValueError) as exc:
+                print(f"無法保存胸鏡暫停畫面 {exc}", flush=True)
+
+    def record_change(self):
+        if self.change is None or self.reason != self.image_reason:
+            return None
+        details, frames = self.change
+        if self.evidence is None:
+            self.evidence = []
+        if len(self.evidence) >= 8:
+            return dict(details, panel=None)
+        self.evidence.append(frames)
+        return dict(details, panel=len(self.evidence))
+
+    def save_evidence(self):
+        blank = np.zeros_like(self.reference)
+        rows = []
+        for before, trigger, after, mask, clean in self.evidence:
+            rows.append(
+                np.hstack(
+                    [
+                        blank if before is None else before,
+                        trigger,
+                        blank if after is None else after,
+                    ]
+                )
+            )
+            rows.append(
+                np.hstack(
+                    [
+                        self.reference,
+                        cv2.cvtColor(mask * 255, cv2.COLOR_GRAY2BGR),
+                        cv2.cvtColor(clean * 255, cv2.COLOR_GRAY2BGR),
+                    ]
+                )
+            )
+        if not cv2.imwrite(str(self.folder.parent / "rgb-holds.png"), np.vstack(rows)):
+            raise OSError("rgb-holds.png")
 
     def refresh(self):
         self.frames, self.errors, self.arrivals, self.intervals = self.reader.snapshot()
@@ -368,7 +420,27 @@ class Cameras:
         if self.last_stamp != stamp:
             mask = self.project.mask(q, self.carrying, self.released)
             ignore = mask | self.initial | self.last_mask
-            count = foreground(self.reference, small(frame), ignore)
+            image = small(frame)
+            count, box, clean = change_region(self.reference, image, ignore)
+            if (
+                self.evidence
+                and self.evidence[-1][2] is None
+                and stamp > self.last_stamp
+            ):
+                self.evidence[-1][2] = image
+            self.change = None
+            if count >= 60:
+                details = {
+                    "stamp_ns": stamp,
+                    "previous_ns": self.last_stamp or None,
+                    "frame_size": FRAME_SIZE,
+                    "bbox_xywh": box,
+                    "area_px": count,
+                    "masked": round(float(ignore.mean()), 4),
+                    "joints": list(q),
+                }
+                self.change = details, [self.last_image, image, None, ignore, clean]
+            self.last_image = image
             self.checked_count += 1
             self.last_mask = mask
             self.last_stamp = stamp

@@ -11,13 +11,13 @@ import tempfile
 import time
 
 
-RECORD = re.compile(r'[a-zA-Z0-9_-]+\.json|tracking\.jsonl|launch\.log|nuc-events\.log|host-exit')
+RECORD = re.compile(r'[a-zA-Z0-9_-]+\.json|tracking\.jsonl|launch\.log|nuc-events\.log|host-exit|rgb-holds\.png')
 
 
 def download(run, remote_dir, transport):
     command = (f'set -eo pipefail; cd -- {remote_dir}; '
                r"find . -maxdepth 1 -type f \( -name '*.json' -o -name tracking.jsonl "
-               r"-o -name launch.log -o -name nuc-events.log -o -name host-exit \) "
+               r"-o -name launch.log -o -name nuc-events.log -o -name host-exit -o -name rgb-holds.png \) "
                r"-print0 | tar czf - --null -T -")
     with tempfile.TemporaryDirectory(dir=run, prefix='.collect-') as tmp:
         stage = Path(tmp)

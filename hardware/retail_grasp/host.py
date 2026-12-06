@@ -309,7 +309,7 @@ def run(mode):
                           '-e','OPENARM_VERIFY_LED=' + os.environ.get('OPENARM_VERIFY_LED','0')]).returncode
     finally:
         inside(container_id, path, 'tail -12 launch.log')
-        for name in ('launch.log','tracking.jsonl'):
+        for name in ('launch.log','tracking.jsonl','rgb-holds.png'):
             if inside(container_id, path, 'test -f ' + name).returncode == 0:
                 subprocess.run(['docker','cp',container_id + ':' + path + '/' + name, str(HERE/name)],check=False)
         if inside(container_id, path,'test -f released-at-rest').returncode == 0:
