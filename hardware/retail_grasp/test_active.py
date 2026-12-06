@@ -16,8 +16,9 @@ from active.session import Active, require_start
 from active.vision import candidate_views, check_time, foreground, visual_score
 from active.worker import checked_transfer, route, validate
 from route import FINGER, JOINTS
-from single.planner import D415_OBSERVER, Planning, pose
+from single.planner import D415_OBSERVER, IKResidual, Planning, pose
 from taught import load_route
+from tracking import ToolProgress
 from trajectory_profile import Profile
 
 
@@ -133,6 +134,237 @@ class ActivePlanningTests(unittest.TestCase):
         task.limits[7, 1] = 0.30
         self.assertIsNone(task.observer_bypass(D415_OBSERVER, start))
         task.valid.assert_not_called()
+
+    def test_ik_miss_is_only_a_search_seed(self):
+        task = self.task
+        for mm, deg, recoverable in (
+            (3.7, 2.4, True),
+            (8.0, 5.0, True),
+            (8.1, 2.4, False),
+            (3.7, 5.1, False),
+        ):
+            with self.subTest(mm=mm, deg=deg):
+                task.ik.side_effect = IKResidual(mm / 1000, np.deg2rad(deg))
+                result = task.seating(np.zeros(7), np.eye(4), np.eye(4))
+                self.assertEqual("recoverable_ik" in result, recoverable)
+                self.assertNotIn("waypoints", result)
+                self.assertIn("hold", result)
+
+    def test_same_slot_is_refit_and_rechecked_before_fallback(self):
+        task = self.task
+        task.fit_angles = Mock(return_value=(0.21, -0.26))
+        task.seating = Mock(
+            side_effect=[
+                {"hold": ["IK"], "recoverable_ik": {"mm": 3.7, "deg": 2.4}},
+                {
+                    "waypoints": [[0.0] * 7],
+                    "tip_error_mm": 0.015,
+                    "tip_error_deg": 0.01,
+                },
+            ]
+        )
+        verify = Mock(return_value={})
+        out = task.transfer(verify_exit=verify)
+        self.assertEqual(out["slot_m"], task.req["slots"][0])
+        self.assertEqual(out["placement_adjustment"]["initial"]["mm"], 3.7)
+        self.assertEqual(out["yaw_rad"], -0.26)
+        self.assertEqual(
+            [c.kwargs["steps"] for c in task.seating.call_args_list], [4, 8]
+        )
+        task.fit_angles.assert_called_once()
+        verify.assert_called_once()
+
+    def test_solved_seam_must_remain_over_observed_support(self):
+        task = self.task
+        task.req["active"] = True
+        target = pose(np.eye(3), [0.2784, -0.1104, 0.23215])
+        task.ik = lambda seed, frame: np.r_[frame[2, 3] - 0.23215, np.zeros(6)]
+        task.fk = lambda side, q, link: pose(
+            np.eye(3), [0.2804, -0.1104, 0.23215 + q[0]]
+        )
+        task.req["deck_cells"] = [c for c in task.req["deck_cells"] if c[0] != 30]
+        self.assertTrue(
+            task.supported_pose(target, set(map(tuple, task.req["deck_cells"])))
+        )
+        answer = task.seating(np.zeros(7), np.eye(4), target)
+        self.assertIn("solved seam", answer["hold"][0])
+
+    def test_transient_error_and_repeated_encoder_stamp_do_not_trigger_recovery(self):
+        watch = ToolProgress("seat_on_shelf")
+
+        def tip(x):
+            return pose(np.eye(3), [x, 0, 0])
+
+        for now, stamp, x in [
+            (0.0, 1, 0.018),
+            (0.15, 2, 0.014),
+            (0.26, 2, 0.014),
+            (0.35, 3, 0.009),
+            (0.4, 4, 0.003),
+        ]:
+            self.assertFalse(watch.drifting(now, stamp, tip, x, 0.0))
+        for now, stamp in [(0.6, 5), (0.74, 6), (0.96, 6)]:
+            self.assertFalse(watch.drifting(now, stamp, tip, 0.012, 0.0))
+        self.assertTrue(watch.drifting(1.0, 7, tip, 0.012, 0.0))
+
+    def test_stop_refinement_preserves_seat_and_rolls_back_on_failure(self):
+        goal = np.eye(4)
+        trial = Active(
+            NS(mock=True, tip=lambda q: np.eye(4), precision_frames={"seat": goal}),
+            (0.0,) * 15,
+            [],
+        )
+        trial.phase = "seat_on_shelf"
+        trial.player = Mock(scene_resumes=0, trim=[0.02] * 14 + [0.0])
+        trial.descent_steps = 2
+        trial.player.settled.return_value = trial.rest
+        trial.request = Mock()
+        knots = [trial.rest, trial.rest]
+        with patch("active.session.report"):
+            self.assertIs(
+                trial.correct_tracking(trial.rest, knots, ToolProgress(trial.phase)),
+                knots,
+            )
+        trial.request.assert_not_called()
+        trial.player.settled.side_effect = ValueError("collision")
+        with self.assertRaisesRegex(ValueError, "collision"):
+            trial.correct_tracking(trial.rest, knots, ToolProgress(trial.phase))
+        self.assertIs(trial.node.precision_frames["seat"], goal)
+
+    def test_persistent_tcp_offset_is_repaired_during_carry(self):
+        from kinematics import tip_error
+        from motion import Player
+        from test_tracking import Plant
+
+        start = np.r_[np.zeros(14), 0.012]
+        plant = Plant(start, start * 0)
+        plant.mock = False
+        plant.stage = "bag1/carry_to_shelf"
+        plant.tip = lambda q: pose(np.eye(3), [0.5 * q[7], 0.1 * q[8], 0])
+        plant.precision_frames = {"pickup": np.eye(4)}
+        plant.tip_error = lambda q, key: tip_error(
+            plant.tip(q), plant.precision_frames[key]
+        )
+        pump = plant.pump
+
+        def shifted(dt):
+            if plant.clock.t > 0.8:
+                plant.lag[7] = 0.042
+            pump(dt)
+
+        plant.pump = shifted
+        trial = plant.active_control = Active(plant, tuple(start), [])
+        trial.phase = "carry_to_shelf"
+        trial.loaded = True
+        trial.anchor = trial.rest
+
+        def planning(op, **kwargs):
+            if op == "validate":
+                self.assertGreater(len(kwargs["points"]), 1)
+                return {}
+            self.assertEqual(op, "refine")
+            return {"path": kwargs["path"]}
+
+        trial.request = Mock(side_effect=planning)
+        target = start.copy()
+        target[8] = 0.49
+        with (
+            patch("motion.Heartbeat"),
+            patch("motion.time.monotonic", side_effect=lambda: plant.clock.t),
+            patch("motion.report"),
+            patch("active.session.report") as logs,
+        ):
+            player = trial.player = Player(plant, trial.rest)
+            player.taught = True
+            player.follow([tuple(target)])
+            actual = player.settled(tuple(target))
+        events = [
+            c.kwargs
+            for c in logs.call_args_list
+            if c.args[0] == "active_tracking_recovered"
+        ]
+        self.assertEqual(len(events), 1)
+        self.assertGreater(events[0]["trigger_mm"], 14)
+        self.assertLessEqual(events[0]["brake_error_mm"], 7)
+        self.assertLessEqual(tip_error(plant.tip(actual), plant.tip(target))[0], 0.007)
+        ops = [call.args[0] for call in trial.request.call_args_list]
+        self.assertIn("refine", ops)
+        self.assertEqual(ops[-1], "validate")
+        self.assertEqual(player.trim[-1], 0.0)
+        print(
+            "Injected carry offset (mm)",
+            21,
+            "trigger and correction",
+            events[0],
+            "validation calls",
+            ops.count("validate"),
+        )
+
+    def test_compensation_rechecks_both_arms_and_restores_the_scene(self):
+        from single.planner import NAMES
+
+        task = Planning.__new__(Planning)
+        task.q = dict.fromkeys(NAMES, 0.0)
+        saved = task.q
+        task.limits = np.tile([-1.0, 1.0], (16, 1))
+        task.command_trim = np.r_[0.03, np.zeros(6), -0.02, np.zeros(6)]
+        seen = []
+
+        def valid(side, q, bag, finger):
+            seen.append((q[0], task.q[NAMES[7]]))
+            return len(seen) == 1
+
+        task.valid_state = valid
+        self.assertFalse(task.valid("right", np.zeros(7)))
+        self.assertEqual(seen, [(0.0, 0.0), (0.03, -0.02)])
+        self.assertIs(task.q, saved)
+        self.assertEqual(saved, dict.fromkeys(NAMES, 0.0))
+
+    def test_transfer_rejects_invalid_trim_and_does_not_leak_previous_bias(self):
+        task = self.task
+        cmd = {"op": "transfer", "rest": [0.0] * 15, "q": [0.0] * 15}
+        for vector in [[0.0] * 13, [0.106] * 14, [np.nan] * 14]:
+            with self.assertRaisesRegex(ValueError, "invalid joint compensation"):
+                route(task, {**cmd, "trim": vector})
+
+        def check(task, rest, start):
+            np.testing.assert_allclose(
+                task.command_trim, np.r_[np.zeros(7), 0.01, np.zeros(6)]
+            )
+            raise ValueError("no supported exit")
+
+        with (
+            patch("active.worker.checked_transfer", side_effect=check),
+            self.assertRaisesRegex(ValueError, "no supported exit"),
+        ):
+            route(task, {**cmd, "trim": [0.01] + [0.0] * 13})
+        self.assertIsNone(task.command_trim)
+
+    def test_replanning_replaces_release_and_exit_and_has_a_retry_limit(self):
+        from active.session import ReplanPlacement
+
+        trial = Active(NS(mock=True), (0.0,) * 15, [])
+
+        def plan(v):
+            path = [[0.0] * 7, [v] * 7]
+            return {
+                "carry": path,
+                "approach": path,
+                "final_descent": {"waypoints": path},
+                "withdraw": path,
+            }
+
+        old, new = plan(0.1), plan(0.2)
+        trial.transfer = Mock(return_value=new)
+        trial.move = Mock(side_effect=[ReplanPlacement(), None, None])
+        with patch("active.session.report"):
+            self.assertIs(trial.carry_and_seat(old), new)
+            self.assertEqual(trial.move.call_args.args[2][-1], [0.2] * 7)
+            trial.move.side_effect = ReplanPlacement
+            with self.assertRaisesRegex(RuntimeError, "did not stabilize"):
+                trial.carry_and_seat(old)
+        self.assertEqual(trial.transfer.call_count, 3)
+        self.assertIsNone(trial.descent_steps)
 
 
 class ActiveTests(unittest.TestCase):

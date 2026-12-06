@@ -1,5 +1,6 @@
 """Single-pouch planning only. No motion clients or online ROS connections."""
 
+from collections import deque
 import json
 import os
 from pathlib import Path
@@ -24,6 +25,15 @@ IDENTITY = np.eye(3)
 # This is the simulation endpoint only. Its initial joint state is not an entry trajectory.
 D415_OBSERVER = np.array([0.2836, -0.7569, 0.3997, 1.5028, -0.0468, -0.6946, -0.3661])
 LIFT_SPACING = 0.005
+
+
+class IKResidual(ValueError):
+    """A bounded miss may initiate a new solve. It never supplies a command."""
+
+    def __init__(self, distance, angle):
+        self.mm = float(distance * 1000)
+        self.deg = float(np.rad2deg(angle))
+        super().__init__(f"unreachable IK ({self.mm:.1f} mm, {self.deg:.1f} deg)")
 
 
 def pose(r, x):
@@ -212,6 +222,24 @@ class Planning:
         )
 
     def valid(self, side, q, bag=None, finger=None):
+        if not self.valid_state(side, q, bag, finger):
+            return False
+        offset = getattr(self, "command_trim", None)
+        if offset is None:
+            return True
+        # During re-planning check both the intended joints and the positions
+        # that Player.trimmed will actually command. Never carry trim across requests.
+        saved = self.q
+        joints = {**saved, **dict(zip(ARM[side], q))}
+        try:
+            self.q = joints
+            for name, delta, (lo, hi) in zip(NAMES[:14], offset, self.limits[:14]):
+                joints[name] = min(hi, max(lo, joints[name] + delta))
+            return self.valid_state(side, [joints[k] for k in ARM[side]], bag, finger)
+        finally:
+            self.q = saved
+
+    def valid_state(self, side, q, bag=None, finger=None):
         from moveit_msgs.srv import GetStateValidity
 
         req = GetStateValidity.Request(robot_state=self.state(side, q, bag, finger), group_name="")
@@ -321,7 +349,7 @@ class Planning:
         sol = least_squares(residual, np.clip(seed, lo, hi), bounds=(lo, hi), max_nfev=85)
         e, a = tip_error(self.fk(side, sol.x, link), goal)
         if e > 0.003 or a > np.deg2rad(2):
-            raise ValueError(f"unreachable IK ({1000 * e:.1f} mm, {np.rad2deg(a):.1f} deg)")
+            raise IKResidual(e, a)
         return sol.x
 
     def view_coverage(self, path):
@@ -518,13 +546,50 @@ class Planning:
             replan_and_check_s=round(time.monotonic() - begin, 3),
         )
 
-    def seating(self, above, bag, target, *, steps=4):
-        # Predict a guarded approach to the shelf. No commanded contact or opening.
-        # A conservative rigid envelope cannot estimate flexible pouch contact or grip slip.
+    def supported_pose(self, frame, cells):
+        # Check both the proposal and the FK result. A missing cell is unknown space.
+        half = np.array([0.020, 0.075, 0.100])
+        if frame[0, 3] + np.abs(frame[0, :3]) @ half > self.req["scene"]["occupied_front_m"] - 0.010:
+            return False
+        seam = np.array([
+            frame[:3, 3] + frame[:3, :3] @ np.array([0.020, v, -0.100])
+            for v in np.linspace(-0.075, 0.075, 31)
+        ])
+        return all(tuple(pair) in cells for pair in np.floor(seam[:, :2] / 0.01).astype(int))
+
+    def seat_pose(self, target):
         bottom = np.abs(target[2, :3]) @ np.array([0.020, 0.075, 0.100])
         final = target.copy()
+        final[2, 3] = self.req["scene"]["deck_z_m"] + bottom + 0.004
+        return final
+
+    def fit_angles(self, above, bag, slot, tilt, yaw):
+        """Optimize the two free orientation coordinates at the same measured slot."""
+        angles = np.array([tilt, yaw])
+        inv_bag = np.linalg.inv(bag)
+
+        def residual(x):
+            q, (pitch, heading) = x[:7], x[7:]
+            frame = pose(Rotation.from_euler("zy", [heading, pitch]).as_matrix(), slot)
+            goal = self.seat_pose(frame) @ inv_bag
+            tool = self.fk("right", q, TIP)
+            rotation = Rotation.from_matrix(tool[:3, :3].T @ goal[:3, :3]).as_rotvec()
+            # Prefer a bent elbow to leave reach for withdrawal. This is a soft
+            # cost only. Re-solve all waypoints and check the actual exit below.
+            return np.r_[tool[:3, 3] - goal[:3, 3], 0.11 * rotation, 0.001 * (q - above),
+                         0.003 * (x[7:] - angles), 0.01 * min(q[3] - 0.18, 0.0)]
+
+        lo, hi = self.limits[:7].T
+        radius = np.deg2rad(6.0)
+        lower = np.r_[lo, np.maximum([0.0, -0.28], angles - radius)]
+        upper = np.r_[hi, np.minimum([0.24, 0.0], angles + radius)]
+        fit = least_squares(residual, np.r_[above, angles], bounds=(lower, upper), max_nfev=45)
+        return tuple(map(float, fit.x[7:]))
+
+    def seating(self, above, bag, target, *, steps=4):
+        # Predict a guarded approach to the shelf. No commanded contact or opening.
         deck = self.req["scene"]["deck_z_m"]
-        final[2, 3] = deck + bottom + 0.004
+        final = self.seat_pose(target)
         path = [above]
         try:
             for amount in np.linspace(0.0, 1.0, steps + 1)[1:]:
@@ -542,16 +607,30 @@ class Planning:
                 gaps.append(gap)
             if min(gaps) < 0.002 or max(np.diff(gaps)) > 0.0005:
                 raise ValueError("non-monotone approach or insufficient modeled clearance")
+            dist, angle = tip_error(self.fk("right", path[-1], TIP), final @ np.linalg.inv(bag))
+            if self.req.get("active"):
+                cells = {tuple(pair) for pair in self.req.get("deck_cells", [])}
+                if not self.supported_pose(t, cells):
+                    raise ValueError("solved seam outside observed support or occupied clearance")
             return dict(
+                tip_error_mm=round(dist * 1000, 3),
+                tip_error_deg=round(float(np.rad2deg(angle)), 3),
                 waypoints=np.array(path).tolist(),
                 modeled_gap_mm=round(gaps[-1] * 1000, 2),
                 contact_verified=False,
             )
+        except IKResidual as exc:
+            failure = dict(hold=[str(exc)])
+            if exc.mm <= 8.0 and exc.deg <= 5.0:
+                failure["recoverable_ik"] = dict(mm=exc.mm, deg=exc.deg)
+            return failure
         except ValueError as exc:
             return dict(hold=[str(exc)])
 
-    def transfer(self, *, start=None, verify_exit=None):
+    def transfer(self, *, start=None, verify_exit=None, connect=None):
         record = self.record()
+        if connect is None:
+            connect = self.plan
         steps = {s["name"]: s for s in record["segments"]}
         if start is None:
             start = np.array(steps["lift"]["q"][-1])
@@ -573,25 +652,12 @@ class Planning:
         # without changing the measured lane, shelf gap or IK tolerances.
         if verify_exit is not None:
             angles += ((0.24, -0.24), (0.21, -0.24))
-        candidates = [(slot, tilt, yaw, 4) for slot in self.req["slots"] for tilt, yaw in angles]
+        candidates = deque((slot, tilt, yaw, 4, None) for slot in self.req["slots"] for tilt, yaw in angles)
         cells = {tuple(pair) for pair in self.req.get("deck_cells", [])}
-        for slot, tilt, yaw, divisions in candidates:
+        while candidates:
+            slot, tilt, yaw, divisions, repair = candidates.popleft()
             goal = pose(Rotation.from_euler("zy", [yaw, tilt]).as_matrix(), slot)
-            half = np.array([0.020, 0.075, 0.100])
-            if (
-                goal[0, 3] + np.abs(goal[0, :3]) @ half
-                > self.req["scene"]["occupied_front_m"] - 0.010
-            ):
-                continue
-            # Project the lower seam onto measured support. A hole or unobserved edge
-            # under the putative contact line disqualifies the orientation.
-            seam = np.array(
-                [
-                    goal[:3, 3] + goal[:3, :3] @ np.array([0.020, v, -0.100])
-                    for v in np.linspace(-0.075, 0.075, 31)
-                ]
-            )
-            if not all(tuple(pair) in cells for pair in np.floor(seam[:, :2] / 0.01).astype(int)):
+            if not self.supported_pose(goal, cells):
                 continue
             # Keep the entire provisional bag envelope above the measured deck.
             goal[2, 3] += 0.020
@@ -607,11 +673,15 @@ class Planning:
                     # Defer finer sampling until ordinary approaches are exhausted.
                     # Only subdivide a large local step once. Keep the same step cap.
                     if divisions == 4 and reason == "local IK branch changed":
-                        candidates.append((slot, tilt, yaw, 8))
+                        candidates.append((slot, tilt, yaw, 8, None))
+                    elif repair is None and "recoverable_ik" in descent:
+                        fitted = self.fit_angles(end, tip_from_bag, slot, tilt, yaw)
+                        info = dict(initial=descent["recoverable_ik"], tilt_rad=tilt, yaw_rad=yaw)
+                        candidates.appendleft((slot, *fitted, 8, info))
                     raise ValueError("descent " + reason)
                 high = self.ik(end, pre @ np.linalg.inv(tip_from_bag))
-                path = self.plan("right", start, high, tip_from_bag)
-                lowering = self.plan("right", high, end, tip_from_bag)
+                path = connect("right", start, high, tip_from_bag)
+                lowering = connect("right", high, end, tip_from_bag)
                 if np.sum(np.linalg.norm(np.diff(lowering, axis=0), axis=1)) > 1.1:
                     raise ValueError("excessive final alignment movement")
                 result = dict(
@@ -630,6 +700,8 @@ class Planning:
                     seat = np.array(descent["waypoints"][-1])
                     result.update(verify_exit(seat, tip_from_bag))
                     result["rejected_candidates"] = failures.copy()
+                    if repair is not None:
+                        result["placement_adjustment"] = repair
                 comparison = {}
                 for factor in (1, 3, 4):
                     comparison[str(factor)] = round(

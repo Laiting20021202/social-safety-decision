@@ -12,9 +12,14 @@ import numpy as np
 HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE / "single"))
 from active.client import curve_samples, planning
+from kinematics import tip_error
 from native import report
 from route import JOINTS, LEFT_FINGER, SHELF
 from taught import load_route, stages_from_recording
+
+
+class ReplanPlacement(Exception):
+    """A stopped, compensated arm needs a new complete placement forecast."""
 
 
 def require_start(req, rest, now_ns):
@@ -56,6 +61,7 @@ class Active:
         self.phase = "startup"
         self.injected = False
         self.selected = None
+        self.descent_steps = None
 
     def checkpoint(self, player, actual, velocity):
         simulated = (
@@ -131,6 +137,16 @@ class Active:
         if np.max(abs(np.subtract(bounded, q))) > 0.0088:
             raise ValueError("measured joints outside planning range")
         out = self.planner.request(dict(op=op, q=bounded, **details), poll)
+        if op == "transfer" and "placement_adjustment" in out:
+            report(
+                "active_placement_adjustment",
+                initial=out["placement_adjustment"]["initial"],
+                slot_m=out["slot_m"],
+                tilt_rad=out["tilt_rad"],
+                yaw_rad=out["yaw_rad"],
+                solved_mm=out["final_descent"]["tip_error_mm"],
+                solved_deg=out["final_descent"]["tip_error_deg"],
+            )
         report(
             "active_plan",
             op=op,
@@ -175,6 +191,55 @@ class Active:
                 "connect", side="right", goal=target[7:14], loaded=True, replan=True
             )
             return self.targets("right", result["path"][1:], target[-1])
+        return remaining
+
+    def correct_tracking(self, waypoint, remaining, tool):
+        """Recover at the buffered stop, outside the streaming control loop."""
+        player = self.player
+        key = tool.precision
+        registered = self.node.precision_frames[key]
+        brake_target = self.node.tip(waypoint)
+        epoch = player.scene_resumes
+        try:
+            # Use the existing measured-response servo and bounded joint trim.
+            # Never overwrite the pickup or final release reference permanently.
+            self.node.precision_frames[key] = brake_target
+            actual = player.settled(waypoint, dwell=0.25, precision=key)
+        finally:
+            self.node.precision_frames[key] = registered
+        distance, angle = tip_error(self.node.tip(actual), brake_target)
+        report(
+            "active_tracking_recovered",
+            phase=self.phase,
+            trigger_mm=1000 * tool.trigger[0] if tool.trigger else None,
+            trigger_deg=float(np.degrees(tool.trigger[1])) if tool.trigger else None,
+            brake_error_mm=1000 * distance,
+            brake_error_deg=float(np.degrees(angle)),
+        )
+        if epoch != player.scene_resumes:
+            return self.resume(remaining)
+        if (
+            self.descent_steps is not None
+            and any(player.trim[:-1])
+            and (
+                self.phase == "carry_to_shelf"
+                or (
+                    self.phase == "seat_on_shelf"
+                    and len(remaining) > self.descent_steps
+                )
+            )
+        ):
+            # Only replace the destination before entering the checked descent.
+            # Let the caller atomically replace seat, withdrawal and both returns.
+            self.anchor = waypoint
+            raise ReplanPlacement
+        if remaining and self.phase == "carry_to_shelf":
+            # Reconnect from live feedback. Preserve every unvisited descent
+            # knot in other phases. Player validates the rebuilt spline again.
+            revised = self.request(
+                "refine", path=[actual[7:14], *(q[7:14] for q in remaining)]
+            )
+            return self.targets("right", revised["path"][1:], remaining[-1][-1])
         return remaining
 
     def targets(self, side, waypoints, width):
@@ -284,7 +349,12 @@ class Active:
         # forecast has no authority to release or drive the controller.
         for attempt in range(2):
             try:
-                return self.request("transfer", rest=self.rest, preview=preview)
+                return self.request(
+                    "transfer",
+                    rest=self.rest,
+                    preview=preview,
+                    trim=list(self.player.trim[:-1]),
+                )
             except ValueError:
                 if attempt:
                     raise
@@ -315,17 +385,11 @@ class Active:
             self.vision.carrying = True
         self.move("lift", "right", [q[7:14] for q in self.pickup["lift"].targets])
         self.loaded = True
-        measured = self.request("refine", path=plan["carry"])
-        plan["carry"] = measured["path"]
-        self.move("carry_to_shelf", "right", plan["carry"][1:])
-        down = plan["final_descent"]["waypoints"]
-        self.move(
-            "seat_on_shelf",
-            "right",
-            plan["approach"][1:] + down[1:],
-            precision="seat",
-            dwell=1.2,
-        )
+        if any(p.trim[:-1]):
+            plan = self.transfer()
+        else:
+            plan["carry"] = self.request("refine", path=plan["carry"])["path"]
+        plan = self.carry_and_seat(plan)
         self.release(plan)
         self.move("withdraw_from_shelf", "right", plan["withdraw"][1:])
         self.request("placed", box=plan["placed"])
@@ -333,6 +397,30 @@ class Active:
         if self.vision:
             self.vision.require_wrist = False
         self.move("natural_rest", "left", plan["return_paths"]["left"][1:])
+
+    def carry_and_seat(self, plan):
+        for attempt in range(3):
+            down = plan["final_descent"]["waypoints"][1:]
+            self.descent_steps = len(down)
+            try:
+                self.move("carry_to_shelf", "right", plan["carry"][1:])
+                self.move(
+                    "seat_on_shelf",
+                    "right",
+                    plan["approach"][1:] + down,
+                    precision="seat",
+                    dwell=1.2,
+                )
+                return plan
+            except ReplanPlacement:
+                if attempt == 2:
+                    raise RuntimeError(
+                        "tracking compensation did not stabilize"
+                    ) from None
+                report("active_tracking_replan", phase=self.phase, attempt=attempt + 1)
+                plan = self.transfer()
+            finally:
+                self.descent_steps = None
 
     def release(self, plan):
         p = self.player

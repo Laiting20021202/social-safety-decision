@@ -133,7 +133,10 @@ def checked_transfer(task, rest, start=None):
         finally:
             task.q = before
 
-    return task.transfer(start=start, verify_exit=verify_exit)
+    def connect(side, start, goal, carried):
+        return planned_connection(task, side, start, goal, carried)
+
+    return task.transfer(start=start, verify_exit=verify_exit, connect=connect)
 
 
 def route(task, cmd):
@@ -183,9 +186,23 @@ def route(task, cmd):
             "strategy": "REPLAN",
         }
     if op == "transfer":
-        answer = checked_transfer(
-            task, cmd["rest"], None if cmd.get("preview") else q[7:14]
-        )
+        from tracking import MAX_LEAD
+
+        trim = np.array(cmd.get("trim", [0.0] * 14), dtype=float)
+        if (
+            trim.shape != (14,)
+            or not np.isfinite(trim).all()
+            or np.max(abs(trim)) > MAX_LEAD + 1e-9
+        ):
+            raise ValueError("invalid joint compensation")
+        try:
+            # Controller order is left then right. MoveIt's NAMES is right then left.
+            task.command_trim = np.r_[trim[7:], trim[:7]] if np.any(trim) else None
+            answer = checked_transfer(
+                task, cmd["rest"], None if cmd.get("preview") else q[7:14]
+            )
+        finally:
+            task.command_trim = None
         if "hold" in answer or "waypoints" not in answer["final_descent"]:
             raise ValueError(
                 "no supported transfer: "

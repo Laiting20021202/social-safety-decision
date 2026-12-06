@@ -35,9 +35,13 @@
 
 OMPL 路點間採零速分段，再檢查實際送出的曲線與攜袋包絡，避免平滑曲線偏離已檢查路徑。原第一包進料及新的夾持回授沿用現有套件，仍需真包裝驗收摩擦、重量、袋底接觸與放置穩定性。
 
-若先前看到 `no checked descent`，可在該輪的 `active-data/plan.json` 檢查 `right_transfer.final_descent.hold`。新版 active 增加兩組偏航角為 −0.24 rad 的擺放姿勢。若下降時關節跨步過大，其他候選也都失敗，才將該段從四步細分為八步重試一次。逆運動學誤差上限維持 3 mm、2°，袋底包絡與架面的目標間隙為 4 mm，沿途至少留 2 mm。候選須通過下降、退爪、右臂回位與左臂回位檢查。程式會把失敗原因寫入 `plan.json`，找不到完整路徑時會在啟動驅動前停止。
+若先前看到 `no checked descent`，可在該輪的 `active-data/plan.json` 檢查 `right_transfer.final_descent.hold`。active 會搜尋偏航候選，必要時將下降從四步細分為八步一次。8 mm／5° 內的初始下降逆解殘差可觸發原槽位的傾角與偏航適配，再重新求解。最終逆運動學誤差上限維持 3 mm、2°，袋底包絡與架面的目標間隙為 4 mm，沿途至少留 2 mm。候選須通過支撐、下降、退爪及兩臂回程檢查，預檢失敗原因寫入 `plan.json`，找不到完整路徑仍停止。
 
 左臂直線抬升或回程受阻時，規劃器依本輪起點與終點產生肩關節繞行候選，檢查關節限位與整條路徑的碰撞風險。若這條路不可行，仍可由 OMPL 尋找其他路徑。
+
+右臂進場、抬升、搬運及下放時，程式以編碼器和正向運動學（FK）估算夾爪位姿，與未補償的目標比較。最快每 40 ms 檢查一次新回授。移動中超過 14 mm 或約 6°（靠架下放為 8 mm 或約 4°），持續至少 0.25 秒、取得至少三筆新樣本且沒有明顯改善，才觸發夾爪偏差修正。原本的關節、夾持、影像與操作者停止條件仍各自生效。
+
+程式先讓已送出的短軌跡停穩，再依量測做有限度的關節補償。可從 `events.log` 的 `active_tracking_recovered` 查看觸發時的偏差與停穩修正後的誤差，兩者參考的路徑位置不同。進入最後下降前若需要改道，`active_tracking_replan` 會記錄重規劃次數，最多兩次。規劃器依實測關節和補償量重算搬運、下降、退爪及回程，同時檢查原路徑與補償後的指令。進入最後下降後會保留未走完的路點。缺少完整可行路徑時停止。編碼器無法直接量出袋體在爪內的滑移或變形。
 
 ## 部署與 RViz
 
@@ -66,6 +70,7 @@ flowchart LR
     W["Left wrist D415 / fixed_left / domain 4"]
     E["Disabled motor encoder query / can0 + can1"]
     RUN["Native active session / RGB monitor / domain 4"]
+    FK["Fresh encoder FK monitor / bounded joint trim"]
     subgraph PLAN["Localhost domain 191 / planning only"]
       WK["active worker"]
       MG["MoveIt move_group"]
@@ -76,7 +81,9 @@ flowchart LR
     HW["Native V10 driver / can1 left / can0 right"]
     C -->|"/camera/camera1/color/image_raw/compressed"| RUN
     W -->|"/camera/fixed_left/color/image_raw/compressed"| RUN
-    RUN <-->|"stdin / stdout JSON with measured joints"| WK
+    RUN -->|"Measured joints vs untrimmed TCP target"| FK
+    FK -->|"Finish brake / settle / trim / request replan"| RUN
+    RUN <-->|"JSON / measured q + trim / checked replan or HOLD"| WK
     RUN -->|"/left_joint_trajectory_controller/joint_trajectory"| JTC
     RUN -->|"/right_joint_trajectory_controller/joint_trajectory"| JTC
     RUN -->|"/right_gripper_controller/commands"| GRIP
@@ -93,6 +100,17 @@ flowchart LR
 初始化深度使用 `/camera/camera1/aligned_depth_to_color/image_raw/compressedDepth`，內參為 `/camera/camera1/color/camera_info`。active RViz 由 `active/display.sh` 啟動獨立的 user service，顯示本機 4060 Ti 從 t0 快照推論的圖層、雙路即時 RGB，以及該輪 `events.log` 與 capture SHA 綁定的已檢查手部規劃軌跡。綠線是候選軌跡，點雲維持 t0 快照。顯示程序獨立於硬體控制，原 `single-pouch rviz` 的 domain 187 查看器可持續運作。
 
 ## 可核對證據與重跑
+
+最新補償資料根為 `~/.local/state/openarm-readiness/correction-20261206-1508`。`route.log` 與 `workspace.log` 對同一筆 14:56 資料合計通過 5/5。原槽 x=0.29341 m 的 `route0/plan.json` 記錄初始下降步殘差 3.66 mm／2.41°，角度適配後最終下降步殘差為 0.006 mm／0.004°。兩者來自不同下降步，屬模型求解紀錄，無法當作硬體精度或接觸證據。
+
+| 最新紀錄 | 已完成結果與範圍 |
+|---|---|
+| `pulse.log` | 以同一份 URDF、貨架和 MoveIt 模型，分別在搬運與靠架階段對右臂第一關節注入 ±0.042 rad 和 ±0.030 rad 的短暫偏差。持續 0.12 秒的四例均到達模擬下放位置，沒有觸發額外緩停 |
+| `robust-repeat.log` | 改成持續偏差後，兩例重規劃並到達模擬下放位置，終點誤差 3.52 mm、1.33 mm。兩個反方向案例的候選包含袋體與架面碰撞，未找到完整路徑，保持 HOLD |
+| `rehearse-pr-final.log`、`rehearse-work-final.log` | 隔離 PR 114 項、原工作樹 158 項測試通過，兩輪 mock 均在注入中斷後完成一次放袋、回位及 `finished` |
+| `nuc-final.log`、`obstacle.log` | localhost domain 191 純規劃重放完成，40 mm 虛擬障礙改道後 904 次密檢通過，耗時 1.356 秒 |
+
+上述偏差注入使用虛擬編碼器，未測實體手臂或袋底接觸。四種偏差各測短暫和持續兩種情況，實機可容許的方向與幅度仍待驗收。以下保留前版下降預檢證據。
 
 下降修正的私有資料根為 `~/.local/state/openarm-readiness/descent-20261206-1457`。同一筆 14:56 影像與關節資料在 `lifted.log` 通過 3/3，`workspace.log` 再通過 2/2，合計 5/5，皆含約 4 mm 間隙、15 個退爪路點與兩臂回程。`oldercase.log` 的舊案例也通過。`views.log` 的七個幾何候選通過六個，第 3 個候選（索引 2）超出 V10 關節限位，已被拒絕。實機抬手後仍須從新取得的腕鏡畫面辨識包裝印花。
 

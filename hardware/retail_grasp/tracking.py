@@ -65,3 +65,44 @@ class EndpointCorrection:
             self.last[i] = measured, direction
             after[i] = cmd - want
         return after
+
+
+def tool_tolerance(precision):
+    """Endpoint limits in metres and radians. Transit detection uses a wider band."""
+    return (.004, .03491) if precision == 'seat' else (.007, .05236)
+
+
+class ToolProgress:
+    """Compare the encoder-derived TCP with the untrimmed moving target."""
+    def __init__(self, phase):
+        self.precision = 'seat' if phase == 'seat_on_shelf' else 'pickup'
+        self.last_stamp = None
+        self.next_sample = 0.
+        self.since = None
+        self.count = 0
+        self.trigger = None
+
+    def drifting(self, now, stamp, tip, actual, desired):
+        from kinematics import tip_error
+
+        if now < self.next_sample or (self.last_stamp is not None and stamp <= self.last_stamp):
+            return False
+        self.last_stamp = stamp
+        self.next_sample = now + .04
+        distance, angle = tip_error(tip(actual), tip(desired))
+        dist_tol, angle_tol = tool_tolerance(self.precision)
+        score = max(distance / dist_tol, angle / angle_tol)
+        if score <= 2.:
+            self.since = None
+            self.count = 0
+            return False
+        # Let a transient error shrink. Persistent drift is corrected only
+        # after both native controllers finish the current braking window.
+        if self.since is None or score < self.baseline * .9:
+            self.since, self.baseline, self.count = now, score, 1
+            return False
+        self.count += 1
+        if self.count < 3 or now - self.since < .25:
+            return False
+        self.trigger = distance, angle
+        return True

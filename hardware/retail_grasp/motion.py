@@ -13,7 +13,7 @@ from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 from native import TOPICS, report
 from route import REST_ENCODER_BAND, REST_LIMIT_MARGIN, supported_arm_command
 from trajectory_profile import Profile, ARM_SPEED, FINGER_SPEED, BRAKE, HORIZON, taught_arm_rate
-from tracking import TrackingProgress, ARM_TOL, MAX_LEAD, PAUSE_LEAD, TRIM_STEP, EndpointCorrection
+from tracking import ToolProgress, tool_tolerance, TrackingProgress, ARM_TOL, MAX_LEAD, PAUSE_LEAD, TRIM_STEP, EndpointCorrection
 from grip import Grip, GripContactLost, LOAD_BAND, MAX_WIDTH, TAKEUP_BUDGET, PRELOAD, FIRM_LEAD, MAX_CLOSING_SHAFT, CLOSE_SPEED
 from kinematics import ToolCorrection
 from route import PINCH
@@ -392,6 +392,10 @@ class Player:
             next_send = next_progress = 0.
             covered = None
             response = TrackingProgress()
+            tool = None
+            if not correcting and getattr(self, 'active', None) is not None and self.active.phase in (
+                    'right_approach', 'lift', 'carry_to_shelf', 'seat_on_shelf'):
+                tool = ToolProgress(self.active.phase)
             recovery = self.grip_recoveries
             scene_epoch = self.scene_resumes
             while True:
@@ -445,7 +449,9 @@ class Player:
                     lagging = response.lagging(time.monotonic(), actual[:-1], desired[:-1])
                 else:
                     lagging = not correcting and lag > PAUSE_LEAD
-                if covered is not None and (expired or (t < path.duration and (lead > MAX_LEAD or lagging))):
+                drift = (tool is not None and covered is not None and not expired and t < path.duration
+                         and tool.drifting(time.monotonic(), self.last_stamp, self.node.tip, actual, desired))
+                if covered is not None and (expired or (t < path.duration and (lead > MAX_LEAD or lagging or drift))):
                     # Both JTCs already have the same finite braking tail. Let it
                     # finish before starting a new spline with zero derivatives.
                     finish = path.duration if covered == path.duration else covered + path.brake
@@ -457,13 +463,15 @@ class Player:
                             raise TrackingLag(f'{self.node.stage}: three successive command windows expired; holding')
                     waypoint = tuple(q - d for q, d in zip(self.command[:-1], self.trim)) + (self.command[-1],)
                     report('tracking_catch_up', stage=self.node.stage, max_error_rad=lag, arm_rate=arm_rate,
-                           reason='window_elapsed' if expired else 'joint_tracking')
-                    if correcting:
-                        self.wait_for_response()
-                    else:
-                        self.settled(waypoint, dwell=.25)
+                           reason='window_elapsed' if expired else 'tool_drift' if drift else 'joint_tracking')
                     # The braking tail replaced the taught curve beyond covered.
                     remaining = [q for knot, q in zip(path.knots[1:], remaining) if knot > covered + 1e-8]
+                    if correcting:
+                        self.wait_for_response()
+                    elif tool is not None and not expired:
+                        remaining = self.active.correct_tracking(waypoint, remaining, tool)
+                    else:
+                        self.settled(waypoint, dwell=.25)
                     slowdowns += 1
                     break
                 if not self.node.mock and elapsed >= next_progress:
@@ -529,7 +537,7 @@ class Player:
             score = max(arm / ARM_TOL, 0. if finger_ready else finger / FINGER_TOL)
             if precision:
                 distance, angle = self.node.tip_error(actual, precision)
-                xyz_tol, ang_tol = (.004, .03491) if precision == 'seat' else (.007, .05236)
+                xyz_tol, ang_tol = tool_tolerance(precision)
                 score = max(score, distance / xyz_tol, angle / ang_tol)
             if score < best - .06:
                 best, last_progress = score, now
@@ -558,9 +566,8 @@ class Player:
 
     def at_pose(self, actual, target):
         distance, angle = self.node.tip_error(actual, target)
-        if target == 'seat':
-            return distance <= .004 and angle <= .03491
-        return distance <= .007 and angle <= .05236
+        xyz_tol, ang_tol = tool_tolerance(target)
+        return distance <= xyz_tol and angle <= ang_tol
 
     def check_seat(self, actual):
         if not self.at_pose(actual, 'seat'):
@@ -724,6 +731,7 @@ def execute(node, rest, stages, payload, *, keep_driver=False, initial_command=N
             return
         active_packet = 0
         grasped = False
+        seat_target = None
         total_grips = releases = 0
         stages = list(stages)
         for stage in stages:
@@ -745,7 +753,7 @@ def execute(node, rest, stages, payload, *, keep_driver=False, initial_command=N
             if player.grip is not None:
                 hold = player.grip.hold
             if stage.name == 'release_on_shelf':
-                if not completed or completed[-1] != 'seat_on_shelf':
+                if seat_target is None or not completed or completed[-1] != 'seat_on_shelf':
                     raise RuntimeError('release requires a settled shelf pose')
                 actual, _ = player.monitor()
                 if not player.at_pose(actual, 'seat'):

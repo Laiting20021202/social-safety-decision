@@ -125,6 +125,15 @@ def main():
     check_plan(result)
     if not 0 < time.time_ns() - req["stamp_ns"] < 100e9:
         raise ValueError("station capture expired")
+    transfer = result["right_transfer"]
+    if "placement_adjustment" in transfer:
+        before = transfer["placement_adjustment"]["initial"]
+        after = transfer["final_descent"]
+        print(
+            f"原槽位已調整擺放角度，模型誤差從 {before['mm']:.2f} mm / {before['deg']:.2f}° "
+            f"降到 {after['tip_error_mm']:.3f} mm / {after['tip_error_deg']:.3f}°",
+            flush=True,
+        )
     print(
         "t0",
         result["left_view"]["strategy"],
