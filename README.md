@@ -7,7 +7,7 @@
 | 要找的工作 | 從這裡開始 |
 |---|---|
 | 選研究基準、重跑實驗、查驗收證據 | [研究索引與資料位置](research/README.md) |
-| 規劃胸口與左腕相機外參、免現場校正的主動觀測 | [相機配置與啟動感知設計](research/camera_extrinsics/README.md)（提案，實機驗證待完成） |
+| 規劃胸口與左夾爪後方相機外參、免現場校正的主動觀測 | [相機配置與啟動感知設計](research/camera_extrinsics/README.md)（提案，實機驗證待完成） |
 | 錄製雙 RGB-D 與關節示範、檢查同步、取回回合 | [示教採集與回看](hardware/hand_guided/README.md) |
 | 下載 OpenArm 三包取放權重、原生控制參考、新版軟袋 USD 與示範影片 | [OpenArm 夾取模型](results/three_bag_imitation/README.md) |
 | 查實體貨架取放、隔離演練與現場條件 | [取放程式](hardware/retail_grasp/README.md) · [實機啟動與驗證紀錄](hardware/retail_grasp/NOTES.md) |
