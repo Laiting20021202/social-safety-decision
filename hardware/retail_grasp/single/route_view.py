@@ -23,7 +23,7 @@ def wireframe(boxes):
 def hand_boxes(chest, bounds):
     pose = np.asarray(chest["base_from_chest"])
     rotation = pose[:3, :3]
-    if not isinstance(bounds, list) or len(bounds) > 10:
+    if not isinstance(bounds, list) or len(bounds) > 160:
         raise ValueError("invalid route volume")
     for box in bounds:
         mm = np.asarray(box, float)
@@ -179,6 +179,16 @@ class Scene:
             markers.markers.append(mark)
 
         bounds = self.envelope if visible else []
+        from active.metric import bounds as metric_bounds
+
+        scene = (state[2].get("metric") or {}) if state else {}
+        local = metric_bounds(scene.get("boxes_mm", []))
+        lines(
+            6,
+            (((a + b) / 2, b - a, np.eye(3)) for a, b in local),
+            (1.0, 0.29, 0.07, 0.9),
+            0.0016,
+        )
         lines(2, hand_boxes(chest, bounds), (0.17, 0.82, 1.0, 0.38), 0.0018)
         for key, box, color in (
             (3, self.region, (1.0, 0.66, 0.06, 0.63)),

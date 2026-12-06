@@ -1,0 +1,362 @@
+"""Offline Isaac sensor relay to the same pinned temporal worker as the station."""
+
+import argparse
+import hashlib
+import json
+import os
+import struct
+import subprocess
+import sys
+import time
+import traceback
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "single"), str(ROOT)]
+from contextlib import contextmanager
+from types import SimpleNamespace
+
+import station
+
+from active.metric import SelfFilter, World
+from active.sweep import RouteSweep
+from active.temporal_control import evaluate
+from active.vision import CORNERS
+from active.worker import grasp_transform
+from taught import load_route
+
+
+@contextmanager
+def planner(model):
+    cmd = [
+        "docker",
+        "run",
+        "--rm",
+        "--init",
+        "--network",
+        "none",
+        "--cap-drop",
+        "ALL",
+        "--security-opt",
+        "no-new-privileges",
+        "--user",
+        f"0:{os.getgid()}",
+        "-i",
+        "-v",
+        f"{ROOT}:/grasp:ro",
+        "-v",
+        f"{model}:/model:ro",
+        "-w",
+        "/grasp",
+        "--entrypoint",
+        "bash",
+        "laiting-openarm-test:humble",
+        "-ec",
+        "source /root/openarm/environment.sh 189 >/dev/null; export PYTHONPATH=/grasp:$PYTHONPATH; exec python3 -u sim3d/plan_service.py",
+    ]
+    with subprocess.Popen(
+        cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
+    ) as p:
+        try:
+            if p.stdout.readline().strip() != "PLANNER_READY":
+                raise RuntimeError("Isolated MoveIt failed to start")
+
+            def request(command):
+                p.stdin.write(json.dumps(command, allow_nan=False) + "\n")
+                p.stdin.flush()
+                line = p.stdout.readline()
+                if not line.startswith("CHECKED "):
+                    raise RuntimeError("Planning worker disconnected")
+                out = json.loads(line[8:])
+                if "error" in out:
+                    raise ValueError(out["error"])
+                return out
+
+            yield request
+        finally:
+            p.stdin.close()
+            try:
+                p.wait(timeout=12)
+            except subprocess.TimeoutExpired:
+                p.terminate()
+
+
+def control(folder, stream):
+    model = folder / "model"
+    req = json.loads((model / "request.json").read_text())
+    if not wait(folder / "anchor.npz"):
+        return
+    capture = hashlib.sha256((folder / "anchor.npz").read_bytes()).hexdigest()
+    req["overlay_capture_sha256"] = req["capture_sha256"]
+    req["capture_sha256"] = capture
+    (model / "request.json").write_text(json.dumps(req, allow_nan=False))
+    robot = SelfFilter.load(
+        (model / "native.urdf").read_text(), os.environ["OPENARM_DESCRIPTION_ROOT"]
+    )
+    world = None
+    camera = None
+    with planner(model) as request:
+        for ref, sample, item, latency in stream:
+            begin = time.monotonic()
+            if world is None:
+                world = World(ref, robot)
+                if not np.allclose(
+                    req["chest"]["base_from_chest"], ref["base_from_chest"], atol=1e-6
+                ):
+                    raise ValueError("Mismatched base frame")
+                with np.load(folder / "anchor.npz") as anchor:
+                    # Surveyed open space in front of the archived study's board.
+                    world.register_static(
+                        anchor["q"], [[0.10, -0.295, 0.175], [0.29, 0.035, 0.47]]
+                    )
+                    camera = {"base_from_chest": anchor["pose"], "K": anchor["K"]}
+            q, path = sample["q"], sample["path"]
+            seq, tick = int(sample["seq"]), int(sample["tick"])
+            measured = np.c_[np.tile(q[:7], (len(path), 1)), path]
+            loaded = bool(sample["loaded"])
+            hand, hand_ms = sample.get("hand", ([], None))
+            relations = sample.get("hoi")
+            witnesses = []
+            try:
+                bag = grasp_transform(load_route()["packets"][0])
+                scene = dict(
+                    world.update(item, q, held=bag if loaded else None),
+                    capture_sha256=capture,
+                )
+                hit = None
+                if scene["boxes_mm"]:
+                    links = robot.links + [
+                        (
+                            "openarm_left_hand",
+                            CORNERS * [0.10, 0.10, 0.08] + [0, 0, 0.035],
+                        )
+                    ]
+                    project = SimpleNamespace(
+                        links=links, model=robot.model, lf=q[15], bag=bag
+                    )
+                    sweep = RouteSweep(project, ref, measured, loaded)
+                    hit = sweep.metric_hit(scene["boxes_mm"], q[:15])
+                result = evaluate(
+                    request,
+                    scene,
+                    capture,
+                    1_000_000_000 + round(tick * 1e9 / 120),
+                    q[:15],
+                    measured,
+                    loaded=loaded,
+                )
+                if hand:
+                    from interaction import hand_evidence
+
+                    from route import JOINTS, LEFT_FINGER, SHELF
+
+                    xyz = []
+                    for pos in measured[:: max(1, len(measured) // 30)]:
+                        frames = robot.model.frames(
+                            dict(zip((*JOINTS, LEFT_FINGER), [*pos, q[15]]))
+                        )
+                        tip = np.linalg.solve(
+                            frames["openarm_body_link0"], frames[SHELF["tip_link"]]
+                        )
+                        if loaded:
+                            world_bag = tip @ bag
+                            xyz.extend(
+                                CORNERS * [0.020, 0.075, 0.100] @ world_bag[:3, :3].T
+                                + world_bag[:3, 3]
+                            )
+                        xyz.append(tip[:3, 3])
+                    witnesses = hand_evidence(hand, camera, scene, xyz)
+                    if result["action"] != "hold" and any(
+                        x["route_view_overlap"] for x in witnesses
+                    ):
+                        result = {
+                            "action": "hold",
+                            "reason": "human hand in the projection of the remaining 3D route",
+                        }
+                result.update(
+                    boxes=len(scene["boxes_mm"]),
+                    fixed_count=scene["fixed_count"],
+                    sweep=hit,
+                    self_points=scene["self_points"],
+                    payload_shadow=scene["payload_shadow"],
+                    residual_mm=scene["residual_mm"],
+                )
+                (folder / f"world-{seq:03d}.json").write_text(json.dumps(scene))
+            except ValueError as exc:
+                result = {"action": "hold", "reason": str(exc)}
+            result.update(
+                seq=seq,
+                loaded=loaded,
+                tick=tick,
+                inference_ms=item["ms"],
+                response_ms=round((latency + time.monotonic() - begin) * 1000, 1),
+                hand_boxes=hand,
+                hand_witnesses=witnesses,
+                hand_ms=hand_ms,
+                hoi_links=relations,
+            )
+            print("CONTROL", json.dumps(result), flush=True)
+            tmp = folder / f"sample-{seq:03d}.tmp"
+            tmp.write_text(json.dumps(result, allow_nan=False))
+            tmp.rename(tmp.with_suffix(".json"))
+
+
+def jpeg(rgb):
+    ok, data = cv2.imencode(".jpg", rgb[:, :, ::-1], [cv2.IMWRITE_JPEG_QUALITY, 94])
+    if not ok:
+        raise ValueError("Failed to encode simulated RGB")
+    return data
+
+
+def wait(file):
+    deadline = time.monotonic() + 120
+    while not file.exists():
+        if (file.parent / "finished").exists():
+            return False
+        if time.monotonic() > deadline:
+            raise TimeoutError(file)
+        time.sleep(0.02)
+    return True
+
+
+def prepare(folder):
+    if not wait(folder / "anchor.npz"):
+        raise RuntimeError("Missing t0")
+    with np.load(folder / "anchor.npz") as t:
+        cv2.imwrite(str(folder / "initial.jpg"), t["rgb"][:, :, ::-1])
+        pose = json.loads(
+            (station.ROOT / "hardware/hand_guided/chest-survey.json").read_text()
+        )
+        if not np.allclose(t["pose"], pose["base_from_camera"], atol=1e-6):
+            raise ValueError("Unregistered simulation camera")
+        z = np.rint(t["depth"] * 1000).astype("uint16")
+        np.savez(
+            folder / "data.npz",
+            camera1_stamps=[1_000_000_000],
+            previous_ns=900_000_000,
+            camera1_K=t["K"],
+            camera1_D=np.zeros(5),
+            camera1_model="plumb_bob",
+            camera1_jpeg=jpeg(t["rgb"]),
+            previous=jpeg(t["previous"]),
+            camera1_depth=cv2.imencode(".png", z)[1],
+        )
+
+
+def maps(folder, semantics=None):
+    prepare(folder)
+    cmd = [*station.gpu_command(folder), "-i", station.IMAGE, "--stream"]
+    with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as gpu:
+        try:
+            ref = None
+            for line in gpu.stdout:
+                if line.startswith(b"TEMPORAL_REFERENCE "):
+                    ref = json.loads(line.split(b" ", 1)[1])
+                    (folder / "reference.json").write_text(json.dumps(ref))
+                elif line.strip() == b"TEMPORAL_READY":
+                    break
+                else:
+                    print(line.decode().strip(), flush=True)
+            else:
+                raise RuntimeError("Temporal GPU startup failed")
+            if ref is None:
+                raise ValueError("Missing t0 pointmap")
+            seq = 0
+            while True:
+                seq += 1
+                name = f"sample-{seq:03d}"
+                file = folder / (name + ".npz")
+                if not wait(file):
+                    return
+                with np.load(file) as sample:
+                    item = dict(sample)
+                stamp = 1_000_000_000 + round(int(item["tick"]) * 1e9 / 120)
+                packet = jpeg(item["rgb"]).tobytes()
+                start = time.monotonic()
+                pending = semantics.submit(item["rgb"], seq) if semantics else None
+                gpu.stdin.write(struct.pack("!QI", stamp, len(packet)) + packet)
+                gpu.stdin.flush()
+                for line in gpu.stdout:
+                    if line.startswith(b"TEMPORAL_LIVE "):
+                        result = json.loads(line[14:])
+                        if result["stamp_ns"] != stamp:
+                            raise ValueError("Wrong Temporal sample")
+                        (folder / (name + "-map.json")).write_text(json.dumps(result))
+                        if pending is not None:
+                            hand, ms, links = pending.result()
+                            item.update(hand=(hand, ms), hoi=links)
+                        yield ref, item, result, time.monotonic() - start
+                        break
+                else:
+                    raise RuntimeError("Temporal stream terminated")
+        finally:
+            gpu.stdin.close()
+            try:
+                gpu.wait(timeout=8)
+            except subprocess.TimeoutExpired:
+                gpu.terminate()
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("out", type=Path)
+    p.add_argument("--record", action="store_true")
+    p.add_argument("--hand", action="store_true")
+    p.add_argument("--hoi", type=Path)
+    args = p.parse_args()
+    try:
+        if args.record:
+            for ref, sample, item, latency in maps(args.out):
+                print("FRAME", sample["seq"], item["ms"], flush=True)
+        elif args.hand or args.hoi:
+            from interaction import HandDetector, hoi_detr_frame
+
+            reports = None
+            digests = None
+            if args.hoi:
+                archive = json.loads(args.hoi.read_text())
+                reports = {r["file_name"]: r for r in archive["images"]}
+                digests = json.loads(
+                    args.hoi.with_suffix(".rgb-sha256.json").read_text()
+                )
+            detector = HandDetector() if reports is None else None
+
+            def detect(rgb, seq):
+                if reports is None:
+                    boxes, ms = detector.detect(rgb)
+                    return boxes, ms, None
+                row = reports.get(f"sample-{seq:03d}.jpg")
+                if row is None:
+                    return [], None, None
+                if hashlib.sha256(jpeg(rgb).tobytes()).hexdigest() != digests.get(
+                    row["file_name"]
+                ):
+                    raise ValueError("HOI inference belongs to different image bytes")
+                hand = hoi_detr_frame(row, width=rgb.shape[1], height=rgb.shape[0])
+                boxes = (
+                    [d["box"] for d in hand["detections"] if d["role"] == "hand"]
+                    if hand
+                    else []
+                )
+                return boxes, None, hand["links"] if hand else None
+
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                adapter = SimpleNamespace(submit=lambda *v: pool.submit(detect, *v))
+                try:
+                    control(args.out, maps(args.out, adapter))
+                finally:
+                    if detector:
+                        detector.close()
+        else:
+            control(args.out, maps(args.out))
+    except Exception:
+        (args.out / "error.txt").write_text(traceback.format_exc())
+        raise
+
+
+if __name__ == "__main__":
+    main()

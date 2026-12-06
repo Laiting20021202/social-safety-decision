@@ -10,6 +10,7 @@ import subprocess
 import threading
 import time
 import zlib
+from collections import deque
 from datetime import datetime
 from pathlib import Path
 
@@ -108,7 +109,7 @@ def cloud(xyz, rgb):
     return msg
 
 
-def receive(stream, frames):
+def receive(stream, frames, joints=None):
     header = struct.Struct("!BQI")
     while True:
         buf = stream.read(header.size)
@@ -126,13 +127,15 @@ def receive(stream, frames):
             from live_view import positions
 
             frames[i] = (time.monotonic(), stamp, positions(json.loads(packet)))
+            if joints is not None:
+                joints.append(frames[i])
         else:
             bgr = cv2.imdecode(np.frombuffer(packet, np.uint8), 1)
             if bgr is not None:
                 frames[i] = (time.monotonic(), stamp, bgr, packet)
 
 
-def watch(frames):
+def watch(frames, joints=None):
     program = (HERE / "rgb_stream.py").read_text()
     setup = "source /root/openarm/environment.sh 4 >/dev/null; export ROS_LOCALHOST_ONLY=0 RMW_IMPLEMENTATION=rmw_fastrtps_cpp; "
     cmd = shlex.join(
@@ -152,7 +155,9 @@ def watch(frames):
     proc = subprocess.Popen(
         [*station.SSH, cmd], stdout=subprocess.PIPE, stdin=subprocess.PIPE
     )
-    threading.Thread(target=receive, args=(proc.stdout, frames), daemon=True).start()
+    threading.Thread(
+        target=receive, args=(proc.stdout, frames, joints), daemon=True
+    ).start()
     return proc
 
 
@@ -283,9 +288,15 @@ def run(folder, live, plan, active=False):
         os.environ.pop("QT_QPA_FONTDIR", None)
         config = "active.rviz" if active else "temporal.rviz"
         window = subprocess.Popen(["rviz2", "-d", str(HERE / config)])
-        reader = watch(frames) if live else None
+        joint_history = deque(maxlen=32)
+        reader = watch(frames, joint_history) if live else None
         if active:
-            online = OnlineMap(folder, frames)
+            control = None
+            if req.get("perception") == "temporal3d":
+                from live_view import ControlFeed
+
+                control = ControlFeed(folder, capture)
+            online = OnlineMap(folder, frames, joint_history, control)
         tick = 0
         while rclpy.ok() and window.poll() is None:
             if reader and tick % 10 == 0 and reader.poll() is None:
@@ -303,6 +314,11 @@ def run(folder, live, plan, active=False):
                     arrival, ns, arrays, cost = state
                     age = round(1000 * (time.monotonic() - arrival))
                     status = f"RGB estimate   {age} ms since relay"
+                    status += (
+                        "   self-filtered"
+                        if arrays.get("matched_joints")
+                        else "   unfiltered"
+                    )
                     if ns != last_map:
                         last_map = ns
                         count += 1
@@ -321,6 +337,12 @@ def run(folder, live, plan, active=False):
                                         "inference_ms": cost,
                                         "points": [len(arrays[k][0]) for k in CLOUDS],
                                         "robot": source,
+                                        "filtered": arrays.get("matched_joints", False),
+                                        "metric_boxes": len(
+                                            (arrays.get("metric") or {}).get(
+                                                "boxes_mm", []
+                                            )
+                                        ),
                                         "readers": [
                                             p.get_subscription_count()
                                             for p in streams.values()

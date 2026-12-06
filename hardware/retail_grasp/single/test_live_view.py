@@ -11,7 +11,14 @@ import zlib
 from pathlib import Path
 
 import numpy as np
-from live_view import GRID, OnlineMap, decode_map, positions
+from live_view import (
+    GRID,
+    ControlFeed,
+    OnlineMap,
+    decode_map,
+    nearest_joints,
+    positions,
+)
 from map_viewer import receive
 from route_view import Scene, hand_boxes, overlap, wireframe
 
@@ -23,6 +30,55 @@ def encode(a):
 
 
 class Stream(unittest.TestCase):
+    def test_control_feed_binds_payload_to_capture_and_exposure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory) / "active-data"
+            folder.mkdir()
+            control = ControlFeed(folder, "this-run")
+            self.assertIsNone(control.state(2_000_000_000))
+            log = folder.parent / "events.log"
+            with log.open("w") as stream:
+                stream.write(
+                    json.dumps(
+                        {
+                            "event": "temporal_context",
+                            "capture_sha256": "other-run",
+                            "context": 5,
+                            "time": 1.0,
+                            "bag": None,
+                        }
+                    )
+                    + "\n"
+                )
+                stream.write(
+                    json.dumps(
+                        {
+                            "event": "temporal_context",
+                            "capture_sha256": "this-run",
+                            "context": 1,
+                            "time": 1.0,
+                            "bag": np.eye(4).tolist(),
+                        }
+                    )
+                )
+            self.assertIsNone(control.state(2_000_000_000))
+            with log.open("a") as stream:
+                stream.write("\n")
+            self.assertIsNone(control.state(999_999_999))
+            context, bag, _ = control.state(1_000_000_001)
+            np.testing.assert_array_equal(bag, np.eye(4))
+            control.publish(context, {"stamp_ns": 1_000_000_001, "boxes_mm": []})
+            item = json.loads((folder / "control-scene.json").read_text())
+            self.assertEqual((item["context"], item["capture_sha256"]), (1, "this-run"))
+
+    def test_filter_matches_the_exposure_instead_of_the_latest_pose(self):
+        history = [
+            (1.0, 100_000_000, dict.fromkeys((*JOINTS, LEFT_FINGER), 0.1)),
+            (2.0, 400_000_000, dict.fromkeys((*JOINTS, LEFT_FINGER), 0.5)),
+        ]
+        self.assertEqual(nearest_joints(history, 125_000_000), [0.1] * 16)
+        self.assertIsNone(nearest_joints(history, 200_000_000))
+
     def test_fresh_map_requires_matched_inference_and_exact_volume(self):
         item = {
             "stamp_ns": 123,

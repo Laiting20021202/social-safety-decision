@@ -22,6 +22,7 @@ def mock_input(folder, xml, rest):
         json.dumps(
             {
                 "active": True,
+                "capture_sha256": "generic-system",
                 "joints": q,
                 "scene": scene,
                 "deck_cells": cells,
@@ -30,3 +31,56 @@ def mock_input(folder, xml, rest):
             }
         )
     )
+
+
+def metric_rehearsal(active, report):
+    """Exercise the native controller's pending, obstructed, and cleared states."""
+    import time
+
+    import numpy as np
+
+    from active.metric_lane import MetricLane, packet
+    from active.vision import Projection
+
+    req = json.loads((active.folder / "request.json").read_text())
+    req["chest"] = {
+        "base_from_chest": np.eye(4).tolist(),
+        "K": [[454, 0, 320], [0, 454, 180], [0, 0, 1]],
+        "size": [360, 640],
+    }
+    active.capture = req["capture_sha256"]
+    active.metric_projection = Projection(active.node, req)
+
+    class Rehearsal(MetricLane):
+        def __init__(self):
+            super().__init__(active.capture, report)
+            self.trigger = None
+            self.last = 0
+
+        def current(self, lease):
+            blocked = False
+            now = time.monotonic()
+            if (
+                active.phase == "carry_to_shelf"
+                and active.sweep is not None
+                and self.trigger is None
+            ):
+                self.trigger = now
+                report("rehearsal_3d_intrusion", phase=active.phase)
+            if self.trigger is not None:
+                blocked = now - self.trigger < 0.65
+            if now - self.last >= 0.08:
+                self.last = now
+                scene = {
+                    "stamp_ns": time.time_ns(),
+                    "capture_sha256": self.capture,
+                    "frame": "openarm_body_link0",
+                    "context": self.context,
+                    "covered": False,
+                    "clear_count": 3,
+                    "boxes_mm": [[145, -280, 140, 380, -55, 420]] if blocked else [],
+                }
+                lease.temporal = packet(b"TEMPORAL " + json.dumps(scene).encode())
+            return super().current(lease)
+
+    return Rehearsal()

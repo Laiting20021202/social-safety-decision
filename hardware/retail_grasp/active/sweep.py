@@ -1,4 +1,4 @@
-"""Test RGB sight lines against both arms' validated 3D trajectory in metres."""
+"""Test metric obstacles or legacy sight lines against a checked trajectory."""
 
 from itertools import product
 
@@ -63,7 +63,7 @@ class RouteSweep:
         if not np.isfinite(self.bounds).all():
             raise ValueError("invalid swept volume")
 
-    def hand_envelope(self, left):
+    def hand_envelope(self, left, *, detailed=False):
         """Display a coarser enclosure of the hand, fingers and payload in camera axes."""
         side = "openarm_left_" if left else "openarm_right_"
         keep = [
@@ -79,6 +79,20 @@ class RouteSweep:
             :, :, :, axes
         ]
         result = []
+        if detailed:
+            # Display each physical part separately. Strip only the sampling
+            # allowance from the drawing. Collision queries keep it in full.
+            n = min(max(1, 160 // len(keep)), boxes.shape[1])
+            for block in np.array_split(boxes, n, axis=1):
+                lows = block[0].min(axis=0) + SAMPLE_MARGIN
+                highs = block[1].max(axis=0) - SAMPLE_MARGIN
+                for lo, hi in zip(lows, highs):
+                    result.append(
+                        np.r_[np.floor(lo * 1000), np.ceil(hi * 1000)]
+                        .astype(int)
+                        .tolist()
+                    )
+            return result
         for block in np.array_split(boxes, min(10, boxes.shape[1]), axis=1):
             lo, hi = block[0].min(axis=(0, 1)), block[1].max(axis=(0, 1))
             result.append(
@@ -122,6 +136,28 @@ class RouteSweep:
                     }
                 return True
         return False
+
+    def metric_hit(self, boxes, q):
+        """3-D separating-axis test in the same frame as the checked profile."""
+        from active.metric import bounds
+
+        lo, hi = np.concatenate((self.bounds, self.at(q)), axis=1)
+        if not np.isfinite([lo, hi]).all():
+            raise ValueError("invalid measured sweep")
+        axes = AXES @ self.optical[:3, :3]
+        shift = AXES @ self.optical[:3, 3]
+        for index, (lower, upper) in enumerate(bounds(boxes)):
+            center = axes @ ((lower + upper) * 0.5) + shift
+            extent = abs(axes) @ ((upper - lower) * 0.5)
+            hits = np.all((lo <= center + extent) & (hi >= center - extent), axis=1)
+            if hits.any():
+                k = int(hits.argmax())
+                return {
+                    "component": self.components[k % len(self.names)],
+                    "box": index,
+                    "measured": k >= self.bounds.shape[1],
+                }
+        return None
 
     def assess(self, change, q):
         """Exclude a change only if all complete regions miss the entire sweep."""

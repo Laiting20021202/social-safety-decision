@@ -70,11 +70,13 @@ def foreground(reference, image, mask):
     return change_region(reference, image, mask)[0]
 
 
-def vertices(xml):
+def vertices(xml, root=None):
     """Use the local V10 collision hulls. No rendering or depth subscriptions."""
-    from ament_index_python.packages import get_package_share_directory
+    if root is None:
+        from ament_index_python.packages import get_package_share_directory
 
-    root = Path(get_package_share_directory("openarm_description"))
+        root = Path(get_package_share_directory("openarm_description"))
+    root = Path(root).resolve()
     result = []
     for link in ET.fromstring(xml).findall("link"):
         name = link.get("name")
@@ -86,7 +88,13 @@ def vertices(xml):
                 "package://openarm_description/"
             ):
                 raise ValueError("unsupported collision hull")
-            data = (root / mesh.get("filename").split("/", 3)[-1]).read_bytes()
+            relative = Path(
+                mesh.get("filename").removeprefix("package://openarm_description/")
+            )
+            if relative.is_absolute() or ".." in relative.parts:
+                raise ValueError("collision mesh outside V10 description")
+            # ament symlink-install can put the package assets in its source tree.
+            data = (root / relative).read_bytes()
             count = int.from_bytes(data[80:84], "little")
             if len(data) != 84 + 50 * count:
                 raise ValueError("expected V10 binary STL")
@@ -480,6 +488,19 @@ class Cameras:
                 elif self.require_wrist and image[::8, ::8].std() < 8:
                     self.reason = "wrist covered"
         return self.reason is not None
+
+    def temporal_health(self):
+        """Check sensor health without treating pixel changes as obstructions."""
+        self.check_source()
+        self.refresh()
+        chest = self.frames.get(CHEST)
+        if (
+            CHEST in self.errors
+            or chest is None
+            or not -25_000_000 <= time.time_ns() - chest[0] <= MAX_AGE_NS
+        ):
+            return False
+        return self.fresh_pair() is not None if self.require_wrist else True
 
     def fresh_pair(self):
         now = time.time_ns()

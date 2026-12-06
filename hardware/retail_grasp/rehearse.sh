@@ -24,6 +24,7 @@ if [[ ${OPENARM_ROUTE:-} == active ]]; then
 fi
 docker run --rm --init --user "0:$(id -g)" --network none --cap-drop ALL --security-opt no-new-privileges \
     -e ROS_LOCALHOST_ONLY=1 -e PYTHONDONTWRITEBYTECODE=1 -e RMW_IMPLEMENTATION=rmw_fastrtps_cpp \
+    -e OPENARM_METRIC_REHEARSAL="${OPENARM_METRIC_REHEARSAL:-0}" \
     -v "$run:/trial-log:rw" -e OPENARM_TRACKING_FILE=/trial-log/tracking.jsonl -e PYTHONPATH=/workspace/.agents/skills/openarm-can-diagnostics/scripts -e OPENARM_ROUTE="${OPENARM_ROUTE:-legacy}" -e OPENARM_PAYLOAD="$payload" -e OPENBLAS_NUM_THREADS=1 -e OMP_NUM_THREADS=1 -v "$here:/workspace/hardware/retail_grasp:ro" \
     -v "$root/.agents/skills/openarm-can-diagnostics/scripts:/workspace/.agents/skills/openarm-can-diagnostics/scripts:ro" "${mounts[@]}" \
     --workdir /workspace/hardware/retail_grasp --entrypoint /bin/bash "$image" -ec '

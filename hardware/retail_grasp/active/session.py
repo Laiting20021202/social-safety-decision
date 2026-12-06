@@ -147,6 +147,7 @@ class Active:
         self.transit = False
         self.sweep = None
         self.last_clear_log = None
+        self.metric = None
 
     def motion_status(self, actual, desired, velocity, speed_limit):
         if self.vision is None:
@@ -269,6 +270,28 @@ class Active:
     def checkpoint(
         self, player, actual, velocity, *, retry_print=False, wait_for_clear=False
     ):
+        if getattr(self, "metric", None) is not None:
+            bag = self.vision.project.bag if self.vision is not None else None
+            placed = self.vision.released if self.vision is not None else None
+            self.metric.sync_context(self.loaded, bag, placed)
+            scene = self.metric.current(player.lease)
+            healthy = self.node.mock or self.vision.temporal_health()
+            reason = (
+                self.metric.assess(scene, self.sweep, actual)
+                if healthy
+                else "camera feedback stale"
+            )
+            if reason or retry_print or wait_for_clear:
+                return self.metric.wait(
+                    self,
+                    player,
+                    actual,
+                    velocity,
+                    reason or "waiting for a new stationary observation",
+                    changed=wait_for_clear,
+                    force_new=retry_print,
+                )
+            return actual, velocity
         simulated = (
             self.node.mock
             and self.phase == "carry_to_shelf"
@@ -521,7 +544,15 @@ class Active:
                 try:
                     started = time.monotonic()
                     command = dict(op=op, q=bounded, **details)
-                    if self.vision is not None:
+                    if self.metric is not None:
+                        # Keep the worker's current geometry stable for this
+                        # transaction. Poll still services feedback and map expiry.
+                        scene = self.metric.current(self.player.lease)
+                        if scene is None:
+                            continue
+                        self.metric.accept(scene)
+                        command["temporal_scene"] = scene
+                    elif self.vision is not None:
                         command["rgb_obstacle"] = (
                             self.obstacle.box if self.obstacle else None
                         )
@@ -529,7 +560,10 @@ class Active:
                 except ValueError as exc:
                     # A rejected plan from a superseded scene has no authority either.
                     if epoch == self.player.scene_resumes:
-                        if self.obstacle is None or op not in (
+                        metric_blocked = (
+                            self.metric is not None and "temporal_workspace" in str(exc)
+                        )
+                        if (self.obstacle is None and not metric_blocked) or op not in (
                             "connect",
                             "validate",
                             "approach",
@@ -595,8 +629,15 @@ class Active:
         # Prepare the geometric broad phase on a separate thread while the
         # independent MoveIt process checks the exact same command samples.
         pending = None
-        if self.vision is not None and self.transit:
+        if self.vision is not None and (self.transit or self.metric is not None):
             pending = self.vision.prepare_sweep(points)
+        if self.node.mock and getattr(self, "metric_projection", None) is not None:
+            from active.sweep import RouteSweep
+
+            project = self.metric_projection
+            self.sweep = RouteSweep(
+                project, {"base_from_chest": np.eye(4)}, points, self.loaded
+            )
         self.request(
             "validate",
             phase=self.phase,
@@ -632,7 +673,7 @@ class Active:
                 phase=self.phase,
                 capture_sha256=self.capture,
                 trace=trace,
-                hand_boxes_mm=self.sweep.hand_envelope(self.raised)
+                hand_boxes_mm=self.sweep.hand_envelope(self.raised, detailed=True)
                 if self.sweep
                 else [],
                 keepout=self.obstacle.box if self.obstacle else None,
@@ -654,7 +695,7 @@ class Active:
             "return_wrist",
         )
         if (
-            self.obstacle is not None
+            (self.obstacle is not None or getattr(self, "metric", None) is not None)
             and self.phase == "right_approach"
             and not correcting
         ):
@@ -939,6 +980,10 @@ class Active:
                 from active.fixture import mock_input
 
                 mock_input(self.folder, self.node.xml, self.rest)
+                if os.environ.get("OPENARM_METRIC_REHEARSAL") == "1":
+                    from active.fixture import metric_rehearsal
+
+                    self.metric = metric_rehearsal(self, report)
             else:
                 from active.vision import Cameras
 
@@ -955,6 +1000,10 @@ class Active:
                 self.capture = req["capture_sha256"]
                 self.vision = stack.enter_context(Cameras(self.node, self.folder, req))
                 self.vision.ready(player)
+                if req.get("perception") == "temporal3d":
+                    from active.metric_lane import MetricLane
+
+                    self.metric = MetricLane(self.capture, report)
             self.planner = stack.enter_context(
                 planning(self.folder, lambda: player.wait(0.02))
             )
@@ -1218,6 +1267,13 @@ class Active:
                 project = self.vision.project
                 project.bag = corrected_grasp(project.nominal, adjustment)
             self.pouch_adjustment = adjustment
+            if self.metric is not None:
+                matched, _ = p.monitor()
+                # The payload update changes the scene, even at a fixed
+                # wrist pose. Keep the registration only at that same pose.
+                if np.max(abs(np.subtract(q[7:14], matched[7:14]))) > 0.006:
+                    continue
+                epoch = p.scene_resumes
             self.registered_epoch = epoch
             report(
                 "held_pouch_registered",
@@ -1266,7 +1322,7 @@ class Active:
 
     def check_closure(self):
         """Recheck both measured and commanded finger sweeps in the new scene."""
-        if self.obstacle is None:
+        if self.obstacle is None and self.metric is None:
             return
         while True:
             actual, _ = self.player.monitor()

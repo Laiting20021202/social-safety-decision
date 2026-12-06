@@ -5,13 +5,13 @@ umask 077
 usage() {
     cat <<'HELP'
 openarm-cod-test build-image [--source DIRECTORY] [--base IMAGE]
-openarm-cod-test rehearse [--backend project|lab] [--payload package|empty] [--route active|legacy]
+openarm-cod-test rehearse [--backend project|lab] [--payload package|empty] [--route active|legacy] [--temporal-3d]
 openarm-cod-test install-image
 openarm-cod-test check|rviz|feedback
 openarm-cod-test collect RUN_DIRECTORY
 openarm-cod-test stop-all
 openarm-cod-test stop-supported [RUN_DIRECTORY]
-openarm-cod-test run [--payload package|empty] [--route active|legacy] [--site-ready] [--verify-led]
+openarm-cod-test run [--payload package|empty] [--route active|legacy] [--site-ready] [--verify-led] [--temporal-3d]
 實機一律使用 NUC 常駐的 openarm-dev。舊的 --backend project 或 lab 也會使用 openarm-dev。
 HELP
 }
@@ -48,6 +48,7 @@ main() {
         *) usage >&2; exit 2 ;;
     esac
     backend=; payload=package; route=legacy; ready=0; verify=0
+    metric=0
     while (( $# )); do
         case "$1" in
             --backend) [[ ${2:-} == project || ${2:-} == lab || ${2:-} == openarm-dev ]] || exit 2; backend=$2; shift 2 ;;
@@ -57,6 +58,7 @@ main() {
                      route=$2; shift 2 ;;
             --site-ready) [[ $mode == run ]] || exit 2; ready=1; shift ;;
             --verify-led) [[ $mode == run ]] || exit 2; verify=1; shift ;;
+            --temporal-3d) metric=1; shift ;;
             *) usage >&2; exit 2 ;;
         esac
     done
@@ -65,7 +67,12 @@ main() {
         [[ $mode == rehearse || ( $verify == 1 && -t 0 ) ]] || { echo 'active 實機需要互動終端與 --verify-led。' >&2; exit 2; }
     fi
     export OPENARM_ROUTE=$route
+    if (( metric )) && [[ ( $mode != run && $mode != rehearse ) || $route != active ]]; then
+        echo '--temporal-3d 需要 active 路線。' >&2
+        exit 2
+    fi
     if [[ $mode == rehearse ]]; then
+        export OPENARM_METRIC_REHEARSAL=$metric
         if [[ $backend == openarm-dev ]]; then backend=lab; fi
         export OPENARM_BACKEND=${backend:-project}
         exec "$here/rehearse.sh" "$payload"
@@ -173,6 +180,9 @@ main() {
             echo '重新讀取本輪停用狀態的編碼器與胸鏡，從實測起姿重算完整取放和回程。'
         done
         still_requested || { echo '這輪已由 stop-all 取消。'; exit 1; }
+        if (( metric )); then
+            python3 "$here/active/metric_request.py" "$run/active-data"
+        fi
         bash "$here/active/display.sh" "$run/active-data" </dev/null || echo 'RViz 未啟動，請核對工作站圖形環境。' >&2
         for source in "$here"/active/*.py; do files+=("active/${source##*/}"); done
         visual_files=(-C "$here" taught.py taught-route.json single/geometry.py single/capture.py single/scene.py
@@ -186,13 +196,22 @@ main() {
     [[ $dir =~ ^/tmp/cod-trial-[[:alnum:]]{8}$ ]] || exit 1
     printf '%s\n' "$dir" > "$run/nuc-run.txt"
     heartbeat() {
+        local previous_map= current_map timeout=.35
+        if (( metric )); then timeout=.06; fi
         still_requested || { printf 'STOP\n'; return; }
         if (( verify )); then
             while still_requested; do
-                if IFS= read -r -t .35 key; then
+                if IFS= read -r -t "$timeout" key; then
                     case "$key" in GREEN|RED|PLACE-[0-9A-F][0-9A-F][0-9A-F][0-9A-F]|RESUME-[0-9A-F][0-9A-F][0-9A-F][0-9A-F]) printf '%s\n' "$key" ;; esac
                 elif [[ ! -t 0 ]]; then return; fi
                 printf '.\n' || return
+                if (( metric )) && [[ -s $run/active-data/control-scene.json ]]; then
+                    current_map=$(<"$run/active-data/control-scene.json")
+                    if [[ $current_map != "$previous_map" && ${#current_map} -lt 8170 ]]; then
+                        printf 'TEMPORAL %s\n' "$current_map" || return
+                        previous_map=$current_map
+                    fi
+                fi
             done
         else
             while still_requested; do printf '.\n' || return; sleep .35; done

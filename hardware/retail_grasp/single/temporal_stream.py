@@ -1,4 +1,4 @@
-"""Viewer-only online inference. One t0 metric anchor, then stamped chest JPEGs."""
+"""Online pointmaps and temporal labels. One t0 anchor, then stamped chest JPEGs."""
 
 import base64
 import json
@@ -81,9 +81,29 @@ def stream(model, current, previous, depth, pose, args, shape):
         scores = logits[0, 0].float()
         if not torch.isfinite(scores).all().item():
             raise ValueError("invalid temporal scores")
-        return anchor, scores.argmax(0).byte().cpu().numpy(), optical[::2, ::2]
+        return (
+            anchor,
+            scores.argmax(0).byte().cpu().numpy(),
+            np.where(valid, z * anchor, 0),
+        )
 
-    scale, _, _ = infer(np.stack([current, previous]))
+    scale, _, initial = infer(np.stack([current, previous]))
+
+    def millimeters(z):
+        return encode(np.rint(np.clip(z, 0, 3) * 1000).astype("<u2"))
+
+    print(
+        "TEMPORAL_REFERENCE "
+        + json.dumps(
+            {
+                "predicted_mm": millimeters(initial),
+                "anchor_mm": millimeters(depth[::2, ::2]),
+                "K": K.tolist(),
+                "base_from_chest": pose.tolist(),
+            }
+        ),
+        flush=True,
+    )
     last = 0
     print("TEMPORAL_READY", flush=True)
     while header := sys.stdin.buffer.read(12):
@@ -114,6 +134,7 @@ def stream(model, current, previous, depth, pose, args, shape):
         colors = frame[2 * v[keep], 2 * u[keep]]
         result = {
             "stamp_ns": stamp,
+            "optical_mm": millimeters(z),
             "xyz_mm": encode(xyz),
             "rgb": encode(colors),
             "labels": encode(labels),

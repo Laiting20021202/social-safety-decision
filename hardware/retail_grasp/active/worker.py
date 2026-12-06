@@ -151,6 +151,12 @@ def checked_transfer(task, rest, start=None, *, bag=None):
 
 def route(task, cmd):
     """Scope controller-order compensation to one planning request."""
+    if "temporal_scene" in cmd:
+        from active.metric import sync_scene
+
+        sync_scene(task, cmd["temporal_scene"])
+    elif "temporal_stamp" in vars(task):
+        raise ValueError("missing Temporal scene on subsequent request")
     if "rgb_obstacle" in cmd:
         from active.obstacle import sync_obstacle
 

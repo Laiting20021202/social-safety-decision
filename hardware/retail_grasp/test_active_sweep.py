@@ -79,6 +79,17 @@ class SweptVolume(unittest.TestCase):
         self.assertEqual(len(travel.hand_envelope(False)), 6)
         self.assertEqual(travel.hand_envelope(True), [])
 
+    def test_metric_depth_and_detailed_display_are_independent(self):
+        far = [[-10, -10, 475, 10, 10, 525]]
+        near = [[-10, -10, 975, 10, 10, 1025]]
+        self.assertIsNone(self.still.metric_hit(far, at(0)))
+        self.assertEqual(
+            self.still.metric_hit(near, at(0))["component"], "openarm_right_hand"
+        )
+        view = self.still.hand_envelope(False, detailed=True)[0]
+        self.assertLessEqual(view[3] - view[0], 22)
+        self.assertIsNotNone(self.still.metric_hit(near, at(0)))
+
     def test_held_bag_and_wrist_mount_are_part_of_the_sweep(self):
         self.project.links.append(("openarm_left_hand", CORNERS * [0.1, 0.1, 0.08]))
         guarded = RouteSweep(self.project, self.chest, [at(0)], True)

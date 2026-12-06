@@ -41,6 +41,7 @@ class Heartbeat:
         self.input = b""
         self.in_motion = False
         self.lamp = self.refill = self.resume = self.place = None
+        self.temporal = None
         self.last = time.monotonic()
 
     def check(self):
@@ -53,6 +54,12 @@ class Heartbeat:
             self.input += chunk
             while b'\n' in self.input:
                 key, self.input = self.input.split(b'\n', 1)
+                if key.startswith(b'TEMPORAL '):
+                    from active.metric_lane import packet
+                    item = packet(key)
+                    if item and (self.temporal is None or item['stamp_ns'] > self.temporal['stamp_ns']):
+                        self.temporal = item
+                    continue
                 if key == b'STOP':
                     raise OperatorStop('stop-all 已取消後續指令。')
                 if key in (b'GREEN', b'RED'):
@@ -65,7 +72,10 @@ class Heartbeat:
                     self.resume = key
                 elif key in (b'NEXT2', b'NEXT3'):
                     self.refill = key
-            self.last = time.monotonic()
+                if key == b'.' or key in (b'GREEN', b'RED'):
+                    self.last = time.monotonic()
+            if len(self.input) > 8192:
+                raise RuntimeError('operator packet too large')
         if time.monotonic() - self.last > 1.8:
             raise RuntimeError('operator heartbeat lost; stopping at last short target')
 

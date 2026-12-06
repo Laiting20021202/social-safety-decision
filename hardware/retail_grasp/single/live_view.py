@@ -59,17 +59,28 @@ def decode_map(item, stamp):
 class OnlineMap:
     """At most one pending inference. Old images never form a FIFO."""
 
-    def __init__(self, folder, frames):
+    def __init__(self, folder, frames, joints=(), control=None):
         self.latest = self.process = None
         self.status = "GPU starting"
         self.closed = threading.Event()
         self.thread = threading.Thread(
-            target=self.run, args=(folder, frames), daemon=True
+            target=self.run, args=(folder, frames, joints, control), daemon=True
         )
         self.thread.start()
 
-    def run(self, folder, frames):
+    def run(self, folder, frames, joints, control):
         try:
+            from active.metric import SelfFilter, World
+
+            assets = os.environ.get(
+                "OPENARM_DESCRIPTION_ROOT",
+                station.ROOT / ".openarm-vendor/nuc-v10-description",
+            )
+            robot = SelfFilter.load(
+                (folder / "native.urdf").read_text(),
+                assets if Path(assets).is_dir() else None,
+            )
+            world = None
             cmd = [*station.gpu_command(folder), "-i", station.IMAGE, "--stream"]
             if self.closed.is_set():
                 return
@@ -80,6 +91,8 @@ class OnlineMap:
                 for line in p.stdout:
                     if line.startswith(b"TEMPORAL_ANCHOR "):
                         print(line.decode().strip(), flush=True)
+                    if line.startswith(b"TEMPORAL_REFERENCE "):
+                        world = World(json.loads(line.split(b" ", 1)[1]), robot)
                     if line.strip() == b"TEMPORAL_READY":
                         break
                 else:
@@ -102,7 +115,50 @@ class OnlineMap:
                         if line.startswith(b"TEMPORAL_LIVE "):
                             item = json.loads(line[14:])
                             result = decode_map(item, stamp)
+                            feedback = nearest_joints(joints, stamp)
+                            context = (
+                                control.state(stamp) if control is not None else None
+                            )
+                            if feedback is not None:
+                                if world is not None:
+                                    try:
+                                        if control is None or context is not None:
+                                            result["metric"] = world.update(
+                                                item,
+                                                feedback,
+                                                held=context[1] if context else None,
+                                                placed=context[2] if context else None,
+                                            )
+                                    except ValueError:
+                                        # A failed registration has no obstacle overlay.
+                                        result["metric"] = None
+                                for key in CLOUDS:
+                                    xyz, colors = result[key]
+                                    eye = world.origin if world is not None else None
+                                    if key == "surface" and result.get("metric"):
+                                        xyz = (
+                                            eye
+                                            + (xyz - eye) * result["metric"]["scale"]
+                                        )
+                                    if eye is not None:
+                                        groups = robot.ownership(
+                                            xyz,
+                                            feedback,
+                                            eye,
+                                            context[1] if context else None,
+                                            context[2] if context else None,
+                                        )
+                                        keep = ~(groups[0] | groups[3])
+                                    else:
+                                        keep = ~robot.mask(xyz, feedback)
+                                    result[key] = (
+                                        xyz[keep],
+                                        colors[keep] if colors is not None else None,
+                                    )
+                            result["matched_joints"] = feedback is not None
                             self.latest = (arrival, stamp, result, item["ms"])
+                            if context is not None and result.get("metric"):
+                                control.publish(context[0], result["metric"])
                             break
                     else:
                         raise RuntimeError("GPU stream ended")
@@ -135,6 +191,61 @@ class OnlineMap:
             self.process.terminate()
 
 
+class ControlFeed:
+    """Read the native payload context and publish only the corresponding map."""
+
+    def __init__(self, folder, capture):
+        self.log = folder.parent / "events.log"
+        self.folder = folder
+        self.capture = capture
+        self.offset = 0
+        self.latest = None
+
+    def state(self, stamp):
+        try:
+            with self.log.open("rb") as log:
+                log.seek(self.offset)
+                for line in log:
+                    if not line.endswith(b"\n"):
+                        break
+                    self.offset += len(line)
+                    if b'"event": "temporal_context"' not in line:
+                        continue
+                    item = json.loads(line)
+                    if item.get("capture_sha256") != self.capture:
+                        continue
+                    bag = (
+                        None if item["bag"] is None else np.asarray(item["bag"], float)
+                    )
+                    if bag is not None and (
+                        bag.shape != (4, 4) or not np.isfinite(bag).all()
+                    ):
+                        raise ValueError("Invalid native payload transform")
+                    self.latest = (
+                        item["context"],
+                        bag,
+                        item.get("placed"),
+                        int(item["time"] * 1e9),
+                    )
+        except FileNotFoundError:
+            return None
+        if self.latest is not None and stamp >= self.latest[3]:
+            return self.latest[:3]
+        return None
+
+    def publish(self, context, scene):
+        tmp = self.folder / "control-scene.tmp"
+        final = self.folder / "control-scene.json"
+        tmp.write_text(
+            json.dumps(
+                dict(scene, context=context, capture_sha256=self.capture),
+                allow_nan=False,
+                separators=(",", ":"),
+            )
+        )
+        tmp.replace(final)
+
+
 def positions(values):
     if (
         not isinstance(values, dict)
@@ -143,6 +254,15 @@ def positions(values):
     ):
         raise ValueError("incomplete or invalid joint feedback")
     return values
+
+
+def nearest_joints(history, stamp):
+    """Use the exposure clock, never the time when inference finished."""
+    sample = min(tuple(history), key=lambda x: abs(x[1] - stamp), default=None)
+    if sample is None or abs(sample[1] - stamp) > 40_000_000:
+        return None
+    q = positions(sample[2])
+    return [q[n] for n in (*JOINTS, LEFT_FINGER)]
 
 
 def description(folder):

@@ -1,0 +1,360 @@
+"""Single-pouch PhysX qualification. Run only with sim3d/run.sh inside Isaac 4.5."""
+
+import hashlib
+import json
+import os
+import traceback
+from pathlib import Path
+from types import ModuleType
+
+
+# This exact archived entry invokes main() even on import. Load the definitions
+# without its CLI dispatch, preserving __file__ and all scene/physics defaults.
+def load_scene():
+    src = Path("/task/isaac_trial.py")
+    data = src.read_bytes()
+    if (
+        hashlib.sha256(data).hexdigest()
+        != "3fe2c2f8876ddd4b989ce9c39a7afb1df25ecb8b53426fc07fe2b25d280ff6d9"
+    ):
+        raise ValueError("Expected the ca52181 Isaac 4.5 study")
+    module = ModuleType("study")
+    module.__file__ = str(src)
+    definitions, sep, _ = data.partition(b"\ntry:\n    main()\n")
+    if not sep:
+        raise ValueError("Study CLI changed")
+    exec(compile(definitions, str(src), "exec"), vars(module))  # noqa: S102 - SHA-256 pinned study entry above
+    return module
+
+
+def run(lab):
+    np, args = lab.np, lab.args
+    rate = int(os.environ["SIM_RATE"])
+    if rate not in (1, 3, 4):
+        raise ValueError("Unsupported simulation speed")
+    settings = lab.carb.settings.get_settings()
+    settings.set_int("/rtx/post/aa/op", 0)
+    settings.set_bool("/rtx/post/motionblur/enabled", False)
+    world = lab.World(
+        stage_units_in_meters=1.0, physics_dt=1 / lab.HZ, rendering_dt=1 / lab.HZ
+    )
+    (seed,) = args.seeds
+    mode = os.environ["SIM_SCENE"]
+    trial = lab.Trial(world, seed, mode == "hand")
+    trial.dest = trial.dest[:1]
+    from film import Film
+    from sensor import Gate
+
+    gate = Gate(lab, trial) if mode not in ("baseline", "teach") else None
+    film = Film(lab, trial, mode == "teach")
+    original, reference = lab.phases, lab.reference
+    timings = {}
+    stress = {}
+    if Path("/tracking.jsonl").is_file():
+        from residuals import install
+
+        stress = install(lab, trial, timings, Path("/tracking.jsonl"))
+    active = {}
+
+    def approach(path, grip):
+        from empty_return import gaps
+
+        # The open palm starts beside the trunk. Clear the right shoulder
+        # before bending the elbow. Keep the registered pickup endpoint.
+        first, via, last = path
+        out = first.copy()
+        out[1] += 0.065
+        for offset in (0.08, 0.10, 0.12, 0.14, 0.16, 0.18):
+            raised = via.copy()
+            raised[1] += offset
+            candidate = np.vstack([first, out, raised, last])
+            p = lab.Profile(
+                [*first, grip],
+                [[*q, grip] for q in candidate[1:]],
+                arm_rate=lab.taught_arm_rate("right_approach"),
+            )
+            probes = p.curve(np.linspace(0, p.duration, 401))[:, :7]
+            if (probes < arm.lower).any() or (probes > arm.upper).any():
+                continue
+            gap = np.array([max(gaps(arm.fk(q))) for q in probes])
+            if gap.min() >= 0 and gap[50:].min() >= 0.030:
+                return candidate
+        raise ValueError("No shoulder arc with torso clearance")
+
+    arm = trial.arm
+
+    def interpolate(path):
+        if active and active["path"] is path:
+            p = active["profile"]
+            if gate and trial.phase == "carry":
+                return gate.command(p)
+            return lambda u: p.curve(u * p.duration)[:-1]
+        return reference(path)
+
+    def controlled(
+        policy, arm, current, source, slot, index, surface, release_model, **kwargs
+    ):
+        # Use the same registered white-table pickup as the native player.
+        # The settled object pose remains available only to the scoring code.
+        feed = json.loads((lab.grip_dir / "taught-route.json").read_text())["packets"][
+            0
+        ]
+        mark = lab.Target(
+            np.asarray(feed["feed_center_m"]), np.asarray(feed["feed_rotation"])
+        )
+        kwargs["measured_joints"] = lambda: trial.robot.get_joint_positions()[
+            trial.ri
+        ].copy()
+        prior = None
+        retreat = None
+        for name, path, grip, duration in original(
+            policy, arm, current, mark, slot, index, film, release_model, **kwargs
+        ):
+            active.clear()
+            if name in ("open", "withdraw") and not film.teach:
+                # The study's supported withdrawal aperture leaves the
+                # seam clear of the pads as the compressed film expands.
+                grip = 0.040
+            if gate and gate.fixed and name == "withdraw":
+                # Clear the newly released film before rotating the open hand.
+                # Continue along the same withdrawal axis, then approach the
+                # seam from the collision-checked free-hand connection.
+                tip = arm.fk(path[-1])
+                shifted = tip[:3, 3] - 0.075 * tip[:3, 2]
+                retreat = arm.ik(shifted, tip[:3, :3], path[-1])
+                if np.linalg.norm(arm.fk(retreat)[:3, 3] - shifted) > 0.004:
+                    raise ValueError("Unable to withdraw safely before turning")
+                path = np.vstack([path, retreat])
+            if gate and gate.fixed and name in ("face_shelf", "clear_shelf"):
+                prior = path
+                continue
+            if prior is not None:
+                if name not in ("lower_open_fingers", "return_wrist"):
+                    raise ValueError("Unexpected free hand transition")
+                # Reconnect both directions around the fixed clutter. Keep
+                # the seam contact endpoints and never recycle a loaded plan.
+                path = np.vstack([prior, path[1:]])
+                if retreat is not None:
+                    if name == "return_wrist":
+                        path[-1] = retreat
+                    else:
+                        path[0] = retreat
+                prior = None
+                width = max(grip, float(trial.q[trial.grip[0]]))
+
+                def empty(knots, width=width):
+                    return lab.Profile(
+                        [*knots[0], width],
+                        [[*q, width] for q in knots[1:]],
+                        arm_rate=lab.taught_arm_rate("clear_shelf"),
+                        rate=rate,
+                        stop_at_knots=True,
+                    )
+
+                p = empty(lab.compact(path))
+                new = gate.recheck(
+                    p.curve(np.linspace(0, p.duration, 401)), loaded=False
+                )
+                if new is not None:
+                    path = np.asarray(new)
+                    p = empty(path)
+                active.update(path=path, profile=p)
+                duration = p.duration
+            if name in ("approach", "carry"):
+                if name == "approach" and not film.teach:
+                    path = approach(path, grip)
+                stage = {"approach": "right_approach", "carry": "carry_to_shelf"}[name]
+                knots = lab.compact(path)
+                p = lab.Profile(
+                    [*knots[0], grip],
+                    [[*q, grip] for q in knots[1:]],
+                    rate=rate,
+                    arm_rate=lab.taught_arm_rate(stage),
+                    stop_at_knots=name == "carry",
+                )
+                if name == "carry" and gate and mode == "detour":
+                    new = gate.recheck(p.curve(np.linspace(0, p.duration, 401)))
+                    if new is None:
+                        raise RuntimeError(
+                            "Static obstruction did not change the carry"
+                        )
+                    path = np.asarray(new)
+                    p = lab.Profile(
+                        [*path[0], grip],
+                        [[*q, grip] for q in path[1:]],
+                        rate=rate,
+                        arm_rate=lab.taught_arm_rate(stage),
+                        stop_at_knots=True,
+                    )
+                    trial.hold(0.15)
+                active.update(path=path, profile=p)
+                duration = p.duration
+                timings[name] = {
+                    "command_s": duration,
+                    "native_s": duration * rate,
+                    "peak_error_rad": 0.0,
+                    "peak_speed_rad_s": 0.0,
+                }
+                np.savez(
+                    args.out / (name + ".npz"),
+                    path=p.curve(np.linspace(0, duration, 401)),
+                    tcp=np.array(
+                        [
+                            trial.arm.fk(q[:-1])[:3, 3]
+                            for q in p.curve(np.linspace(0, duration, 41))
+                        ]
+                    ),
+                )
+            begin = trial.tick
+            yield name, path, grip, duration
+            if gate and name == "carry":
+                for _ in range(3):
+                    if gate.pending is None:
+                        break
+                    path = np.array(gate.pending)
+                    gate.pending = None
+                    path[0] = trial.robot.get_joint_positions()[trial.ri]
+                    p = lab.Profile(
+                        [*path[0], grip],
+                        [[*q, grip] for q in path[1:]],
+                        rate=rate,
+                        arm_rate=lab.taught_arm_rate(stage),
+                        stop_at_knots=True,
+                    )
+                    active.update(path=path, profile=p)
+                    # Each replacement is re-observed and checked on its own clock.
+                    yield name, path, grip, p.duration
+                if gate.pending is not None:
+                    raise RuntimeError("Unable to stabilize the new route")
+            if name in timings:
+                timings[name]["elapsed_s"] = (trial.tick - begin) / lab.HZ
+                if name == "carry":
+                    # Let the flexible film and the measured joints settle
+                    # before estimating the alignment and release pose.
+                    trial.hold(0.35)
+
+    step = trial.step
+
+    def measured():
+        if gate and gate.hand:
+            gate.hand.step(trial.tick)
+        step()
+        if trial.phase in timings:
+            info = timings[trial.phase]
+            err = abs(trial.robot.get_joint_positions()[trial.ri] - trial.q[trial.ri])
+            speed = abs(trial.robot.get_joint_velocities()[trial.ri])
+            info["peak_error_rad"] = max(info["peak_error_rad"], float(err.max()))
+            info["peak_speed_rad_s"] = max(info["peak_speed_rad_s"], float(speed.max()))
+
+    trial.step = measured
+    lab.phases, lab.reference = controlled, interpolate
+    try:
+        trial.run()
+    except (RuntimeError, ValueError) as exc:
+        # Kit's teardown can skip VideoWriter cleanup after an exception.
+        # A stopped episode is still evidence and should be watchable.
+        trial.close()
+        if not gate or not gate.hand:
+            raise
+        partial = {
+            "physics_passed": False,
+            "placement_completed": False,
+            "failure": str(exc),
+            "scene": mode,
+            "seed": seed,
+            "speed": rate,
+            "robot_authorized": False,
+            "hand_cycles": gate.hand.cycle,
+            "hand_samples": gate.hand_samples,
+            "hand_misses": gate.hand_misses,
+            "human_contact_pairs": sorted(trial.visitor_contacts),
+            "observations": gate.events,
+            "segments": timings,
+        }
+        (args.out / "summary.json").write_text(json.dumps(partial, indent=2))
+        print("SINGLE_RESULT", json.dumps(partial), flush=True)
+        return
+    report = json.loads((args.out / f"seed-{seed}.json").read_text())
+    prop_contacts = [k for k in report["contact_pairs"] if "VisitorCube" in k]
+    visitor_contacts = [k for k in report["contact_pairs"] if "VisitorHand" in k]
+    # The original study explicitly requires three supply events. Keep that
+    # report untouched and evaluate all applicable checks for one bag here.
+    ok = (
+        len(report["supply_events"]) == len(report["bag_results"]) == 1
+        and report["supply_events"][0]["long_edge_on_table"]
+        and report["bag_results"][0]["passed"]
+        and not report["failure_reason"]
+        and not report["unexpected_packet_contacts"]
+        and not report["arm_fixture_or_self_contacts"]
+        and not prop_contacts
+        and not visitor_contacts
+        and report["return_joint_max_error_rad"]
+        < trial.limits["maximum_return_joint_error_rad"]
+    )
+    if mode == "detour":
+        ok = ok and any(e["loaded"] and e["action"] == "reroute" for e in gate.events)
+    if mode in ("withdraw", "clear", "detour"):
+        ok = ok and gate.tested and any(e["action"] == "proceed" for e in gate.events)
+    if mode == "hand":
+        ok = ok and gate.hand_samples >= 6 and not gate.hand_misses
+    result = {
+        "seed": seed,
+        "speed": rate,
+        "scene": mode,
+        "prop_contacts": prop_contacts,
+        "human_contact_pairs": visitor_contacts,
+        "hand_cycles": gate.hand.cycle if gate and gate.hand else 0,
+        "hand_samples": gate.hand_samples if gate else 0,
+        "hand_misses": gate.hand_misses if gate else 0,
+        "segments": timings,
+        "physics_passed": ok,
+        "placement_completed": bool(report["bag_results"][0]["passed"]),
+        "arm_contacts": report["arm_fixture_or_self_contacts"],
+        "unexpected_contacts": report["unexpected_packet_contacts"],
+        "failure": report["failure_reason"],
+        "checks": report["bag_results"][0]["checks"],
+        "placement_observer": "training"
+        if film.teach
+        else "FK and calibrated band template",
+        "robot_authorized": False,
+        "replay_error_rad": stress,
+        "observations": gate.events if gate else [],
+    }
+    if ok and film.teach:
+        (args.out / "film-prior.json").write_text(
+            json.dumps(
+                {
+                    "seed": seed,
+                    "rate": rate,
+                    "inputs": report["inputs"],
+                    "examples": film.examples,
+                },
+                separators=(",", ":"),
+            )
+        )
+    (args.out / "summary.json").write_text(json.dumps(result, indent=2))
+    print("SINGLE_RESULT", json.dumps(result), flush=True)
+
+
+if __name__ == "__main__":
+    scene = load_scene()
+    try:
+        run(scene)
+    except Exception as exc:
+        traceback.print_exc()
+        (scene.args.out / "summary.json").write_text(
+            json.dumps(
+                {
+                    "physics_passed": False,
+                    "failure": str(exc),
+                    "robot_authorized": False,
+                    "seed": scene.args.seeds[0],
+                    "speed": int(os.environ["SIM_RATE"]),
+                    "scene": os.environ["SIM_SCENE"],
+                },
+                indent=2,
+            )
+        )
+        raise
+    finally:
+        scene.simulation_app.close()

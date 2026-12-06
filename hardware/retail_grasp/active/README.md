@@ -28,6 +28,12 @@
 
 演練使用 Docker `--network none`、domain 189、GenericSystem 與雙臂 JTC，沒有 CAN 裝置。演練模擬腕鏡複驗失敗、右臂進場規劃中斷、搬運中途干擾、胸前持袋偏移及左臂回位規劃中斷。演練模擬清場和放袋，不接實體相機或馬達。
 
+原生 Temporal 3D 通路另用以下隔離演練，合成幾何會觸發停止、清場後重算、放袋與回位。
+
+```bash
+./hardware/retail_grasp/openarm-cod-test rehearse --route active --payload package --temporal-3d
+```
+
 實機由操作者在工作站的互動終端執行。先保留架上後包作參照，將前包放回白桌已登錄的取料處。沿用第一包進料擺法，長邊著桌、紅色封口朝底座正 Y、袋面靠邊，放好後撤出人員。起步需 CAN 介面健康且無其他控制者，兩臂馬達停用、自然垂下並由獨立支撐完全承重。路線、支架與線材淨空，有人守在實體急停旁。禁止把包裝遞向移動中的夾爪。供電、支撐及既有控制器交接依[實機筆記](../NOTES.md)核對。
 
 ```bash
@@ -36,11 +42,19 @@
 
 實機請明確指定 `--route active`。此路線只接受 `package`，需要互動終端與 `--verify-led`，不能使用 `--site-ready` 跳過現場確認。
 
+硬體恢復後，操作者可另選下列新介面候選。`--temporal-3d` 僅完成 GenericSystem 與獨立 Isaac 驗證，尚未做實體端到端取放。它維持原生正常速度與 CPU 主控制迴圈，沒有套用模擬的 3 倍或 4 倍。
+
+```bash
+./hardware/retail_grasp/openarm-cod-test run --route active --payload package --verify-led --temporal-3d
+```
+
+此旗標要求工作站的 active RViz／推論服務持續提供資料，沿用 `READY`、`GREEN`、`PLACE-XXXX`、腕鏡搜尋、胸鏡袋面註冊、夾持及 test pause。未加旗標時沿用原 RGB 差分與視線禁區路線。
+
 1. 輸入 `READY` 授權本輪查詢編碼器、使能及單包取放。active 不執行 CAN 復原。每次初始化取一組胸鏡 RGB-D 與關節資料，工作期間監看使用 RGB。空槽、起姿、資料時效、下降、退爪及兩臂回程都需通過預檢，缺失時在驅動啟動前停止。
 2. 等待 `awaiting_lamp`，目視核對兩臂關節燈號後輸入 `GREEN` 或 `RED`。胸鏡監看和規劃服務就緒後，先從當下實測姿態檢查校正路徑。只有需要校正的一側會先微動。取像或驅動交接時需要校正的軸都須實測回到 URDF 範圍內，並通過 `recheck_start` 全程重規劃才抬臂。之後左腕搜尋並以新影像複驗。健康腕鏡找不到印花時，仍可在人員已撤出後取原登錄位置的預放第一包，取料及胸鏡視野預檢持續有效。
 3. 提袋後先確認右臂停穩、夾持有效，再複查腕鏡與胸鏡遮罩。需要時左腕從停穩點換視角，右臂命令保持，連同袋體重算搬運及回程。到架上方後由胸鏡辨識手中袋，量測不足時保持夾持並自動重看，三次有效新觀察仍無法配準即中止，未確認前不下降。
 4. 放袋前依終端提示目視確認包底確實受支撐、槽位空且雙手已撤出，輸入本輪 `PLACE-XXXX`。模型約 4 mm 的保守包絡間隙仍需這項現場接觸確認。
-5. RGB 變化先對照當段已驗軌跡。只有完整可見的小區域，其整段視線體積都在雙臂、腕鏡及持袋掃掠範圍外，才可維持行進。其餘先停止續發軌跡，停穩後自動複查。清場或固定小區域的禁入體建模及路徑檢查通過後可自動恢復，不用輸入 `RESUME`。無可行路徑時等待變化或清場，每段等待最多 60 秒。等待時雙臂可能仍在出力，路線也可能自行恢復，請勿伸手或進入工作區。`READY`、`GREEN`、`PLACE-XXXX` 保留，夾持異常交接仍可能要求 `RESUME-XXXX`，袋子掉落時依終端輸入 `RED`。若放袋確認期間出現中斷，須重新目視確認並使用新的 `PLACE-XXXX`。
+5. 未加 `--temporal-3d` 時，RGB 變化先對照當段已驗軌跡。只有完整可見的小區域，其整段視線體積都在雙臂、腕鏡及持袋掃掠範圍外，才可維持行進。其餘先停止續發軌跡，停穩後自動複查。清場或固定小區域的禁入體建模及路徑檢查通過後可自動恢復，不用輸入 `RESUME`。無可行路徑時等待變化或清場，每段等待最多 60 秒。等待時雙臂可能仍在出力，路線也可能自行恢復，請勿伸手或進入工作區。`READY`、`GREEN`、`PLACE-XXXX` 保留，夾持異常交接仍可能要求 `RESUME-XXXX`，袋子掉落時依終端輸入 `RED`。若放袋確認期間出現中斷，須重新目視確認並使用新的 `PLACE-XXXX`。
 
 active 在雙臂已停用、有獨立支撐且停穩的垂姿下，容許旋轉關節初始讀值最多超界 0.75°。超過 0.5° 還須有本輪兩筆同方向、各與交接讀值相差不超過 0.0025 rad 的證據。原始讀值保留在 `active-data/capture.log`，成功取像後的 `data.npz` 保留兩組回授。`measured_joints` 供影像遮罩使用，預檢的 `support_recovery.motion_authority` 固定為 false。示教、一般 survey 與取放軌跡限位不變。
 
@@ -60,11 +74,13 @@ active 在雙臂已停用、有獨立支撐且停穩的垂姿下，容許旋轉�
 
 左腕沿用 `/camera/fixed_left` namespace。左臂抬起後，程式依本輪 `plan.json` 的搬運路徑預測胸鏡遮擋。只採用與取像指紋相符的資料。若起姿經過修正，則改用重新規劃的預覽。預測遮擋過多時，先從實測姿勢檢查左肩調整路線，再於新角度附近搜尋包裝印花並取新影像複驗。這段期間右臂保持原位。取料與搬運路線另依新姿勢重新規劃。
 
-印花分數只反映可見度，腕鏡正常收圖但所有角度都找不到印花時，仍沿用原取料位，下降前需胸鏡持袋量測。搬運預測要求遮罩不超過 68%，線上遮罩超過 72% 即停。未遮罩區任一通道差值大於 26，經 3×3 開運算後，最大連通區達 60 px 仍觸發。`active_visibility_first` 是搬運投影遮罩比例，`RGB change` 是影像差分，兩者分開判讀。
+印花分數只反映可見度，腕鏡正常收圖但所有角度都找不到印花時，仍沿用原取料位，下降前需胸鏡持袋量測。兩種模式保留搬運視野預檢與腕鏡／袋面複驗。未加 `--temporal-3d` 時，搬運預測要求遮罩不超過 68%，線上遮罩超過 72% 即停。未遮罩區任一通道差值大於 26，經 3×3 開運算後，最大連通區達 60 px 仍觸發。`active_visibility_first` 是搬運投影遮罩比例，`RGB change` 是影像差分，兩者分開判讀。Temporal 模式由相機健康及已配準 3D 場景判斷障礙，不把像素變化本身當作障礙。
 
 胸鏡沿用歷史 [chest-survey.json](../../hand_guided/chest-survey.json) 外參，支架、線材與安裝幾何仍待實機驗收。投影遮罩可能同時遮住人手。本批僅借用 [BAVO-Bench v2](https://arxiv.org/abs/2609.37292v2) 的共同機器人座標及主動換視角概念，尚未重現其 A-FAR 策略或 CVG 評估。
 
 初始化時由架上同款包裝的 RGB-D 估算印花比例 `chest.print_scale_m`。工作期間只用 RGB，在架上方停穩後以印花配準修正名義袋框內的 `dy/dz/roll`，平移合量最多 12 mm、roll 最多 5°。它假設印花近似平面、位於名義袋框 x=−7 mm，保留厚度方向及其他姿態先驗，無法量出完整 6D 袋姿。匹配需靠近預測夾持位置、跨袋面兩端，並有三張不同時戳影像一致支持，避免把後方同款包裝當成手中袋。變形、遮擋、尺度或匹配不足會要求重新觀察。`pouch_adjustment` 同時更新投影與規劃中的攜袋包絡，下降、退爪及回程都重新驗碰，仍需 `PLACE`。
+
+以下差分、微移複查及 0–2 m 視線禁區描述未加 `--temporal-3d` 的模式。
 
 相機微移複查只對原始 t0 參考影像估計 0.35–2.75 px 平移，不調旋轉、尺度或曝光，也不累積上一幀位移。原告警區不參與光流估計，需至少 24 個分散特徵、雙向追蹤誤差小於 0.12 px，且有效特徵至少七成支持相近位移。配準後重新檢查所有區域，達 60 px 的變化仍送幾何檢查。僅容許插值留下的零星邊緣殘差，原告警內仍有完整 3×3 未解釋區塊便保留警報送交後續路線檢查。平移缺少有效來源的邊界使用原差分，基準影像不會被新物體更新。
 
@@ -126,6 +142,8 @@ flowchart LR
     DISP["display.sh / user systemd service"]
     GPU["openarm-single-temporal:local / thin chest rgbd decoder / temporal_stream.py / network none / RTX 4060 Ti"]
     MAP["map_viewer.py + live_view.py + route_view.py / localhost domain 188"]
+    FEED["ControlFeed / opt-in shared inference / capture + payload context"]
+    PIPE["openarm-cod-test / operator stdin / independent heartbeat"]
     RV["Active RViz / domain 188"]
     CLI -->|"request.json / measured_joints + preview joints + support_recovery / t0 print_scale_m"| PRE
     PRE -->|"Accepted plan.json / lift + pickup + descent + withdrawal + both returns"| CLI
@@ -138,13 +156,17 @@ flowchart LR
     GPU -->|"TEMPORAL_LIVE / stamped RGB pointmap + temporal labels"| MAP
     MAP -->|"/single_pouch/live/{surface,fixtures,pouches}"| RV
     MAP -->|"/robot_description / /tf / viewer graph only"| RV
+    MAP -->|"Same exposure-aligned World result / --temporal-3d only"| FEED
+    FEED -->|"active-data/control-scene.json / atomic latest scene"| PIPE
+    CLI -->|"Operator codes + heartbeat / separate from scene packets"| PIPE
     MAP -->|"/single_pouch/preview / /single_pouch/rgb/{camera1,fixed_left}"| RV
   end
   subgraph NUC["OpenArm NUC / openarm-dev"]
     C["Chest D415 / camera1 / domain 4"]
     W["Left wrist D415 / fixed_left / domain 4"]
     E["capture.py --supported-start / disabled motors / two samples on can0 + can1"]
-    RUN["Native active session / RGB monitor / domain 4"]
+    RUN["Native active session / domain 4 / default RGB or opt-in Temporal 3D"]
+    METRIC["MetricLane / payload context + capture + exposure / packet age <=450 ms"]
     BG["background.chest_change / bounded translation of original reference"]
     SWEEP["RouteSweep / checked both-arm curve + wrist camera + carried pouch"]
     RELAY["rgb_stream.py --joints / read-only relay / domain 4"]
@@ -161,6 +183,9 @@ flowchart LR
       WK["active worker"]
       MG["MoveIt move_group"]
       ROI["sync_obstacle / chest_rgb_obstacle / 0-2 m ray slabs"]
+      TMPL["sync_scene / temporal_workspace / registered metric boxes"]
+      WK -->|"Opt-in temporal_scene / retain body and pouch collision"| TMPL
+      TMPL -->|"/apply_planning_scene / registered RGB foreground volumes"| MG
       WK -->|"rgb_obstacle bbox or null / chest calibration"| ROI
       ROI -->|"/apply_planning_scene / keep-out volume"| MG
       WK -->|"/apply_planning_scene / /check_state_validity / /plan_kinematic_path"| MG
@@ -171,7 +196,9 @@ flowchart LR
     C -->|"/camera/camera1/color/image_raw/compressed"| RGB
     W -->|"/camera/fixed_left/color/image_raw/compressed"| RGB
     RGB -->|"Latest frames + source stamps + latched faults"| RUN
-    RUN -->|"320x180 chest / t0 reference / original mask"| BG
+    RUN -->|"Default RGB / 320x180 chest / t0 reference / original mask"| BG
+    RUN -->|"Operator lease TEMPORAL packet / actual q + validated sweep"| METRIC
+    METRIC -->|"HOLD or fresh stationary scene epoch / never renew heartbeat"| RUN
     BG -->|"Raw and residual regions / alignment evidence"| RUN
     RUN -->|"Validated curve samples + actual q / calibrated RGB regions"| SWEEP
     SWEEP -->|"All sight-line slabs outside route / otherwise HOLD"| RUN
@@ -196,7 +223,7 @@ flowchart LR
     WK -->|"Checked reconnection or HOLD"| CARRY
     CARRY -->|"Validate command spline / retain reduced rate"| RUN
     CARRY -->|"Registered trim changed or reconnection failed / full transfer"| RUN
-    RUN <-->|"JSON request_id / q + trim + pouch_adjustment + rgb_obstacle / approach, connect, refine, transfer, validate"| WK
+    RUN <-->|"JSON request_id / q + trim + pouch_adjustment / rgb_obstacle or temporal_scene / approach, connect, refine, transfer, validate"| WK
     RUN -->|"/left_joint_trajectory_controller/joint_trajectory"| JTC
     RUN -->|"/right_joint_trajectory_controller/joint_trajectory"| JTC
     RUN -->|"/right_gripper_controller/commands"| GRIP
@@ -209,6 +236,8 @@ flowchart LR
   E -->|"SSH / raw before-after samples / capture.log"| CLI
   CLI -->|"SSH / plan.json + capture SHA + t0 data / GREEN / RED / site codes"| RUN
   RUN -->|"SSH / events.log / active_path + hand_boxes_mm + keepout + active_region / capture hash"| MAP
+  RUN -->|"SSH / events.log / temporal_context + bag or placed envelope / capture"| FEED
+  PIPE -->|"Existing SSH / host Docker / TEMPORAL JSON + separate operator input"| RUN
   RUN -->|"SSH / trial_records.py / nuc-events.log + tracking.jsonl"| CLI
   PNG -->|"host.py / trial_records.py / SSH collect"| CLI
   C -->|"/camera/camera1/color/image_raw/compressed"| RELAY
@@ -221,17 +250,56 @@ flowchart LR
 
 active 顯示保留 thin chest `rgbd` decoder，先以本輪 t0 深度與 MASt3R 點圖的中位比例做一次尺度錨定，之後只以相鄰胸鏡 RGB 點圖估計光學 Z，連續更新 temporal decoder 的幾何與特徵記憶。GPU 容器沒有網路，每次最多一筆推論，取最新影格。超過一秒的輸入間隔會重設記憶並保留原尺度錨點。`/single_pouch/live/{surface,fixtures,pouches}` 為持續更新的估計表面及類別圖層，尚無深度精度、動態物體或跨場景尺度驗收。
 
-`/single_pouch/preview` 的綠線是該輪 capture SHA 綁定、控制端已檢查的候選手部路徑，青色盒是較粗的手部掃掠包絡，黃色是當前 RGB 候選視線體，紅色是控制端 MoveIt 使用的禁入體。紫紅點只是估計表面落在手盒內的位置，可能含機器人本體，沒有物體分類或碰撞量測意義。地圖或關節過期會提示，沒有有效路徑事件時隱藏綠線及掃掠盒，尚待驗證的候選不畫成已檢查路徑。此程序只供顯示，不會解除控制端停止，也不是人員防護。
+顯示依曝光時戳配對關節與 FK，容許兩者差最多 40 ms。幾何分組區分手臂、已夾袋、已登記放好的袋與遮蔽，這些點不建立新的前景障礙，既有 MoveIt 機體與袋體碰撞持續保留。RViz 仍可顯示已知袋體表面，分組並非語意辨識人手。配對不足標示 `unfiltered`，尺度配準失敗不畫估計障礙，也不供應原生控制場景。橘紅框是 Temporal 前景估計，紅色視線禁區屬預設模式。青色掃掠逐個繪製手部、手指及袋體，圖示移除採樣餘量，控制檢查仍保留完整餘量。
 
-已有同輪資料時可單獨重開顯示。`RUN_DIR` 使用終端印出的回合目錄，此指令透過同一個使用者服務重開唯讀相機與關節觀察。重啟時歷史路徑不會重新顯示，之後收到新的已驗路徑才畫綠線。
+`/single_pouch/preview` 的綠線是該輪 capture SHA 綁定、控制端已檢查的候選手部路徑，青色盒是較粗的手部掃掠包絡，黃色是當前 RGB 候選視線體，紅色是控制端 MoveIt 使用的禁入體。紫紅點只是估計表面落在手盒內的位置，可能含機器人本體，沒有物體分類或碰撞量測意義。地圖或關節過期會提示，沒有有效路徑事件時隱藏綠線及掃掠盒，尚待驗證的候選不畫成已檢查路徑。未加 `--temporal-3d` 時只供顯示。選用此旗標後，同一推論結果也供控制端重新檢查，恢復須通過新鮮度、停穩及路徑檢查，尚未驗收人員防護。
+
+已有同輪資料時可重開顯示。`RUN_DIR` 使用終端印出的回合目錄，此指令透過同一個使用者服務重開相機與關節觀察。重啟時歷史路徑不會重新顯示，之後收到新的已驗路徑才畫綠線。Temporal 模式共用此服務的推論，關閉或重啟期間控制端會因缺少新鮮 3D 資料而停止續發，待新資料及重規劃通過才接續。
 
 ```bash
 bash hardware/retail_grasp/active/display.sh "$RUN_DIR/active-data"
 ```
 
+## Temporal MASt3R 原生接線與模擬
+
+`--temporal-3d` 將同一份推論經 `ControlFeed` 接到原生路由。校準後讀胸鏡 RGB 和 joint stamp，原生以 `temporal_context` 宣告目前袋框或已放袋框。工作站只發布相同 capture、曝光晚於該 context 的場景，以 `TEMPORAL` JSON 沿既有 operator stdin、SSH 與 host Docker 送到 `MetricLane`。資料包最多 450 ms，需相同 context 與 capture，且不得遮住已知障礙。地圖封包不續傳人員 heartbeat，過期或影像失效會停止續發，清場須三筆不同時戳，停穩後重新規劃，終點受阻維持等待。
+
+[sim3d 重跑與證據](../sim3d/README.md)則以 Isaac Sim 4.5 獨立驗證 GPU 點圖、相同 `active.worker` 和物理計分。兩個入口都在單胸 t0 深度之後只用 RGB。模擬場景左臂一開始已擺好，沒有動態腕鏡或實體 sim2real 驗收。原生仍保留腕鏡換視角與胸鏡袋面註冊，正常速度不變。
+
+```mermaid
+flowchart LR
+  subgraph SIM["Workstation / isolated simulation"]
+    ISAAC["Isaac Sim 4.5 / network none / measured q + carry profile"]
+    BRIDGE["sim3d/bridge.py / FK self-filter + t0 static support"]
+    HAND["interaction.py / optional MediaPipe or SHA-bound HOI JSON / simulation only"]
+    BRIDGE <-->|"Same RGB sequence / 2D hand-route overlap may veto with HOLD / no collision depth"| HAND
+    GPU["Temporal MASt3R container / network none / t0 RGB-D then chest RGB"]
+    WORKER["Humble container / active.worker / localhost domain 191 / execution disabled"]
+    MG["MoveIt move_group / planning only"]
+    WORKER -->|"/apply_planning_scene / /check_state_validity / /plan_kinematic_path"| MG
+    ISAAC -->|"anchor.npz / sample-NNN.npz / RGB + joints + simulation tick"| BRIDGE
+    BRIDGE <-->|"Stamped pointmap + temporal labels / fixed chest"| GPU
+    BRIDGE <-->|"JSON request_id / temporal_scene + validate, refine, connect"| WORKER
+    BRIDGE -->|"sample-NNN.json / proceed, hold, reroute / simulation only"| ISAAC
+  end
+```
+
+Isaac 的 Temporal 觀察及重規劃接搬運與固定障礙下的放後空手整理及返回，進場採預設肩部弧線。3 倍與 4 倍用於指定路段，等待推論時模擬不推進物理步數，無整輪加速或實機即時控制結論。新分組版 3 倍撤物及改道案例分別有 34、17 張觀測並通過物理計分，4 倍空景也通過。seed 83912 加障礙停止並恢復後仍放歪。前版 `detourFast` 的碰撞失敗及後續修正均保留。Isaac 袋體放置以 FK 和離線七段範本估計，與真值物理計分分開，原生袋面註冊另走實拍 RGB。
+
+活動人手試驗另見 [sim3d 重跑與限制](../sim3d/README.md#活動人手試驗)。LibHand 骨架動畫搭配逐指碰撞代理，未建立真實人手力學。既有 MediaPipe 的 2D 判停閘目前只在模擬 bridge，HOI-DETR 即時 checkpoint 尚未執行，原生硬體模式仍待驗證。
+
 ## 可核對證據與重跑
 
-本輪資料根為 `~/.local/state/openarm-readiness/approach-light-20261206-1826`。
+本輪資料根為 `~/.local/state/openarm-readiness/temporal-control-20261206-1900`，詳細紀錄集中在 [sim3d 驗證表](../sim3d/README.md#已完成證據)。原生 GenericSystem 的隔離版與工作區版分別通過 226、273 項測試並完成 `cycle_complete`，合成盒觸發 HOLD、清除後重算續行，尚未串起 GPU、完整 SSH 及實體控制。
+
+固定場景的新分組版、前景偏差修正版與單 seed 的 3 倍／4 倍模擬有通過結果。活動人手 demo 的 7／7 指定取樣判停，包含尺度或未知造成的 HOLD，全回合仍未完成。seed 83912 在障礙清除後也仍放歪，不能推論跨情境成功。60 張實拍保存點圖的重疊判定由 60／60 變為 0／60，只是同批背景修正結果。
+
+新模式沒有實體端到端驗收。停止距離、持續物理步進下的延遲及袋體模型誤差仍待測試，原生速度維持正常。
+
+<details>
+<summary>先前版本的驗證紀錄</summary>
+
+前版資料根為 `~/.local/state/openarm-readiness/approach-light-20261206-1826`。
 
 | 本輪紀錄 | 已完成結果與範圍 |
 |---|---|
@@ -246,9 +314,6 @@ bash hardware/retail_grasp/active/display.sh "$RUN_DIR/active-data"
 | `end-to-end.log` | 隔離分支 219 項、工作目錄 263 項測試通過。兩輪無網模擬各完成三次自動恢復、單包夾取、放袋與回位。模擬暫停和錄製畫面重播分別執行 |
 
 本批控制修改以錄製 RGB、合成障礙與虛擬回授驗證，真實 ROS 觀察只驗證顯示通路。尚無新控制版本實機取放、停止距離或避人成效。原始影像及輸出保持私有。
-
-<details>
-<summary>先前版本的驗證紀錄</summary>
 
 前版資料根為 `~/.local/state/openarm-readiness/approach-rgb-20261206-1755`。
 
@@ -396,3 +461,5 @@ python3 -m unittest discover -s hardware/retail_grasp/single -p 'test*.py'
 早期 active RViz 的 14:35:28 t0 與六項訂閱者紀錄屬快照版顯示驗證。本批連續 RGB 估計與模型通路以 `approach-light-20261206-1826` 紀錄為準。
 
 一般執行結果存入終端印出的 `~/.local/state/openarm-cod-grasp/` 回合目錄。保留 `events.log`、`tracking.jsonl`、`active-data` 的快照、模型與規劃紀錄，實機回合另保留 NUC 收回的 CAN 與控制器紀錄。`cycle_complete` 只能證明對應回合的控制流程完成，實品是否穩定留在架上仍由現場驗收。
+
+固定貨架在實拍點圖仍會有局部深度偏差。本輪用同一張起始深度量測做尺度錨定，再用周邊有參考的三維殘差估計緩變偏差。這項校正只影響前景選點，保留實際送給 MoveIt 的點座標。18:26 保存的 60 張靜止胸鏡 RGB 與配對編碼器，舊點圖分支 60 張都有掃掠重疊，新分支 60 張都沒有重疊。這份回放只涵蓋當時的起姿、照明和已看見的範圍。
