@@ -262,7 +262,7 @@ bash hardware/retail_grasp/active/display.sh "$RUN_DIR/active-data"
 
 ## Temporal MASt3R 原生接線與模擬
 
-`--temporal-3d` 將同一份推論經 `ControlFeed` 接到原生路由。校準後讀胸鏡 RGB 和 joint stamp，原生以 `temporal_context` 宣告目前袋框或已放袋框。工作站只發布相同 capture、曝光晚於該 context 的場景，以 `TEMPORAL` JSON 沿既有 operator stdin、SSH 與 host Docker 送到 `MetricLane`。資料包最多 450 ms，需相同 context 與 capture，且不得遮住已知障礙。地圖封包不續傳人員 heartbeat，過期或影像失效會停止續發，清場須三筆不同時戳，停穩後重新規劃，終點受阻維持等待。
+`--temporal-3d` 將同一份推論經 `ControlFeed` 接到原生路由。校準後讀胸鏡 RGB 和 joint stamp，原生以 `temporal_context` 宣告目前袋框或已放袋框。工作站只發布相同 capture、曝光晚於該 context 的場景，以 `TEMPORAL` JSON 沿既有 operator stdin、SSH 與 host Docker 送到 `MetricLane`。資料包最多 450 ms，需相同 context 與 capture。已支持的舊占用若遮住或尚未取得三筆獨立清除證據，就以局部保守盒送 MoveIt，按路線是否相交判斷，保留機體與袋體碰撞。地圖封包不續傳人員 heartbeat，過期或影像失效會停止續發，清場須三筆不同時戳，停穩後重新規劃，終點受阻維持等待。
 
 [sim3d 重跑與證據](../sim3d/README.md)則以 Isaac Sim 4.5 獨立驗證 GPU 點圖、相同 `active.worker` 和物理計分。兩個入口都在單胸 t0 深度之後只用 RGB。模擬場景左臂一開始已擺好，沒有動態腕鏡或實體 sim2real 驗收。原生仍保留腕鏡換視角與胸鏡袋面註冊，正常速度不變。
 
@@ -270,11 +270,16 @@ bash hardware/retail_grasp/active/display.sh "$RUN_DIR/active-data"
 flowchart LR
   subgraph SIM["Workstation / isolated simulation"]
     ISAAC["Isaac Sim 4.5 / network none / measured q + carry profile"]
-    BRIDGE["sim3d/bridge.py / FK self-filter + t0 static support"]
+    BRIDGE["sim3d/bridge.py / supported rays + retained local boxes / save scene before evaluation"]
     HAND["interaction.py / optional MediaPipe or SHA-bound HOI JSON / simulation only"]
     BRIDGE <-->|"Same RGB sequence / 2D hand-route overlap may veto with HOLD / no collision depth"| HAND
     GPU["Temporal MASt3R container / network none / t0 RGB-D then chest RGB"]
     WORKER["Humble container / active.worker / localhost domain 191 / execution disabled"]
+    PRINT["Postrelease SIFT/PnP / chest + fixed side RGB / band fallback"]
+    REPLAY["hand_demo.py / archived pointmap + scene boxes + geometric sweeps / offline MP4"]
+    ISAAC -->|"Settled RGB only / placement_inspections"| PRINT
+    PRINT -->|"Accepted pose or template fallback / independent PhysX score"| ISAAC
+    BRIDGE -->|"Same-sequence archived scenes and decisions / no RViz runtime"| REPLAY
     MG["MoveIt move_group / planning only"]
     WORKER -->|"/apply_planning_scene / /check_state_validity / /plan_kinematic_path"| MG
     ISAAC -->|"anchor.npz / sample-NNN.npz / RGB + joints + simulation tick"| BRIDGE
@@ -284,17 +289,17 @@ flowchart LR
   end
 ```
 
-Isaac 的 Temporal 觀察及重規劃接搬運與固定障礙下的放後空手整理及返回，進場採預設肩部弧線。3 倍與 4 倍用於指定路段，等待推論時模擬不推進物理步數，無整輪加速或實機即時控制結論。新分組版 3 倍撤物及改道案例分別有 34、17 張觀測並通過物理計分，4 倍空景也通過。seed 83912 加障礙停止並恢復後仍放歪。前版 `detourFast` 的碰撞失敗及後續修正均保留。Isaac 袋體放置以 FK 和離線七段範本估計，與真值物理計分分開，原生袋面註冊另走實拍 RGB。
+Isaac 的 Temporal 觀察及重規劃接搬運與固定障礙下的放後空手整理及返回，進場採預設肩部弧線。3 倍與 4 倍用於指定路段，等待推論時模擬不推進物理步數，無整輪加速或實機即時控制結論。新分支在放後停穩檢查點，用胸鏡及固定左側相機的印花 SIFT／PnP 修正校準七段範本位姿，失敗沿用範本或上次放後估計，未校準分支以該估計圈 ROI 重新觀察。保存的人手完成回合有兩筆胸鏡 PnP 讀值，PhysX 仍獨立核對放袋與接觸。原生袋面註冊沿用既有實拍 RGB。
 
 活動人手試驗另見 [sim3d 重跑與限制](../sim3d/README.md#活動人手試驗)。LibHand 骨架動畫搭配逐指碰撞代理，未建立真實人手力學。既有 MediaPipe 的 2D 判停閘目前只在模擬 bridge，HOI-DETR 即時 checkpoint 尚未執行，原生硬體模式仍待驗證。
 
 ## 可核對證據與重跑
 
-本輪資料根為 `~/.local/state/openarm-readiness/temporal-control-20261206-1900`，詳細紀錄集中在 [sim3d 驗證表](../sim3d/README.md#已完成證據)。原生 GenericSystem 的隔離版與工作區版分別通過 226、273 項測試並完成 `cycle_complete`，合成盒觸發 HOLD、清除後重算續行，尚未串起 GPU、完整 SSH 及實體控制。
+最新索引為 `~/.local/state/openarm-readiness/placement-recovery-20261206-2154`，詳細回合及 [存檔重播](../sim3d/README.md#存檔幾何重播)集中在 sim3d。`World` 保留有幾何支持的占用射線及不確定度，三筆獨立清除證據後才解除，遮蔽期間保留局部盒。sim3d bridge 將成功生成的場景在每次路線評估前保存，HOLD 也能核對當時點圖、數值尺寸與手／袋幾何。
 
-固定場景的新分組版、前景偏差修正版與單 seed 的 3 倍／4 倍模擬有通過結果。活動人手 demo 的 7／7 指定取樣判停，包含尺度或未知造成的 HOLD，全回合仍未完成。seed 83912 在障礙清除後也仍放歪，不能推論跨情境成功。60 張實拍保存點圖的重疊判定由 60／60 變為 0／60，只是同批背景修正結果。
+`83911-3x-cHTmDmTu` 在三次人手伸入後完成放袋，兩筆 RGB 袋面定位接受，並通過獨立 PhysX 計分。另有同 seed 及 seed 83912 因貨架前遮住舊占用而 HOLD 的失敗回合。原生 GenericSystem 的 `generic-system.log` 通過 275 項測試並完成 `cycle_complete`，仍是合成幾何流程。
 
-新模式沒有實體端到端驗收。停止距離、持續物理步進下的延遲及袋體模型誤差仍待測試，原生速度維持正常。
+`hand_demo.py` 將同一決策的存檔點圖、碰撞盒毫米尺寸、TCP 候選與抽樣手／袋掃掠，與 Isaac 和胸鏡影片並排，這段 MP4 沒有啟動 RViz runtime。實際 active RViz 仍是前述另一條服務。新模式沒有實體端到端驗收，停止距離、持續物理步進下的延遲及袋形誤差仍待測，原生速度維持正常。
 
 <details>
 <summary>先前版本的驗證紀錄</summary>

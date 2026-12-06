@@ -127,6 +127,7 @@ def control(folder, stream):
                     world.update(item, q, held=bag if loaded else None),
                     capture_sha256=capture,
                 )
+                (folder / f"world-{seq:03d}.json").write_text(json.dumps(scene))
                 hit = None
                 if scene["boxes_mm"]:
                     links = robot.links + [
@@ -185,7 +186,6 @@ def control(folder, stream):
                     payload_shadow=scene["payload_shadow"],
                     residual_mm=scene["residual_mm"],
                 )
-                (folder / f"world-{seq:03d}.json").write_text(json.dumps(scene))
             except ValueError as exc:
                 result = {"action": "hold", "reason": str(exc)}
             result.update(

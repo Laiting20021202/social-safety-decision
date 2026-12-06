@@ -21,6 +21,10 @@ Temporal 權重、固定版本 runtime 與 V10 mesh 的依賴沿用[單包本機
 
 第一個參數僅接受 1、3、4，用於 `approach` 和 `carry` 的名義指令時間。有固定障礙時，放後空手整理袋底與返回的兩段新連接也以 `Profile` 套用此倍率。夾持、下降、釋放、其餘回程和感知等待不隨此參數一起縮短，整個週期沒有三倍或四倍加速結論。`withdraw` 在未來搬運路段插入物體再移走，`clear` 保持空景，`detour` 要求改道並另外通過物理計分。實驗失敗時保留輸出並以非零狀態退出。
 
+## 運動架構
+
+Isaac 採用 `three-bag-bc.npz` 的 indexed 示教策略。高斯 RBF 以動作相位輸出七軸關節參考，並以取料和貨架端點修正。接觸階段用受限 IK，進場與搬運用 `trajectory_profile.Profile` 做五次多項式時間化。搬運期間把 Temporal MASt3R 的場景送 MoveIt，候選路線被擋時從當下量測角度嘗試 RRTConnect 後重新驗碰。Isaac 最後以關節位置目標交由 PhysX 執行。原生 `active` 由示教路點、IK、MoveIt 與 ROS 2 JointTrajectoryController 短段回授執行。
+
 ## 介面與判定
 
 ```mermaid
@@ -28,7 +32,10 @@ flowchart LR
   subgraph WS["Workstation / private outputs/temporal-control"]
     RUN["sim3d/run.sh / OPENARM_SIM_SITE"]
     HOST["sim3d/bridge.py / capture hash + simulation clock"]
-    WORLD["active.metric.World / FK self-filter + static support registration"]
+    WORLD["active.metric.World / supported rays + retained local boxes / three clear observations"]
+    SNAP["world-NNN.json / save valid scene before evaluation"]
+    REPLAY["hand_demo.py + safety_replay.py / archived geometry renderer"]
+    MP4["Offline replay MP4 / no RViz runtime"]
     CONTROL["active.temporal_control.evaluate / proceed, hold, reroute"]
     HAND["interaction.py / existing MediaPipe on host CPU / optional"]
     HOI["Archived HOI-DETR JSON / input SHA / processed frames only"]
@@ -39,7 +46,12 @@ flowchart LR
       RIG["visitor.py / LibHand skin + 15 finger joints / capsule proxies"]
       RIG -->|"Scripted pose on physics ticks / render and independent contacts"| SCENE
       GATE["sim3d.sensor.Gate / measured q + remaining checked profile"]
-      PHYS["PhysX / contacts + support + stability scoring"]
+      PHYS["PhysX / independent contacts + support + stability scoring"]
+      PRINT["pouch_rgb.ShelfPrint / SIFT + PnP / calibrated band template"]
+      FILM["film.py / accepted RGB pose or template fallback"]
+      SCENE -->|"Postrelease settled chest + fixed side RGB / render only"| PRINT
+      PRINT -->|"Pose estimate or rejection / placement_inspections"| FILM
+      FILM -->|"Estimated film geometry / no scoring truth"| SCENE
       SCENE --> GATE
       SCENE --> PHYS
     end
@@ -66,18 +78,26 @@ flowchart LR
     WORLD -->|"Registered metric boxes"| VETO
     HOST -->|"Camera calibration + q + remaining route projections"| VETO
     VETO -->|"Semantic HOLD only / never synthesize collision depth"| CONTROL
-    WORLD -->|"temporal_scene / boxes_mm + covered + clear_count"| CONTROL
+    WORLD -->|"temporal_scene / boxes_mm + retained_box_count + clear_count"| SNAP
+    SNAP -->|"Same scene used for validate, refine, connect"| CONTROL
     CONTROL <-->|"JSON / same capture + current q + complete candidate curve"| SERVICE
     CONTROL -->|"sample-NNN.json / same seq and tick"| GATE
     GATE -->|"Checked replacement curve or held target / simulation only"| PHYS
     PHYS -->|"Independent contact and placement score"| OUT
     HOST -->|"World estimates / decisions / timing"| OUT
+    OUT -->|"Same sequence pointmap + scene boxes + q/path + phase ticks"| REPLAY
+    PHYS -->|"Archived Isaac footage / no new control"| REPLAY
+    REPLAY -->|"Chest image + geometry + numeric box dimensions"| MP4
   end
 ```
 
 只有初始化讀一次單胸深度，後續使用同一固定胸鏡的相鄰 RGB。t0 深度錨定初始尺度，後續點圖再對 t0 靜態支撐區求尺度一致性，沒有重新取深度。使用曝光配對關節的 FK 與 V10 凸碰撞包絡剔除本體點，保留 6 mm 模型帶。新分組區分手臂、已夾袋、已登記放好袋與遮蔽，這些點不建立前景障礙，遮住先前障礙時保留未知。袋體仍保留在 MoveIt 的攜袋或已放袋碰撞模型，點圖顯示也可保留已知袋表面，這是幾何分組。這份自訂實作的概念參考 [MoveIt Humble self-filter 教學](https://moveit.picknik.ai/humble/doc/examples/perception_pipeline/perception_pipeline_tutorial.html)，本入口透過 JSON 幾何更新 MoveIt。
 
-`World` 以 12.5 mm 格點聚合點圖前景，Temporal 類別只輔助有幾何支持的稀疏格點，類別本身不能建立或清除障礙。本輪以局部低頻偏差補償選擇前景，保持原點圖座標。同批 60 張靜止實拍保存點圖的路線重疊由 60／60 降至 0／60，這項背景修正沒有提供人手正樣本召回證據。觀測不足、尺度不穩、已知障礙被遮住或資料來源不符時保持停止。空景須三筆不同時戳重建，模型中的 t0 靜態小物保留。新 `temporal_workspace` 只替換本組幾何，既有貨架、袋體及碰撞矩陣保留。
+`World` 以 12.5 mm 格點聚合前景，Temporal 類別只輔助有幾何支持的稀疏格點。只將成群且有幾何支持的占用記在原相機射線上，保留當時深度及不確定度。每條舊射線須三筆不同時戳的可見清除證據才解除，影像間隔超過一秒會重設連續計數。相機須能看到比舊占用更遠的位置，且該段射線未被手臂或袋遮住。
+
+尚未取得三筆證據或已被遮住的舊占用，以局部保守盒放入 `boxes_mm`，記錄 `retained_box_count` 與 `previous_unknown`，由 MoveIt 檢查路線是否相交。遮擋本身不再令整個工作區全域停止，局部盒仍受碰撞檢查。`covered=false` 只表示未知已由明確盒表示，不能讀成全區已清空。已成功生成的每筆 `world-NNN.json` 在路線評估前保存，後續 HOLD 也可核對當時幾何。
+
+局部低頻偏差補償只選擇前景，保持點圖座標。同批 60 張靜止實拍保存點圖的路線重疊由 60／60 降至 0／60，沒有提供人手召回證據。觀測不足、尺度不穩或來源不符仍停止。`temporal_workspace` 只替換本組幾何，保留 t0 固定小物、貨架、袋體及碰撞矩陣。
 
 Temporal 感知與重規劃接在 `carry`，有固定障礙時也檢查放後空手整理袋底與返回。`approach` 採預設肩部弧線並加速，取料與下放沿用場景既有控制。t0 沒有可靠支撐的未知影格區，不具完整新物偵測保證。
 
@@ -102,7 +122,7 @@ SIM_HAND_RIG="$SIM_HAND_RIG" SIM_HAND_SEMANTICS=1 ACCEPT_EULA=Y ./hardware/retai
 
 HOI-DETR 即時 checkpoint 未執行。`SIM_HOI_RESULTS` 可指定官方格式 JSON，另需同名 `.rgb-sha256.json` 核對輸入 JPEG。adapter 保留 hand／firstobject／secondobject 及關聯，`processed=false` 跳幀不算新的 HOI 觀測，原本的新鮮 Temporal RGB 與它分開處理。
 
-本輪只能報告指定取樣時刻的系統判停，部分 HOLD 來自尺度或未知狀態，不能當作手部辨識召回率。`hand-film` 三次伸入後曾恢復搬運，最後仍停住，未完成取放。私有示範為 `~/.local/state/openarm-readiness/hand-study-20261206/demo/OpenArm-活動人手.mp4`，已核對 31.134 秒、15 fps、1200×600，播放時間不等於推論牆鐘時間。
+手部統計以指定取樣時刻的系統判停計算，部分 HOLD 來自尺度或未知狀態，不能當作手部辨識召回率。`hand-film` 三次伸入後曾恢復搬運，最後仍停住，未完成取放。私有示範為 `~/.local/state/openarm-readiness/hand-study-20261206/demo/OpenArm-活動人手.mp4`，已核對 31.134 秒、15 fps、1200×600，播放時間不等於推論牆鐘時間。
 
 下一步先比較可遮擋視角增益及手／手中物／已放物的角色特化，候選見 [2606.17384](https://arxiv.org/abs/2606.17384)、[2611.31705](https://arxiv.org/abs/2611.31705)、[BAVO-Bench](https://hcplab-sysu.github.io/BAVO-Bench/) 與 [VoxWAM](https://yanty123.github.io/voxwam/)。後續延遲評估必須讓物理步進持續，量測從曝光、判停到停止距離的整段反應。
 
@@ -116,19 +136,54 @@ HOI-DETR 即時 checkpoint 未執行。`SIM_HOI_RESULTS` 可指定官方格式 J
 
 硬體恢復後的實機候選為 `run --route active --payload package --verify-led --temporal-3d`，完整現場順序見 [active 操作](../active/README.md#終端指令與現場順序)。此模式維持 CPU 主迴圈及正常速度，原有腕鏡、袋面註冊、夾持、test pause 與人工碼保留。尚未在實體驗證。
 
-原生 `temporal_context` 將 capture、目前袋框及已放袋框送回工作站的 `ControlFeed`。本機 active RViz service 以同一推論結果產生 `control-scene.json`，由既有 operator stdin 經 SSH、host Docker 傳送 `TEMPORAL` JSON，原生檢查 context、capture、曝光時鐘及不超過 450 ms 的資料年齡。地圖封包不續傳人員 heartbeat。推論服務關閉或重啟造成資料中斷時會停止續發，三筆新清場及停穩、重規劃通過後才能接續，終點仍被擋住便持續停止。完整主機與介面圖在 active 文件。
+原生 `temporal_context` 將 capture、目前袋框及已放袋框送回工作站的 `ControlFeed`。本機 active RViz service 以同一推論結果產生 `control-scene.json`，由既有 operator stdin 經 SSH、host Docker 傳送 `TEMPORAL` JSON，原生檢查 context、capture、曝光時鐘及不超過 450 ms 的資料年齡。地圖封包不續傳人員 heartbeat。推論服務關閉或重啟造成資料中斷時會停止續發，舊占用須三筆獨立清除證據，遮蔽期間保留局部盒，停穩及重規劃通過後才能接續，終點仍被擋住便持續停止。完整主機與介面圖在 active 文件。
 
 原生 GenericSystem 合成盒注入與 Isaac 的 GPU 影像閉環各自驗證，現有證據尚未串起實拍影像、完整 SSH 傳輸及實體控制。模型袋框可能遮住同位置的其他物體，單胸未知區及尺度誤差仍存在，不能據此承諾人員防護。
 
 ## 袋模型與物理計分
 
-`film-prior.json` 是另一次 1 倍、seed 83911 校準取得的七段袋形範本。正式測試以實測關節 FK 和已知取料位套用範本，放開後沿用固定參照。這段放置估計尚未由 RGB 重建袋體形變，也沒有把評分時的即時物體真值送給控制器。`teach` 模式使用真值收集離線範本，需與測試結果分開。
+`film-prior.json` 是另一次 1 倍、seed 83911 校準取得的七段袋形範本。持袋時以實測關節 FK 和已知取料位套用範本。新 `pouch_rgb.ShelfPrint` 只在放開後、退爪及整理袋緣的停穩檢查點，以胸鏡和固定左側相機 RGB 做 SIFT 配對及 PnP，使用已校準印花三維範本。模擬左側相機固定，這項觀察沒有可動腕鏡。
+
+PnP 需足夠且跨袋面的內點、重投影及先驗位姿門檻，兩鏡都有解時再檢查一致性。接受後只修正範本整體位姿，失敗沿用校準袋形或上一個放後估計，沒有恢復完整柔性形變。若修正進入未校準的放後分支，以上一個放後估計圈 ROI 並重新讀 RGB，沒有可用估計則拒絕。`placement_inspections` 保存階段、tick、`accepted`，成功才另記內點數、重投影誤差及相機。掃描僅使用 RGB。Isaac 4.5 靜止網格以微量渲染更新刷新兩個緩衝後再取像，碰撞體與控制輸入不受這項渲染操作影響。
+
+此分支另需唯讀場景目錄中的 `visual_pouch.py`／印花範本依賴。控制不讀評分時的即時袋體真值，`teach` 模式使用真值收集離線範本，與正式試驗分開。可用 `ACCEPT_EULA=Y ./hardware/retail_grasp/sim3d/run.sh 3 83911 baseline` 單獨測這段放置估計，該模式沒有 Temporal 障礙閉環。
 
 PhysX 另用袋體真值檢查提袋、夾持、朝向、底緣、架面及背板承重、穩定性、意外接觸與回位。`summary.json.physics_passed` 是單包適用條件的總判定，原 `seed-83911.json` 保留研究原本的三包供料條件。即使袋子擺正，與測試物碰撞仍會令整體失敗。範本校準與主要成功案例使用相同 seed，換初始條件的失敗必須一起看。
 
+## 存檔幾何重播
+
+`hand_demo.py` 依同一決策序號讀取 `sample-NNN.npz`、`sample-NNN-map.json`、`world-NNN.json` 與摘要。右側畫出存檔點圖、當時 MoveIt 障礙盒及最大盒的 X/Y/Z 毫米尺寸，配合幾何 TCP 候選與抽樣手／袋掃掠，左側保留 Isaac 畫面和胸鏡影格。這是離線重播，沒有啟動 RViz runtime，候選線也不能當作實體已走過的軌跡。缺少舊版場景快照時標未知。
+
+```bash
+SIM_RUN_DIR="$OPENARM_SIM_SITE/outputs/temporal-control/83911-3x-cHTmDmTu"
+python3 hardware/retail_grasp/sim3d/hand_demo.py "$SIM_RUN_DIR" "$SIM_RUN_DIR/decision-replay.mp4"
+```
+
+需本機 OpenCV、SciPy、ffmpeg 與前述 V10 mesh。輸入唯讀，MP4 為另存的衍生檔，沒有 GPU 重推論或控制指令。RGB 放置成功回合的私有證據影片為 `~/.local/state/openarm-readiness/placement-recovery-20261206-2154/OpenArm-三維決策與RGB擺放.mp4`，逐一呈現當時的判定與袋面量測。
+
 ## 已完成證據
 
-私有索引位於 `~/.local/state/openarm-readiness/temporal-control-20261206-1900`。各模擬 log 第一行的 `Isaac output` 指向完整輸出目錄，該處的 `summary.json`、`seed-*.json`、逐幀決策與 `bridge.log` 可交叉核對。下列只列已完成結果。
+最新索引為 `~/.local/state/openarm-readiness/placement-recovery-20261206-2154`。各 log 第一行指向完整 `Isaac output`，下表目錄位於 `$OPENARM_SIM_SITE/outputs/temporal-control`。摘要、逐幀場景與原始物理計分需按當時版本一起閱讀。
+
+| 回合或紀錄 | 結果與版本界線 |
+|---|---|
+| `final-hand-83911.log`／`83911-3x-cHTmDmTu` | 最終版人手試驗，55 張觀測，15 HOLD／40 PROCEED，三次伸入七個選點均判停、無人手代理接觸，完成放袋與回位。RGB 袋面估計從 −17.18° 到 −0.12°，中心對照 PhysX 相差 1.27、1.56 mm。觀察至決策的牆鐘中位數 421.5 ms、P95 491.1 ms。等待期間物理步進暫停。 |
+| `staged-hand-83911.log`／`83911-3x-Qmis64vY` | 55 張觀測，15 HOLD／40 PROCEED，三次伸入七個選點均判停、無人手代理接觸，自動恢復並通過單包物理計分。胸鏡 PnP 量到退爪後 −17.2°、整理下緣後 +0.04°，兩筆中心對照物理追蹤相差 1.2、1.4 mm。 |
+| `83911-3x-kAqZ1FXM` | 先前修正後的保存成功回合，55 張觀測、17 HOLD／38 PROCEED，三次伸入的七個選點均判停，完整物理與放置計分通過、未記錄人手代理接觸。版本早於最新局部保守盒及 RGB 放置分支，沒有 PnP 接受紀錄 |
+| `83911-3x-TJ70PkBP`、`83912-3x-z7R73R8m` | 重跑與換 seed 都失敗，各 60 張觀測、25 HOLD／35 PROCEED，七個伸入選點均判停，之後舊占用被遮住造成全域 HOLD，未完成放置 |
+| `localized-83911.log`／`83911-3x-j1Yz6jt7` | 局部保守盒版，60 張觀測、23 HOLD／37 PROCEED，最後一個保留盒與持袋包絡起點相交而停止，物理與放置計分失敗。沒有放後檢查，`placement_inspections=[]` |
+| `baseline-rgb-83911.log`／`83911-3x-2TZ30Jig` | 到達 RGB 放後修正分支，因 `after_squaring` 缺少校準鍵中止，未保存 PnP 接受診斷。已補以上次放後估計取新 RGB 的分支 |
+| `baseline-rgb-fixed-83911.log`／`83911-3x-idOoZgfs` | 無 Temporal 人手的放置分支測試，完成物理計分。退爪後一筆 0.8 mm，其後估計與物理中心差約 23 mm，低重投影誤差仍可能對應過期渲染。 |
+| `final-rgb-audit-83911.log`／`83911-3x-jFHDZyYT` | 更新渲染取像後的獨立放置測試通過，兩筆 RGB 中心與 PhysX 相差 1.0、8.3 mm。此回合沒有 Temporal 障礙閉環。 |
+| `generic-system.log` | 原生 GenericSystem 275 項測試通過並完成 `cycle_complete`，合成幾何與整輪流程，沒有實體操作 |
+| `unit-placement-workspace.log` | 較早的 261 項測試因缺 `visual_pouch`／`visual_release` 發生兩個 import error，該筆失敗保留，不能當作通過 |
+
+保存成功回合的物理追蹤在退爪後袋朝向約 −17°，整理下緣後約 +0.9°。PhysX 真值只供評分與離線核對。目前已驗證仍站在架面、接觸可達的袋體整理，掉落或大位移後的重抓尚未驗證。
+
+<details>
+<summary>前版固定案例與人手基線</summary>
+
+以下私有索引位於 `~/.local/state/openarm-readiness/temporal-control-20261206-1900`，保留當時結果。
 
 | 紀錄 | 結果與範圍 |
 |---|---|
@@ -149,5 +204,7 @@ PhysX 另用袋體真值檢查提袋、夾持、朝向、底緣、架面及背�
 | `detourFast.log` | 前版 13 張觀測、兩次 reroute，但 PhysX 記到右手與 VisitorCube 接觸，`physics_passed=false`。模型檢查通過尚不足以保證物理不接觸 |
 | `detourReach.log` | 修正放後退爪及空手重接，seed 83911、3 倍通過物理計分，16 張觀測含 6 次 reroute、1 次 hold、9 次 proceed，沒有記錄手臂或意外袋體接觸。成功範圍是這個固定小物與初始條件 |
 | `unit-revised.log` | 226 項測試通過，包含來源／時戳、FK 本體剔除、遮蔽未知、空景門檻、改道再檢與終點受阻拒絕 |
+
+</details>
 
 輸出存至 `$OPENARM_SIM_SITE/outputs/temporal-control/SEED-RATEx-*`。素材、影像與逐幀原始紀錄留在既有忽略目錄，不納入 Git。現有成功案例不構成實機取放、深度精度、動態人員防護或 sim2real 認證。

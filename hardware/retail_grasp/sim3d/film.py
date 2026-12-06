@@ -13,6 +13,13 @@ class Film:
         self.count = {}
         self.released = False
         self.examples = {} if teach else json.loads(self.file.read_text())["examples"]
+        self.print = None
+        self.inspections = []
+        self.last_released = None
+        if not teach:
+            from pouch_rgb import ShelfPrint
+
+            self.print = ShelfPrint()
 
     def __call__(self, name):
         # Simulated object state is used only in a separate calibration run.
@@ -27,6 +34,7 @@ class Film:
             else t.arm.fk(t.robot.get_joint_positions()[t.ri])
         )
         R, p = pose[:3, :3], pose[:3, 3]
+        template = self.examples.get(name)
         if self.teach:
             centers, rotations = t.packets[0].state()
             self.examples.setdefault(name, []).append(
@@ -36,19 +44,55 @@ class Film:
                     "released": self.released,
                 }
             )
-        else:
-            rows = self.examples[name]
-            entry = rows[min(n, len(rows) - 1)]
+        elif template is not None:
+            entry = template[min(n, len(template) - 1)]
             if entry["released"] != self.released:
                 raise ValueError("Invalid held-film phase")
             centers = np.array(entry["centers"]) @ R.T + p
             rotations = R @ np.asarray(entry["rotations"])
-        mesh = t.packets[0].asset.boundary(centers, rotations)
+        elif not self.released or self.last_released is None:
+            raise ValueError(f"Missing film prior for {name}")
+        if self.teach or template is not None:
+            mesh = t.packets[0].asset.boundary(centers, rotations)
+            center = centers.mean(0)
+            facing = rotations[len(centers) // 2]
+        else:
+            # A feedback-triggered correction can reach a phase that did not
+            # occur in calibration. Use the last estimate to find the print.
+            mesh, center, facing = self.last_released
         board = t.fixture["board_x_m"]
+        if self.print and name in (
+            "after_withdrawal",
+            "after_lower_seam",
+            "after_straightening",
+            "after_squaring",
+            "after_corner_alignment",
+        ):
+            estimate = self.print.observe(t, mesh, center, facing)
+            event = {"phase": name, "tick": t.tick, "accepted": estimate is not None}
+            if estimate is not None:
+                found, rotation, count, rms, camera = estimate
+                event.update(
+                    center_m=found.tolist(),
+                    facing_deg=float(
+                        np.rad2deg(np.arctan2(rotation[1, 0], rotation[0, 0]))
+                    ),
+                    lean_deg=float(
+                        np.rad2deg(np.arctan2(rotation[0, 2], rotation[2, 2]))
+                    ),
+                    samples=count,
+                    rms_px=round(rms, 2),
+                    camera=camera,
+                )
+                mesh = (mesh - center) @ (facing @ rotation.T) + found
+                center, facing = found, rotation
+            self.inspections.append(event)
+        if self.released:
+            self.last_released = mesh, center, facing
         return (
             mesh,
-            centers.mean(0),
-            rotations[len(centers) // 2],
+            center,
+            facing,
             np.array([1.0, 0.0, 0.0]),
             board,
             t.fixture["deck_z_m"],

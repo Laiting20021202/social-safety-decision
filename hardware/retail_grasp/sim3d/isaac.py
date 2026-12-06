@@ -40,7 +40,7 @@ def run(lab):
     )
     (seed,) = args.seeds
     mode = os.environ["SIM_SCENE"]
-    trial = lab.Trial(world, seed, mode == "hand")
+    trial = lab.Trial(world, seed, mode in ("hand", "detour"))
     trial.dest = trial.dest[:1]
     from film import Film
     from sensor import Gate
@@ -55,6 +55,7 @@ def run(lab):
 
         stress = install(lab, trial, timings, Path("/tracking.jsonl"))
     active = {}
+    phase_ticks = []
 
     def approach(path, grip):
         from empty_return import gaps
@@ -206,6 +207,7 @@ def run(lab):
                     ),
                 )
             begin = trial.tick
+            phase_ticks.append({"tick": begin, "phase": name})
             yield name, path, grip, duration
             if gate and name == "carry":
                 for _ in range(3):
@@ -254,7 +256,7 @@ def run(lab):
         # Kit's teardown can skip VideoWriter cleanup after an exception.
         # A stopped episode is still evidence and should be watchable.
         trial.close()
-        if not gate or not gate.hand:
+        if not gate:
             raise
         partial = {
             "physics_passed": False,
@@ -264,12 +266,14 @@ def run(lab):
             "seed": seed,
             "speed": rate,
             "robot_authorized": False,
-            "hand_cycles": gate.hand.cycle,
+            "hand_cycles": gate.hand.cycle if gate.hand else 0,
             "hand_samples": gate.hand_samples,
             "hand_misses": gate.hand_misses,
             "human_contact_pairs": sorted(trial.visitor_contacts),
             "observations": gate.events,
             "segments": timings,
+            "phase_ticks": phase_ticks,
+            "placement_inspections": film.inspections,
         }
         (args.out / "summary.json").write_text(json.dumps(partial, indent=2))
         print("SINGLE_RESULT", json.dumps(partial), flush=True)
@@ -315,7 +319,9 @@ def run(lab):
         "checks": report["bag_results"][0]["checks"],
         "placement_observer": "training"
         if film.teach
-        else "FK and calibrated band template",
+        else "FK and calibrated band template with RGB shelf registration",
+        "phase_ticks": phase_ticks,
+        "placement_inspections": film.inspections,
         "robot_authorized": False,
         "replay_error_rad": stress,
         "observations": gate.events if gate else [],

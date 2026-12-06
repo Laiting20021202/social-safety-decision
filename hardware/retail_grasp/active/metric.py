@@ -130,7 +130,7 @@ def occluded(points, origin, pose, half):
     ).any(axis=1)
 
 
-def clusters(xyz, labels, pad):
+def clusters(xyz, labels, pad, *, support=None):
     """Compact supported 3-D cells, preserving separate surfaces at different ranges."""
     if not len(xyz):
         return [], 0
@@ -155,7 +155,10 @@ def clusters(xyz, labels, pad):
         ids = selected[group == i]
         if count[ids].sum() < 10:
             continue
-        pts = xyz[np.isin(inv, ids)]
+        selected_points = np.isin(inv, ids)
+        pts = xyz[selected_points]
+        if support is not None:
+            support[selected_points] = True
         # Bound surface patches independently so gaps in a bent object stay open.
         patches = np.floor((pts - pts.min(0)) / 0.08).astype(int)
         _, bins = np.unique(patches, axis=0, return_inverse=True)
@@ -204,6 +207,21 @@ def bounds(boxes):
     return b
 
 
+def shadow_boxes(points, pad):
+    """Bound previously supported occupancy whose original rays are now blocked."""
+    if not len(points):
+        return []
+    _, group = np.unique(np.floor(points / 0.08), axis=0, return_inverse=True)
+    boxes = []
+    for index in np.unique(group):
+        part = points[group == index]
+        lo, hi = part.min(0) - pad, part.max(0) + pad
+        boxes.append(
+            np.r_[np.floor(lo * 1000), np.ceil(hi * 1000)].astype(int).tolist()
+        )
+    return boxes
+
+
 class World:
     """Register each RGB pointmap to static t0 support in the fixed camera."""
 
@@ -232,6 +250,9 @@ class World:
         self.origin = T[:3, 3]
         self.last = 0
         self.previous = np.zeros(SHAPE, bool)
+        self.occupied_z = np.zeros(SHAPE)
+        self.occupied_error = np.zeros(SHAPE)
+        self.free_hits = np.zeros(SHAPE, "u1")
         self.clear_count = 0
         self.fixed = []
 
@@ -251,6 +272,7 @@ class World:
             raise ValueError("Out-of-order Temporal observation")
         if stamp - self.last > 1_000_000_000:
             self.clear_count = 0
+            self.free_hits.fill(0)
         self.last = stamp
         z = depth(item["optical_mm"])
         labels = array(item["labels"], "u1", GRID)
@@ -277,23 +299,47 @@ class World:
             self.robot.ownership(xyz[seen], q, self.origin, held, placed)
         )
         obscured = own | payload | known_payload | shadow
-        # An occluded previous obstruction is unknown, never negative evidence.
-        covered = bool((self.previous & (~seen | obscured)).any())
         front = foreground_depth(self.z0, z, seen & ~obscured, error)
-        boxes, votes = clusters(xyz[front], labels, 0.0125 + error)
+        supported = np.zeros(int(front.sum()), bool)
+        boxes, votes = clusters(xyz[front], labels, 0.0125 + error, support=supported)
         bounds(self.fixed + boxes)
-        if boxes:
-            self.previous |= front
-        clear = not boxes and not covered
+        observed = np.zeros_like(front)
+        observed[front] = supported
+        clearance = max(0.025, 2 * error)
+        previous = self.previous & ~observed
+        # Ask whether the viewing ray can still reach the last occupied depth.
+        # A robot surface behind that depth does not hide the former obstacle.
+        visible = previous & seen & (z > self.occupied_z + clearance)
+        test_points = (
+            self.origin
+            + self.rays[visible] * (self.occupied_z[visible] + clearance)[:, None]
+        )
+        if len(test_points):
+            ownership = self.robot.ownership(test_points, q, self.origin, held, placed)
+            visible[visible] = ~np.logical_or.reduce(ownership)
+        self.free_hits[~visible] = 0
+        self.free_hits[visible] += 1
+        self.previous[self.free_hits >= 3] = False
+        self.occupied_z[observed] = z[observed]
+        self.occupied_error[observed] = error
+        self.previous |= observed
+        retained = self.previous & ~observed
+        occupied = (
+            self.rays[retained] * self.occupied_z[retained][:, None] + self.origin
+        )
+        pad = 0.0125 + max(error, self.occupied_error[retained].max(initial=0.0))
+        retained_boxes = shadow_boxes(occupied, pad)
+        combined = self.fixed + boxes + retained_boxes
+        bounds(combined)
+        clear = not boxes and not np.any(retained & ~visible)
         self.clear_count = self.clear_count + 1 if clear else 0
-        if self.clear_count >= 3:
-            self.previous[:] = False
         return {
             "stamp_ns": stamp,
             "frame": BASE,
-            "boxes_mm": self.fixed + boxes,
+            "boxes_mm": combined,
             "fixed_count": len(self.fixed),
-            "covered": covered,
+            "covered": False,  # Retained occupancy has explicit 3D bounds.
+            "retained_box_count": len(retained_boxes),
             "clear_count": self.clear_count,
             "scale": round(float(scale), 5),
             "residual_mm": round(1000 * error, 2),
@@ -302,6 +348,7 @@ class World:
             "payload_points": int(payload.sum()),
             "placed_points": int(known_payload.sum()),
             "occluded_points": int(shadow.sum()),
+            "previous_unknown": int((retained & ~visible).sum()),
             # Keep this published counter for comparison with earlier runs.
             "payload_shadow": int((shadow | payload).sum()),
             "foreground": int(front.sum()),

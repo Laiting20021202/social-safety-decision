@@ -149,12 +149,43 @@ class MetricTests(unittest.TestCase):
         self.assertGreater(len(b), 0)
         self.assertGreater(b[:, 0, 2].min(), 0.37)
         self.assertLess(b[:, 1, 2].max(), 0.43)
-        self.assertTrue(self.read(3, visible=False)["covered"])
+        self.assertGreater(self.read(3, visible=False)["retained_box_count"], 0)
         for k in (4, 5, 6):
             s = self.read(k)
             self.assertEqual(s["clear_count"], k - 3)
         with self.assertRaises(ValueError):
             self.read(6)
+
+    def test_previous_obstacle_requires_three_visible_observations_after_gap(self):
+        self.assertTrue(self.read(1, 500)["boxes_mm"])
+        self.assertFalse(self.read(2)["covered"])
+        self.assertFalse(self.read(3)["covered"])
+        self.assertEqual(self.read(15)["clear_count"], 1)
+        hidden = self.read(16, visible=False)
+        self.assertGreater(hidden["retained_box_count"], 0)
+        self.assertTrue(hidden["boxes_mm"])
+        self.assertGreater(hidden["previous_unknown"], 0)
+        for k in (17, 18, 19):
+            self.assertEqual(self.read(k)["clear_count"], k - 16)
+        self.assertEqual(self.read(20, visible=False)["retained_box_count"], 0)
+
+    def test_registered_payload_behind_old_obstacle_allows_clearance(self):
+        classify = self.robot.ownership
+
+        def ownership(points, q, origin, held=None, placed=None):
+            own, payload, placed, shadow = classify(points, q, origin, held, placed)
+            payload |= points[:, 2] > 0.55
+            return own, payload, placed, shadow
+
+        self.robot.ownership = ownership
+        initial = self.read(1, 500)
+        self.assertTrue(initial["boxes_mm"])
+        for k in (2, 3, 4):
+            scene = self.read(k)
+            self.assertGreater(scene["payload_points"], 0)
+            self.assertFalse(scene["covered"])
+            self.assertEqual(scene["clear_count"], k - 1)
+            self.assertEqual(bool(scene["retained_box_count"]), k < 4)
 
     def test_invalid_geometry_and_cross_run_inputs_are_rejected(self):
         for v in (
