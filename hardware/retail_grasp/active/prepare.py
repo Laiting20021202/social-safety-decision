@@ -18,6 +18,8 @@ import station
 from geometry import at_exposure, decode, rigid
 from scene import printed_face, rgb_guard, shelf, support_map
 
+from active.pouch import print_scale
+
 SRDF = "dba73d593eb3e8fd0f2a6eb3ffac360000e61fa38a8b6edb63fffef9e6755816"
 
 
@@ -75,6 +77,7 @@ def observation(folder):
         "print_inliers": hits,
         "capture_sha256": station.digest(source),
         "chest": {
+            "print_scale_m": print_scale(chest, poly, reference),
             "K": chest[2].tolist(),
             "size": list(chest[1].shape),
             "base_from_chest": base.tolist(),

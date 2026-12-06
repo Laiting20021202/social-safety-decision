@@ -387,7 +387,9 @@ class Player:
             path = Profile(self.command, [self.trimmed(q) for q in remaining], velocity_limit, finger_speed,
                            rate=4. if self.node.mock else 1., arm_rate=arm_rate, **options)
             if getattr(self, 'active', None) is not None:
-                self.active.validate(path)
+                if not self.active.validate(path):
+                    remaining = self.active.resume(remaining, correcting=correcting)
+                    continue
             origin = self.node.get_clock().now().nanoseconds
             next_send = next_progress = 0.
             covered = None
@@ -405,9 +407,10 @@ class Player:
                     raise RuntimeError('ROS clock moved backward')
                 if self.scene_resumes != scene_epoch:
                     through = covered if covered is not None else 0.
+                    endpoint = remaining[-1]
                     remaining = [q for knot,q in zip(path.knots[1:],remaining) if knot>through+1e-8]
                     if getattr(self, 'active', None) is not None:
-                        remaining = self.active.resume(remaining)
+                        remaining = self.active.resume(remaining or [endpoint], correcting=correcting)
                         break
                     raise TrackingLag('unexpected scene change during a legacy segment')
                 if self.grip_recoveries != recovery:
@@ -598,9 +601,14 @@ class Player:
 
     def close_at_pickup(self, payload):
         baseline = {}
+        baseline_epoch = self.scene_resumes
         end = time.monotonic() + .4
         while time.monotonic() < end:
             self.monitor()
+            if baseline_epoch != self.scene_resumes:
+                baseline.clear()
+                baseline_epoch = self.scene_resumes
+                end = time.monotonic() + .4
             stamp, _, torque = self.node.finger_sample
             baseline[stamp] = torque
             self.node.pump(.022)

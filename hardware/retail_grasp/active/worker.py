@@ -11,6 +11,7 @@ HERE = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(HERE / "single"), str(HERE)]
 from planner import TIP, Planning, dense, pose
 
+from active.pouch import corrected_grasp
 from route import ARM, FINGER, JOINTS
 
 
@@ -123,7 +124,7 @@ def withdrawal(task, seat, bag, rest):
     raise ValueError("no clear open-hand withdrawal: " + str(reasons))
 
 
-def checked_transfer(task, rest, start=None):
+def checked_transfer(task, rest, start=None, *, bag=None):
     """Reject individual candidates without leaking an open jaw or forecast obstacle."""
 
     def verify_exit(seat, bag):
@@ -136,7 +137,9 @@ def checked_transfer(task, rest, start=None):
     def connect(side, start, goal, carried):
         return planned_connection(task, side, start, goal, carried)
 
-    return task.transfer(start=start, verify_exit=verify_exit, connect=connect)
+    return task.transfer(
+        start=start, verify_exit=verify_exit, connect=connect, tip_from_bag=bag
+    )
 
 
 def route(task, cmd):
@@ -145,7 +148,7 @@ def route(task, cmd):
         raise ValueError("bad measured joint state")
     task.q.update(zip(JOINTS, q))
     op = cmd["op"]
-    bag = grasp_transform(task.record())
+    bag = corrected_grasp(grasp_transform(task.record()), cmd.get("pouch_adjustment"))
     if op == "view":
         return task.view()
     if op == "pickup":
@@ -199,7 +202,7 @@ def route(task, cmd):
             # Controller order is left then right. MoveIt's NAMES is right then left.
             task.command_trim = np.r_[trim[7:], trim[:7]] if np.any(trim) else None
             answer = checked_transfer(
-                task, cmd["rest"], None if cmd.get("preview") else q[7:14]
+                task, cmd["rest"], None if cmd.get("preview") else q[7:14], bag=bag
             )
         finally:
             task.command_trim = None
@@ -210,7 +213,9 @@ def route(task, cmd):
             )
         return answer
     if op == "placed":
-        task.req["obstacles"].append(cmd["box"])
+        # A resumed request can repeat the acknowledgement of the same placement.
+        if cmd["box"] not in task.req["obstacles"]:
+            task.req["obstacles"].append(cmd["box"])
         task.update(task.req["scene"])
         return {"placed": True}
     if op == "connect":
@@ -254,12 +259,14 @@ def main():
         task = Planning(node, req, xml=(folder / "native.urdf").read_text())
         print("ANSWER " + json.dumps({"ready": True}), flush=True)
         for line in sys.stdin:
+            command = json.loads(line)
             try:
                 begin = task.count
-                result = route(task, json.loads(line))
+                result = route(task, command)
                 result["state_checks"] = task.count - begin
             except ValueError as exc:
                 result = {"error": str(exc)}
+            result["request_id"] = command["request_id"]
             print("ANSWER " + json.dumps(result, allow_nan=False), flush=True)
     finally:
         node.destroy_node()

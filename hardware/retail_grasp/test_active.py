@@ -4,16 +4,24 @@ import json
 import subprocess
 import tempfile
 import unittest
+from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest.mock import Mock, patch
 
 import numpy as np
 
-from active.client import curve_samples
+from active.client import Planner, curve_samples
 from active.prepare import check_plan
 from active.session import Active, require_start
-from active.vision import candidate_views, check_time, foreground, visual_score
+from active.vision import (
+    WRIST,
+    Cameras,
+    candidate_views,
+    check_time,
+    foreground,
+    visual_score,
+)
 from active.worker import checked_transfer, route, validate
 from route import FINGER, JOINTS
 from single.planner import D415_OBSERVER, IKResidual, Planning, pose
@@ -327,7 +335,7 @@ class ActivePlanningTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "invalid joint compensation"):
                 route(task, {**cmd, "trim": vector})
 
-        def check(task, rest, start):
+        def check(task, rest, start, *, bag):
             np.testing.assert_allclose(
                 task.command_trim, np.r_[np.zeros(7), 0.01, np.zeros(6)]
             )
@@ -365,6 +373,209 @@ class ActivePlanningTests(unittest.TestCase):
                 trial.carry_and_seat(old)
         self.assertEqual(trial.transfer.call_count, 3)
         self.assertIsNone(trial.descent_steps)
+
+
+class ActiveRecoveryTests(unittest.TestCase):
+    def setUp(self):
+        node = NS(mock=False, limits=[(-3.0, 3.0)] * 15, pump=Mock())
+        self.trial = trial = Active(node, (0.0,) * 15, [])
+        trial.anchor = trial.rest
+        trial.player = Mock(scene_resumes=0)
+        trial.player.monitor.return_value = (trial.rest, trial.rest)
+        report = patch("active.session.report")
+        self.events = report.start()
+        self.addCleanup(report.stop)
+
+    def views(self, scores):
+        t = self.trial
+        t.vision = Mock(require_wrist=False)
+        t.vision.quality.side_effect = scores
+
+        def direct(op, *, side, goal):
+            self.assertEqual((op, side), ("connect", "left"))
+            return {"strategy": "DIRECT", "path": [t.anchor[:7], goal]}
+
+        def move(phase, side, path):
+            self.assertEqual((phase, side), ("left_aim", "left"))
+            t.anchor = tuple(path[-1]) + t.anchor[7:]
+
+        t.request = Mock(side_effect=direct)
+        t.move = Mock(side_effect=move)
+        return t.seek(np.zeros(7))
+
+    def test_failed_confirmation_changes_view_before_retry(self):
+        t = self.trial
+        self.assertTrue(self.views([0.878, 0.0, 0.82, 0.8]))
+        self.assertTrue(t.vision.require_wrist)
+        t.move.assert_called_once()
+        self.assertEqual(t.selected, (0.0,) * 5 + (0.16, 0.0))
+        self.assertEqual(
+            [
+                (c.kwargs["index"], c.kwargs["check"])
+                for c in self.events.call_args_list
+                if c.args[0] == "wrist_view_score"
+            ],
+            [(0, "scan"), (0, "confirm"), (1, "scan"), (1, "confirm")],
+        )
+
+    def test_one_high_score_cannot_confirm_the_wrist_view(self):
+        self.assertFalse(self.views([0.878, 0.0] + [0.0] * 6))
+        self.assertIsNone(self.trial.selected)
+        self.assertFalse(self.trial.vision.require_wrist)
+        self.assertEqual(self.trial.move.call_count, 6)
+
+    def test_weaker_view_is_reconfirmed_when_best_one_fails(self):
+        self.assertTrue(self.views([0.58, 0.64] + [0.0] * 5 + [0.2, 0.55]))
+        self.assertEqual(self.trial.selected, (0.0,) * 7)
+        self.assertEqual(self.trial.vision.quality.call_count, 9)
+
+    def test_restarted_scoring_requires_three_distinct_post_resume_frames(self):
+        camera = Cameras.__new__(Cameras)
+        camera.frames, camera.errors, camera.folder = {}, {}, Path(".")
+        weights = iter([0.95, 0.12, 0.24, 0.1])
+
+        def submit(*args):
+            future = Mock()
+            future.done.return_value = True
+            future.result.return_value = {"score": next(weights)}
+            return future
+
+        camera.pool = NS(submit=submit)
+        p = self.trial.player
+        stamps = iter([1, 2, 3, 3, 4, 5])
+
+        def update(_):
+            stamp = next(stamps)
+            if stamp == 2:
+                p.scene_resumes += 1
+            camera.frames[WRIST] = (stamp, None)
+
+        p.wait.side_effect = update
+        with (
+            patch(
+                "active.vision.time",
+                NS(
+                    time_ns=lambda: camera.frames.get(WRIST, (0,))[0],
+                    monotonic=lambda: 0.0,
+                ),
+            ),
+            patch("native.report") as report,
+        ):
+            self.assertEqual(camera.quality(p), 0.12)
+        self.assertEqual(
+            [f["stamp_ns"] for f in report.call_args.kwargs["frames"]], [3, 4, 5]
+        )
+
+    def test_resume_discards_old_success_or_rejection_and_remeasures(self):
+        t = self.trial
+        p = t.player
+        changed = (0.12,) * 14 + (0.01,)
+        for rejected in (False, True):
+            with self.subTest(rejected=rejected):
+                p.scene_resumes = 0
+
+                def resume_once():
+                    p.scene_resumes += 1
+                    return (changed, ())
+
+                readings = iter(
+                    [lambda: (t.rest, ()), resume_once, lambda: (changed, ())]
+                )
+                p.monitor.side_effect = lambda readings=readings: next(readings)()
+
+                def request(cmd, poll, rejected=rejected):
+                    if not p.scene_resumes:
+                        self.assertEqual(cmd["q"], list(t.rest))
+                        self.assertTrue(poll())
+                        if rejected:
+                            raise ValueError("old scene")
+                        return {"state_checks": 1, "path": ["stale"]}
+                    self.assertEqual(cmd["q"], list(changed))
+                    return {"state_checks": 2, "path": ["new"]}
+
+                t.planner = Mock()
+                t.planner.request.side_effect = request
+                self.assertEqual(t.request("pickup")["path"], ["new"])
+                self.assertEqual(t.planner.request.call_count, 2)
+
+    def test_interrupted_validation_never_publishes_old_path(self):
+        t = self.trial
+        t.capture = "old"
+        t.phase = "right_approach"
+
+        def request(cmd, poll):
+            t.player.scene_resumes += 1
+            return {"state_checks": 1}
+
+        t.planner = NS(request=request)
+        end = (0.05,) * 14 + (0.01,)
+        self.assertFalse(t.validate(Profile(t.rest, [end])))
+        self.assertEqual(
+            [c.args[0] for c in self.events.call_args_list], ["active_plan_discarded"]
+        )
+        for phase in ("right_approach", "lift", "seat_on_shelf", "withdraw_from_shelf"):
+            t.phase = phase
+            self.assertEqual(t.resume([t.rest, end]), [t.rest, end])
+
+    def test_planning_timer_excludes_confirmed_hold_and_checks_ids(self):
+        worker = Mock(
+            stdin=StringIO(),
+            stdout=StringIO(
+                'ANSWER {"request_id":1,"state_checks":7}\nANSWER {"request_id":1,"state_checks":9}\n'
+            ),
+        )
+        worker.poll.return_value = None
+        server = Mock()
+        server.poll.return_value = None
+        planner = Planner(server, worker)
+        clock = NS(t=0.0)
+
+        def poll():
+            if not clock.t:
+                clock.t = 53.0
+                return True
+
+        ready = ([worker.stdout], [], [])
+        with (
+            patch("active.client.time", NS(monotonic=lambda: clock.t)),
+            patch(
+                "active.client.select.select", side_effect=[([], [], []), ready, ready]
+            ),
+        ):
+            self.assertEqual(
+                planner.request({"op": "validate"}, poll), {"state_checks": 7}
+            )
+            with self.assertRaisesRegex(RuntimeError, "match request"):
+                planner.request({"op": "validate"}, poll)
+        self.assertEqual(
+            [json.loads(s)["request_id"] for s in worker.stdin.getvalue().splitlines()],
+            [1, 2],
+        )
+
+    def test_resume_during_place_requires_a_fresh_operator_code(self):
+        t = self.trial
+        t.node.tip_error = Mock(return_value=(0.0, 0.0))
+        p = t.player
+        p.grip = NS(hold=0.006, lost=None)
+
+        def answer(_):
+            if not p.scene_resumes:
+                p.lease.place = b"PLACE-ABCD"
+                p.scene_resumes += 1
+            else:
+                self.assertIsNone(p.lease.place)
+                p.lease.place = b"PLACE-EF12"
+
+        p.wait.side_effect = answer
+        t.move = Mock(return_value=(*t.rest[:-1], 0.028))
+        with (
+            patch("active.session.secrets.token_hex", side_effect=["abcd", "ef12"]),
+            patch("builtins.print"),
+        ):
+            t.release({})
+        self.assertEqual(p.wait.call_count, 2)
+        self.assertEqual(p.check_seat.call_count, 2)
+        t.move.assert_called_once()
 
 
 class ActiveTests(unittest.TestCase):
@@ -427,7 +638,7 @@ class ActiveTests(unittest.TestCase):
         self.assertTrue(all(np.count_nonzero(v) == 1 for v in views[1:]))
         self.assertLessEqual(np.abs(views).max(), 0.20)
 
-    def test_bad_view_budget_never_reaches_pickup(self):
+    def test_bad_view_budget_does_not_move_the_right_arm_during_search(self):
         trial = Active(NS(mock=False), (0.0,) * 15, [])
         trial.player = Mock()
         trial.anchor = trial.rest

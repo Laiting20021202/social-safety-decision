@@ -627,7 +627,7 @@ class Planning:
         except ValueError as exc:
             return dict(hold=[str(exc)])
 
-    def transfer(self, *, start=None, verify_exit=None, connect=None):
+    def transfer(self, *, start=None, verify_exit=None, connect=None, tip_from_bag=None):
         record = self.record()
         if connect is None:
             connect = self.plan
@@ -635,10 +635,11 @@ class Planning:
         if start is None:
             start = np.array(steps["lift"]["q"][-1])
         # Only the assisted pickup and lift endpoint are retained. No carry knots are read.
-        tip_from_bag = np.linalg.solve(
-            np.array(record["precision"]["pickup"]),
-            pose(record["feed_rotation"], record["feed_center_m"]),
-        )
+        if tip_from_bag is None:
+            tip_from_bag = np.linalg.solve(
+                np.array(record["precision"]["pickup"]),
+                pose(record["feed_rotation"], record["feed_center_m"]),
+            )
         seed = np.array(steps["seat"]["q"][-1])
         failures = []
         if not self.valid("right", start, tip_from_bag):

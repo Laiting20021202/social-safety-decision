@@ -2,7 +2,7 @@
 
 import time
 from concurrent.futures import ThreadPoolExecutor
-from itertools import product
+from itertools import pairwise, product
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -37,20 +37,25 @@ def candidate_views(observer):
 
 
 def visual_score(frame, photo):
+    return match_frame(frame, photo)["score"]
+
+
+def match_frame(frame, photo):
     from scene import printed_face
 
     try:
         poly, hits = printed_face(frame, photo)
-    except (ValueError, RuntimeError):
-        return 0.0
+    except (ValueError, RuntimeError) as exc:
+        return {"score": 0.0, "reason": str(exc)}
     size = np.array(frame.shape[1::-1])
     offset = np.linalg.norm(poly.mean(0) / size - 0.5)
     area = cv2.contourArea(poly) / np.prod(size)
-    return float(
+    score = float(
         0.45 * min(hits / 50, 1)
         + 0.3 * min(area / 0.07, 1)
         + 0.25 * max(0, 1 - 2 * offset)
     )
+    return {"score": score, "inliers": int(hits)}
 
 
 def small(frame):
@@ -113,7 +118,8 @@ class Projection:
         self.P = np.array(chest["K"]) @ np.linalg.inv(chest["base_from_chest"])[:3, :]
         self.P[:2] *= (np.array(FRAME_SIZE) / chest["size"][::-1])[:, None]
         self.lf = req["joints"][LEFT_FINGER]
-        self.bag = grasp_transform(load_route()["packets"][0])
+        self.nominal = grasp_transform(load_route()["packets"][0])
+        self.bag = self.nominal
 
     def draw(self, mask, xyz):
         uvz = xyz @ self.P[:, :3].T + self.P[:, 3]
@@ -158,7 +164,11 @@ class Cameras:
         self.folder = folder
         self.expected_size = tuple(req["chest"]["size"])
         self.project = Projection(node, req)
-        self.reference = small(cv2.imread(str(folder / "initial.jpg")))
+        self.initial_image = cv2.imread(str(folder / "initial.jpg"))
+        self.reference = small(self.initial_image)
+        self.chest = req["chest"]
+        self.print_tracker = None
+        self.watch_wrist = False
         self.initial = self.project.mask([req["joints"][n] for n in JOINTS])
         self.last_mask = self.initial
         self.last_stamp = 0
@@ -166,6 +176,9 @@ class Cameras:
         self.carrying = self.require_wrist = self.enabled = False
         self.frames, self.sources, self.errors = {}, {}, {}
         self.reason = None
+        self.arrivals = {}
+        self.intervals = {}
+        self.source_ms = None
         self.next_inventory = 0.0
         self.subs = []
         for camera in (CHEST, WRIST):
@@ -201,11 +214,15 @@ class Cameras:
     def receive(self, name, msg):
         from capture import ns
 
+        now = time.time_ns()
+        if name in self.arrivals:
+            self.intervals[name] = round((now - self.arrivals[name]) / 1e6, 1)
+        self.arrivals[name] = now
         try:
             stamp = ns(msg)
             if msg.header.frame_id != name + "_color_optical_frame":
                 raise ValueError("unexpected optical frame")
-            check_time(stamp, self.frames.get(name, (0,))[0], time.time_ns())
+            check_time(stamp, self.frames.get(name, (0,))[0], now)
             image = cv2.imdecode(np.frombuffer(msg.data, "u1"), 1)
             if image is None or image.shape[0] < 180 or image.shape[1] < 320:
                 raise ValueError("invalid compressed RGB")
@@ -230,19 +247,39 @@ class Cameras:
         from chest_depth import camera_owner
 
         if time.monotonic() >= self.next_inventory:
+            start = time.monotonic()
             for camera, expected in self.sources.items():
                 if (
                     camera_owner(camera, CAMERAS[camera]),
                     check_owner(self.node, camera, RGB),
                 ) != expected:
                     raise RuntimeError("camera source changed")
+            self.source_ms = round((time.monotonic() - start) * 1000, 1)
             self.next_inventory = time.monotonic() + 1.0
+
+    def timing(self):
+        now = time.time_ns()
+        return {
+            "age_ms": {
+                name: round((now - stamp) / 1e6, 1)
+                for name, (stamp, _) in self.frames.items()
+            },
+            "callback_gap_ms": self.intervals.copy(),
+            "last_callback_ms_ago": {
+                name: round((now - stamp) / 1e6, 1)
+                for name, stamp in self.arrivals.items()
+            },
+            "source_check_ms": self.source_ms,
+            "errors": self.errors.copy(),
+        }
 
     def blocked(self, q):
         if not self.enabled:
             return False
         self.check_source()
-        for camera in (CHEST, WRIST) if self.require_wrist else (CHEST,):
+        for camera in (
+            (CHEST, WRIST) if self.require_wrist or self.watch_wrist else (CHEST,)
+        ):
             if camera in self.errors or camera not in self.frames:
                 self.reason = f"invalid RGB {camera}"
                 return True
@@ -250,7 +287,7 @@ class Cameras:
             if time.time_ns() - stamp > MAX_AGE_NS:
                 self.reason = f"stale RGB {camera}"
                 return True
-            if camera == WRIST and image[::8, ::8].std() < 8:
+            if camera == WRIST and self.require_wrist and image[::8, ::8].std() < 8:
                 self.reason = "wrist covered"
                 return True
         stamp, frame = self.frames[CHEST]
@@ -270,26 +307,148 @@ class Cameras:
         self.reason = self.image_reason
         return self.reason is not None
 
-    def quality(self, player):
+    def carry_coverage(self, left, plan, player):
+        """Estimate the same mask union as blocked() before committing to pickup."""
+        path = [
+            *plan["carry"],
+            *plan["approach"][1:],
+            *plan["final_descent"]["waypoints"][1:],
+        ]
+        previous = self.initial
+        worst = 0.0
+        checked = 0
+        for start, end in pairwise(path):
+            steps = max(
+                1, int(np.ceil(np.max(np.abs(np.subtract(start, end))) / 0.075))
+            )
+            for right in np.linspace(start, end, steps + 1):
+                mask = self.project.mask([*left, *right, 0.006], carrying=True)
+                worst = max(worst, float((mask | previous | self.initial).mean()))
+                previous = mask
+                checked += 1
+                if checked % 6 == 0:
+                    player.wait(0.002)
+        return worst
+
+    def measure_print(self, image, base_from_bag):
+        from active.pouch import HeldPrint
+
+        if self.print_tracker is None:
+            self.print_tracker = HeldPrint(
+                self.folder / "reference.jpg", self.initial_image, self.chest
+            )
+        return self.print_tracker.measure(image, base_from_bag)
+
+    def held_pouch(self, player):
+        """Collect a stationary, post-stop burst without starving the interlocks."""
+        from active.pouch import consensus
+        from native import report
+
+        epoch = player.scene_resumes
         after = time.time_ns()
-        scores = []
-        deadline = time.monotonic() + 4.0
-        while len(scores) < 3 and time.monotonic() < deadline:
+        deadline = time.monotonic() + 6.0
+        samples, attempts = [], 0
+        while time.monotonic() < deadline and attempts < 7:
             player.wait(0.025)
+            q, velocity = player.monitor()
+            if player.scene_resumes != epoch:
+                return None
+            stamp, image = self.frames[CHEST]
+            age = time.time_ns() - stamp
+            if (
+                stamp <= after
+                or not -25_000_000 <= age <= MAX_AGE_NS
+                or abs(player.last_stamp - stamp) > 150_000_000
+                or max(map(abs, velocity[:-1])) > 0.045
+            ):
+                continue
+            after = stamp
+            attempts += 1
+            frames = self.node.model.frames(
+                dict(zip((*JOINTS, LEFT_FINGER), [*q, self.project.lf]))
+            )
+            tip = np.linalg.solve(
+                frames["openarm_body_link0"], frames[SHELF["tip_link"]]
+            )
+            future = self.pool.submit(
+                self.measure_print, image, tip @ self.project.nominal
+            )
+            while not future.done():
+                player.wait(0.02)
+                if player.scene_resumes != epoch or time.monotonic() >= deadline:
+                    future.cancel()
+                    return None
+            actual, speed = player.monitor()
+            if player.scene_resumes != epoch:
+                return None
+            if (
+                max(map(abs, speed[:-1])) > 0.045
+                or np.max(abs(np.subtract(q[:-1], actual[:-1]))) > 0.005
+            ):
+                samples.clear()
+                continue
+            try:
+                match = future.result()
+            except (ValueError, cv2.error) as exc:
+                report("held_print_rejected", stamp_ns=stamp, reason=str(exc))
+                samples.clear()
+                continue
+            sample = dict(stamp_ns=stamp, **match)
+            report(
+                "held_print_sample", epoch=epoch, age_ms=round(age / 1e6, 1), **sample
+            )
+            samples.append(sample)
+            if len(samples) >= 3:
+                try:
+                    return consensus(samples[-3:])
+                except ValueError as exc:
+                    report("held_print_rejected", stamp_ns=stamp, reason=str(exc))
+        return None
+
+    def quality(self, player):
+        from native import report
+
+        after = time.time_ns()
+        epoch = player.scene_resumes
+        readings = []
+        deadline = time.monotonic() + 4.0
+        while len(readings) < 3 and time.monotonic() < deadline:
+            player.wait(0.025)
+            if player.scene_resumes != epoch:
+                epoch = player.scene_resumes
+                readings.clear()
+                after = time.time_ns()
+                deadline = time.monotonic() + 4.0
+                continue
             if WRIST not in self.frames or WRIST in self.errors:
                 continue
             stamp, image = self.frames[WRIST]
-            if stamp <= after or time.time_ns() - stamp > MAX_AGE_NS:
+            age = time.time_ns() - stamp
+            if stamp <= after or not -25_000_000 <= age <= MAX_AGE_NS:
                 continue
-            future = self.pool.submit(
-                visual_score, image, self.folder / "reference.jpg"
-            )
+            future = self.pool.submit(match_frame, image, self.folder / "reference.jpg")
             while not future.done():
+                if player.scene_resumes != epoch:
+                    break
                 if time.monotonic() >= deadline:
                     raise TimeoutError("wrist scoring timeout")
                 player.wait(0.02)
-            scores.append(future.result())
+            if player.scene_resumes != epoch:
+                future.cancel()
+                readings.clear()
+                epoch = player.scene_resumes
+                after = time.time_ns()
+                deadline = time.monotonic() + 4.0
+                continue
+            readings.append(
+                {
+                    "stamp_ns": stamp,
+                    "age_at_start_ms": round(age / 1e6, 1),
+                    **future.result(),
+                }
+            )
             after = stamp
-        if len(scores) != 3:
+        report("wrist_samples", frames=readings, epoch=epoch)
+        if len(readings) != 3:
             raise RuntimeError("no fresh raised wrist observations")
-        return float(np.median(scores))
+        return float(np.median([x["score"] for x in readings]))

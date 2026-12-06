@@ -1,6 +1,8 @@
 # 單包 active 取放路線
 
-`--route active` 將左臂觀察、腕鏡印花搜尋、第一包輔助取料、右臂重新規劃、放袋與回位接到既有原生夾持及控制套件。**本批尚未實體抬手、驗收閉環真機速度或測試包裝接觸。** [single-pouch](../single/README.md) 的入口維持觀測與候選預覽。
+`--route active` 將左臂觀察、腕鏡搜尋、原位輔助取料、胸鏡手中袋量測與右臂重規劃接到既有夾持及控制套件。[single-pouch](../single/README.md) 維持觀測與候選預覽。
+
+15:22 操作者執行舊版時，左臂已實體抬起，腕鏡 scan 約 0.878，之後複驗失敗，右臂沒有動作。當時未保存複驗影像，無法由該分數還原失敗原因。**本次搜尋、視野預測及手中袋修正均為離線修改，實機取放、閉環速度與接觸驗收尚未完成。**
 
 ## 終端指令與現場順序
 
@@ -10,7 +12,7 @@
 ./hardware/retail_grasp/openarm-cod-test rehearse --route active --payload package
 ```
 
-演練使用 Docker `--network none`、domain 189、GenericSystem 與雙臂 JTC，沒有 CAN 裝置。carry 中人工注入的干擾由 mock 自動模擬撤除與確認，再重新規劃、放袋和回位。
+演練使用 Docker `--network none`、domain 189、GenericSystem 與雙臂 JTC，沒有 CAN 裝置。演練模擬腕鏡複驗失敗、右臂進場規劃中斷、搬運中途干擾、胸前持袋偏移及左臂回位規劃中斷。只有演練會自動模擬清場與人工確認。
 
 實機由操作者在工作站的互動終端執行。先保留架上後包作參照，將前包放回白桌已登錄的取料處。沿用第一包進料擺法，長邊著桌、紅色封口朝底座正 Y、袋面靠邊，放好後撤出人員。起步需 CAN 介面健康且無其他控制者，兩臂馬達停用、自然垂下並由獨立支撐完全承重。路線、支架與線材淨空，有人守在實體急停旁。禁止把包裝遞向移動中的夾爪。供電、支撐及既有控制器交接依[實機筆記](../NOTES.md)核對。
 
@@ -21,15 +23,20 @@
 實機請明確指定 `--route active`。此路線只接受 `package`，需要互動終端與 `--verify-led`，不能使用 `--site-ready` 跳過現場確認。
 
 1. 輸入 `READY` 授權本輪查詢編碼器、使能及單包取放。active 不執行 CAN 復原。初始化只取一次胸鏡 RGB-D，後續監看使用 RGB。空槽、起姿、資料時效、下降、退爪及兩臂回程都需通過預檢，缺失時在驅動啟動前停止。
-2. 等待 `awaiting_lamp`，目視核對兩臂關節燈號後輸入 `GREEN` 或 `RED`。確認綠燈後才進入左臂抬起與腕鏡搜尋，右臂沿用既有第一包輔助取料，再依實測關節重算搬運。
-3. 放袋前依終端提示目視確認包底確實受支撐、槽位空且雙手已撤出，輸入本輪 `PLACE-XXXX`。模型約 4 mm 的保守包絡間隙仍需這項現場接觸確認。
-4. 影像變動或監看失效時，停止後續正常軌跡，等待障礙清除並停穩。操作者確認路線與夾持狀態後輸入本輪 `RESUME-XXXX`，程式由量到的關節重規劃。再次變動會撤銷確認碼。
+2. 等待 `awaiting_lamp`，目視核對兩臂關節燈號後輸入 `GREEN` 或 `RED`。左臂先搜尋並用新腕鏡影像複驗。健康腕鏡找不到印花時，仍可取預放在原登錄位置、且人員已撤出的第一包，取料及胸鏡視野預檢持續有效。
+3. 右臂先搬至架上方，再停穩由胸鏡確認手中袋。量測不足時維持夾持，`RESUME-XXXX` 只允許再次觀察，量測與完整重規劃通過後才下降。不得依預放假設盲放。
+4. 放袋前依終端提示目視確認包底確實受支撐、槽位空且雙手已撤出，輸入本輪 `PLACE-XXXX`。模型約 4 mm 的保守包絡間隙仍需這項現場接觸確認。
+5. 臨時障礙或監看失效時停止後續正常軌跡，等待清除並停穩。操作者確認路線與夾持後輸入本輪 `RESUME-XXXX`，程式作廢舊結果並由實測關節重算。若在胸前量測或對位規劃期間中斷，須重新取像。已開始的接觸、下降及退爪段保留未完成的必要路點，重建並檢查曲線。放袋確認時若中斷，須重新確認支撐並輸入新的 `PLACE-XXXX`。
 
 `XXXX` 由當輪終端產生。`RED` 會中止後續指令，危急時使用實體急停。短軌跡窗的真機停止時間、距離及承重保持尚未驗收，不能據此承諾避人。卸力需先支撐承重，依實機筆記確認停用回報與紅燈。
 
 ## 感知與規劃範圍
 
-左腕沿用 `/camera/fixed_left` namespace。抬起後以新 RGB 的印花特徵數、面積與置中程度選視角，分數只反映印花可見度。胸鏡仍使用歷史 [chest-survey.json](../../hand_guided/chest-survey.json) 外參投影模型來排除機器人與袋體的影像變動，支架、線材、安裝幾何與外參尚待實機驗收。投影遮罩可能同時遮住人手，腕鏡與胸鏡也各有盲區。
+左腕沿用 `/camera/fixed_left` namespace。印花特徵數、面積與置中程度用於搜尋排序，選定視角前須另取新影像複驗，失敗後繼續換角度。分數只反映印花可見度。取料前預測整段攜袋路徑的胸鏡遮罩，必要時移開左臂並重算兩份取放預覽，模型遮罩需不超過 68%，線上超過 72% 會中斷。這些比例來自模型投影，實際盲區仍須現場監看。
+
+胸鏡沿用歷史 [chest-survey.json](../../hand_guided/chest-survey.json) 外參，支架、線材與安裝幾何仍待實機驗收。投影遮罩可能同時遮住人手。本批僅借用 [BAVO-Bench v2](https://arxiv.org/abs/2609.37292v2) 的共同機器人座標及主動換視角概念，尚未重現其 A-FAR 策略或 CVG 評估。
+
+初始化時由架上同款包裝的 RGB-D 估算印花比例 `chest.print_scale_m`。工作期間只用 RGB，在架上方停穩後以印花配準修正名義袋框內的 `dy/dz/roll`，平移合量最多 12 mm、roll 最多 5°。它假設印花近似平面、位於名義袋框 x=−7 mm，保留厚度方向及其他姿態先驗，無法量出完整 6D 袋姿。匹配需靠近預測夾持位置、跨袋面兩端，並有三張不同時戳影像一致支持，避免把後方同款包裝當成手中袋。變形、遮擋、尺度或匹配不足會要求重新觀察。`pouch_adjustment` 同時更新投影與規劃中的攜袋包絡，下降、退爪及回程都重新驗碰，仍需 `PLACE`。
 
 工作期間的 RGB 差分、相機來源與時戳檢查提供中斷條件。現行流程需先停止、清除進場物、人工確認，再依實測關節重算，沒有持續更新障礙物的三維地圖。架上後包保持佔位。若前包也在架上而沒有空槽，需先依上述方式放回白桌，重新初始化。
 
@@ -45,7 +52,7 @@ OMPL 路點間採零速分段，再檢查實際送出的曲線與攜袋包絡，
 
 ## 部署與 RViz
 
-`run` 透過 SSH 別名 `tidybot_openarm` 接到 NUC 常駐 `openarm-dev`，控制與相機沿用 domain 4。規劃服務在同容器獨立的 localhost domain 191 執行，沒有軌跡執行能力，與控制程序交換 JSON。工作站預檢規劃使用無網容器與 domain 189。
+`run` 透過 SSH 別名 `tidybot_openarm` 接到 NUC 常駐 `openarm-dev`，控制與相機沿用 domain 4。規劃服務在獨立 localhost domain 191 執行，JSON 請求及回覆以 `request_id` 配對。中斷後先收完舊回覆並作廢，再按新關節與觀察重算，已檢查的舊曲線不會直接續發。工作站預檢規劃使用無網容器與 domain 189。
 
 ```mermaid
 flowchart LR
@@ -56,7 +63,7 @@ flowchart LR
     GPU["openarm-single-temporal:local / Temporal MASt3R / network none / RTX 4060 Ti"]
     MAP["map_viewer.py / localhost domain 188"]
     RV["Active RViz / domain 188"]
-    CLI -->|"t0 request.json / collision checks"| PRE
+    CLI -->|"t0 request.json / chest.print_scale_m / collision checks"| PRE
     PRE -->|"plan.json / lift + pickup + descent + withdrawal + both returns"| CLI
     CLI -->|"active-data / events.log"| DISP
     DISP -->|"single-pouch rviz DIR --live-rgb --active-run"| MAP
@@ -71,6 +78,7 @@ flowchart LR
     E["Disabled motor encoder query / can0 + can1"]
     RUN["Native active session / RGB monitor / domain 4"]
     FK["Fresh encoder FK monitor / bounded joint trim"]
+    POUCH["Chest held-print registration / bag-frame dy, dz, roll"]
     subgraph PLAN["Localhost domain 191 / planning only"]
       WK["active worker"]
       MG["MoveIt move_group"]
@@ -80,10 +88,13 @@ flowchart LR
     GRIP["Right gripper controller / domain 4"]
     HW["Native V10 driver / can1 left / can0 right"]
     C -->|"/camera/camera1/color/image_raw/compressed"| RUN
+    C -->|"/camera/camera1/color/image_raw/compressed"| POUCH
     W -->|"/camera/fixed_left/color/image_raw/compressed"| RUN
+    RUN -->|"t0 print_scale_m + measured FK + nominal grasp"| POUCH
+    POUCH -->|"pouch_adjustment / three-frame consensus or reobserve"| RUN
     RUN -->|"Measured joints vs untrimmed TCP target"| FK
     FK -->|"Finish brake / settle / trim / request replan"| RUN
-    RUN <-->|"JSON / measured q + trim / checked replan or HOLD"| WK
+    RUN <-->|"JSON / request_id + q + trim + pouch_adjustment / checked replan or HOLD"| WK
     RUN -->|"/left_joint_trajectory_controller/joint_trajectory"| JTC
     RUN -->|"/right_joint_trajectory_controller/joint_trajectory"| JTC
     RUN -->|"/right_gripper_controller/commands"| GRIP
@@ -92,7 +103,7 @@ flowchart LR
   end
   C -->|"SSH / t0 RGB-D + camera_info"| CLI
   E -->|"SSH / exposure-bracketing joint samples"| CLI
-  CLI -->|"SSH / current capture + GREEN / RED / site codes"| RUN
+  CLI -->|"SSH / t0 capture + print_scale_m / GREEN / RED / site codes"| RUN
   RUN -->|"SSH / checked active_path events + capture hash"| MAP
   C & W -->|"SSH / existing compressed RGB topics"| MAP
 ```
@@ -101,7 +112,21 @@ flowchart LR
 
 ## 可核對證據與重跑
 
-最新補償資料根為 `~/.local/state/openarm-readiness/correction-20261206-1508`。`route.log` 與 `workspace.log` 對同一筆 14:56 資料合計通過 5/5。原槽 x=0.29341 m 的 `route0/plan.json` 記錄初始下降步殘差 3.66 mm／2.41°，角度適配後最終下降步殘差為 0.006 mm／0.004°。兩者來自不同下降步，屬模型求解紀錄，無法當作硬體精度或接觸證據。
+本次搜尋與手中袋修正的私有資料根為 `~/.local/state/openarm-readiness/wrist-20261206-1525`。
+
+| 本次紀錄 | 已完成結果與範圍 |
+|---|---|
+| `held-unit4.log`、`rehearse-pr-final.log`、`rehearse-work-final.log` | 隔離 PR 135 項、原工作樹 179 項測試通過，兩輪最終 mock 均在進場、搬運、回位三次中斷後完成一包放置、回位與 `finished` |
+| `rehearse-held1.log` | 先前隔離演練完成三次中斷與回位，手中袋偏移使用 mock 注入 |
+| `coverage-replan.log` | 實測起姿加合成偏移重解，胸鏡預估最大遮罩由 81.14% 降至 67.74%，完整預測含下降、退爪及兩臂回程 |
+| `no-wrist.log` | 起姿重播將全部腕鏡分數設為 0，原位輔助取料預測及四組手中袋偏移的完整規劃仍通過 |
+| `calibrated-primary.log`、`calibrated-other.log` | 15:22、14:56 兩次初始化資料均通過印花比例估算和完整路徑預檢。除新增的印花比例外，規劃輸入與舊紀錄相同 |
+| `synthetic-occlusion.log` | 實拍背景上投影合成持袋影像，再以右手模型遮住約 21% 至 27% 的袋面。三組偏移與一組無偏移對照均取得平面內估計 |
+| `obstacle.log` | 40 mm 虛擬障礙擋住原路徑，改道後通過 750 次狀態檢查，耗時 1.326 秒 |
+
+以上使用保存的起姿、合成偏移及 GenericSystem，尚無新版實機手中袋影像或接觸成功證據。以下保留先前有用的重放結果。
+
+補償資料根為 `~/.local/state/openarm-readiness/correction-20261206-1508`。`route.log` 與 `workspace.log` 對同一筆 14:56 資料合計通過 5/5。原槽 x=0.29341 m 的 `route0/plan.json` 記錄初始下降步殘差 3.66 mm／2.41°，角度適配後最終下降步殘差為 0.006 mm／0.004°。兩者來自不同下降步，屬模型求解紀錄，無法當作硬體精度或接觸證據。
 
 | 最新紀錄 | 已完成結果與範圍 |
 |---|---|

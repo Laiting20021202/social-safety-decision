@@ -29,14 +29,21 @@ class Planner:
     def __init__(self, server, worker):
         self.server = server
         self.worker = worker
+        self.sequence = 0
 
     def request(self, cmd, poll, timeout=35):
         if cmd is not None:
+            self.sequence += 1
+            cmd = {**cmd, "request_id": self.sequence}
             self.worker.stdin.write(json.dumps(cmd, allow_nan=False) + "\n")
             self.worker.stdin.flush()
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            poll()
+            before = time.monotonic()
+            if poll() is True:
+                # The operator may have spent longer than the RPC budget in
+                # a confirmed hold. Drain this one reply before any new write.
+                deadline += time.monotonic() - before
             if self.worker.poll() is not None or self.server.poll() is not None:
                 raise RuntimeError("local planning process exited")
             if not select.select([self.worker.stdout], [], [], 0.012)[0]:
@@ -45,6 +52,8 @@ class Planner:
             if not line.startswith("ANSWER "):
                 continue
             answer = json.loads(line[7:])
+            if cmd is not None and answer.pop("request_id", None) != self.sequence:
+                raise RuntimeError("planning response does not match request")
             if "error" in answer or "hold" in answer:
                 raise ValueError(str(answer.get("error", answer.get("hold"))))
             return answer
