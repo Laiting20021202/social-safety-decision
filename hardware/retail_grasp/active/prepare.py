@@ -82,6 +82,26 @@ def observation(folder):
     }
 
 
+def check_plan(result):
+    for section in ("left_view", "assisted_pickup", "right_transfer"):
+        if "hold" in result[section]:
+            reasons = result[section]["hold"]
+            examples = sorted(reasons, key=lambda reason: "descent" not in reason)
+            raise ValueError(
+                f"{section} 規劃未通過，詳見 plan.json。{' / '.join(examples[:3])}"
+            )
+    transfer = result["right_transfer"]
+    descent = transfer.get("final_descent", {})
+    if "hold" in descent or not descent.get("waypoints"):
+        reason = " / ".join(descent.get("hold", ["missing waypoints"]))
+        raise ValueError(f"袋底下降路徑未通過。{reason}")
+    returns = transfer.get("return_paths", {})
+    if not transfer.get("withdraw") or not all(
+        returns.get(side) for side in ("right", "left")
+    ):
+        raise ValueError("缺少已驗證的退爪或雙臂回程")
+
+
 def main():
     os.umask(0o077)
     folder = Path(sys.argv[1])
@@ -96,16 +116,13 @@ def main():
     ):
         raise ValueError("run active from an attended terminal")
     cv2.setNumThreads(1)
+    os.environ.update(LC_ALL="C.UTF-8", LANG="C.UTF-8")
     station.acquire(folder, True, 2.0, chest_only=True)
     req = observation(folder)
     result = station.plan(folder, req)
     result["capture_sha256"] = req["capture_sha256"]
     (folder / "plan.json").write_text(json.dumps(result, allow_nan=False))
-    for section in ("left_view", "assisted_pickup", "right_transfer"):
-        if "hold" in result[section]:
-            raise ValueError(f"{section}: {result[section]['hold']}")
-    if "waypoints" not in result["right_transfer"]["final_descent"]:
-        raise ValueError("no checked descent")
+    check_plan(result)
     if not 0 < time.time_ns() - req["stamp_ns"] < 100e9:
         raise ValueError("station capture expired")
     print(
@@ -115,9 +132,17 @@ def main():
         result["state_checks"],
         "candidate",
         result["right_transfer"]["slot_m"],
+        "yaw (rad)",
+        result["right_transfer"]["yaw_rad"],
+        "descent gap (mm)",
+        result["right_transfer"]["final_descent"]["modeled_gap_mm"],
+        "withdrawal and both returns checked",
         flush=True,
     )
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except ValueError as exc:
+        sys.exit(f"本輪在驅動啟動前停止。{exc}")

@@ -123,6 +123,19 @@ def withdrawal(task, seat, bag, rest):
     raise ValueError("no clear open-hand withdrawal: " + str(reasons))
 
 
+def checked_transfer(task, rest, start=None):
+    """Reject individual candidates without leaking an open jaw or forecast obstacle."""
+
+    def verify_exit(seat, bag):
+        before = task.q.copy()
+        try:
+            return withdrawal(task, seat, bag, rest)
+        finally:
+            task.q = before
+
+    return task.transfer(start=start, verify_exit=verify_exit)
+
+
 def route(task, cmd):
     q = np.array(cmd["q"], dtype=float)
     if q.shape != (15,) or not np.isfinite(q).all():
@@ -170,14 +183,14 @@ def route(task, cmd):
             "strategy": "REPLAN",
         }
     if op == "transfer":
-        answer = task.transfer(start=None if cmd.get("preview") else q[7:14])
+        answer = checked_transfer(
+            task, cmd["rest"], None if cmd.get("preview") else q[7:14]
+        )
         if "hold" in answer or "waypoints" not in answer["final_descent"]:
             raise ValueError(
                 "no supported transfer: "
                 + str(answer.get("hold", answer.get("final_descent")))
             )
-        seat = np.array(answer["final_descent"]["waypoints"][-1])
-        answer.update(withdrawal(task, seat, bag, cmd["rest"]))
         return answer
     if op == "placed":
         task.req["obstacles"].append(cmd["box"])

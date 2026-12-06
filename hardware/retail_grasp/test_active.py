@@ -11,12 +11,128 @@ from unittest.mock import Mock, patch
 import numpy as np
 
 from active.client import curve_samples
+from active.prepare import check_plan
 from active.session import Active, require_start
 from active.vision import candidate_views, check_time, foreground, visual_score
-from active.worker import route, validate
-from route import JOINTS
+from active.worker import checked_transfer, route, validate
+from route import FINGER, JOINTS
+from single.planner import D415_OBSERVER, Planning, pose
 from taught import load_route
 from trajectory_profile import Profile
+
+
+class ActivePlanningTests(unittest.TestCase):
+    def setUp(self):
+        task = self.task = Planning.__new__(Planning)
+        task.q = {FINGER: 0.006}
+        task.req = {
+            "slots": [[0.2784, -0.1104, 0.21215]],
+            "scene": {"occupied_front_m": 0.3684, "deck_z_m": 0.11215},
+            "deck_cells": [[u, v] for u in range(20, 37) for v in range(-22, 1)],
+        }
+        task.valid = Mock(return_value=True)
+        task.ik = Mock(return_value=np.zeros(7))
+        task.plan = lambda side, start, goal, bag: np.array([start, goal])
+
+    def test_startup_requires_descent_withdrawal_and_both_returns(self):
+        path = [[0] * 7, [0.1] * 7]
+        transfer = {
+            "final_descent": {"waypoints": path},
+            "withdraw": path,
+            "return_paths": {"left": path, "right": path},
+        }
+        result = {"left_view": {}, "assisted_pickup": {}, "right_transfer": transfer}
+        check_plan(result)
+        for key, invalid in (
+            ("withdraw", []),
+            ("return_paths", {"right": path}),
+            ("return_paths", {"left": path}),
+            ("final_descent", {}),
+        ):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                check_plan(dict(result, right_transfer={**transfer, key: invalid}))
+        transfer["final_descent"]["hold"] = ["unreachable IK (3.7 mm, 2.4 deg)"]
+        with self.assertRaisesRegex(ValueError, "3.7 mm, 2.4 deg"):
+            check_plan(result)
+        transfer["hold"] = ["descent local IK branch changed"]
+        with self.assertRaisesRegex(ValueError, "local IK branch changed"):
+            check_plan(result)
+
+    def test_alternate_yaw_and_rejected_withdrawal_restore_gripper(self):
+        task = self.task
+
+        def descend(end, bag, goal, *, steps):
+            if goal[1, 0] > np.sin(-0.22):
+                return {"hold": ["unreachable IK (3.7 mm, 2.4 deg)"]}
+            return {"waypoints": [end.tolist()]}
+
+        task.seating = descend
+        seen = []
+
+        def exit_path(task, seat, bag, rest):
+            seen.append(task.q[FINGER])
+            task.q[FINGER] = 0.028
+            if len(seen) == 1:
+                raise ValueError("withdrawal changed IK branch")
+            return {"withdraw": [seat.tolist()]}
+
+        with patch("active.worker.withdrawal", side_effect=exit_path):
+            plan = checked_transfer(task, [0.0] * 15)
+        self.assertEqual((plan["yaw_rad"], plan["tilt_rad"]), (-0.24, 0.21))
+        self.assertIn("withdrawal changed IK branch", plan["rejected_candidates"][-1])
+        self.assertEqual(seen, [0.006, 0.006])
+        self.assertEqual(task.q[FINGER], 0.006)
+
+    def test_bounded_subdivision_never_promotes_a_failed_descent(self):
+        task = self.task
+        task.seating = Mock(return_value={"hold": ["local IK branch changed"]})
+        verify = Mock()
+        answer = task.transfer(verify_exit=verify)
+        self.assertIn("hold", answer)
+        self.assertNotIn("carry", answer)
+        counts = [call.kwargs["steps"] for call in task.seating.call_args_list]
+        self.assertEqual(counts, [4] * 10 + [8] * 10)
+        verify.assert_not_called()
+        task.req["deck_cells"] = []
+        task.seating.reset_mock()
+        self.assertIn("hold", task.transfer(verify_exit=verify))
+        task.seating.assert_not_called()
+
+    def test_smaller_steps_preserve_collision_and_clearance_checks(self):
+        task = self.task
+        task.req["scene"]["deck_z_m"] = 0.0
+        task.fk = lambda side, q, link: pose(np.eye(3), [0, 0, 0.12 - q[0] / 40])
+        task.ik = lambda seed, frame: np.r_[(0.12 - frame[2, 3]) * 40, np.zeros(6)]
+        args = (np.zeros(7), np.eye(4), pose(np.eye(3), [0, 0, 0.12]))
+        self.assertIn("local IK branch changed", task.seating(*args)["hold"])
+        self.assertEqual(task.seating(*args, steps=8)["modeled_gap_mm"], 4.0)
+        task.valid.return_value = False
+        task.failure = "shelf"
+        self.assertIn(
+            "near-shelf collision shelf", task.seating(*args, steps=8)["hold"]
+        )
+        task.valid.return_value = True
+        task.fk = lambda *args: pose(np.eye(3), [0, 0, 0.101])
+        self.assertIn(
+            "insufficient modeled clearance", task.seating(*args, steps=8)["hold"][0]
+        )
+
+    def test_observer_detour_rechecks_both_spans_and_limits(self):
+        task = self.task
+        task.limits = np.tile([-2.0, 2.0], (16, 1))
+        start = np.zeros(7)
+        path = task.observer_bypass(start, D415_OBSERVER)
+        np.testing.assert_allclose(path[[0, -1]], [start, D415_OBSERVER])
+        self.assertGreater(task.valid.call_count, 500)
+        for joint in (0.25, 1.25):
+            task.valid.side_effect = lambda side, q, threshold=joint: (
+                abs(q[3] - threshold) > 0.01
+            )
+            self.assertIsNone(task.observer_bypass(start, D415_OBSERVER))
+        task.valid.reset_mock()
+        task.limits[7, 1] = 0.30
+        self.assertIsNone(task.observer_bypass(D415_OBSERVER, start))
+        task.valid.assert_not_called()
 
 
 class ActiveTests(unittest.TestCase):

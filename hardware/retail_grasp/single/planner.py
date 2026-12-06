@@ -13,7 +13,7 @@ from scipy.spatial.transform import Rotation
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from kinematics import Model, tip_error
-from route import ARM, FINGER, LEFT_FINGER
+from route import ARM, FINGER, JOINTS, LEFT_FINGER
 
 BASE = "openarm_body_link0"
 TIP = "openarm_right_fingertip_center"
@@ -224,6 +224,22 @@ class Planning:
             )
         return result.valid
 
+    def observer_bypass(self, start, goal):
+        """Try a shoulder detour on long left-arm lifts and returns, in either direction."""
+        if abs(goal[3] - start[3]) < 0.8:
+            return None
+        # Seed from the shoulder offsets in a checked shelf detour. Rebuild
+        # both spans from this request and recheck the full padded scene.
+        via = (start + goal) / 2
+        via[:2] += [0.40, -0.30]
+        lo, hi = self.limits[7:14].T
+        if np.any(via < lo) or np.any(via > hi):
+            return None
+        path = np.array([start, via, goal])
+        if all(self.valid("left", q) for q in dense(path, spacing=LIFT_SPACING)):
+            return path
+        return None
+
     def plan(self, side, start, goal, bag=None):
         from moveit_msgs.srv import GetMotionPlan
         from moveit_msgs.msg import Constraints, JointConstraint
@@ -233,8 +249,13 @@ class Planning:
                 raise ValueError(key + " collision " + self.failure)
         if self.req.get("active") and not self.req.get("force_rrt"):
             direct = np.array([start, goal])
-            if all(self.valid(side, q, bag) for q in dense(direct, spacing=0.012)):
+            spacing = LIFT_SPACING if side == "left" else 0.012
+            if all(self.valid(side, q, bag) for q in dense(direct, spacing=spacing)):
                 return direct
+            if side == "left" and bag is None:
+                detour = self.observer_bypass(start, goal)
+                if detour is not None:
+                    return detour
         query = GetMotionPlan.Request()
         motion = query.motion_plan_request
         motion.group_name = side + "_arm"
@@ -497,7 +518,7 @@ class Planning:
             replan_and_check_s=round(time.monotonic() - begin, 3),
         )
 
-    def seating(self, above, bag, target):
+    def seating(self, above, bag, target, *, steps=4):
         # Predict a guarded approach to the shelf. No commanded contact or opening.
         # A conservative rigid envelope cannot estimate flexible pouch contact or grip slip.
         bottom = np.abs(target[2, :3]) @ np.array([0.020, 0.075, 0.100])
@@ -506,7 +527,7 @@ class Planning:
         final[2, 3] = deck + bottom + 0.004
         path = [above]
         try:
-            for amount in (0.25, 0.50, 0.75, 1.0):
+            for amount in np.linspace(0.0, 1.0, steps + 1)[1:]:
                 frame = target + amount * (final - target)
                 q = self.ik(path[-1], frame @ np.linalg.inv(bag))
                 if np.max(abs(q - path[-1])) > 0.13:
@@ -529,7 +550,7 @@ class Planning:
         except ValueError as exc:
             return dict(hold=[str(exc)])
 
-    def transfer(self, *, start=None):
+    def transfer(self, *, start=None, verify_exit=None):
         record = self.record()
         steps = {s["name"]: s for s in record["segments"]}
         if start is None:
@@ -544,76 +565,90 @@ class Planning:
         if not self.valid("right", start, tip_from_bag):
             return dict(hold=["post-lift collision " + self.failure])
         fallback = None
-        for slot in self.req["slots"]:
-            for tilt, yaw in (
-                (0.12, -0.18),
-                (0.21, -0.18),
-                (0.24, -0.10),
-                (0.21, -0.10),
-                (0.12, -0.10),
-                (0.24, 0.0),
-                (0.12, 0.0),
-                (0.0, 0.0),
+        angles = (
+            (0.12, -0.18), (0.21, -0.18), (0.24, -0.10), (0.21, -0.10),
+            (0.12, -0.10), (0.24, 0.0), (0.12, 0.0), (0.0, 0.0),
+        )
+        # Near full elbow extension a small change of yaw can restore reach
+        # without changing the measured lane, shelf gap or IK tolerances.
+        if verify_exit is not None:
+            angles += ((0.24, -0.24), (0.21, -0.24))
+        candidates = [(slot, tilt, yaw, 4) for slot in self.req["slots"] for tilt, yaw in angles]
+        cells = {tuple(pair) for pair in self.req.get("deck_cells", [])}
+        for slot, tilt, yaw, divisions in candidates:
+            goal = pose(Rotation.from_euler("zy", [yaw, tilt]).as_matrix(), slot)
+            half = np.array([0.020, 0.075, 0.100])
+            if (
+                goal[0, 3] + np.abs(goal[0, :3]) @ half
+                > self.req["scene"]["occupied_front_m"] - 0.010
             ):
-                goal = pose(Rotation.from_euler("zy", [yaw, tilt]).as_matrix(), slot)
-                half = np.array([0.020, 0.075, 0.100])
-                if (
-                    goal[0, 3] + np.abs(goal[0, :3]) @ half
-                    > self.req["scene"]["occupied_front_m"] - 0.010
-                ):
-                    continue
-                # Project the lower seam onto measured support. A hole or unobserved edge
-                # under the putative contact line disqualifies the orientation.
-                cells = {tuple(pair) for pair in self.req.get("deck_cells", [])}
-                seam = np.array(
-                    [
-                        goal[:3, 3] + goal[:3, :3] @ np.array([0.020, v, -0.100])
-                        for v in np.linspace(-0.075, 0.075, 31)
-                    ]
+                continue
+            # Project the lower seam onto measured support. A hole or unobserved edge
+            # under the putative contact line disqualifies the orientation.
+            seam = np.array(
+                [
+                    goal[:3, 3] + goal[:3, :3] @ np.array([0.020, v, -0.100])
+                    for v in np.linspace(-0.075, 0.075, 31)
+                ]
+            )
+            if not all(tuple(pair) in cells for pair in np.floor(seam[:, :2] / 0.01).astype(int)):
+                continue
+            # Keep the entire provisional bag envelope above the measured deck.
+            goal[2, 3] += 0.020
+            pre = goal.copy()
+            pre[:3, 3] += [-0.022, 0, 0.044]
+            try:
+                end = self.ik(seed, goal @ np.linalg.inv(tip_from_bag))
+                if not self.valid("right", end, tip_from_bag):
+                    raise ValueError("alignment collision " + self.failure)
+                descent = self.seating(end, tip_from_bag, goal, steps=divisions)
+                if verify_exit is not None and "hold" in descent:
+                    reason = descent["hold"][0]
+                    # Defer finer sampling until ordinary approaches are exhausted.
+                    # Only subdivide a large local step once. Keep the same step cap.
+                    if divisions == 4 and reason == "local IK branch changed":
+                        candidates.append((slot, tilt, yaw, 8))
+                    raise ValueError("descent " + reason)
+                high = self.ik(end, pre @ np.linalg.inv(tip_from_bag))
+                path = self.plan("right", start, high, tip_from_bag)
+                lowering = self.plan("right", high, end, tip_from_bag)
+                if np.sum(np.linalg.norm(np.diff(lowering, axis=0), axis=1)) > 1.1:
+                    raise ValueError("excessive final alignment movement")
+                result = dict(
+                    slot_m=slot,
+                    tilt_rad=tilt,
+                    yaw_rad=yaw,
+                    carry=path.tolist(),
+                    approach=lowering.tolist(),
+                    target_bag_pose=goal.tolist(),
+                    start="assisted pickup nominal lift endpoint",
+                    ends_before_contact=True,
+                    release=False,
                 )
-                if not all(tuple(pair) in cells for pair in np.floor(seam[:, :2] / 0.01).astype(int)):
-                    continue
-                # Keep the entire provisional bag envelope above the measured deck.
-                goal[2, 3] += 0.020
-                pre = goal.copy()
-                pre[:3, 3] += [-0.022, 0, 0.044]
-                try:
-                    end = self.ik(seed, goal @ np.linalg.inv(tip_from_bag))
-                    high = self.ik(end, pre @ np.linalg.inv(tip_from_bag))
-                    if not self.valid("right", end, tip_from_bag):
-                        raise ValueError("alignment collision " + self.failure)
-                    path = self.plan("right", start, high, tip_from_bag)
-                    lowering = self.plan("right", high, end, tip_from_bag)
-                    if np.sum(np.linalg.norm(np.diff(lowering, axis=0), axis=1)) > 1.1:
-                        raise ValueError("excessive final alignment movement")
-                    result = dict(
-                        slot_m=slot,
-                        tilt_rad=tilt,
-                        yaw_rad=yaw,
-                        carry=path.tolist(),
-                        approach=lowering.tolist(),
-                        target_bag_pose=goal.tolist(),
-                        start="assisted pickup nominal lift endpoint",
-                        ends_before_contact=True,
-                        release=False,
+                result["final_descent"] = descent
+                if verify_exit is not None:
+                    seat = np.array(descent["waypoints"][-1])
+                    result.update(verify_exit(seat, tip_from_bag))
+                    result["rejected_candidates"] = failures.copy()
+                comparison = {}
+                for factor in (1, 3, 4):
+                    comparison[str(factor)] = round(
+                        timing(path, 0.035 * 5.8 * factor) + timing(lowering, 0.070), 3
                     )
-                    result["final_descent"] = self.seating(end, tip_from_bag, goal)
-                    comparison = {}
-                    for factor in (1, 3, 4):
-                        comparison[str(factor)] = round(
-                            timing(path, 0.035 * 5.8 * factor) + timing(lowering, 0.070), 3
-                        )
-                    result["simulated_seconds_by_carry_velocity_multiplier"] = comparison
-                except ValueError as exc:
-                    failures.append(str(exc))
-                    continue
-                if "hold" in result["final_descent"]:
-                    if fallback is None:
-                        fallback = result
-                    continue
-                if self.req.get("challenge"):
-                    result["challenge"] = self.challenge(result, tip_from_bag)
-                return result
+                result["simulated_seconds_by_carry_velocity_multiplier"] = comparison
+            except ValueError as exc:
+                reason = str(exc)
+                if verify_exit is not None:
+                    reason = f"x={slot[0]:.4f}, tilt={tilt:.2f}, yaw={yaw:.2f}, n={divisions}: {reason}"
+                failures.append(reason)
+                continue
+            if "hold" in result["final_descent"]:
+                if fallback is None:
+                    fallback = result
+                continue
+            if self.req.get("challenge"):
+                result["challenge"] = self.challenge(result, tip_from_bag)
+            return result
         if fallback is not None:
             if self.req.get("challenge"):
                 fallback["challenge"] = self.challenge(fallback, tip_from_bag)
@@ -662,11 +697,15 @@ def sequence(task):
             task.q.update(zip(ARM["left"], view["path"][-1]))
         result["left_for_right_planning"] = {n: task.q[n] for n in ARM["left"]}
         result["assisted_pickup"] = task.pickup()
-        result["right_transfer"] = (
-            {"hold": ["pickup geometry failed"]}
-            if "hold" in result["assisted_pickup"]
-            else task.transfer()
-        )
+        if "hold" in result["assisted_pickup"]:
+            result["right_transfer"] = {"hold": ["pickup geometry failed"]}
+        elif task.req.get("active"):
+            from active.worker import checked_transfer
+
+            rest = [task.req["joints"][n] for n in JOINTS]
+            result["right_transfer"] = checked_transfer(task, rest)
+        else:
+            result["right_transfer"] = task.transfer()
     result["state_checks"] = task.count
     return result
 

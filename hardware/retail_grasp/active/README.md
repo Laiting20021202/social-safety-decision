@@ -20,7 +20,7 @@
 
 實機請明確指定 `--route active`。此路線只接受 `package`，需要互動終端與 `--verify-led`，不能使用 `--site-ready` 跳過現場確認。
 
-1. 輸入 `READY` 授權本輪查詢編碼器、使能及單包取放。active 不執行 CAN 復原。初始化只取一次胸鏡 RGB-D，後續監看使用 RGB。未量到可承托空槽、起姿不合或資料過期會中止。
+1. 輸入 `READY` 授權本輪查詢編碼器、使能及單包取放。active 不執行 CAN 復原。初始化只取一次胸鏡 RGB-D，後續監看使用 RGB。空槽、起姿、資料時效、下降、退爪及兩臂回程都需通過預檢，缺失時在驅動啟動前停止。
 2. 等待 `awaiting_lamp`，目視核對兩臂關節燈號後輸入 `GREEN` 或 `RED`。確認綠燈後才進入左臂抬起與腕鏡搜尋，右臂沿用既有第一包輔助取料，再依實測關節重算搬運。
 3. 放袋前依終端提示目視確認包底確實受支撐、槽位空且雙手已撤出，輸入本輪 `PLACE-XXXX`。模型約 4 mm 的保守包絡間隙仍需這項現場接觸確認。
 4. 影像變動或監看失效時，停止後續正常軌跡，等待障礙清除並停穩。操作者確認路線與夾持狀態後輸入本輪 `RESUME-XXXX`，程式由量到的關節重規劃。再次變動會撤銷確認碼。
@@ -34,6 +34,10 @@
 工作期間的 RGB 差分、相機來源與時戳檢查提供中斷條件。現行流程需先停止、清除進場物、人工確認，再依實測關節重算，沒有持續更新障礙物的三維地圖。架上後包保持佔位。若前包也在架上而沒有空槽，需先依上述方式放回白桌，重新初始化。
 
 OMPL 路點間採零速分段，再檢查實際送出的曲線與攜袋包絡，避免平滑曲線偏離已檢查路徑。原第一包進料及新的夾持回授沿用現有套件，仍需真包裝驗收摩擦、重量、袋底接觸與放置穩定性。
+
+若先前看到 `no checked descent`，可在該輪的 `active-data/plan.json` 檢查 `right_transfer.final_descent.hold`。新版 active 增加兩組偏航角為 −0.24 rad 的擺放姿勢。若下降時關節跨步過大，其他候選也都失敗，才將該段從四步細分為八步重試一次。逆運動學誤差上限維持 3 mm、2°，袋底包絡與架面的目標間隙為 4 mm，沿途至少留 2 mm。候選須通過下降、退爪、右臂回位與左臂回位檢查。程式會把失敗原因寫入 `plan.json`，找不到完整路徑時會在啟動驅動前停止。
+
+左臂直線抬升或回程受阻時，規劃器依本輪起點與終點產生肩關節繞行候選，檢查關節限位與整條路徑的碰撞風險。若這條路不可行，仍可由 OMPL 尋找其他路徑。
 
 ## 部署與 RViz
 
@@ -49,7 +53,7 @@ flowchart LR
     MAP["map_viewer.py / localhost domain 188"]
     RV["Active RViz / domain 188"]
     CLI -->|"t0 request.json / collision checks"| PRE
-    PRE -->|"plan.json / startup candidates"| CLI
+    PRE -->|"plan.json / lift + pickup + descent + withdrawal + both returns"| CLI
     CLI -->|"active-data / events.log"| DISP
     DISP -->|"single-pouch rviz DIR --live-rgb --active-run"| MAP
     MAP -->|"Recorded t0 data.npz"| GPU
@@ -90,7 +94,15 @@ flowchart LR
 
 ## 可核對證據與重跑
 
-本批私有資料根為 `~/.local/state/openarm-readiness/active-20261206-1422`，原始影像與紀錄不納入 Git。以下結果須按各次程式版本閱讀。
+下降修正的私有資料根為 `~/.local/state/openarm-readiness/descent-20261206-1457`。同一筆 14:56 影像與關節資料在 `lifted.log` 通過 3/3，`workspace.log` 再通過 2/2，合計 5/5，皆含約 4 mm 間隙、15 個退爪路點與兩臂回程。`oldercase.log` 的舊案例也通過。`views.log` 的七個幾何候選通過六個，第 3 個候選（索引 2）超出 V10 關節限位，已被拒絕。實機抬手後仍須從新取得的腕鏡畫面辨識包裝印花。
+
+| 本輪紀錄 | 已完成結果與範圍 |
+|---|---|
+| `rehearse-pr.log`、`rehearse-workspace.log` | 隔離 PR 105 項、原工作樹 149 項測試通過，兩輪 GenericSystem 均完成注入中斷、重規劃、一次放袋及回位 |
+| `nuc-plan.log` | NUC localhost domain 191 以保存資料完成純規劃重放，含下降、退爪及兩臂回程 |
+| `obstacle.log` | 40 mm 虛擬方塊擋住原攜袋路徑，改道後 675 次密檢通過，耗時 1.32 秒 |
+
+上述為保存資料重放與假硬體證據，實機成功、接觸及煞停距離仍待驗收。原始影像與紀錄不納入 Git。以下保留 `~/.local/state/openarm-readiness/active-20261206-1422` 的先前結果，須按各次程式版本閱讀。
 
 | 紀錄 | 已觀察到的結果 | 驗證範圍 |
 |---|---|---|
@@ -106,6 +118,7 @@ flowchart LR
 
 ```bash
 python3 -m unittest discover -s hardware/retail_grasp/single -p 'test*.py'
+./hardware/retail_grasp/active/replay-obstacle "$HOME/.local/state/openarm-readiness/descent-20261206-1457/workspace0"
 ./hardware/retail_grasp/active/replay-obstacle "$HOME/.local/state/openarm-readiness/active-20261206-1422/replay"
 ```
 
