@@ -2,11 +2,14 @@
 
 # ruff: noqa: E402
 # Mount paths and offline model settings must precede vendor imports.
+import base64
+import hashlib
 import json
 import os
 from pathlib import Path
 import sys
 import time
+import zlib
 
 sys.path[:0] = ["/opt/single-deps", "/vendor", "/vendor/dust3r", "/runtime/src"]
 import cv2
@@ -20,6 +23,7 @@ os.environ.update(
 )
 from live import CameraReconstructor
 from rectify import K, rectify
+from volume import ORIGIN, VOXEL
 
 
 @torch.inference_mode()
@@ -64,15 +68,19 @@ def main():
         device=torch.cuda.get_device_name(),
         torch=torch.__version__,
         peak_allocated_mib=round(torch.cuda.max_memory_allocated() / 2**20),
+        capture_sha256=hashlib.sha256(Path("/scan.npz").read_bytes()).hexdigest(),
         input="one recorded t0 RGB-D + preceding RGB, historical chest transform",
         cold_ms=samples[0],
         warm_ms=samples[1:],
         warm_median_ms=float(np.median(samples[1:])),
         shape=list(labels.shape),
+        origin_m=ORIGIN.tolist(),
+        voxel_m=VOXEL,
         fixture_voxels=int((labels == 1).sum()),
         pouch_voxels=int((labels == 2).sum()),
         motion_authority=False,
     )
+    print("TEMPORAL_LABELS " + base64.b64encode(zlib.compress(labels.astype("u1").tobytes())).decode())
     print("TEMPORAL_RESULT " + json.dumps(report, allow_nan=False))
 
 

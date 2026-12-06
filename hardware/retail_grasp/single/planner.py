@@ -20,6 +20,10 @@ TIP = "openarm_right_fingertip_center"
 HAND = "openarm_left_hand"
 NAMES = list(ARM["right"] + ARM["left"] + (FINGER, LEFT_FINGER))
 IDENTITY = np.eye(3)
+# Isaac research/shelf_restock/d415_cell.py OBSERVER_JOINTS, rig d415-column-forward-wrist-v1.
+# This is the simulation endpoint only. Its initial joint state is not an entry trajectory.
+D415_OBSERVER = np.array([0.2836, -0.7569, 0.3997, 1.5028, -0.0468, -0.6946, -0.3661])
+LIFT_SPACING = 0.005
 
 
 def pose(r, x):
@@ -105,7 +109,7 @@ class Planning:
             raise RuntimeError("MoveIt timed out")
         return f.result()
 
-    def update(self, scene):
+    def update(self, scene, lift_buffer=0.0):
         from moveit_msgs.srv import ApplyPlanningScene
 
         (x0, y0), (x1, y1) = np.asarray(scene["visible_bounds_m"])
@@ -121,6 +125,13 @@ class Planning:
             box("backboard", [x + 0.010, 0, h + 0.155], [0.026, 0.66, 0.31]),
             box("reference_pouch", [(front + x) / 2, cy, h + 0.125], [x - front + 0.018, 0.164, 0.25]),
         ]
+        # Extra clearance around uncertain shelf geometry applies to the observation motion.
+        # Restore the measured scene for the right arm's pre-contact forecast.
+        for obj in obstacles:
+            if obj.id in ("shelf", "backboard", "reference_pouch"):
+                obj.primitives[0].dimensions = [
+                    d + 2 * lift_buffer for d in obj.primitives[0].dimensions
+                ]
         for i, (lo, hi) in enumerate(self.req.get("obstacles", [])):
             lo, hi = np.array(lo), np.array(hi)
             if lo.shape != (3,) or hi.shape != (3,) or np.any(hi <= lo):
@@ -274,15 +285,15 @@ class Planning:
         frames = self.model.frames({**self.q, **dict(zip(ARM[side], q))})
         return np.linalg.solve(frames[BASE], frames[link])
 
-    def ik(self, seed, goal):
+    def ik(self, seed, goal, side="right", link=TIP):
         def residual(q):
-            cur = self.fk("right", q, TIP)
+            cur = self.fk(side, q, link)
             r = Rotation.from_matrix(cur[:3, :3].T @ goal[:3, :3]).as_rotvec()
             return np.r_[cur[:3, 3] - goal[:3, 3], 0.11 * r, 0.001 * (q - seed)]
 
-        lo, hi = self.limits[:7].T
+        lo, hi = (self.limits[:7] if side == "right" else self.limits[7:14]).T
         sol = least_squares(residual, np.clip(seed, lo, hi), bounds=(lo, hi), max_nfev=85)
-        e, a = tip_error(self.fk("right", sol.x, TIP), goal)
+        e, a = tip_error(self.fk(side, sol.x, link), goal)
         if e > 0.003 or a > np.deg2rad(2):
             raise ValueError(f"unreachable IK ({1000 * e:.1f} mm, {np.rad2deg(a):.1f} deg)")
         return sol.x
@@ -312,61 +323,97 @@ class Planning:
         )
 
     def view(self):
-        target = np.array(self.req["scene"]["occupied_center_m"])
+        self.update(self.req["scene"], lift_buffer=0.02)
+        try:
+            return self.lift()
+        finally:
+            self.update(self.req["scene"])
+
+    def lift(self):
+        """First reach the Isaac observer pose. Never aim from the hanging wrist frame."""
         start = np.array([self.q[n] for n in ARM["left"]])
-        start_z = self.fk("left", start, HAND)[2, 3]
-        candidates = []
-        hand_from_wrist = np.array(self.req.get("hand_from_wrist", np.eye(4)))
-        lo, hi = self.limits[7:14].T
-        for origin in (
-            [0.02, 0.23, 0.33],
-            [0.065, 0.29, 0.41],
-            [0.055, 0.225, 0.40],
-            [0.11, 0.28, 0.33],
-            [0.09, 0.13, 0.39],
-            [0.025, 0.15, 0.37],
-            [0.055, 0.23, 0.27],
-        ):
-
-            def cost(q):
-                t = self.fk("left", q, HAND) @ hand_from_wrist
-                axis = target - t[:3, 3]
-                return np.r_[
-                    t[:3, 3] - origin,
-                    0.24 * (axis / max(np.linalg.norm(axis), 1e-6) - t[:3, 2]),
-                    0.013 * (q - start),
-                ]
-
-            q = least_squares(
-                cost, np.clip(start, lo + 0.02, hi - 0.02), bounds=(lo + 0.02, hi - 0.02), max_nfev=80
-            ).x
-            t = self.fk("left", q, HAND) @ hand_from_wrist
-            v = (target - t[:3, 3]) @ t[:3, :3]
-            if (
-                self.fk("left", q, HAND)[2, 3] < start_z + 0.08
-                or v[2] < 0.24
-                or np.linalg.norm(v[:2] / v[2]) > 0.18
-            ):
-                continue
-            score = np.linalg.norm(v[:2] / v[2]) + 0.12 * np.linalg.norm(q - start)
-            candidates.append((score, q, v))
-        errors = []
-        for score, q, v in sorted(candidates, key=lambda row: row[0])[:12]:
-            try:
-                path = self.plan("left", start, q)
-                return dict(
-                    path=path.tolist(),
-                    target_camera_m=v.tolist(),
-                    coverage=self.view_coverage(path),
-                    hand_lift_m=float(self.fk("left", q, HAND)[2, 3] - start_z),
-                    mount="fitted" if "hand_from_wrist" in self.req else "unverified hand-axis proxy",
-                    optical_angle_deg=float(np.rad2deg(np.arctan2(np.linalg.norm(v[:2]), v[2]))),
-                )
-            except ValueError as e:
-                errors.append(str(e))
-                if str(e).startswith("start collision"):
+        goal = D415_OBSERVER.copy()
+        meta = dict(
+            shelf_buffer_m=0.02,
+            target="Isaac D415 stocking observer",
+            mount="unverified, await raised observation",
+            motion_authority=False,
+        )
+        lift = float(self.fk("left", goal, HAND)[2, 3] - self.fk("left", start, HAND)[2, 3])
+        if lift < 0.08:
+            return dict(meta, strategy="HOLD", hold=["observer would not raise the hand 80 mm"])
+        direct = np.array([start, goal])
+        blocked = []
+        tests = 0
+        for q in dense(direct, spacing=LIFT_SPACING):
+            tests += 1
+            if not self.valid("left", q):
+                blocked.append(self.failure)
+        meta.update(direct_checks=tests, direct_blocked=len(blocked), contacts=sorted(set(blocked)))
+        path = direct
+        if blocked:
+            path = None
+            failures = []
+            for _ in range(3):
+                try:
+                    candidate = self.plan("left", start, goal)
+                    if not all(self.valid("left", q) for q in dense(candidate, spacing=LIFT_SPACING)):
+                        raise ValueError("dense recheck " + self.failure)
+                    path = candidate
                     break
-        return dict(hold=list(dict.fromkeys(errors)) or ["no forward-facing view candidate"])
+                except ValueError as exc:
+                    failures.append(str(exc))
+                    if str(exc).startswith(("start collision", "goal collision")):
+                        break
+            if path is None:
+                return dict(meta, strategy="HOLD", hold=list(dict.fromkeys(failures)))
+        samples = list(dense(path, spacing=LIFT_SPACING))
+        trace = [self.fk("left", q, HAND)[:3, 3].tolist() for q in dense(path)]
+        return dict(
+            meta,
+            strategy="REPLAN" if blocked else "DIRECT",
+            path=path.tolist(),
+            validated_samples=len(samples),
+            coverage=self.view_coverage(path),
+            hand_lift_m=lift,
+            hand_trace_m=trace,
+            aim_requires_new_frame=True,
+        )
+
+    def align(self):
+        """Recenter a verified print only after an actual raised observation."""
+        ray = np.asarray(self.req["raised_target_ray"], dtype=float)
+        if ray.shape != (3,) or not np.isfinite(ray).all() or ray[2] <= 0:
+            return dict(hold=["invalid raised print bearing"])
+        transverse = np.linalg.norm(ray[:2])
+        angle = np.arctan2(transverse, ray[2])
+        info = dict(error_deg=float(np.degrees(angle)), motion_authority=False)
+        # Three degrees is an image-centering tolerance, not a position error bound.
+        if angle <= np.deg2rad(3.0):
+            return dict(info, strategy="KEEP")
+        if "hand_from_wrist" not in self.req:
+            return dict(info, strategy="HOLD", hold=["re-aim needs measured hand-to-wrist transform"])
+        start = np.asarray([self.q[n] for n in ARM["left"]])
+        mount = np.asarray(self.req["hand_from_wrist"])
+        camera = self.fk("left", start, HAND) @ mount
+        rotation = Rotation.from_rotvec(np.array([-ray[1], ray[0], 0.0]) * angle / transverse)
+        camera[:3, :3] = camera[:3, :3] @ rotation.as_matrix()
+        self.update(self.req["scene"], lift_buffer=0.02)
+        try:
+            end = self.ik(start, camera @ np.linalg.inv(mount), "left", HAND)
+            path = np.array([start, end])
+            if not all(self.valid("left", q) for q in dense(path, spacing=LIFT_SPACING)):
+                raise ValueError("re-aim collision " + self.failure)
+            return dict(
+                info,
+                strategy="RECHECK",
+                path=path.tolist(),
+                hold=["capture again after proposed re-aim"],
+            )
+        except ValueError as exc:
+            return dict(info, strategy="HOLD", hold=[str(exc)])
+        finally:
+            self.update(self.req["scene"])
 
     def pickup(self):
         # Preserve packet 1, including the operator-assisted feed. No hand-to-gripper handoff.
@@ -570,11 +617,26 @@ class Planning:
 
 def sequence(task):
     """Offline forecast. A fresh raised observation replaces the hypothetical endpoint."""
+    if task.req.get("lift_only"):
+        view = task.view()
+        return dict(
+            motion_authority=False,
+            planner="MoveIt OMPL RRTConnect",
+            left_view=view,
+            stages=["left_view", "observe_again"],
+            observation_after_lift_required="path" in view,
+            state_checks=task.count,
+        )
     if task.req.get("measured_raised_view"):
         view = {
             "mode": "observed after lift",
             "hand_lift_m": task.req["measured_raised_view"]["hand_lift_m"],
         }
+        if "raised_target_ray" in task.req:
+            alignment = task.align()
+            view["alignment"] = alignment
+            if "hold" in alignment:
+                view["hold"] = alignment["hold"]
     else:
         view = task.view()
     result = dict(

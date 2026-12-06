@@ -1,6 +1,7 @@
 """Finite stationary observation inside openarm-dev. Only --encoders issues refresh queries."""
 
 from collections import deque
+from itertools import product
 import argparse
 import os
 import sys
@@ -47,7 +48,7 @@ def check_owner(node, name, suffix):
     return bytes(keys[0].endpoint_gid)
 
 
-def collect(node, encoders, seconds):
+def collect(node, encoders, seconds, *, chest_only=False):
     import message_filters
     import rclpy
     from rclpy.qos import qos_profile_sensor_data as qos
@@ -55,17 +56,18 @@ def collect(node, encoders, seconds):
     from chest_depth import camera_owner
 
     cv2.setNumThreads(1)
-    owners = {c: camera_owner(c, s) for c, s in CAMERAS.items()}
+    cameras = {"camera1": CAMERAS["camera1"]} if chest_only else CAMERAS
+    owners = {c: camera_owner(c, s) for c, s in cameras.items()}
     if not all(owners.values()):
         raise RuntimeError("missing serial-verified D415 launch")
     sources = {}
-    for c in CAMERAS:
+    for c in cameras:
         for suffix, kind in ((RGB, CompressedImage), (INFO, CameraInfo), (DEPTH, CompressedImage)):
             sources[c, suffix] = message_filters.Subscriber(
                 node, kind, "/camera/" + c + suffix, qos_profile=qos
             )
-    pairs, syncs = {c: deque(maxlen=8) for c in CAMERAS}, []
-    for c in CAMERAS:
+    pairs, syncs = {c: deque(maxlen=8) for c in cameras}, []
+    for c in cameras:
         sync = message_filters.ApproximateTimeSynchronizer(
             [sources[c, s] for s in (RGB, INFO, DEPTH)], 12, 0.025
         )
@@ -83,7 +85,7 @@ def collect(node, encoders, seconds):
     ids = {k: check_owner(node, *k) for k in sources}
     if any(len(set(ns(m[0]) for m in hist)) < 3 for hist in pairs.values()):
         raise ValueError("non-advancing frames")
-    for c in CAMERAS:
+    for c in cameras:
         prev = pairs[c][-1][0]
         if prev.header.frame_id != c + "_color_optical_frame":
             raise ValueError("wrong optical frame")
@@ -97,12 +99,14 @@ def collect(node, encoders, seconds):
     while True:
         spin()
         candidates = [
-            (a, b)
-            for a in pairs["camera1"]
-            for b in pairs["fixed_left"]
-            if min(ns(m) for m in a + b) > start
-            and abs(ns(a[0]) - ns(b[0])) <= PAIR_NS
-            and all(-25_000_000 <= time.time_ns() - ns(m) <= 180_000_000 for m in a + b)
+            group
+            for group in product(*pairs.values())
+            if max(ns(frame[0]) for frame in group) - min(ns(frame[0]) for frame in group) <= PAIR_NS
+            and all(
+                ns(m) > start and -25_000_000 <= time.time_ns() - ns(m) <= 180_000_000
+                for triplet in group
+                for m in triplet
+            )
         ]
         if candidates:
             break
@@ -111,7 +115,7 @@ def collect(node, encoders, seconds):
     if encoders:
         _, after = joint_sample()
         out.update(names=names, before=before, after=after)
-    for c, (color, info, depth) in zip(CAMERAS, candidates[-1]):
+    for c, (color, info, depth) in zip(cameras, candidates[-1]):
         if any(m.header.frame_id != c + "_color_optical_frame" for m in (color, info, depth)):
             raise ValueError("inconsistent optical frame")
         if "16UC1" not in depth.format or "compressedDepth" not in depth.format:
@@ -133,13 +137,13 @@ def collect(node, encoders, seconds):
             }
         )
     # End depth acquisition for this observation. The following interval is RGB only.
-    for c in CAMERAS:
+    for c in cameras:
         for suffix in (INFO, DEPTH):
             node.destroy_subscription(sources[c, suffix].sub)
     from rgb_check import change
 
-    tail = {c: [] for c in CAMERAS}
-    ref = {c: cv2.imdecode(out[c + "_jpeg"], 1) for c in CAMERAS}
+    tail = {c: [] for c in cameras}
+    ref = {c: cv2.imdecode(out[c + "_jpeg"], 1) for c in cameras}
     held = set()
 
     def hold(c, reason):
@@ -161,16 +165,16 @@ def collect(node, encoders, seconds):
                 hold(c, "gap or changed pixels")
             tail[c].append((t, encoded))
 
-    for c in CAMERAS:
+    for c in cameras:
         sources[c, RGB].registerCallback(receive, c)
     deadline = time.monotonic() + seconds + 0.5
     while time.monotonic() < deadline - 0.5:
         spin()
-        for c in CAMERAS:
+        for c in cameras:
             last = tail[c][-1][0] if tail[c] else out[c + "_stamps"][0]
             if time.time_ns() - last > 200_000_000:
                 hold(c, "camera stale")
-    for c in CAMERAS:
+    for c in cameras:
         if (
             len(tail[c]) < 3
             or camera_owner(c, CAMERAS[c]) != owners[c]
@@ -199,6 +203,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--encoders", action="store_true")
     p.add_argument("--baseline", action="store_true")
+    p.add_argument("--chest-only", action="store_true")
     p.add_argument("--seconds", type=float, default=2.0)
     args = p.parse_args()
     if not 0.5 <= args.seconds <= 10:
@@ -214,7 +219,7 @@ def main():
     rclpy.init(domain_id=4)
     node = rclpy.create_node("single_pouch_snapshot")
     try:
-        values = collect(node, args.encoders, args.seconds)
+        values = collect(node, args.encoders, args.seconds, chest_only=args.chest_only)
         np.savez(binary, **values)
         binary.close()
     finally:

@@ -57,13 +57,13 @@ def wrist_pose(model, q, hand_from_camera):
     return rigid(base_from_hand @ rigid(hand_from_camera))
 
 
-def decode(data, name):
+def decode(data, name, *, paired=True):
     if str(data[name + "_serial"]) != CAMERAS[name]:
         raise ValueError("wrong physical camera")
     ts = data[name + "_stamps"]
     if ts.shape != (3,) or not np.isfinite(ts).all() or min(ts) <= 0 or np.ptp(ts) > 25_000_000:
         raise ValueError("misaligned color, calibration or depth")
-    if abs(data["camera1_stamps"][0] - data["fixed_left_stamps"][0]) > PAIR_NS:
+    if paired and abs(data["camera1_stamps"][0] - data["fixed_left_stamps"][0]) > PAIR_NS:
         raise ValueError("unsynchronized camera pair")
     k, dist = data[name + "_K"], data[name + "_D"]
     if (

@@ -13,7 +13,7 @@
 | 錄製雙 RGB-D 與關節示範、檢查同步、取回回合 | [示教採集與回看](hardware/hand_guided/README.md) |
 | 下載 OpenArm 三包取放權重、原生控制參考、新版軟袋 USD 與示範影片 | [OpenArm 夾取模型](results/three_bag_imitation/README.md) |
 | 查實體貨架取放、隔離演練與現場條件 | [取放程式](hardware/retail_grasp/README.md) · [實機啟動與驗證紀錄](hardware/retail_grasp/NOTES.md) |
-| 單包左腕抬起觀測、4060 Ti 推論與 MoveIt 預覽 | [使用者終端入口、左臂先抬的重播與驗證範圍](hardware/retail_grasp/single/README.md)（觀測工具不驅動手臂、不放袋） |
+| 單包胸鏡抬手預覽、Temporal RViz 與左臂 mock 演練 | [終端入口、Isaac 觀察位與驗證證據](hardware/retail_grasp/single/README.md)（無實機使能或移動、不放袋） |
 | 提交變更、更新 README、合併與清理分支 | [版本控制與歷史分支](docs/BRANCHES_AND_PROGRESS.md) |
 
 新工作由 `research_scout` 查核既有實驗、可重用基線及當期一手來源；編輯後由 `project_steward` 整理檔案、更新 README 與流程圖。兩個角色隨此專案提供。新 checkout 可執行 `python3 scripts/install_research_skills.py --install` 補齊固定版本的 19 個研究與 Isaac Sim 技能，再用同一指令省略 `--install` 核對。提交前用 `python3 scripts/check_delivery.py --staged` 檢查文件是否與更新同一個提交。[代理設定](.codex/agents/) · [技能版本](.agents/skills/skill-sources.lock.json)

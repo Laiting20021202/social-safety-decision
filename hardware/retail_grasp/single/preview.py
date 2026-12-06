@@ -110,6 +110,54 @@ def annotate(folder, chest, wrist, poly, base, scene, slots):
         raise OSError("preview write failed")
 
 
+def lift_only(folder, opts, report):
+    """Plan the first observation from chest geometry and joint feedback alone."""
+    with np.load(folder / "data.npz", allow_pickle=False) as data:
+        chest = decode(data, "camera1", paired=False)
+        if "names" not in data:
+            raise ValueError("lift preview requires observed encoders")
+        q = at_exposure(data["names"], data["before"], data["after"], int(data["camera1_stamps"][0]))
+        guard = rgb_guard(data, "camera1")
+    report.update(
+        lift_only=True, stationary_hold=guard["hold"], rgb={"camera1": guard}, wrist_used=False
+    )
+    if guard["hold"]:
+        raise ValueError("changed or stale chest observation")
+    base = rigid(
+        json.loads((station.ROOT / "hardware/hand_guided/chest-survey.json").read_text())[
+            "base_from_camera"
+        ]
+    )
+    poly, hits = printed_face(chest[0])
+    scene = shelf(chest, base, poly)
+    report.update(print_inliers=hits, scene=scene)
+    req = dict(
+        lift_only=True,
+        joints=q,
+        scene=scene,
+        obstacles=scene["obstacles"],
+        chest=dict(K=chest[2].tolist(), size=list(chest[1].shape), base_from_chest=base.tolist()),
+    )
+    result = station.plan(folder, req)
+    result["capture_sha256"] = station.digest(folder / "data.npz")
+    write(folder / "plan.json", result)
+    view = result["left_view"]
+    report.update(
+        stages=result["stages"],
+        state_checks=result["state_checks"],
+        left_strategy=view["strategy"],
+        hand_lift_m=view.get("hand_lift_m"),
+        left_coverage=view.get("coverage"),
+        observation_after_lift_required=result["observation_after_lift_required"],
+    )
+    report["hold"] += view.get("hold", [])
+    if "path" in view:
+        report["hold"].append("preview only, observe raised wrist before alignment or pickup")
+    if not opts.no_gpu:
+        report["gpu"] = station.gpu(folder)
+    return 0 if "path" in view and "hold" not in view else 2
+
+
 def analyze(folder, opts, report):
     with np.load(folder / "data.npz", allow_pickle=False) as data:
         chest, wrist = decode(data, "camera1"), decode(data, "fixed_left")
@@ -183,6 +231,13 @@ def analyze(folder, opts, report):
                 delta, angle = tip_error(base @ cw, bh @ hw)
                 if delta > 0.025 or angle > np.deg2rad(3.0):
                     raise ValueError("observed stereo pose disagrees with calibrated FK")
+            # Use only the independently matched print on the newly observed raised wrist.
+            # Each bearing is expressed in that wrist camera's optical coordinates.
+            centre = np.mean(wrist_poly, axis=0)
+            ray = np.linalg.solve(wrist[2], np.r_[centre, 1.0])
+            if not np.isfinite(ray).all() or ray[2] <= 0:
+                raise ValueError("invalid raised wrist print bearing")
+            req["raised_target_ray"] = ray.tolist()
             req["measured_raised_view"] = raised
         req.update(
             chest=dict(K=chest[2].tolist(), size=list(chest[1].shape), base_from_chest=base.tolist()),
@@ -198,6 +253,7 @@ def analyze(folder, opts, report):
             raise ValueError("planning needs observed encoder samples")
         if not report["stationary_hold"] and slots:
             result = station.plan(folder, req)
+            result["capture_sha256"] = station.digest(folder / "data.npz")
             write(folder / "plan.json", result)
             for key in ("left_view", "assisted_pickup", "right_transfer"):
                 report["hold"] += result[key].get("hold", [])
@@ -209,6 +265,8 @@ def analyze(folder, opts, report):
             report["stages"] = result["stages"]
             report["observation_after_lift_required"] = result["observation_after_lift_required"]
             report["left_coverage"] = result["left_view"].get("coverage")
+            report["left_strategy"] = result["left_view"].get("strategy")
+            report["wrist_alignment"] = result["left_view"].get("alignment")
             report["hand_lift_m"] = result["left_view"].get("hand_lift_m")
             if result["observation_after_lift_required"]:
                 report["hold"].append("simulated lift only, awaiting fresh raised wrist observation")
@@ -245,6 +303,10 @@ def main():
             op.add_argument("--seconds", type=float, default=2.0)
         else:
             op.add_argument("source", type=Path)
+        if mode in ("scan", "replay"):
+            op.add_argument(
+                "--lift-only", action="store_true", help="chest-only left lift forecast, no actuation"
+            )
         op.add_argument("--mount", type=Path)
         op.add_argument("--plan", action="store_true")
         op.add_argument(
@@ -252,6 +314,11 @@ def main():
         )
         op.add_argument("--no-gpu", action="store_true")
     opts = parser.parse_args()
+    limited = getattr(opts, "lift_only", False)
+    if limited:
+        if opts.challenge or opts.mount:
+            parser.error("--lift-only does not use a wrist mount or right transfer challenge")
+        opts.plan = True
     if opts.mode in ("scan", "survey"):
         if opts.mode == "survey":
             opts.plan = True
@@ -285,7 +352,7 @@ def main():
             if opts.mode in ("scan", "survey"):
                 if opts.mode == "survey":
                     survey_start(folder)
-                station.acquire(folder, opts.encoders, opts.seconds)
+                station.acquire(folder, opts.encoders, opts.seconds, chest_only=limited)
             else:
                 for name in ("data.npz", "native.urdf"):
                     shutil.copyfile(opts.source / name, folder / name)
@@ -293,14 +360,17 @@ def main():
                     (folder / "baseline").mkdir()
                     for name in ("data.npz", "native.urdf"):
                         shutil.copyfile(opts.source / "baseline" / name, folder / "baseline" / name)
-            analyze(folder, opts, report)
-            if (
-                report["stationary_hold"]
-                or not report["candidate_slots_m"]
-                or (opts.plan or opts.challenge)
-                and report.get("modeled_final_gap_mm") is None
-            ):
-                status = 2
+            if limited:
+                status = lift_only(folder, opts, report)
+            else:
+                analyze(folder, opts, report)
+                if (
+                    report["stationary_hold"]
+                    or not report["candidate_slots_m"]
+                    or (opts.plan or opts.challenge)
+                    and report.get("modeled_final_gap_mm") is None
+                ):
+                    status = 2
     except (
         EOFError,
         KeyboardInterrupt,

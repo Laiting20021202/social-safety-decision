@@ -31,7 +31,7 @@ def snapshot(label, idle):
     return report
 
 
-def capture(encoders, duration, baseline=False):
+def capture(encoders, duration, baseline=False, chest_only=False):
     record = info(CONTAINER)
     if not record["State"]["Running"] or record["HostConfig"]["NetworkMode"] != "host":
         raise RuntimeError("openarm-dev must be running in the host network")
@@ -72,6 +72,8 @@ xacro "$file" arm_type:=v10 bimanual:=true ros2_control:=true use_fake_hardware:
                 command = ENV + 'exec timeout 28 python3 capture.py --seconds "$1"'
                 if encoders:
                     command += " --encoders"
+                if chest_only:
+                    command += " --chest-only"
                 if baseline:
                     command += " --baseline"
                 subprocess.run(
@@ -95,4 +97,9 @@ xacro "$file" arm_type:=v10 bimanual:=true ros2_control:=true use_fake_hardware:
 if __name__ == "__main__":
     with LOCK.open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        capture(sys.argv[1] in ("encoders", "baseline"), float(sys.argv[2]), sys.argv[1] == "baseline")
+        capture(
+            sys.argv[1] in ("encoders", "baseline", "lift"),
+            float(sys.argv[2]),
+            sys.argv[1] == "baseline",
+            sys.argv[1] == "lift",
+        )

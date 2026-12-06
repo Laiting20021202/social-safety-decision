@@ -19,7 +19,9 @@ IMAGE = "openarm-single-temporal:local"
 sys.path.insert(0, str(RETAIL))
 
 
-def acquire(folder, encoders, seconds, *, baseline=False):
+def acquire(folder, encoders, seconds, *, baseline=False, chest_only=False):
+    if chest_only and (not encoders or baseline):
+        raise ValueError("lift preview requires encoders and a chest observation")
     if baseline and not encoders:
         raise ValueError("baseline requires --encoders")
     files = [
@@ -62,7 +64,13 @@ def acquire(folder, encoders, seconds, *, baseline=False):
             [
                 "python3",
                 "nuc.py",
-                "baseline" if baseline else "encoders" if encoders else "images",
+                "baseline"
+                if baseline
+                else "lift"
+                if chest_only
+                else "encoders"
+                if encoders
+                else "images",
                 str(seconds),
             ]
         )

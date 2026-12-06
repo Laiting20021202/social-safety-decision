@@ -5,7 +5,11 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "single"))
-from preview import main
-
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["rviz"]:
+        from map_viewer import main
+
+        del sys.argv[1]
+    else:
+        from preview import main
     sys.exit(main())
