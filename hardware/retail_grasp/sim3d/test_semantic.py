@@ -12,9 +12,11 @@ import numpy as np
 from PIL import Image
 from sim3d.semantic import (
     CHECKPOINT_SHA,
+    POUCH_PROMPT,
     PROMPT,
     PROMPTS,
     SOURCE_COMMIT,
+    TASK_PROMPTS,
     SemanticError,
     SemanticPair,
     _decode_concepts,
@@ -107,6 +109,42 @@ def output():
 
 
 class SemanticTests(unittest.TestCase):
+    def test_pouch_mask_never_enters_human_evidence(self):
+        shape = [2, 3]
+        nothing = np.zeros(shape, bool)
+        package = np.ones(shape, bool)
+        row = {
+            "processed": True,
+            "failure": None,
+            "shape": shape,
+            "mask_bits": _pack(nothing),
+            "human_mask_bits": _pack(nothing),
+            "boxes": [],
+            "scores": [],
+            "concepts": [
+                {
+                    "prompt": prompt,
+                    "source": "sam3",
+                    "processed": True,
+                    "failure": None,
+                    "latency_ms": 0.1,
+                    "mask_bits": _pack(mask),
+                    "boxes": boxes,
+                    "scores": scores,
+                }
+                for prompt, mask, boxes, scores in (
+                    (PROMPT, nothing, [], []),
+                    (POUCH_PROMPT, package, [[0, 0, 3, 2]], [0.9]),
+                )
+            ],
+        }
+        decoded = _decode_concepts(row, shape, TASK_PROMPTS)
+        self.assertFalse(decoded["human_mask"].any())
+        np.testing.assert_array_equal(decoded["concept_masks"][POUCH_PROMPT], package)
+        row["human_mask_bits"] = _pack(package)
+        with self.assertRaisesRegex(SemanticError, "union"):
+            _decode_concepts(row, shape, TASK_PROMPTS)
+
     def test_fixed_prompt_maps_unknown_navigation_class_and_clips_box(self):
         mask, boxes, scores = _normalize_output(output(), [2, 3])
         np.testing.assert_array_equal(mask, [[1, 0, 0], [1, 0, 0]])

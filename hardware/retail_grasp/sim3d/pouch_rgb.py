@@ -48,7 +48,7 @@ class ShelfPrint:
 
         self.print = FilmObserver()
 
-    def camera_estimate(self, rgb, K, camera, outline, center, rotation):
+    def camera_estimate(self, rgb, K, camera, outline, center, rotation, *, mask=None):
         optical = (outline - camera[:3, 3]) @ camera[:3, :3]
         if optical[:, 2].min() < 0.14:
             return None
@@ -62,7 +62,17 @@ class ShelfPrint:
             return None
         patch = cv2.cvtColor(rgb[y:Y, x:X], cv2.COLOR_RGB2GRAY)
         patch = cv2.resize(patch, None, fx=2.0, fy=2.0)
-        keys, desc = self.print.sift.detectAndCompute(patch, None)
+        if mask is not None:
+            if mask.shape != (h, w) or mask.dtype != bool:
+                raise ValueError(
+                    "Pouch mask does not match the registered RGB exposure"
+                )
+            mask = cv2.resize(
+                mask[y:Y, x:X].astype(np.uint8),
+                (patch.shape[1], patch.shape[0]),
+                interpolation=cv2.INTER_NEAREST,
+            )
+        keys, desc = self.print.sift.detectAndCompute(patch, mask)
         if desc is None:
             return None
         candidates = {}

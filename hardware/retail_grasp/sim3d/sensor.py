@@ -20,7 +20,7 @@ class Gate:
         self.hand_misses = 0
         self.hand_samples = 0
         self.tested = self.mode in ("detour", "vase")
-        if self.mode in ("hand", "handoff"):
+        if self.mode in ("hand", "handoff", "hand-route"):
             from visitor import Visitor, VisitorTask
 
             kind = VisitorTask if self.mode == "handoff" else Visitor
@@ -99,6 +99,9 @@ class Gate:
             t.world.render()
         return t.chest.get_rgba()[:, :, :3].copy()
 
+    def image_packet(self):
+        return {"rgb": self.rgb()}
+
     def observe(self, remaining, loaded=True):
         t, np = self.trial, self.lab.np
         self.seq += 1
@@ -114,9 +117,10 @@ class Gate:
             )
         self.encoder = t.tick, q[t.ri].copy()
         name = f"sample-{self.seq:03d}"
-        np.savez(
+        write = np.savez_compressed if self.mode == "hand-route" else np.savez
+        write(
             self.folder / (name + ".tmp.npz"),
-            rgb=self.rgb(),
+            **self.image_packet(),
             q=current,
             loaded=loaded,
             path=remaining,

@@ -1,6 +1,67 @@
 # Temporal 幾何與物件實例融合
 
-本批核對「持袋被重建成障礙」的反例，試驗實例遮罩、雙鏡幾何與既有 RGB Temporal joint head 的接線。物件圖、動作及關係辨識仍為提案，本批沒有新做 SAM3 與幾何模型的共同 backbone／聯合訓練，也未完成三維速度估計或實機控制驗收。
+此研究核對「持袋被重建成障礙」的反例，試驗實例遮罩、雙鏡幾何與既有 RGB Temporal joint head。新增手部路線估計短時速度並檢查時序掃掠，物件圖與一般動作／關係辨識仍為提案。SAM3 與 Temporal 沒有共同 backbone，實機控制驗收未完成。
+
+## 手部角色與時序路線
+
+精選數字、confusion matrix、來源 SHA 與首輪結果見 [hand-route-study.json](../../results/object_scene_fusion/hand-route-study.json)。私有證據在 `~/.local/state/openarm-readiness/hand-route-20261207`。本批依物件角色使用 SAM3 的 `human hand`、`red and black snack bag` 提示，與同一曝光的 Temporal 輸出綁定。一般移動前景不會直接取得動態障礙身分。
+
+`hand-capture` 取得 80 組雙鏡、共 160 張 Isaac RGB。五段 episode 中 0–2 訓練 48 組，3–4 留出 32 組，機器人靜止且第二相機固定，全部來自同一 rig 與 seed 24。獨立 audit instance IDs 僅供訓練／評分。[shared_feature_study.py](shared_feature_study.py) 在凍結的 Temporal MASt3R 72 維特徵上訓練 64 hidden-unit MLP，未使用 SAM3 encoder 作為此 student 的 backbone。
+
+| 留出資料方法／角色 | Precision | Recall |
+|---|---:|---:|
+| Temporal 特徵 student／hand | 94.10% | 98.52% |
+| Temporal 特徵 student／pouch | 89.85% | 97.91% |
+| 獨立 SAM3／hand | 99.53% | 96.11% |
+
+分數以兩方法共同可評估的 feature-grid cells 計算，非原生影像完整像素或逐手實例召回。Student 手部 recall 較高而 precision 較低，尚未選入執行路線。這份報告未提供 SAM3 pouch precision／recall，也未驗證跨 rig、跨 seed 或真人泛化。
+
+[hand_bridge](../../hardware/retail_grasp/sim3d/hand_bridge.py) 並行呼叫獨立的 SAM3 image encoder 與 Thor Temporal joint head。SAM3 在同一 image embedding 上搜尋兩個提示，Temporal 提供同曝光 RGB 點圖。最新 runtime 使用 `features="rgbd"`，避免傳輸未使用的 descriptor，模型仍使用既有幾何與時序權重。幾何支持的手部群組經互近關聯估計速度，對齊手與機體／持袋的時間掃掠。無法定位的 silhouette 保留路線投影 veto，HOLD 後須三筆不同曝光通過清場檢查才恢復。
+
+作用範圍是搬運的近端時間窗與袋姿檢查點，並非整個週期或所有物體的避障控制。具可靠速度且停穩時可嘗試 `op=refine`，將手部預測包絡送進 MoveIt／FCL，再檢查新時序路徑。首輪嘗試受到 300 mm primitive 上限拒絕，尚無成功 reroute。新版以精確聯集分塊保留包絡，第 34 筆已到達 FCL 檢查，但目標構型與手部預測區相交，維持暫停。
+
+袋子提示遮罩扣除手部後限制印花 SIFT／PnP。平移修正上限 25 mm，小於 4 mm 不修正，另檢查角度及雙鏡一致性。新版空 pouch 提示允許回到排除人手的印花搜尋，仍須通過 PnP 門檻。離線九張同一袋位、低遮擋留出畫面的 YZ 可見範圍中點誤差中位數由 13.17 降至 1.07 mm，真值來自同曝光獨立 render depth，非命令袋位。這不代表完整三維姿態或真實接觸精度。
+
+```mermaid
+flowchart TB
+    subgraph LocalIsaac["Local Isaac Sim 4.5 container"]
+        Capture["hand-capture or hand-route"]
+        RGB["Chest and fixed second RGB · K / camera pose / q / simulation stamp"]
+        Capture --> RGB
+    end
+    subgraph LocalHost["Local workstation"]
+        Join["hand_bridge · same-exposure frames"]
+        Risk["HandPolicy · association / velocity / timed RobotSweep"]
+        Gate["HandGate · near carry and pouch checkpoints"]
+        Print["ShelfPrint · masked SIFT / PnP · translation ≤25 mm"]
+        Study["shared_feature_study · 72D student · not deployed"]
+    end
+    subgraph LocalSAM["Owned local SAM3 GPU container"]
+        SAM["Shared image embedding · human hand + red and black snack bag"]
+    end
+    subgraph Thor["Thor Temporal worker container"]
+        Temporal["TemporalPair · causal RGB geometry / memory"]
+    end
+    subgraph LocalPlan["Local Humble MoveIt container · domain 191"]
+        FCL["JSON op=refine · hand envelope boxes · FCL"]
+    end
+    RGB -->|"sample-NNN.npz / RGB / K / T / stamp"| Join
+    Join -->|"same RGB over owned worker stdin"| SAM
+    Join -->|"same paired RGB over SSH stdin"| Temporal
+    SAM -->|"hand and pouch masks"| Risk
+    Temporal -->|"supported pointmaps / memory receipt"| Risk
+    Risk -->|"HOLD / three clear observations / checked candidate"| Gate
+    Risk -->|"experimental timed hand boxes"| FCL
+    FCL -->|"candidate trajectory"| Risk
+    SAM -->|"pouch mask minus hand"| Print
+    Print -->|"bounded pose correction"| Gate
+    Gate -->|"simulation action or wait"| Capture
+    Capture -.->|"independent audit IDs · train / evaluation only"| Study
+```
+
+首輪 `83911-3x-amqCKDnu` 單包 PhysX 1／1 通過，105 筆觀察為 40 HOLD、65 PROCEED，第 46 筆恢復，無 reroute。24 筆含可定位手部，16 筆有速度估計，同時最多定位兩隻模擬手中的一隻。紀錄未見手或手臂接觸，沒有完整雙手召回與實體防護結論。完整回合含冷啟動的 `elapsed_ms` 中位 674.6 ms、P90 697.7 ms。風險時計使用 simulation tick，推論期間物理步進等待，3 倍只套用既有名義運動段，不能當壁鐘即時停止時間。
+
+先前 clear 回合因重複 stamp 中止。修正會實際前進一個物理 tick 再取像。精簡回合 `83911-3x-4SZnG5c7` 單包物理計分通過，40 HOLD、65 PROCEED，無手部與手臂接觸。56 筆有手遮罩仍為 PROCEED。第 46 筆自動續行，袋面印花與 PnP 有兩筆平移修正 4.02、4.35 mm。暖機後回覆時間中位 642.3 ms，未計相機取像及實機煞停。兩隻動畫手仍最多同時定位一隻。[模擬與 CPU 評分重跑](../../hardware/retail_grasp/sim3d/README.md#手部資料與時序路線)沿用既有私有模型／素材，沒有實機 IO。
 
 ## 雙鏡感知診斷批次
 

@@ -57,6 +57,14 @@ ORIGIN = (0.10, -0.44, 0.08)
 VOXEL_M = 0.0125
 MAX_OUTPUT = 8 * 1024 * 1024
 MAX_ARRAY_BYTES = 4 * 1024 * 1024
+FEATURE_GRID = (2, 60, 80)
+FEATURE_DIM = 72
+FEATURE_ARRAYS = {
+    "descriptors": (FEATURE_DIM, np.dtype("float16")),
+    "image_uv": (2, np.dtype("float32")),
+    "pointmap_base": (3, np.dtype("float32")),
+    "point_confidence": (None, np.dtype("float16")),
+}
 JOINT_NAMES = tuple(
     f"openarm_{side}_joint{i}" for side in ("left", "right") for i in range(1, 8)
 ) + ("openarm_right_finger_joint1", "openarm_left_finger_joint1")
@@ -115,6 +123,7 @@ def provenance():
         "voxel_m": VOXEL_M,
         "joint_names": list(JOINT_NAMES),
         "geometry_source": "learned_rgb_pointmaps_with_calibrated_baseline_scale",
+        "optional_feature_source": "24 DPT channels and fixed 48-D projection of shared encoder tokens",
         "clearance_claim": False,
     }
 
@@ -243,13 +252,34 @@ def validate_arrays(arrays, frames):
         raise TemporalError("Temporal virtual calibration mismatch")
 
 
-def _decode_arrays(payload):
+def shared_features(arrays, *, geometry_only=False):
+    """Separate the optional descriptor output from the existing volume protocol."""
+    features = {}
+    for key, (channels, dtype) in FEATURE_ARRAYS.items():
+        if geometry_only and key == "descriptors":
+            continue
+        value = arrays.pop(key, None)
+        expected = FEATURE_GRID if channels is None else (*FEATURE_GRID, channels)
+        if value is None or value.shape != expected or value.dtype != dtype:
+            raise TemporalError(f"Invalid shared Temporal feature: {key}")
+        if not np.isfinite(value).all():
+            raise TemporalError(f"Non-finite shared Temporal feature: {key}")
+        features[key] = value
+    return features
+
+
+def _decode_arrays(payload, *, features=False):
     if not isinstance(payload, str) or len(payload) > MAX_OUTPUT:
         raise TemporalError("Oversized Temporal arrays")
     raw = base64.b64decode(payload, validate=True)
+    extra = 3 if features == "rgbd" else len(FEATURE_ARRAYS) if features else 0
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
         members = archive.infolist()
-        if len(members) != 6 or sum(f.file_size for f in members) > MAX_ARRAY_BYTES:
+        if (
+            len(members) != 6 + extra
+            or sum(f.file_size for f in members)
+            > MAX_ARRAY_BYTES + int(bool(features)) * 512 * 1024
+        ):
             raise TemporalError("Oversized expanded Temporal arrays")
     with np.load(io.BytesIO(raw), allow_pickle=False) as archive:
         return {key: archive[key] for key in archive.files}
@@ -485,7 +515,9 @@ class TemporalPair(SemanticPair):
                 self.close()
                 raise
 
-    def infer(self, views, q):
+    def infer(self, views, q, *, features=False):
+        if features not in (False, True, "rgbd"):
+            raise TemporalError("Invalid Temporal output profile")
         with self._lock:
             try:
                 frames = validate_pair(views)
@@ -516,6 +548,7 @@ class TemporalPair(SemanticPair):
                         "views": packets,
                         "joints": joints,
                         "sequence": sequence,
+                        **({"features": features} if features else {}),
                     }
                 )
                 if (
@@ -565,12 +598,18 @@ class TemporalPair(SemanticPair):
                     or not 0.16 < scale["scale"] < 6
                 ):
                     raise TemporalError("Temporal metric scale invalid or fallback")
-                arrays = _decode_arrays(result.pop("arrays_npz"))
+                arrays = _decode_arrays(result.pop("arrays_npz"), features=features)
+                feature_arrays = (
+                    shared_features(arrays, geometry_only=features == "rgbd")
+                    if features
+                    else {}
+                )
                 validate_arrays(arrays, frames)
                 self._state.success()
                 return {
                     **result,
                     **arrays,
+                    **feature_arrays,
                     "elapsed_ms": (time.perf_counter() - started) * 1000,
                 }
             except Exception as exc:
@@ -586,6 +625,54 @@ def _emit(payload):
     if len(line.encode()) + 1 > MAX_OUTPUT:
         raise TemporalError("Oversized Temporal worker output")
     print(line, flush=True)
+
+
+@contextlib.contextmanager
+def capture_dpt(model, *, descriptors=True):
+    """Expose existing DPT heads while the causal decoder runs once."""
+    import torch
+    import torch.nn.functional as F
+
+    original = model.backbone._downstream_head
+    captured = {}
+
+    def capture(index, tokens, shape):
+        output = original(index, tokens, shape)
+
+        def sample(tensor):
+            data = F.interpolate(
+                tensor.permute(0, 3, 1, 2).float(),
+                (240, 320),
+                mode="bilinear",
+                align_corners=False,
+            )
+            return data[0, :, ::4, ::4].permute(1, 2, 0).cpu().numpy()
+
+        captured[index] = {
+            "xyz": sample(output["pts3d"]),
+            "conf": sample(output["conf"][..., None])[..., 0],
+        }
+        if descriptors:
+            encoded = tokens[0].float()
+            if encoded.ndim != 3 or encoded.shape[:2] != (1, 24 * 32):
+                raise TemporalError("Unexpected MASt3R encoder token grid")
+            width = encoded.shape[-1]
+            rng = np.random.default_rng(24)
+            matrix = rng.standard_normal((width, FEATURE_DIM - 24)) / np.sqrt(width)
+            pooled = F.layer_norm(encoded, (width,)) @ torch.as_tensor(
+                matrix, device=encoded.device, dtype=encoded.dtype
+            )
+            encoded_grid = pooled.reshape(1, 24, 32, FEATURE_DIM - 24)
+            captured[index]["desc"] = np.concatenate(
+                (sample(output["desc"]), sample(encoded_grid)), axis=-1
+            )
+        return output
+
+    model.backbone._downstream_head = capture
+    try:
+        yield captured
+    finally:
+        model.backbone._downstream_head = original
 
 
 def _worker():
@@ -674,6 +761,9 @@ def _worker():
             "clearance_claim": False,
         }
         try:
+            output_profile = request.get("features", False)
+            if output_profile not in (False, True, "rgbd"):
+                raise TemporalError("Invalid Temporal output profile")
             frames = validate_pair(
                 [
                     {**f, "jpeg": base64.b64decode(f["jpeg_b64"], validate=True)}
@@ -694,21 +784,35 @@ def _worker():
                 raise TemporalError("Temporal causal sequence mismatch")
             scale_log.clear()
             with contextlib.redirect_stdout(sys.stderr), torch.no_grad():
-                images = []
+                images, source_uv = [], []
                 for frame in frames:
                     image = np.asarray(
                         Image.open(io.BytesIO(frame["jpeg"])).convert("RGB")
                     )
                     mx, my = maps(tuple(frame["K"].ravel()), (), "")
                     images.append(cv2.remap(image, mx, my, cv2.INTER_LINEAR))
+                    if output_profile:
+                        source_uv.append(
+                            np.stack((mx[::4, ::4], my[::4, ::4]), axis=-1)
+                        )
                 images = np.stack(images)
                 transforms = np.stack([f["base_from_optical"] for f in frames])
                 intrinsics = np.stack([K, K])
                 robot_points = model.cad.points(JOINT_NAMES, joints["positions"])
                 started = time.perf_counter()
-                logits, geometry, output_T = model._decode_views(
-                    images, None, intrinsics, transforms, robot_points
-                )
+                if output_profile:
+                    with capture_dpt(
+                        model, descriptors=output_profile is True
+                    ) as dense:
+                        logits, geometry, output_T = model._decode_views(
+                            images, None, intrinsics, transforms, robot_points
+                        )
+                    if set(dense) != {1, 2} or len(scale_log) != 1:
+                        raise TemporalError("Missing shared DPT output")
+                else:
+                    logits, geometry, output_T = model._decode_views(
+                        images, None, intrinsics, transforms, robot_points
+                    )
                 torch.cuda.synchronize()
                 inference_ms = (time.perf_counter() - started) * 1000
                 probability = logits.softmax(0).cpu().numpy()
@@ -724,6 +828,35 @@ def _worker():
                 validate_arrays(arrays, frames)
                 if len(scale_log) != 1:
                     raise TemporalError("Missing metric-scale audit")
+                if output_profile:
+                    projected = (
+                        np.stack([dense[i]["xyz"] for i in (1, 2)])
+                        * scale_log[0]["scale"]
+                    )
+                    projected = (
+                        projected @ transforms[0, :3, :3].T + transforms[0, :3, 3]
+                    )
+                    arrays.update(
+                        shared_features(
+                            {
+                                **(
+                                    {
+                                        "descriptors": np.stack(
+                                            [dense[i]["desc"] for i in (1, 2)]
+                                        ).astype("f2")
+                                    }
+                                    if output_profile is True
+                                    else {}
+                                ),
+                                "image_uv": np.stack(source_uv).astype("f4"),
+                                "pointmap_base": projected.astype("f4"),
+                                "point_confidence": np.stack(
+                                    [dense[i]["conf"] for i in (1, 2)]
+                                ).astype("f2"),
+                            },
+                            geometry_only=output_profile == "rgbd",
+                        )
+                    )
                 buffer = io.BytesIO()
                 np.savez_compressed(buffer, **arrays)
             result = dict(

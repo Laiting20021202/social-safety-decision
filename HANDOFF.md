@@ -35,6 +35,14 @@
 
 Remaining: model the bent held pouch with an uncertainty envelope; fix anonymous ghost retention, sparse route coverage and exposure-to-decision latency; genuine three-bag human/vase stop/reroute/resume control; honest demo; then dual hardware command. No NUC/CAN/physical motion this arc. 3–4x end-to-end speed and sim2real NOT passed. Use this draft PR for follow-up; keep source recordings private and verify the recovery checkpoint before further commits. Do not merge incomplete qualification.
 
+### Hand-only Isaac branch
+
+- User limits dynamic triggers to hands and accepts the stronger segmentation component. SAM3 hand and pouch prompts share an image encoding; same exposure identities bind the masks to the Temporal pointmaps. Generic point changes and payload points do not enter the hand obstacle set.
+- The experimental `hand-route` single-pouch mode uses two calibrated RGB views (the side camera is fixed in this trial), a conservative cross-view hand hull, reciprocal velocity association and an arm/pouch sweep over the next 0.48 simulated seconds. Unsupported hands retain a silhouette check. A held route needs three successive clear observations to resume. A metric-only detour uses scoped MoveIt fixture planning and timed rechecking.
+- E=`/home/david/.local/state/openarm-readiness/hand-route-20261207`. First reach `83911-3x-amqCKDnu` passes 1/1 and records zero hand or arm contacts, 40 holds / 65 proceed, one resume, no accepted detour, max 1 concurrent metric hand for the 2 animated hands. E/hand-reach-hold-resume.mp4 and .json. The observed input age is not wall-clock real-time control because Isaac pauses waiting for each response.
+- `hand-capture` produced 80 paired RGB exposures with audit-only instance IDs and depth. E/student72/report.json holds comparison against SAM3 on two held-out scaffold episodes. SAM3 selected on lower false positives. E/pouch-surface-audit.json: 9 accepted almost-unoccluded observations, YZ visible surface midpoint comparison, median 13.17→1.07 mm, no full-pose or real-world claim.
+- The compact run `83911-3x-4SZnG5c7` passed 1/1 with 40 holds, 65 proceeds and no hand contact. MoveIt rejected one detour on goal collision; sample 46 resumed automatically. Two RGB-derived position changes (4.02 and 4.35 mm) reached the native placement computation. Warm processing median was 642.3 ms. E/hand-route-final-evidence.json and hand-route-final.mp4 show the result. Pouch SAM3 can be empty, so the known print can provide a bounded PnP estimate in the same exposure. Simulator source archive, camera pose and test results are in E. Physical tests remain paused.
+
 ## Decisions
 
 | Decision | Default taken | To reverse |

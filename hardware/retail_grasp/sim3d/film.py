@@ -16,6 +16,7 @@ class Film:
         self.print = None
         self.inspections = []
         self.last_released = None
+        self.semantic_observer = None
         if not teach:
             from pouch_rgb import ShelfPrint
 
@@ -61,7 +62,33 @@ class Film:
             # occur in calibration. Use the last estimate to find the print.
             mesh, center, facing = self.last_released
         board = t.fixture["board_x_m"]
-        if self.print and name in (
+        semantic_phase = self.semantic_observer is not None and name in (
+            "after_lift",
+            "after_seating",
+            "before_bracing",
+            "after_withdrawal",
+            "after_straightening",
+            "after_squaring",
+        )
+        if semantic_phase:
+            estimate = self.semantic_observer(
+                mesh, center, facing, loaded=not self.released
+            )
+            self.inspections.append(
+                {
+                    "phase": name,
+                    "tick": t.tick,
+                    "accepted": estimate is not None,
+                    "source": "sam3_pouch_mask_rgb_pnp",
+                    "fit": estimate,
+                }
+            )
+            if estimate is not None:
+                found = np.asarray(estimate["center_m"])
+                rotation = np.asarray(estimate["rotation"])
+                mesh = (mesh - center) @ (facing @ rotation.T) + found
+                center, facing = found, rotation
+        elif self.print and name in (
             "after_withdrawal",
             "after_lower_seam",
             "after_straightening",

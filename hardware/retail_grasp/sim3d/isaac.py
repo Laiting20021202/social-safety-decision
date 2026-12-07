@@ -40,6 +40,11 @@ def run(lab):
     )
     (seed,) = args.seeds
     mode = os.environ["SIM_SCENE"]
+    if mode == "hand-capture":
+        from sim3d.hand_capture import run as capture_hands
+
+        capture_hands(lab, world, seed)
+        return
     if mode in ("stock", "integrated", "dual-audit"):
         if rate != 1:
             raise ValueError("The three-pouch reference runs at 1x")
@@ -115,13 +120,24 @@ def run(lab):
         (args.out / "summary.json").write_text(json.dumps(summary, indent=2))
         print("STOCK_RESULT", json.dumps(summary), flush=True)
         return
-    trial = lab.Trial(world, seed, mode in ("hand", "detour", "vase", "handoff"))
+    trial = lab.Trial(
+        world, seed, mode in ("hand", "detour", "vase", "handoff", "hand-route")
+    )
     trial.dest = trial.dest[:1]
     from film import Film
     from sensor import Gate
 
-    gate = Gate(lab, trial) if mode not in ("baseline", "teach") else None
+    if mode == "hand-route":
+        from sim3d.fixtures import write
+        from sim3d.hand_gate import HandGate
+
+        write(args.out / "model", trial.fixture, trial.nominal[0].centre, lab.SOURCE_Z)
+        gate = HandGate(lab, trial)
+    else:
+        gate = Gate(lab, trial) if mode not in ("baseline", "teach") else None
     film = Film(lab, trial, mode == "teach")
+    if mode == "hand-route":
+        film.semantic_observer = gate.measure_pouch
     original, reference = lab.phases, lab.reference
     timings = {}
     stress = {}
@@ -319,7 +335,9 @@ def run(lab):
     telemetry = (args.out / "telemetry.jsonl").open("w", buffering=1)
 
     def measured():
-        if gate and gate.hand:
+        if mode == "hand-route":
+            gate.update_actors(trial.tick)
+        elif gate and gate.hand:
             gate.hand.step(trial.tick)
         step()
         if trial.tick % 12 == 0:
@@ -390,7 +408,11 @@ def run(lab):
         for k in report["contact_pairs"]
         if any(token in k for token in ("VisitorCube", "VisitorVase", "VisitorItem"))
     ]
-    visitor_contacts = [k for k in report["contact_pairs"] if "VisitorHand" in k]
+    visitor_contacts = [
+        k
+        for k in report["contact_pairs"]
+        if "VisitorHand" in k or "VisitorOtherHand" in k
+    ]
     # The original study explicitly requires three supply events. Keep that
     # report untouched and evaluate all applicable checks for one bag here.
     ok = (

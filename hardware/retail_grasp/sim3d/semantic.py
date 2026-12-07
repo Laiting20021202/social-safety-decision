@@ -38,6 +38,8 @@ SOURCE_COMMIT = "5dd401d1c5c1d5c3eedff06d41b77af824517619"
 RUNTIME_SHA = "0ac365f27aa997e8e5c4b53de42309a7795e718efaa72876a4e68687fcf5714e"
 PROMPT = "human hand"
 PROMPTS = (PROMPT, "human arm", "person")
+POUCH_PROMPT = "red and black snack bag"
+TASK_PROMPTS = (PROMPT, POUCH_PROMPT)
 MAX_LINE = 32 * 1024 * 1024
 MAX_JPEG = 8 * 1024 * 1024
 MAX_PIXELS = 4 * 1024 * 1024
@@ -96,7 +98,7 @@ def _unpack(payload, shape):
 
 def _normalize_output(output, shape, prompt=PROMPT):
     """Normalize one fixed concept; the legacy default remains hand only."""
-    if prompt not in PROMPTS:
+    if prompt not in (*PROMPTS, POUCH_PROMPT):
         raise SemanticError("Unexpected concept prompt")
     height, width = shape
     if (
@@ -168,7 +170,7 @@ def _validate_boxes(mask, boxes, scores, shape):
 
 def _native_concept(output, shape, prompt, latency_ms):
     """Pack official processor masks without relabelling hand or threshold tuning."""
-    if prompt not in PROMPTS:
+    if prompt not in (*PROMPTS, POUCH_PROMPT):
         raise SemanticError("Unexpected concept prompt")
 
     def numpy_value(value):
@@ -208,11 +210,11 @@ def _native_concept(output, shape, prompt, latency_ms):
     }
 
 
-def _decode_concepts(row, shape):
+def _decode_concepts(row, shape, prompts=PROMPTS):
     """Enforce completeness and exact unions before exposing per-view evidence."""
     concepts = row.get("concepts")
     if not isinstance(concepts, list) or [c.get("prompt") for c in concepts] != list(
-        PROMPTS
+        prompts
     ):
         raise SemanticError("Incomplete or relabelled semantic concepts")
     masks, details = {}, []
@@ -255,7 +257,7 @@ def _decode_concepts(row, shape):
         hand = _unpack(row.get("mask_bits"), shape)
         human = _unpack(row.get("human_mask_bits"), shape)
         if not np.array_equal(hand, masks[PROMPT]) or not np.array_equal(
-            human, np.logical_or.reduce(list(masks.values()))
+            human, np.logical_or.reduce([masks[p] for p in prompts if p in PROMPTS])
         ):
             raise SemanticError("Semantic hand/union mask mismatch")
         boxes, scores = _validate_boxes(hand, row["boxes"], row["scores"], shape)
@@ -406,7 +408,7 @@ class SemanticPair:
                     f"Cannot start semantic worker: {exc}\n{detail}"
                 ) from exc
 
-    def infer(self, views):
+    def infer(self, views, *, hand_pouch=False):
         """Process exactly two distinct camera packets, preserving original stamps."""
         if len(views) != 2:
             raise SemanticError("Exactly two camera packets are required")
@@ -425,7 +427,12 @@ class SemanticPair:
             request_id = uuid.uuid4().hex
             payload = (
                 json.dumps(
-                    {"op": "infer", "request_id": request_id, "views": packets}
+                    {
+                        "op": "infer",
+                        "request_id": request_id,
+                        "views": packets,
+                        **({"profile": "hand_pouch"} if hand_pouch else {}),
+                    }
                 ).encode()
                 + b"\n"
             )
@@ -455,7 +462,9 @@ class SemanticPair:
                         or latency < 0
                     ):
                         raise SemanticError("Invalid semantic latency")
-                    decoded = _decode_concepts(row, shape)
+                    decoded = _decode_concepts(
+                        row, shape, TASK_PROMPTS if hand_pouch else PROMPTS
+                    )
                     embedding = row.get("embedding_ms")
                     if (
                         not isinstance(embedding, (int, float))
@@ -590,6 +599,10 @@ def _worker():
             return
         if request.get("op") != "infer" or len(request.get("views", [])) != 2:
             raise SemanticError("Invalid semantic request")
+        profile = request.get("profile")
+        if profile not in (None, "hand_pouch"):
+            raise SemanticError("Unknown semantic profile")
+        prompts = TASK_PROMPTS if profile == "hand_pouch" else PROMPTS
         results = []
         for frame in request["views"]:
             identity = _identity(frame)
@@ -613,7 +626,7 @@ def _worker():
                     state = processor.set_image(image)
                     torch.cuda.synchronize()
                     embedding_ms = (time.perf_counter() - begin) * 1000
-                    for prompt in PROMPTS:
+                    for prompt in prompts:
                         begin = time.perf_counter()
                         try:
                             output = processor.set_text_prompt(
@@ -639,7 +652,11 @@ def _worker():
                                 }
                             )
                 if all(c["processed"] for c in concepts):
-                    masks = [_unpack(c["mask_bits"], shape) for c in concepts]
+                    masks = [
+                        _unpack(c["mask_bits"], shape)
+                        for c in concepts
+                        if c["prompt"] in PROMPTS
+                    ]
                     result = dict(
                         **identity,
                         processed=True,
@@ -673,7 +690,7 @@ def _worker():
                         "failure": result["failure"],
                         "latency_ms": 0.0,
                     }
-                    for prompt in PROMPTS
+                    for prompt in prompts
                 ]
             result["concepts"] = concepts
             result["embedding_ms"] = embedding_ms

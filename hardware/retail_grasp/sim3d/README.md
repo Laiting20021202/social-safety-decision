@@ -4,6 +4,26 @@
 
 新 `dual-audit` 是[雙鏡感知診斷](../../../research/object_scene_fusion/README.md#雙鏡感知診斷批次)，維持 MONITOR，三包與避障閉環尚未驗收。其失敗與進行中回合見下方[目前雙鏡診斷](#目前雙鏡診斷)。
 
+## 手部資料與時序路線
+
+`hand-capture` 產生固定雙鏡的 80 組訓練／留出資料。`hand-route` 將同曝光 SAM3 手／紅黑袋提示與 Temporal 幾何接至手部速度、時間掃掠及三筆清場後恢復，作用於近端 carry 與袋姿檢查點。一般移動前景不會直接變成動態障礙。部署介面、英文資料流與 precision／recall 見[手部角色與時序路線](../../../research/object_scene_fusion/README.md#手部角色與時序路線)。以下沿用本頁 Docker、素材、Thor Temporal head 與本機 SAM3 依賴，只執行模擬。
+
+```bash
+SIM_HAND_RIG=$(./hardware/retail_grasp/sim3d/prepare-hand.sh)
+SIM_HAND_RIG="$SIM_HAND_RIG" ACCEPT_EULA=Y ./hardware/retail_grasp/sim3d/run.sh 1 24 hand-capture
+SIM_HAND_RIG="$SIM_HAND_RIG" SIM_HAND_SCENARIO=reach ACCEPT_EULA=Y ./hardware/retail_grasp/sim3d/run.sh 3 83911 hand-route
+```
+
+首輪 seed 83911 單包 PhysX 通過，105 筆觀察含 40 HOLD／65 PROCEED，第 46 筆恢復，無成功 reroute、無紀錄手／手臂接觸。兩隻模擬手最多同時定位一隻，完整回合壁鐘回覆中位 674.6 ms。推論等待會暫停物理步進，未驗證實機停止延遲。舊 clear 回合的重複 stamp 已改為先實際前進一個 tick 再取像。精簡資料通道的 `83911-3x-4SZnG5c7` 也通過單包、未記錄手部或手臂接觸。第 34 筆 MoveIt 拒絕目標仍撞手的改道，第 46 筆恢復。兩次袋姿平移修正為 4.02、4.35 mm。暖機後處理時間中位 642.3 ms。
+
+已保存特徵及獨立 audit 的 CPU 評分可重跑如下，需 NumPy、SciPy、OpenCV，輸出請另取新目錄。`features72`、`separate-sam3` 及 capture 為私有原始資料，本 Git 僅保留[精選數字與 SHA](../../../results/object_scene_fusion/hand-route-study.json)。
+
+```bash
+CAPTURE=/run/user/1004/openarm-hands/24-1x-zZuPBumu
+EVIDENCE="$HOME/.local/state/openarm-readiness/hand-route-20261207"
+PYTHONPATH=hardware/retail_grasp python3 research/object_scene_fusion/shared_feature_study.py score "$CAPTURE" "$HOME/.local/state/openarm-readiness/shared-feature-score-NEW" --features "$EVIDENCE/features72" --teacher "$EVIDENCE/separate-sam3"
+```
+
 ## 重跑
 
 從使用者工作區根目錄執行，需本機 Docker、NVIDIA GPU、既有 `social-safety-decision-isaac:4.5.0` 和 `laiting-openarm-test:humble` 映像。預設 `local` 推論另使用本機 `openarm-single-temporal:local`，也可選下節的 Thor 後端。以下指令會執行 GPU 與物理模擬。
