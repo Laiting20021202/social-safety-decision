@@ -1,6 +1,6 @@
 # OpenArm 鱈魚香絲取放測試
 
-單包主動路線使用 `openarm-cod-test run --route active --payload package --verify-led`。初始化現改採雙鏡 RGB、CameraInfo 與曝光對齊關節，不訂閱 RealSense 深度。`OPENARM_RGB_MOUNT` 必須通過相機序號、URDF SHA、外參及獨立 RGB 尺度檢查，才可規劃後續動作。缺少或未通過驗證時只保留相對建圖並拒絕動作，不能把顯示尺度當成機器人公尺座標。現場先保留架上後包，將前包放回白桌登錄取料處並撤出人員，兩臂由獨立支撐承重、自然垂下後才輸入 `READY`。放袋與中斷恢復需本輪人工確認碼，詳細指令、GREEN／RED、盲區及急停限制見 [active 路線](active/README.md)。本次偵手補強只有無動作資料檢查與舊影像回放，尚未完成帶載停止時間或人員防護驗收。
+單包主動路線使用 `openarm-cod-test run --route active --payload package --verify-led`。初始化現改採雙鏡 RGB、CameraInfo 與曝光對齊關節，不訂閱 RealSense 深度。`OPENARM_RGB_MOUNT` 必須通過相機序號、URDF SHA、外參及獨立 RGB 尺度檢查，才可規劃後續動作。缺少外參或共同特徵不足時，在載入 GPU 模型前即拒絕動作。相對建圖可另開預覽，不能把顯示尺度當成機器人公尺座標。現場先保留架上後包，將前包放回白桌登錄取料處並撤出人員，兩臂由獨立支撐承重、自然垂下後才輸入 `READY`。放袋與中斷恢復需本輪人工確認碼，詳細指令、GREEN／RED、盲區及急停限制見 [active 路線](active/README.md)。本次偵手補強只有無動作資料檢查與舊影像回放，尚未完成帶載停止時間或人員防護驗收。
 
 [single-pouch](single/README.md) 維持觀測與候選預覽功能。下列既有座標、路徑與 domain 4／Thor RViz 說明適用於 legacy。執行主動路線時請明確指定 `--route active`，其本機 t0 RViz 使用獨立 domain 188，資料流見其說明。
 
