@@ -101,7 +101,8 @@ def require_start(req, rest, now_ns):
 
 
 def begin(node, rest, payload):
-    if payload != "package" or (
+    observer = payload == "empty" and not node.mock and getattr(node, "hand_guard", None) is not None
+    if (payload != "package" and not observer) or (
         not node.mock and os.getenv("OPENARM_VERIFY_LED") != "1"
     ):
         raise ValueError("active requires one package and attended lamp confirmation")
@@ -109,6 +110,7 @@ def begin(node, rest, payload):
     stages = stages_from_recording(taught, rest)
     node.validate_route(stages, taught)
     node.active_control = Active(node, rest, stages)
+    node.active_control.observer_trial = observer
     from motion import execute
 
     report("trial_mode", route="active", payload=payload, contact_fixture=node.mock)
@@ -148,6 +150,8 @@ class Active:
         self.sweep = None
         self.last_clear_log = None
         self.metric = None
+        self.lift_guard = None
+        self.observer_trial = False
 
     def motion_status(self, actual, desired, velocity, speed_limit):
         if self.vision is None:
@@ -270,6 +274,11 @@ class Active:
     def checkpoint(
         self, player, actual, velocity, *, retry_print=False, wait_for_clear=False
     ):
+        if self.lift_guard is not None:
+            if retry_print or wait_for_clear:
+                self.lift_guard.stop("Observer requires a new stationary observation")
+            self.lift_guard.check_scene(self, player, actual)
+            return actual, velocity
         if getattr(self, "metric", None) is not None:
             bag = self.vision.project.bag if self.vision is not None else None
             placed = self.vision.released if self.vision is not None else None
@@ -865,12 +874,17 @@ class Active:
         guard = getattr(self.node, "hand_guard", None)
         if guard is not None:
             guard.route = None
+            guard.observing = phase in ("left_observe", "left_aim") and not self.loaded
         self.sweep = None
         self.phase = phase
         self.node.stage = "bag1/" + phase
         report("stage", name=phase, packet=1)
 
     def move(self, phase, side, path, width=None, precision=None, dwell=0.40):
+        if self.observer_trial and (phase not in ("left_observe", "left_aim") or side != "left" or self.loaded):
+            raise RuntimeError("Only empty left observation and return are authorized")
+        if self.lift_guard is not None:
+            self.lift_guard.stop("Previous observer move did not settle")
         self.at_observer_stop = False
         self.stage(phase)
         player = self.player
@@ -881,15 +895,26 @@ class Active:
             raise ValueError("empty active segment")
         if precision == "seat":
             self.node.precision_frames["seat"] = self.node.tip(pts[-1])
+        if not self.node.mock and phase in ("left_observe", "left_aim") and not self.loaded:
+            from active.lift import Lift
+
+            if side != "left" or player.grip is not None or self.obstacle is not None:
+                raise RuntimeError("Observer requires empty left-only motion and a clear route")
+            self.lift_guard = Lift(player.command)
+        guarded = self.lift_guard is not None
         self.transit = phase in TRANSITS
         try:
             if self.transit and self.obstacle is not None:
                 pts = self.resume(pts)
             player.follow(pts)
+            if self.lift_guard is not None:
+                actual = player.settled(pts[-1], dwell=dwell, precision=precision)
+                self.lift_guard = None
         finally:
             self.transit = False
             self.sweep = None
-        actual = player.settled(pts[-1], dwell=dwell, precision=precision)
+        if not guarded:
+            actual = player.settled(pts[-1], dwell=dwell, precision=precision)
         self.anchor = pts[-1]
         self.at_observer_stop = (
             phase in ("left_observe", "left_aim") and not self.loaded
@@ -997,6 +1022,9 @@ class Active:
                 from active.vision import Cameras
 
                 req = json.loads((self.folder / "request.json").read_text())
+                from active.observer_trial import verify_mode
+
+                verify_mode(req, self.observer_trial)
                 refresh_start = require_start(
                     req, self.node.startup_pose, time.time_ns()
                 )
@@ -1008,6 +1036,9 @@ class Active:
                 refresh_start = refresh_start or bool(self.recovery_axes)
                 self.capture = req["capture_sha256"]
                 self.vision = stack.enter_context(Cameras(self.node, self.folder, req))
+                if self.observer_trial:
+                    self.node.hand_guard.observing = True
+                    self.vision.watch_wrist = True
                 self.vision.ready(player)
                 if req.get("perception") == "temporal3d":
                     from active.metric_lane import MetricLane
@@ -1016,6 +1047,15 @@ class Active:
             self.planner = stack.enter_context(
                 planning(self.folder, lambda: player.wait(0.02))
             )
+            if self.observer_trial:
+                from active.observer_trial import observe_and_return
+
+                if refresh_start or self.recovery_axes:
+                    raise RuntimeError("Observer needs unchanged supported start")
+                view = self.request("view")
+                if "path" not in view or view.get("hand_lift_m", 0) < 0.08:
+                    raise ValueError("No checked observation lift")
+                return observe_and_return(self, view, report)
             if not self.node.mock:
                 aligned = align(player, self.planner, req, self.recovery_axes)
                 if aligned:

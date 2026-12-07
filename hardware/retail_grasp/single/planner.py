@@ -439,7 +439,11 @@ class Planning:
                 return primary
             # If the nominal observer is blocked, try other viewing endpoints
             # from the same measured start, inside the same padded scene.
-            for joint, delta in ((1, -0.16), (5, 0.16), (5, -0.16), (1, 0.10)):
+            candidates = [(1, -0.16), (5, 0.16), (5, -0.16), (1, 0.10)]
+            if self.req.get("attended_observer"):
+                candidates.extend((j, d) for d in (-0.12, 0.12, -0.24, 0.24, -0.32, 0.32)
+                                  for j in (0, 2, 3, 1))
+            for joint, delta in candidates:
                 goal = D415_OBSERVER.copy()
                 goal[joint] += delta
                 lo, hi = self.limits[NAMES.index(ARM["left"][joint])]

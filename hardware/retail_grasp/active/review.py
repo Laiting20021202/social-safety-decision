@@ -63,7 +63,8 @@ def summarize(run):
     if not source.is_file() or not source.stat().st_size:
         source = run / "events.log"
     stages, repairs, holds, plans = [], [], [], []
-    stop = interrupted = cycle = None
+    stop = interrupted = cycle = observer = None
+    raised = False
     contact = lifted = opened = finished = False
     alignment = None
     swept_segments = 0
@@ -83,9 +84,12 @@ def summarize(run):
             continue
         event = row.get("event")
         stamp = row.get("time")
-        if event in ("stage", "interrupted", "cycle_complete") and isinstance(
-            stamp, (float, int)
-        ):
+        if event in (
+            "stage",
+            "interrupted",
+            "cycle_complete",
+            "observer_complete",
+        ) and isinstance(stamp, (float, int)):
             if stages and stages[-1]["seconds"] is None and stamp >= stages[-1]["time"]:
                 stages[-1]["seconds"] = round(stamp - stages[-1]["time"], 3)
             if event == "stage":
@@ -151,6 +155,12 @@ def summarize(run):
                     for k in ("phase", "op", "strategy", "elapsed_ms", "checks")
                 }
             )
+        elif event == "observer_raised":
+            raised = True
+        elif event == "observer_complete":
+            observer = row
+        elif event in ("observer_stop_latched", "hand_stop_latched"):
+            stop = row.get("reason") or event
         elif event == "cycle_complete":
             cycle = row
         elif event == "finished":
@@ -178,6 +188,14 @@ def summarize(run):
         else None,
         "malformed_records": malformed,
         "cycle_complete": complete,
+        "observer_raised": raised,
+        "observer_returned": bool(
+            raised
+            and finished
+            and observer
+            and observer.get("returned_to_rest")
+            and not (stop or interrupted or malformed)
+        ),
         "interrupted_at": interrupted,
         "reason": stop,
         "package_contact": contact,
@@ -198,6 +216,8 @@ def save(run):
         tmp.write(body + "\n")
     os.replace(tmp.name, path)
     label = "控制流程完成" if data["cycle_complete"] else "未確認完成"
+    if data["observer_returned"]:
+        label = "空手抬臂觀察完成，已回支撐位置"
     print(
         f"本輪{label}，追蹤修正 {len(data['tracking_repairs'])} 次，觀察暫停 {len(data['observation_holds'])} 次。摘要 {path}"
     )

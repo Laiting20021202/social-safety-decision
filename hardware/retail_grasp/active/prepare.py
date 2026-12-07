@@ -88,7 +88,7 @@ def supported_observation(data, stamp, xml):
     }
 
 
-def observation(folder):
+def observation(folder, *, observer=False):
     source = folder / "data.npz"
     with np.load(source, allow_pickle=False) as data:
         stamp = int(data["camera1_stamps"][0])
@@ -96,6 +96,23 @@ def observation(folder):
         if rgb_guard(data, "camera1")["hold"]:
             raise ValueError("chest changed or stalled during initialization")
         (folder / "initial.jpg").write_bytes(data["camera1_jpeg"].tobytes())
+        if observer:
+            from active.observer_trial import fixture
+
+            if start.get("support_recovery"):
+                raise ValueError("空手觀察禁止自動修正雙臂超限起姿")
+            reference = (
+                station.ROOT / "research/three_bag_imitation/cod_snack_reference.jpg"
+            )
+            shutil.copyfile(reference, folder / "reference.jpg")
+            return dict(
+                active=True,
+                rgb_only=True,
+                **start,
+                stamp_ns=stamp,
+                capture_sha256=station.digest(source),
+                **fixture(folder, data),
+            )
     chest, base, hand, ks, side_size = registered(folder)
     reference = station.ROOT / "research/three_bag_imitation/cod_snack_reference.jpg"
     shutil.copyfile(reference, folder / "reference.jpg")
@@ -183,8 +200,9 @@ def main():
     semantic(folder)
     if sys.argv[2:] == ["--mock"]:
         return
+    observer = sys.argv[2:] == ["--observer"]
     if (
-        sys.argv[2:]
+        (sys.argv[2:] and not observer)
         or not sys.stdin.isatty()
         or os.environ.get("OPENARM_ROUTE") != "active"
     ):
@@ -192,7 +210,7 @@ def main():
     cv2.setNumThreads(1)
     os.environ.update(LC_ALL="C.UTF-8", LANG="C.UTF-8")
     station.acquire(folder, True, 2.0, chest_only=True, supported_start=True)
-    req = observation(folder)
+    req = observation(folder, observer=observer)
     for name, record in req.get("support_recovery", {}).get("joints", {}).items():
         print(
             f"{name} 兩筆實測 {record['before_rad']:.6f} / {record['after_rad']:.6f} rad，"
@@ -202,6 +220,25 @@ def main():
     result = station.plan(folder, req)
     result["capture_sha256"] = req["capture_sha256"]
     (folder / "plan.json").write_text(json.dumps(result, allow_nan=False))
+    if observer:
+        view = result["left_view"]
+        if (
+            result.get("stages") != ["left_view", "observe_again"]
+            or "hold" in view
+            or not view.get("path")
+            or view.get("hand_lift_m", 0) < 0.08
+            or not 0 < time.time_ns() - req["stamp_ns"] < 100e9
+        ):
+            raise ValueError(
+                f"左臂規劃未通過 {view.get('hold', 'invalid or stale path')}"
+            )
+        print(
+            "空手抬臂預檢通過，固定場景匹配",
+            req["fixed_reference_matches"],
+            "MoveIt 檢查",
+            result["state_checks"],
+        )
+        return
     try:
         check_plan(result)
     except SupportRecheck:

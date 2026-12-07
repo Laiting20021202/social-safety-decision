@@ -1,6 +1,6 @@
 # OpenArm 鱈魚香絲取放測試
 
-單包主動路線使用 `openarm-cod-test run --route active --payload package --verify-led`。初始化現改採雙鏡 RGB、CameraInfo 與曝光對齊關節，不訂閱 RealSense 深度。`OPENARM_RGB_MOUNT` 必須通過相機序號、URDF SHA、外參及獨立 RGB 尺度檢查，才可規劃後續動作。`run --route active` 若缺少、大小為零或無法讀取 mount 檔案，在顯示 READY 前即拒絕，未查詢編碼器或使能。檔案存在仍須通過內容驗證，共同特徵不足也會在載入 GPU 模型前拒絕。相對建圖可另開預覽，不能把顯示尺度當成機器人公尺座標。現場先保留架上後包，將前包放回白桌登錄取料處並撤出人員，兩臂由獨立支撐承重、自然垂下後才輸入 `READY`。放袋與中斷恢復需本輪人工確認碼，詳細指令、GREEN／RED、盲區及急停限制見 [active 路線](active/README.md)。本次偵手補強只有無動作資料檢查與舊影像回放，尚未完成帶載停止時間或人員防護驗收。
+單包主動路線使用 `openarm-cod-test run --route active --payload package --verify-led`。初始化現改採雙鏡 RGB、CameraInfo 與曝光對齊關節，不訂閱 RealSense 深度。`OPENARM_RGB_MOUNT` 必須通過相機序號、URDF SHA、外參及獨立 RGB 尺度檢查，才可規劃後續動作。`run --route active` 若缺少、大小為零或無法讀取 mount 檔案，在顯示 READY 前即拒絕，未查詢編碼器或使能。檔案存在仍須通過內容驗證，共同特徵不足也會在載入 GPU 模型前拒絕。相對建圖可另開預覽，不能把顯示尺度當成機器人公尺座標。現場先保留架上後包，將前包放回白桌登錄取料處並撤出人員，兩臂由獨立支撐承重，依終端 `READY` 進入原有起姿預檢，通過才可執行動作。放袋與中斷恢復需本輪人工確認碼，詳細指令、GREEN／RED、盲區及急停限制見 [active 路線](active/README.md)。本次偵手補強只有無動作資料檢查與舊影像回放，尚未完成帶載停止時間或人員防護驗收。
 
 [single-pouch](single/README.md) 維持觀測與候選預覽功能。下列既有座標、路徑與 domain 4／Thor RViz 說明適用於 legacy。執行主動路線時請明確指定 `--route active`，其本機 t0 RViz 使用獨立 domain 188，資料流見其說明。
 
@@ -51,6 +51,49 @@ flowchart LR
 
 最新 `--seek` 實拍連續觀察約七秒、36 組，無共視時持續等到超時，未選中可採樣角度。紀錄在 `~/.local/state/openarm-readiness/rgb-route-20261207/split-1796645211548/seek.log`，本批十項測試通過。這項測試沒有抬臂、停臂或完成標定。
 
+## 原生左臂觀察階段覆核
+
+新入口只做空手左臂觀察與確認回程，不抓袋，也不自動標定。
+
+```bash
+./hardware/retail_grasp/openarm-cod-test observe-lift --verify-led --hand-stop
+```
+
+此模式不依賴 `OPENARM_RGB_MOUNT`，只採新雙鏡 RGB 與回授，不讀深度流。[observer_trial](active/observer_trial.py) 核對 `20261207-185415-y5tXk1mO` 原場景檔案 SHA，以新胸鏡 RGB 檢查固定貨架、印花與相機配置，再沿用該回合的固定幾何和加大的袋區禁入範圍。**舊場景當時使用過深度**，新 RGB 一致性不是重新量測三維淨空。一般實物取放仍保留 mount、共視與獨立尺度門檻。
+
+操作者須確認仍是 12 月 7 日 18:54 的同一貨架、底座、支架及走線，並現場確認抬升盲區、整段去程及回程淨空。雙臂停用且有獨立支撐時，依 READY／GREEN 及既有預檢啟動。**雙臂皆會使能並接管**，只有空手 `left_observe`／`left_aim` 的後續短段發給左 JTC，右臂及夾爪不續送指令。沒有一般物體三維避障，不能從垂姿、可見畫面或離線成功推定本次可啟動。
+
+[active/lift.py](active/lift.py) 在每次 publish 前核對回授、已驗證掃掠、雙鏡 freshness、左臂限定及短段零速終點。觀察期間任一鏡見手即鎖定後續短段，不自動恢復。這不能取消已送 JTC 段，也不代表立即煞停或停穩，停距尚未驗證。`observe-lift` 固定使用 `--hand-stop`，沒有 `--temporal-3d`；兩旗標仍互斥，純 RGB 不授權一般物體三維放行。
+
+到位後持續偵手，終端提供本輪 `RESUME-XXXX`。操作者重新確認回程、支撐與線材淨空後，須在 120 秒內輸入該碼，才重新檢查並送出左臂回程。逾時不自動回位。`RED` 中止續送，危急使用實體急停，禁止真人伸手測試。
+
+```mermaid
+flowchart LR
+    subgraph WS["Workstation · attended observe-lift"]
+        RGB["New dual RGB / CameraInfo / exposure joints · no depth stream"]
+        Old["SHA-pinned 18:54 workcell geometry · historical RGB-D source"]
+        Check["Fixed-scene RGB consistency / supported start / MoveIt outward and return checks"]
+        RGB --> Check
+        Old --> Check
+    end
+    subgraph NUC["NUC openarm-dev · domain 4 · both arms enabled and taken over"]
+        Lift["Empty left_observe / left_aim · Lift publication guard"]
+        Hand["Dual-camera hand-stop · fresh evidence / any hand veto"]
+        Left["/left_joint_trajectory_controller/joint_trajectory only"]
+        Wait["Raised RGB check / operator RESUME-XXXX · 120 s"]
+        Latch["RED / timeout / veto · no more windows · queued motion remains"]
+        Hand --> Lift
+        Lift -->|"checked short windows · no right or gripper publishes"| Left
+        Left --> Wait
+        Wait -->|"this-run code / recheck reverse path"| Lift
+        Lift -.->|"failure"| Latch
+        Wait -.->|"not confirmed"| Latch
+    end
+    Check -->|"operator confirms same layout and all blind paths clear / READY + GREEN"| Lift
+```
+
+本批 258 項單元測試通過。19:41／19:45 兩筆純 RGB 資料在真正 MoveIt 中，各自去程及回程均檢查 460 點；NUC 雙鏡偵手另完成 30 對無馬達測試，尚未實體動作。前批 18:54 真實紀錄的 591 筆左手投影均未落入胸鏡，135 段當次路徑另做離線核對，仍是觀察盲區證據，沒有因此取得停距或避人保證。
+
 ## 實驗性雙鏡偵手鎖定
 
 先以無動作入口檢查現有雙鏡與偵測程序。它不啟動驅動、不使能馬達，也不送出動作。
@@ -59,7 +102,7 @@ flowchart LR
 ./hardware/retail_grasp/openarm-cod-test check-hand-stop --pairs 100
 ```
 
-`--hand-stop` 僅接受互動式 `run --route active --payload package --verify-led --hand-stop`，不能與 `--temporal-3d` 混用。既有 READY、GREEN、PLACE 與現場支撐／淨空條件持續適用。執行期間工作區及手臂可達範圍禁人，不可伸手測停，實體急停仍由現場人員掌握。
+實物取放的 `--hand-stop` 使用互動式 `run --route active --payload package --verify-led --hand-stop`，空手觀察另用上節 `observe-lift`。不能與 `--temporal-3d` 混用。既有 READY、GREEN、PLACE 與現場支撐／淨空條件持續適用。執行期間工作區及手臂可達範圍禁人，不可伸手測停，實體急停仍由現場人員掌握。
 
 [single/hand_watch.py](single/hand_watch.py) 以 MediaPipe 處理每組新 RGB，SAM3 背景補查雙鏡。這是 `HandPipeline` 的語義旁路，沒有與 MASt3R encoder 融合。只有掛上 `--hand-stop` guard 才跳過一般 RGB 差分告警，相機健康／覆蓋、關節與已知碰撞檢查保留。其他移動物體可能漏掉。NUC `openarm-dev`／domain 4 提供胸鏡 `camera1` 與左夾爪鏡 `fixed_left`，經 SSH 別名 `tidybot_openarm` 配對。SAM3 陰性不更新曝光 freshness，背景工作超過兩秒亦鎖定。
 

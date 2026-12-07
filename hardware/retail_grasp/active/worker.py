@@ -151,6 +151,12 @@ def checked_transfer(task, rest, start=None, *, bag=None):
 
 def route(task, cmd):
     """Scope controller-order compensation to one planning request."""
+    if isinstance(getattr(task, "req", None), dict) and "attended_observer" in task.req and (
+        cmd["op"] not in ("view", "validate") or cmd.get("loaded") or
+        (cmd["op"] == "validate" and (cmd.get("phase") not in ("left_observe", "left_aim")
+                                    or not cmd.get("raised")))
+    ):
+        raise ValueError("Invalid operation in observer trial")
     if "temporal_scene" in cmd:
         from active.metric import sync_scene
 

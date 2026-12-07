@@ -350,7 +350,10 @@ class Player:
     def send_window(self, path, elapsed, origin_ns):
         points, end = path.window(elapsed)
         sec, ns = divmod(origin_ns, 10**9)
-        for side, offset in [('left', 0), ('right', 7)]:
+        lift = getattr(getattr(self, 'active', None), 'lift_guard', None)
+        if lift is not None:
+            lift.check_window(points)
+        for side, offset in ([('left', 0)] if lift is not None else [('left', 0), ('right', 7)]):
             msg = JointTrajectory(joint_names=list(ARM[side]))
             msg.header.stamp = Time(sec=sec, nanosec=ns)
             for t, q, v, a in points:
@@ -359,6 +362,11 @@ class Player:
                 msg.points.append(JointTrajectoryPoint(
                     positions=q[part].tolist(), velocities=v[part].tolist(), accelerations=a[part].tolist(),
                     time_from_start=Duration(sec=sec_t, nanosec=ns_t)))
+            if lift is not None:
+                self.lease.check()
+                if self.active.sweep is None:
+                    lift.stop('Missing validated lift sweep')
+                lift.check_scene(self.active, self, lift.actual)
             self.arm[side].publish(msg)
         self.brake_pose = tuple(points[-1][1][:-1])
         return end
@@ -517,7 +525,8 @@ class Player:
                         smallest_overlap = overlap if smallest_overlap is None else min(smallest_overlap, overlap)
                     covered = self.send_window(path, t, origin)
                     next_send = elapsed + PERIOD / path.window_scale
-                if self.finger_command is None or abs(reference[-1] - self.finger_command) > .000008:
+                if getattr(active, 'lift_guard', None) is None and (
+                        self.finger_command is None or abs(reference[-1] - self.finger_command) > .000008):
                     self.finger.publish(Float64MultiArray(data=[reference[-1]]))
                     self.finger_command = reference[-1]
                 self.command = reference
@@ -762,6 +771,10 @@ def execute(node, rest, stages, payload, *, keep_driver=False, initial_command=N
         if vars(node).get('active_control') is not None:
             ok = node.active_control.run(player)
             actual, a = finish_at_rest(node, rest)
+            if ok == 'observer_returned':
+                report('observer_complete', payload='empty', grasps=0, shelf_releases=0,
+                       returned_to_rest=True, max_rest_error_rad=a, positions=actual)
+                return
             report('cycle_complete' if ok else 'view_unavailable', payload=payload,
                    grasps=int(ok), package_grasps=int(ok), shelf_releases=int(ok),
                    returned_to_rest=True, max_rest_error_rad=a, positions=actual)
@@ -845,6 +858,10 @@ def execute(node, rest, stages, payload, *, keep_driver=False, initial_command=N
                empty_pinches=total_grips if payload == 'empty' else 0, shelf_releases=releases, returned_to_rest=True,
                max_rest_error_rad=a, existing_driver_retained=keep_driver, positions=actual)
     except BaseException as exc:
+        lift = getattr(getattr(player, 'active', None), 'lift_guard', None)
+        if lift is not None:
+            report('observer_stop_latched', reason=str(exc), stage=node.stage,
+                   last_brake_pose=player.brake_pose, standstill_verified=False)
         if vars(node).get('hand_guard') is not None and node.hand_guard.failed:
             report('hand_stop_latched', reason=node.hand_guard.failed, stage=node.stage)
         elif not isinstance(exc, OperatorStop) and not keep_driver and not motion_started and not node.mock and not Path(__file__).with_name("released-at-rest").exists():

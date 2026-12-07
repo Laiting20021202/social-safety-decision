@@ -249,6 +249,11 @@ def run(mode):
     hand = os.getenv('OPENARM_REQUIRE_HAND') == '1'
     if hand != (HERE / 'active-data/hand-session').exists() or (hand and not active):
         raise RuntimeError('Hand-stop launch/session mismatch')
+    if active and os.environ.get("OPENARM_PAYLOAD") == "empty":
+        from active.observer_trial import verify_mode
+        if not hand:
+            raise RuntimeError("Empty observer requires dual hand watch")
+        verify_mode(json.loads((HERE / "active-data/request.json").read_text()), True)
     if active:
         if owners() or os.environ.get('OPENARM_VERIFY_LED') != '1':
             raise RuntimeError('active requires exclusive CAN and attended LED verification')

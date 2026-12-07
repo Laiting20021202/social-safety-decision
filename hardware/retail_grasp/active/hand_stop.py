@@ -92,10 +92,13 @@ class Guard:
         self.route = None
         self.pose = None
         self.checked = None
+        self.observing = False
 
     def assess(self, boxes, wrist=()):
         if not boxes and not wrist:
             return
+        if self.observing:
+            raise HandStop("Hand seen during left observation")
         if self.route is None or self.pose is None:
             raise HandStop("Hand observed without a checked route")
         key = (self.route, self.pose, boxes, wrist)
