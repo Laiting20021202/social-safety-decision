@@ -292,15 +292,7 @@ def run(folder, live, plan, active=False):
             from semantic_display import Display
 
             semantic = Display(folder)
-            from relative_boxes import draw, outlines
-
-            overlay_pose = np.array(
-                json.loads(
-                    (
-                        station.ROOT / "hardware/hand_guided/chest-survey.json"
-                    ).read_text()
-                )["base_from_camera"]
-            )
+            from relative_boxes import draw, visible_objects
         scene.attach(folder.parent / "events.log")
         robot = Robot(node, folder, req)
         sweep_pub = node.create_publisher(MarkerArray, TOPIC + "/swept", 1)
@@ -427,29 +419,7 @@ def run(folder, live, plan, active=False):
                 title = f"Temporal MASt3R   |   {status}\nOpenArm   |   {source}   |   {label}"
                 marker = labels(title, path)
                 if semantic is not None and annotation is not None:
-                    spatial = []
-                    if state is not None:
-                        centers = {
-                            (int(i), int(t)): np.array(xy)
-                            for i, t, *xy in annotation.get("ids", [])
-                        }
-                        visible = set()
-                        for i, t, *xy in state[2].get("centers", []):
-                            key = (int(i), int(t))
-                            if (
-                                key in centers
-                                and np.linalg.norm(centers[key] - xy) < 18
-                            ):
-                                visible.add(key)
-                        spatial = [
-                            obj
-                            for obj in state[2].get("objects", [])
-                            if obj[:2] in visible
-                        ]
-                        draw(marker, spatial)
-                    outlines(
-                        marker, annotation, overlay_pose, {obj[:2] for obj in spatial}
-                    )
+                    draw(marker, visible_objects(state[2] if state else None, annotation))
                 sweep = MarkerArray()
                 if semantic is None:
                     scene.draw(
@@ -509,7 +479,8 @@ def run(folder, live, plan, active=False):
                 if semantic is not None:
                     if annotation is not None:
                         bgr = annotation["frames"][i]
-                        status = f"RED hand / BLUE pouch   {delay:.2f}s"
+                        mode = "PREVIEW  " if annotation.get("preview", False) else ""
+                        status = f"{mode}RED hand / BLUE pouch   {delay:.2f}s"
                     else:
                         bgr = cv2.resize(bgr, (640, 360))
                         status += "  |  NO FRESH LABELS"

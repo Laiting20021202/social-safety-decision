@@ -120,3 +120,30 @@ def test_same_texture_new_segmentation_does_not_resize_box():
             [frame, frame], {}, ([frame, frame], {"pouch": [fresh, fresh]})
         )[0]
         assert np.array_equal(tracked[0], mask)
+
+
+def test_two_views_one_print_only_one_spatial_object(tmp_path):
+    from relative_boxes import visible_objects
+    from semantic_display import same_print
+
+    rng = np.random.default_rng(21)
+    im = rng.integers(0, 255, (180, 220), dtype="u1")
+    mask = np.zeros_like(im)
+    mask[20:150, 40:160] = 1
+    shift = lambda a: np.roll(a, 17, axis=1)
+
+    def frame(pixels):
+        return {**view(), "jpeg": cv2.imencode(".jpg", pixels)[1].tobytes()}
+
+    views = [frame(im), frame(shift(im))]
+    masks = [mask, shift(mask)]
+    ids = [[[{"id": 3, "center": [100, 85]}], []], [[{"id": 8, "center": [117, 85]}], []]]
+    save(tmp_path, views, pouch=masks, tracks=ids, live=True, preview=True)
+    data, _ = Display(tmp_path).latest()
+    assert data["shared_pouch"] and data["preview"]
+    assert data["rectangles"][:, 2].tolist() == [3, 3]
+    assert not same_print([views[0], frame(rng.integers(0, 255, im.shape, dtype="u1"))], masks)
+    assert not visible_objects(None, data)
+    cloud = {"centers": data["ids"], "objects": [(0, 3), (0, 8)]}
+    assert visible_objects(cloud, data) == [(0, 3)]
+    assert not visible_objects(cloud, {"ids": [[0, 3, 200, 85]]})

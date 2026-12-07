@@ -63,52 +63,14 @@ def draw(markers, objects):
             markers.markers.append(mark)
 
 
-def outlines(markers, annotation, pose, spatial):
-    """Render current RGB rectangles immediately, even between cloud updates.
-
-    Chest rectangles sit on a camera-facing image plane. The wrist inset is
-    intentionally separate: its optical frame is not registered to the chest.
-    Neither kind of marker conveys hand range or goes to the controller.
-    """
-    from geometry_msgs.msg import Point
-    from visualization_msgs.msg import Marker
-
-    if annotation is None:
-        return
-    k_inv = np.linalg.inv(annotation["K"])
-    for camera, cls, track, x, y, w, h in annotation.get("rectangles", []):
-        if camera == 0 and (cls, track) in spatial:
-            continue
-        uv = np.array([[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]], float)
-        if camera == 0:
-            rays = np.c_[uv, np.ones(5)] @ k_inv.T
-            xyz = pose[:3, 3] + (rays @ pose[:3, :3].T) * 0.36
-        else:
-            xyz = np.column_stack(
-                [np.full(5, 0.25), 0.55 - uv[:, 0] * 0.0005, 0.56 - uv[:, 1] * 0.0005]
-            )
-        for caption in (False, True):
-            m = Marker(ns=f"rgb_{camera}_{cls}_{int(caption)}", id=int(track))
-            m.header.frame_id = "openarm_body_link0"
-            m.pose.orientation.w = 1.0
-            m.color.r, m.color.g, m.color.b, m.color.a = (
-                (1.0, 0.04, 0.03, 1.0) if cls else (0.02, 0.29, 1.0, 1.0)
-            )
-            if caption:
-                m.type = Marker.TEXT_VIEW_FACING
-                m.text = (
-                    ("WRIST 2D " if camera else "CHEST 2D ")
-                    + ("H" if cls else "P")
-                    + str(track)
-                )
-                m.scale.z = 0.019
-                m.pose.position = Point(
-                    x=float(xyz[0, 0]), y=float(xyz[0, 1]), z=float(xyz[0, 2] + 0.018)
-                )
-            else:
-                m.type = Marker.LINE_STRIP
-                m.scale.x = 0.006
-                m.points = [
-                    Point(x=float(a), y=float(b), z=float(c)) for a, b, c in xyz
-                ]
-            markers.markers.append(m)
+def visible_objects(state, annotation):
+    """2D detections stay in their image panes. Only matched surfaces enter RViz."""
+    if state is None or annotation is None:
+        return []
+    centers = {(int(i), int(t)): np.array(xy) for i, t, *xy in annotation.get("ids", [])}
+    visible = set()
+    for i, t, *xy in state.get("centers", []):
+        key = (int(i), int(t))
+        if key in centers and np.linalg.norm(centers[key] - xy) < 18:
+            visible.add(key)
+    return [obj for obj in state.get("objects", []) if obj[:2] in visible]

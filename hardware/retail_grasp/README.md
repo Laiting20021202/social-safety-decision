@@ -1,6 +1,6 @@
 # OpenArm 鱈魚香絲取放測試
 
-單包主動路線使用 `openarm-cod-test run --route active --payload package --verify-led`。初始化現改採雙鏡 RGB、CameraInfo 與曝光對齊關節，不訂閱 RealSense 深度。`OPENARM_RGB_MOUNT` 必須通過相機序號、URDF SHA、外參及獨立 RGB 尺度檢查，才可規劃後續動作。`run --route active` 若缺少、大小為零或無法讀取 mount 檔案，在顯示 READY 前即拒絕，未查詢編碼器或使能。檔案存在仍須通過內容驗證，共同特徵不足也會在載入 GPU 模型前拒絕。相對建圖可另開預覽，不能把顯示尺度當成機器人公尺座標。現場先保留架上後包，將前包放回白桌登錄取料處並撤出人員，兩臂由獨立支撐承重，依終端 `READY` 進入原有起姿預檢，通過才可執行動作。放袋與中斷恢復需本輪人工確認碼，詳細指令、GREEN／RED、盲區及急停限制見 [active 路線](active/README.md)。本次偵手補強只有無動作資料檢查與舊影像回放，尚未完成帶載停止時間或人員防護驗收。
+單包主動路線使用 `openarm-cod-test run --route active --payload package --verify-led`。初始化現改採雙鏡 RGB、CameraInfo 與曝光對齊關節，不訂閱 RealSense 深度。`OPENARM_RGB_MOUNT` 必須通過相機序號、URDF SHA、外參及獨立 RGB 尺度檢查，才可規劃後續動作。`run --route active` 若缺少、大小為零或無法讀取 mount 檔案，在顯示 READY 前即拒絕，未查詢編碼器或使能。檔案存在仍須通過內容驗證，共同特徵不足也會在載入 GPU 模型前拒絕。相對建圖可另開預覽，不能把顯示尺度當成機器人公尺座標。現場先保留架上後包，將前包放回白桌登錄取料處並撤出人員，兩臂由獨立支撐承重，依終端 `READY` 進入原有起姿預檢，通過才可執行動作。放袋與中斷恢復需本輪人工確認碼，詳細指令、GREEN／RED、盲區及急停限制見 [active 路線](active/README.md)。20:34 空手回合到達左臂觀察位後因 SAM3 逾時中止，未夾取，尚未完成回程、帶載停止時間或人員防護驗收。
 
 [single-pouch](single/README.md) 維持觀測與候選預覽功能。下列既有座標、路徑與 domain 4／Thor RViz 說明適用於 legacy。執行主動路線時請明確指定 `--route active`，其本機 t0 RViz 使用獨立 domain 188，資料流見其說明。
 
@@ -78,6 +78,7 @@ flowchart LR
         Old["SHA-pinned 18:54 workcell geometry · historical RGB-D source"]
         Check["Fixed-scene RGB consistency / supported start / MoveIt outward and return checks"]
         Viewer["Automatically launched RViz · domain 188 · display only"]
+        Preview["Read-only hand_watch --preview · no state writer / no control channel"]
         RGB --> Check
         Old --> Check
         Check -->|"active/display.sh"| Viewer
@@ -101,13 +102,19 @@ flowchart LR
         Wait -->|"this-run code / recheck reverse path"| Lift
         Lift -.->|"failure"| Latch
         Wait -.->|"not confirmed"| Latch
+        Latch -.->|"after watcher stops / same live viewer and session only"| Preview
     end
+    Preview -->|"PREVIEW labels only · latch remains"| Viewer
     Check -->|"operator confirms same layout and all blind paths clear / READY + GREEN"| Lift
 ```
 
-本批 258 項單元測試通過。19:41／19:45 兩筆純 RGB 資料在真正 MoveIt 中，各自去程及回程均檢查 460 點；NUC 雙鏡偵手另完成 30 對無馬達測試，尚未實體動作。前批 18:54 真實紀錄的 591 筆左手投影均未落入胸鏡，135 段當次路徑另做離線核對，仍是觀察盲區證據，沒有因此取得停距或避人保證。
+本批 258 項單元測試通過。19:41／19:45 兩筆純 RGB 資料在真正 MoveIt 中，各自去程及回程均檢查 460 點；NUC 雙鏡偵手另完成 30 對無馬達測試，這些是先前驗證。前批 18:54 真實紀錄的 591 筆左手投影均未落入胸鏡，135 段當次路徑另做離線核對，仍是觀察盲區證據，沒有因此取得停距或避人保證。
 
 本次時序修正另有 260 項單元測試通過。`~/.local/state/openarm-readiness/rgb-route-20261207/split-1796645211548-lift-sync` 的 NUC 真影像唯讀測試約 18 秒、1,468 輪，舊最新張比較拒絕 339 輪，新配對檢查為零。這只比較時間閘門，未移動或釋放馬達，也未量測實機停止或人手介入反應。
+
+最新 `20261207-203405-684klWzJ` empty 實機回合有 `reached left_observe`，隨後因 `SAM3 worker timeout` 記錄 `hand_stop_latched`／`interrupted`，未進入夾取或完成回程。停止 watcher 後，若本輪 RViz 仍在且 session 相符，會自動啟動 `hand_watch --preview` 的唯讀辨識並標示 PREVIEW。此程序不寫 NUC `hand-state.json`、不續傳動作或偵手停止通道，原停止閂鎖保留；持續顯示不是恢復控制。
+
+本批 260 項 unittest 與 17 項 pytest 通過。domain 188 唯讀訂閱十秒，174／174 則訊息只含一個 P1 空間目標，76／76 組不同曝光的雙鏡畫面經印花比對使用同一 ID，僅驗證當前單袋場景。另一次七十秒診斷有 533 對、48 次 SAM3、最長 1,522.7 ms 未逾時，該診斷在加入跨鏡印花核對前，不能當作新版整體時限或停臂保證。私有證據在 `~/.local/state/openarm-readiness/rgb-route-20261207/sam-203405` 與當輪紀錄。
 
 ## 實驗性雙鏡偵手鎖定
 
@@ -123,7 +130,9 @@ flowchart LR
 
 胸鏡手框依影像中心位移估速度，快路徑外推 1.15 秒，慢模型再加上本次處理耗時，形成保守視線範圍。[Guard](active/hand_stop.py) 用本段已驗證取樣路線的 `RouteSweep` 及實測關節姿勢檢查可能交會，交會即鎖定。看見手卻沒有路線／實測姿勢時即鎖定。腕鏡手框以曝光時關節姿勢和已驗證的腕鏡外參投影到同一段路線。外參未驗證時無法啟動，執行時缺少對應姿勢則鎖定。這是二維視線的保守交會判定，未量測手部三維距離，沒有新增自動繞人或三維放行權限。
 
-RViz 主視窗立即顯示胸鏡紅／藍二維框，另有同曝光 MASt3R 點圖支持的相對尺度立體框，腕鏡保留獨立二維框。袋子 `P` 藍色、手 `H` 紅色，保留手臂姿態與已檢查路線。立體框由相鄰同鏡 RGB 估計，並非已校準的雙目公尺框。`active/prepare` 現也使用純 RGB。[rgb_start](single/rgb_start.py) 僅在 `OPENARM_RGB_MOUNT` 的驗證通過後，以雙鏡互配三角化校核尺度、保留獨立點檢查。預覽的固定相對尺度不進入控制，也不能由光流或有框畫面取得運動授權。
+紅／藍二維框只留在胸鏡與腕鏡各自的 RGB 視窗，不投射成三維空間中的平面框。主三維視窗只顯示有同曝光 MASt3R 點圖支持、且仍與可見標籤對應的胸鏡目標，保留手臂姿態與已檢查路線。袋子 `P` 藍色、手 `H` 紅色。立體框由相鄰同鏡 RGB 估計，並非已校準的雙目公尺框。`active/prepare` 現也使用純 RGB。[rgb_start](single/rgb_start.py) 僅在 `OPENARM_RGB_MOUNT` 的驗證通過後，以雙鏡互配三角化校核尺度、保留獨立點檢查。預覽的固定相對尺度不進入控制，也不能由光流或有框畫面取得運動授權。
+
+兩鏡各僅有一個袋目標時，`same_print` 以印花 ORB 匹配和 RANSAC 確認後才共享胸鏡 P ID，未通過時腕鏡標成獨立 `W-P`，不以相同局部編號推定同一袋。手部 ID 沒有跨鏡共享聲稱。
 
 [single/rgb_matches.py](single/rgb_matches.py) 對有袋子種子的每個相機，分別比較同鏡前後 RGB。本機 MASt3R shared encoder 特徵加上 trained temporal embedding，經雙向互相最佳匹配與 RANSAC 產生二維仿射提案，再由 `VisualTracks` 在當前畫面重驗紋理，配合印花補漏。這條二維匹配支線不在相機間互配、不執行 DPT／深度頭，也沒有 learned voxel memory。相對點圖預覽另由 RGB streaming 分支計算，不可混為已驗證的三維位置。SAM3 與這條 MASt3R 匹配支線維持獨立，匹配結果僅供顯示，不解除控制鎖定。`check-hand-stop --pairs` 不啟動此 RGB matcher，不能用其串流測試宣稱這條支線驗收。
 
@@ -169,7 +178,7 @@ flowchart TB
         Mount["OPENARM_RGB_MOUNT · camera serials / URDF SHA / calibrated transforms"]
         Block["Missing or invalid mount / scale · no motion"]
         Verify["VisualTracks inside hand_watch · RANSAC / current texture verification"]
-        Labels["display.save · current RGB masks · P blue / H red"]
+        Labels["display.save · P blue / H red · print-confirmed shared pouch ID"]
         Launch -->|"warmup / bind this run"| Watch
         Watch -->|"HAND_WATCH_READY after NUC ready ACK"| Launch
         Mount --> Prepare
@@ -189,9 +198,9 @@ flowchart TB
     end
     subgraph Display["Local RViz service · loopback domain 188 · display only"]
         Viewer["map_viewer · robot pose / checked route / RGB overlays"]
-        RViz["RViz · immediate 2D boxes / same-exposure relative 3D boxes / wrist 2D"]
+        RViz["RViz · 2D boxes in RGB panes / supported chest 3D targets only"]
         Viewer -->|"/single_pouch/rgb/{camera1,fixed_left}"| RViz
-        Viewer -->|"/single_pouch/preview + URDF / TF"| RViz
+        Viewer -->|"/single_pouch/preview · supported chest objects + URDF / TF"| RViz
     end
     Watch -->|"same-camera seeded RGB pair · binary stdin · no depth / K / q"| Match
     Match -->|"RGB_MATCH source / target stamps / reciprocal patch pairs"| Verify

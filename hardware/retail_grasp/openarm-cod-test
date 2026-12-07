@@ -191,6 +191,13 @@ main() {
                 kill "$hand_pid" 2>/dev/null || true
                 wait "$hand_pid" 2>/dev/null || true
                 hand_pid=
+                if still_requested && [[ -s $run/active-data/hand-session ]]; then
+                    if bash "$here/active/display.sh" "$run/active-data" --labels </dev/null; then
+                        echo 'RViz 切回唯讀辨識，沒有恢復動作或偵手停機通道。'
+                    else
+                        echo 'RViz 唯讀辨識未啟動，請核對檢視器。' >&2
+                    fi
+                fi
             fi
         }
         trap 'stop_watch; python3 "$here/active/review.py" "$run" || echo "本輪摘要寫入失敗，請保留原始紀錄。" >&2' EXIT

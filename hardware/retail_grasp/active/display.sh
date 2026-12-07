@@ -4,6 +4,18 @@ set -euo pipefail
 here=$(cd -- "$(dirname -- "$0")/.." && pwd)
 folder=$(realpath -- "$1")
 unit=openarm-active-pouch-map.service
+if [[ ${2:-} == --labels ]]; then
+    # Only follow our still-running viewer for this exact trial. No relay or driver.
+    [[ -f $folder/hand-display ]] || exit 1
+    systemctl --user is-active --quiet "$unit" || exit 1
+    existing=$(systemctl --user show "$unit" -p ExecStart --value)
+    [[ $existing == *"$here/single-pouch rviz $folder --live-rgb --active-run "* ]] || exit 1
+    exec systemd-run --user --quiet --collect --unit=openarm-observe-labels \
+        --property="BindsTo=$unit" --property="After=$unit" \
+        --property=Restart=on-failure --property=RestartSec=5s \
+        --property=StartLimitIntervalSec=120s --property=StartLimitBurst=3 \
+        --working-directory="$here" /usr/bin/python3 -u "$here/single/hand_watch.py" --preview "$folder"
+fi
 if systemctl --user is-active --quiet "$unit"; then
     # Only replace the viewer started by this launcher.
     existing=$(systemctl --user show "$unit" -p ExecStart --value)

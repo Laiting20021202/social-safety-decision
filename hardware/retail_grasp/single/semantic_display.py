@@ -33,6 +33,31 @@ def annotate(view, hand, pouch, landmarks=()):
     return frame, masks
 
 
+def same_print(views, masks):
+    """Confirm one shared pouch by print correspondences, never by local IDs."""
+    if len(views) != 2 or masks is None or any(np.count_nonzero(m) < 400 for m in masks):
+        return False
+    orb = cv2.ORB_create(nfeatures=900, edgeThreshold=8)
+    features = []
+    for view, mask in zip(views, masks):
+        gray = cv2.imdecode(np.frombuffer(view["jpeg"], "u1"), 0)
+        points, desc = orb.detectAndCompute(gray, mask.astype("u1") * 255)
+        if desc is None or len(points) < 12:
+            return False
+        features.append((points, desc))
+    pairs = cv2.BFMatcher(cv2.NORM_HAMMING).knnMatch(features[0][1], features[1][1], k=2)
+    matches = [a for a, b in pairs if a.distance < 0.75 * b.distance]
+    if len({m.trainIdx for m in matches}) < 12:
+        return False
+    a = np.float32([features[0][0][m.queryIdx].pt for m in matches])
+    b = np.float32([features[1][0][m.trainIdx].pt for m in matches])
+    _, inliers = cv2.findHomography(a, b, cv2.RANSAC, 3.0)
+    if inliers is None or inliers.sum() < max(12, 0.5 * len(matches)):
+        return False
+    keep = inliers.ravel() > 0
+    return all(np.ptp(p[keep], axis=0).min() >= 24 for p in (a, b))
+
+
 def save(
     folder,
     views,
@@ -42,12 +67,18 @@ def save(
     tracks=None,
     live=False,
     event=False,
+    preview=False,
 ):
     if folder is None:
         return
     try:
         frames = []
         rectangles = []
+        shared = (
+            live and tracks is not None
+            and len(tracks[0][0]) == len(tracks[1][0]) == 1
+            and same_print(views, pouch)
+        )
         for i, v in enumerate(views):
             frame, masks = annotate(
                 v,
@@ -59,10 +90,17 @@ def save(
                 for j, group in enumerate(tracks[i]):
                     stats = cv2.connectedComponentsWithStats(masks[j])[2][1:]
                     for track, box in zip(group, stats):
+                        identity = track["id"]
+                        prefix = "P" if j == 0 else "H"
+                        if i == 1 and j == 0:
+                            if shared:
+                                identity = tracks[0][0][0]["id"]
+                            else:
+                                prefix = "W-P"
                         if box[4] >= 60:
-                            rectangles.append([i, j, track["id"], *box[:4]])
+                            rectangles.append([i, j, identity, *box[:4]])
                         x, y = np.rint(track["center"]).astype(int)
-                        text = ("P" if j == 0 else "H") + str(track["id"])
+                        text = prefix + str(identity)
                         cv2.putText(
                             frame,
                             text,
@@ -96,6 +134,8 @@ def save(
             np.savez(
                 file,
                 frames=np.stack(frames),
+                preview=preview,
+                shared_pouch=shared,
                 masks=chest_masks,
                 rectangles=np.array(rectangles, dtype="i4").reshape(-1, 7),
                 jpeg=np.frombuffer(views[0]["jpeg"], "u1"),

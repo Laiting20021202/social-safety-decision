@@ -124,7 +124,10 @@ class Link:
             ]
             for i, v in enumerate(views)
         ]
-        display.save(self.folder, views, hand=hand, pouch=pouch, tracks=ids, live=True)
+        display.save(
+            self.folder, views, hand=hand, pouch=pouch, tracks=ids, live=True,
+            preview=isinstance(self, Preview),
+        )
         if any(mask.any() for mask in hand):
             print(
                 "HAND_VISIBLE",
@@ -134,9 +137,12 @@ class Link:
             )
 
     def semantic(self, pipeline, views):
+        started = time.monotonic()
+        inferred = None
         result = {}
         try:
             veto = segment(pipeline, views, result)
+            inferred = time.monotonic()
             horizon = time.monotonic() - views[0]["arrival"] + 1.15
             tracks = [
                 [
@@ -169,7 +175,8 @@ class Link:
         finally:
             if result.get("hand") is not None and any(m.any() for m in result["hand"]):
                 display.save(self.folder, views, hand=result["hand"], event=True)
-            if self.folder is not None and result.get("pouch") is not None:
+            # The optional SIFT display fallback must never occupy the veto worker.
+            if isinstance(self, Preview) and result.get("pouch") is not None:
                 from scene import printed_face
 
                 masks = np.asarray(result["pouch"]).copy()
@@ -198,6 +205,8 @@ class Link:
             ),
             "temporal_fits",
             self.visual.accepted,
+            "infer_ms", None if inferred is None else round(1000 * (inferred - started), 1),
+            "worker_ms", round(1000 * (time.monotonic() - started), 1),
             flush=True,
         )
         return views[0]["stamp_ns"], time.monotonic()
@@ -266,6 +275,7 @@ def watch(feed, pipeline, detector, pool, sink, args):
                 sam_stamp, finished = pending.result()
                 pending = None
             if finished - submitted > 2:
+                print("SAM3_TIMEOUT_MS", round((finished - submitted) * 1000, 1), flush=True)
                 hit = hit or "SAM3 worker timeout"
         keyframe = pending is None and (not hit or args.preview)
         if keyframe:
@@ -315,7 +325,10 @@ def main():
         ) as detector,
         HandPipeline() as pipeline,
         source() as feed,
-        RGBMatcher() if not args.pairs else nullcontext() as matcher,
+        # The active viewer already runs the full Temporal pointmap. Avoid a
+        # second display-only GPU encoder competing with dual-camera SAM3.
+        RGBMatcher() if args.preview and not (args.preview / "hand-display").exists()
+        else nullcontext() as matcher,
     ):
         args.matcher = matcher
         if args.preview:
