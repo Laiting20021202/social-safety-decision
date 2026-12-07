@@ -294,3 +294,32 @@ class ObserverPlanningTests(unittest.TestCase):
         t.player.trim[8] = 0.02
         left = t.targets("left", [[0] * 7], 0.005)[0]
         self.assertAlmostEqual(left[8] + t.player.trim[8], t.player.command[8])
+
+
+class LiftExposureTests(unittest.TestCase):
+    def test_interleaved_real_d415_stamps_wait_then_pair(self):
+        from active.vision import matched_exposures
+
+        a, b, c = 1796646544136473389, 1796646544188698730, 1796646544203664307
+        history = {CHEST: (a,), WRIST: (b,)}
+        self.assertIsNone(matched_exposures(history, 1796646544261347492))
+        history[CHEST] = (a, c)
+        self.assertEqual(matched_exposures(history, 1796646544274993279), (c, b))
+        history[WRIST] = (b, b + 67_200_000)
+        self.assertEqual(matched_exposures(history, b + 150_000_000), (c, b))
+        self.assertIsNone(matched_exposures(history, b + 220_000_001))
+
+    def test_current_fault_or_covered_wrist_cannot_be_hidden_by_history(self):
+        camera = Cameras.__new__(Cameras)
+        img = np.zeros((180, 320), "u1")
+        camera.frames = {CHEST: (100, img), WRIST: (101, img)}
+        camera.exposures = {CHEST: (99, 100), WRIST: (101,)}
+        camera.require_wrist = False
+        with patch("active.vision.time.time_ns", return_value=110):
+            camera.errors = {WRIST: "bad optical frame"}
+            self.assertIsNone(camera.fresh_pair(synchronized=True))
+            camera.errors.clear()
+            camera.require_wrist = True
+            self.assertIsNone(camera.fresh_pair(synchronized=True))
+            camera.require_wrist = False
+            self.assertEqual(camera.fresh_pair(synchronized=True), (100, 101))

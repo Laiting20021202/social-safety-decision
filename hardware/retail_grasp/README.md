@@ -59,11 +59,15 @@ flowchart LR
 ./hardware/retail_grasp/openarm-cod-test observe-lift --verify-led --hand-stop
 ```
 
+本輪會自動啟動 domain 188 的 RViz，顯示不提供動作授權。
+
 此模式不依賴 `OPENARM_RGB_MOUNT`，只採新雙鏡 RGB 與回授，不讀深度流。[observer_trial](active/observer_trial.py) 核對 `20261207-185415-y5tXk1mO` 原場景檔案 SHA，以新胸鏡 RGB 檢查固定貨架、印花與相機配置，再沿用該回合的固定幾何和加大的袋區禁入範圍。**舊場景當時使用過深度**，新 RGB 一致性不是重新量測三維淨空。一般實物取放仍保留 mount、共視與獨立尺度門檻。
 
 操作者須確認仍是 12 月 7 日 18:54 的同一貨架、底座、支架及走線，並現場確認抬升盲區、整段去程及回程淨空。雙臂停用且有獨立支撐時，依 READY／GREEN 及既有預檢啟動。**雙臂皆會使能並接管**，只有空手 `left_observe`／`left_aim` 的後續短段發給左 JTC，右臂及夾爪不續送指令。沒有一般物體三維避障，不能從垂姿、可見畫面或離線成功推定本次可啟動。
 
 [active/lift.py](active/lift.py) 在每次 publish 前核對回授、已驗證掃掠、雙鏡 freshness、左臂限定及短段零速終點。觀察期間任一鏡見手即鎖定後續短段，不自動恢復。這不能取消已送 JTC 段，也不代表立即煞停或停穩，停距尚未驗證。`observe-lift` 固定使用 `--hand-stop`，沒有 `--temporal-3d`；兩旗標仍互斥，純 RGB 不授權一般物體三維放行。
+
+20:26:19 的失敗紀錄沒有保存當下兩鏡時差。後續實測重現兩鏡「最新一張」回呼交錯導致的時間差誤判。修正後，各鏡保留最多八筆已成功解碼曝光戳，時間閘門從同一份快照挑最新完整配對，差不超過 45 ms、年齡不超過 220 ms，啟動也會等待配對。只有時間檢查可用仍新鮮的較早配對，警報與覆蓋仍看最新影像；斷流、解碼錯誤及來源健康失敗不會被歷史配對掩蓋。
 
 到位後持續偵手，終端提供本輪 `RESUME-XXXX`。操作者重新確認回程、支撐與線材淨空後，須在 120 秒內輸入該碼，才重新檢查並送出左臂回程。逾時不自動回位。`RED` 中止續送，危急使用實體急停，禁止真人伸手測試。
 
@@ -73,15 +77,24 @@ flowchart LR
         RGB["New dual RGB / CameraInfo / exposure joints · no depth stream"]
         Old["SHA-pinned 18:54 workcell geometry · historical RGB-D source"]
         Check["Fixed-scene RGB consistency / supported start / MoveIt outward and return checks"]
+        Viewer["Automatically launched RViz · domain 188 · display only"]
         RGB --> Check
         Old --> Check
+        Check -->|"active/display.sh"| Viewer
     end
     subgraph NUC["NUC openarm-dev · domain 4 · both arms enabled and taken over"]
         Lift["Empty left_observe / left_aim · Lift publication guard"]
         Hand["Dual-camera hand-stop · fresh evidence / any hand veto"]
+        Decoded["Latest decoded RGB / up to eight stamps per camera"]
+        Pair["Newest complete timing pair · skew ≤45 ms / age ≤220 ms"]
+        Health["Latest-image alarms / coverage / stream and decode health"]
         Left["/left_joint_trajectory_controller/joint_trajectory only"]
         Wait["Raised RGB check / operator RESUME-XXXX · 120 s"]
         Latch["RED / timeout / veto · no more windows · queued motion remains"]
+        Decoded --> Pair
+        Decoded --> Health
+        Pair -->|"startup wait and each lift check"| Lift
+        Health -->|"latest alarms remain authoritative"| Lift
         Hand --> Lift
         Lift -->|"checked short windows · no right or gripper publishes"| Left
         Left --> Wait
@@ -93,6 +106,8 @@ flowchart LR
 ```
 
 本批 258 項單元測試通過。19:41／19:45 兩筆純 RGB 資料在真正 MoveIt 中，各自去程及回程均檢查 460 點；NUC 雙鏡偵手另完成 30 對無馬達測試，尚未實體動作。前批 18:54 真實紀錄的 591 筆左手投影均未落入胸鏡，135 段當次路徑另做離線核對，仍是觀察盲區證據，沒有因此取得停距或避人保證。
+
+本次時序修正另有 260 項單元測試通過。`~/.local/state/openarm-readiness/rgb-route-20261207/split-1796645211548-lift-sync` 的 NUC 真影像唯讀測試約 18 秒、1,468 輪，舊最新張比較拒絕 339 輪，新配對檢查為零。這只比較時間閘門，未移動或釋放馬達，也未量測實機停止或人手介入反應。
 
 ## 實驗性雙鏡偵手鎖定
 

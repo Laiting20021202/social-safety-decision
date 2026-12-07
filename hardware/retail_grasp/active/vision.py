@@ -2,6 +2,7 @@
 
 import threading
 import time
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from itertools import pairwise, product
 from pathlib import Path
@@ -19,6 +20,7 @@ from taught import load_route
 
 CHEST, WRIST = "camera1", "fixed_left"
 MAX_AGE_NS = 220_000_000
+PAIR_SKEW_NS = 45_000_000
 FRAME_SIZE = (320, 180)
 
 
@@ -157,12 +159,27 @@ def check_time(stamp, previous, now):
         raise RuntimeError("stale or reversed camera timestamp")
 
 
+def matched_exposures(history, now):
+    """Newest complete pair of valid decoded exposures, irrespective of callback order."""
+    candidates = (
+        (a, b)
+        for a, b in product(history[CHEST], history[WRIST])
+        if abs(a - b) <= PAIR_SKEW_NS
+        and -25_000_000 <= now - max(a, b)
+        and now - min(a, b) <= MAX_AGE_NS
+    )
+    return max(
+        candidates, key=lambda pair: (min(pair), -abs(pair[0] - pair[1])), default=None
+    )
+
+
 class RGBReader:
     """A subscription-only executor keeps decoding both streams during planning RPCs."""
 
     def __init__(self, expected_size):
         self.expected_size = expected_size
         self.frames, self.errors, self.faults = {}, {}, {}
+        self.history = {name: deque(maxlen=8) for name in (CHEST, WRIST)}
         self.arrivals, self.intervals = {}, {}
         self.lock = threading.Lock()
         self.stop = threading.Event()
@@ -232,6 +249,7 @@ class RGBReader:
                 errors,
                 self.arrivals.copy(),
                 self.intervals.copy(),
+                {name: tuple(queue) for name, queue in self.history.items()},
             )
 
     def receive(self, name, msg):
@@ -254,10 +272,13 @@ class RGBReader:
                 raise ValueError("chest resolution changed")
             with self.lock:
                 self.frames[name] = stamp, image
+                self.history[name].append(stamp)
                 self.errors.pop(name, None)
         except (RuntimeError, ValueError, cv2.error) as exc:
             with self.lock:
                 self.errors[name] = self.faults[name] = str(exc)
+                for queue in self.history.values():
+                    queue.clear()
 
 
 class Cameras:
@@ -364,13 +385,17 @@ class Cameras:
             raise OSError("rgb-holds.png")
 
     def refresh(self):
-        self.frames, self.errors, self.arrivals, self.intervals = self.reader.snapshot()
+        (self.frames, self.errors, self.arrivals, self.intervals, self.exposures) = (
+            self.reader.snapshot()
+        )
 
     def ready(self, player):
         deadline = time.monotonic() + 4.0
-        while CHEST not in self.frames:
+        while CHEST not in self.frames or (
+            self.watch_wrist and not self.fresh_pair(synchronized=True)
+        ):
             if time.monotonic() > deadline:
-                raise RuntimeError(f"chest RGB unavailable {self.errors}")
+                raise RuntimeError(f"Initial RGB unavailable {self.timing()}")
             player.wait(0.04)
             self.refresh()
         self.enabled = True
@@ -403,6 +428,11 @@ class Cameras:
                 name: round((now - stamp) / 1e6, 1)
                 for name, stamp in self.arrivals.items()
             },
+            "latest_skew_ms": round(
+                abs(self.frames[CHEST][0] - self.frames[WRIST][0]) / 1e6, 2
+            )
+            if CHEST in self.frames and WRIST in self.frames
+            else None,
             "source_check_ms": self.source_ms,
             "errors": self.errors.copy(),
         }
@@ -517,7 +547,7 @@ class Cameras:
             return False
         return self.fresh_pair() is not None if self.require_wrist else True
 
-    def fresh_pair(self):
+    def fresh_pair(self, *, synchronized=False):
         now = time.time_ns()
         if self.errors or any(name not in self.frames for name in (CHEST, WRIST)):
             return None
@@ -526,6 +556,10 @@ class Cameras:
             return None
         if self.require_wrist and self.frames[WRIST][1][::8, ::8].std() < 8:
             return None
+        # Keep all alarms and coverage tests on the newest images. Only the
+        # timing gate can use a previous, still-fresh pair from this snapshot.
+        if synchronized:
+            return matched_exposures(self.exposures, now)
         return stamps
 
     def prepare_sweep(self, points):

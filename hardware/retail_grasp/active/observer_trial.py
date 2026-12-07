@@ -105,7 +105,7 @@ def observe_and_return(task, view, report):
     task.move("left_observe", "left", path[1:])
     task.vision.require_wrist = True
     task.vision.refresh()
-    if not task.vision.fresh_pair():
+    if not task.vision.fresh_pair(synchronized=True):
         raise RuntimeError("Raised RGB missing or covered. Holding position")
     code = "RESUME-" + secrets.token_hex(2).upper()
     player.lease.resume = None
