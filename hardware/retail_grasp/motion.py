@@ -368,6 +368,10 @@ class Player:
                     lift.stop('Missing validated lift sweep')
                 lift.check_scene(self.active, self, lift.actual)
             self.arm[side].publish(msg)
+        active = getattr(self, 'active', None)
+        if active is not None and getattr(active, 'sweep', None) is not None:
+            # Both publishers accepted this window. Its end is future motion.
+            active.sweep.sent_time = elapsed
         self.brake_pose = tuple(points[-1][1][:-1])
         return end
 
@@ -519,6 +523,12 @@ class Player:
                         remaining = self.active.correct_tracking(waypoint, remaining, tool)
                     else:
                         self.settled(waypoint, dwell=.25)
+                        if (active is not None and remaining and not expired
+                                and active.phase in ('taught_start', 'return_wrist')
+                                and guard is not None):
+                            # connect() samples the stopped encoders, then validate()
+                            # checks the rebuilt, compensated spline before publication.
+                            remaining = active.resume(remaining)
                     slowdowns += 1
                     break
                 if not self.node.mock and elapsed >= next_progress:
@@ -595,7 +605,12 @@ class Player:
                 best, last_progress = score, now
             if now - last_progress > 9. or now - started > 55.:
                 detail = f' TCP={distance*1000:.2f}mm/{degrees(angle):.2f}deg' if precision else ''
-                raise TrackingLag(f'{self.node.stage}: tracking did not converge; arm={arm:.4f}rad finger={finger:.4f}m{detail}')
+                worst = max(range(14), key=lambda i: abs(target[i] - actual[i]))
+                joint = ARM[SIDES[worst // 7]][worst % 7]
+                report('tracking_residual', stage=self.node.stage, joint=joint,
+                       target_rad=target[worst], measured_rad=actual[worst],
+                       commanded_rad=self.command[worst], trim_rad=self.trim[worst])
+                raise TrackingLag(f'{self.node.stage}: tracking did not converge; arm={arm:.4f}rad finger={finger:.4f}m{detail} joint={joint}')
             if not stable or (arm <= ARM_TOL and pose_ok):
                 quiet_since = None
             elif quiet_since is None:

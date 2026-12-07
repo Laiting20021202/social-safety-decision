@@ -160,7 +160,7 @@ def survey_scale_points(mount, image, k, ks, base, hand):
     """Reobserve verified static landmarks with the fixed chest before wrist lift."""
     from scipy.spatial import cKDTree
     from rgb_mount import record
-    from scene import printed_face
+    from scene import stationary_print
     from sim3d.stereo import triangulate
 
     meta = json.loads(Path(mount).read_text())
@@ -177,7 +177,8 @@ def survey_scale_points(mount, image, k, ks, base, hand):
         reference, _ = color(data, "camera1")
     a, b = correspondences(reference, image)
     stationary = np.linalg.norm(a - b, axis=1) <= 1.5
-    poly, _ = printed_face(reference)
+    with np.load(folder / "data.npz", allow_pickle=False) as data:
+        poly, _ = stationary_print(reference, data)
     outside = np.array([cv2.pointPolygonTest(poly, tuple(x), True) < -8 for x in a])
     stable = a[outside & stationary]
     if (len(stable) < max(60, 0.75 * outside.sum())

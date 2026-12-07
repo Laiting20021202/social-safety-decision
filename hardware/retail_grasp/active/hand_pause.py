@@ -58,15 +58,19 @@ def wait_clear(task, player, guard, report):
             or not camera.fresh_pair(synchronized=True)
         ):
             raise HandStop("Camera coverage lost during hand hold")
-        blocked = guard.present or max(map(abs, velocity[:-1])) > 0.045
+        blocked = guard.conflict is True or max(map(abs, velocity[:-1])) > 0.045
         if not window.update(time.time_ns(), guard.last, guard.sam_stamp, blocked):
             continue
         guard.check()
-        if guard.present:
+        if guard.conflict is True:
             window.reset()
             continue
         guard.paused = False
-        guard.route = guard.checked = task.sweep = None
+        # A visible but separated hand still needs a checked volume during
+        # the stationary solve. The next validate() replaces it before send.
+        if not guard.present:
+            guard.route = None
+        guard.checked = task.sweep = None
         task.coverage_hint = None
         player.lease.resume = None
         player.command = (*actual[:-1], player.command[-1])

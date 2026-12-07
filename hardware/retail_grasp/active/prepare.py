@@ -17,7 +17,7 @@ sys.path[:0] = [str(HERE / "single"), str(HERE)]
 import station
 from geometry import at_exposure
 from rgb_start import registered
-from scene import printed_face, rgb_guard, shelf, support_map
+from scene import stationary_print, rgb_guard, shelf, support_map
 
 from active.pouch import print_scale
 from route import JOINTS, active_rest_target, joint_limits
@@ -116,7 +116,8 @@ def observation(folder, *, observer=False):
     chest, base, hand, ks, side_size = registered(folder)
     reference = station.ROOT / "research/three_bag_imitation/cod_snack_reference.jpg"
     shutil.copyfile(reference, folder / "reference.jpg")
-    poly, hits = printed_face(chest[0], reference)
+    with np.load(source, allow_pickle=False) as data:
+        poly, hits = stationary_print(chest[0], data, reference)
     scene = shelf(chest, base, poly)
     slots, cells = support_map(chest, base, scene)
     if not slots:

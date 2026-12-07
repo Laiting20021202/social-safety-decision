@@ -633,7 +633,8 @@ class Active:
     def validate(self, path):
         self.sweep = None
         epoch = self.player.scene_resumes
-        points = curve_samples(path)
+        times = []
+        points = curve_samples(path, times=times)
         if self.loaded and self.raised:
             # A view adjustment around a held pouch must leave every right
             # arm target fixed, including compensation and a resumed spline.
@@ -675,6 +676,8 @@ class Active:
             report("active_swept_volume", phase=self.phase, samples=self.sweep.samples)
         if guard is not None:
             guard.route = self.sweep
+            if self.sweep is not None:
+                self.sweep.times = np.asarray(times)
             guard.check()
         if self.capture:
             trace = []
@@ -715,7 +718,8 @@ class Active:
             "return_wrist",
         )
         if (
-            (self.obstacle is not None or getattr(self, "metric", None) is not None)
+            (self.obstacle is not None or getattr(self, "metric", None) is not None
+             or getattr(self.node, "hand_guard", None) is not None)
             and self.phase == "right_approach"
             and not correcting
         ):
@@ -753,6 +757,7 @@ class Active:
             **(
                 {"trim": self.player.trim[:-1]}
                 if self.phase == "carry_to_shelf" or self.obstacle is not None
+                or getattr(self.node, "hand_guard", None) is not None
                 else {}
             ),
         )
@@ -844,6 +849,9 @@ class Active:
             # Never change the destination partway down the checked descent.
             self.anchor = waypoint
             raise ReplanPlacement
+        if (remaining and self.phase == "right_approach"
+                and getattr(self.node, "hand_guard", None) is not None):
+            return self.resume(remaining)
         if remaining and self.phase == "carry_to_shelf":
             # Before registration a forecast cannot authorize descent. Repair
             # just the transit. Player still checks the rebuilt command spline.

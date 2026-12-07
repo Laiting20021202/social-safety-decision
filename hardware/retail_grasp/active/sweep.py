@@ -53,6 +53,9 @@ class RouteSweep:
         ):
             raise ValueError("missing validated arm profile")
         self.samples = len(poses)
+        self.joints = poses[:, :14].copy()
+        self.times = None
+        self.sent_time = 0.0
         # Group successive boxes for the same link. This can only enlarge
         # the forbidden volume. Each block overlaps the next by one pose.
         chunks = []
@@ -122,6 +125,23 @@ class RouteSweep:
         mid = center @ AXES.T
         return np.stack((mid - extent, mid + extent))
 
+    def remaining_parts(self, q):
+        """Retain the earliest compatible sample, including repeated poses.
+
+        Keep every future return and a one-sample interpolation overlap.
+        A deviation outside the tracking envelope invalidates progress.
+        """
+        from tracking import MAX_LEAD
+
+        if self.times is None or self.sent_time <= 0:
+            return self.parts
+        # Never discard an unissued knot even when feedback is far ahead.
+        end = int(np.searchsorted(self.times, self.sent_time, side="right"))
+        delta = np.max(np.abs(self.joints[:end] - np.asarray(q)[:14]), axis=1)
+        nearby = np.flatnonzero(delta <= MAX_LEAD + 0.012)
+        start = max(0, int(nearby[0]) - 1) if nearby.size else 0
+        return tuple(component[start:] for component in self.parts)
+
     def wrist_intersection(self, rectangles, q, exposure):
         wrist = getattr(self.project, "wrist_rgb", None)
         if not wrist:
@@ -149,6 +169,8 @@ class RouteSweep:
         ):
             raise ValueError("Invalid projection")
         actual = self.optical_parts(q)
+        remaining = self.remaining_parts(q)
+        planned = None
         for x, y, w, h in rectangles:
             normals = np.array(
                 [
@@ -163,7 +185,7 @@ class RouteSweep:
             pad = SAMPLE_MARGIN + PAD_M * np.abs(normals).sum(axis=1)
             for source, (center, rot) in (
                 ("measured", actual),
-                ("planned", self.parts),
+                ("planned", remaining),
             ):
                 if transform is not None:
                     center = center @ transform[:3, :3].T + transform[:3, 3]
@@ -174,12 +196,13 @@ class RouteSweep:
                     raise ValueError("Invalid hand sweep")
                 hit = np.all(support >= 0, axis=-1)
                 if hit.any():
-                    return (
-                        source,
-                        self.components[int(hit.argmax()) % len(self.components)],
-                        (x, y, w, h),
-                    )
-        return None
+                    match = (source, self.components[int(hit.argmax()) % len(self.components)],
+                             (x, y, w, h))
+                    if source == "measured":
+                        return match
+                    planned = match
+                    break
+        return planned
 
     def intersects(self, rectangle, actual, details=None):
         # Compare in the optical coordinate system of the same twenty

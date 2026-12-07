@@ -187,3 +187,23 @@ class SweptVolume(unittest.TestCase):
         (area, _, _), fit = chest_change(original, im, mask)
         self.assertFalse(fit["corrected"])
         self.assertGreaterEqual(area, 100)
+
+    def test_hand_behind_arm_needs_feedback_and_sent_time_and_reentry(self):
+        hand = [[65, 85, 8, 10]]
+        path = [at(x) for x in np.linspace(-0.40, 0.40, 161)]
+        sweep = RouteSweep(self.project, self.chest, path, False)
+        sweep.times = np.linspace(0, 8, len(path))
+        self.assertIsNotNone(sweep.hand_intersection(hand, at(0.29)))
+        sweep.sent_time = 7
+        self.assertIsNone(sweep.hand_intersection(hand, at(0.29)))
+        self.assertEqual(sweep.hand_intersection(hand, at(-0.4))[0], 'measured')
+        self.assertIsNotNone(sweep.hand_intersection(hand, at(1.8)))
+        back = RouteSweep(self.project, self.chest, path + path[::-1], False)
+        back.times = np.linspace(0, 16, 2 * len(path))
+        back.sent_time = 7
+        self.assertEqual(back.hand_intersection(hand, at(0.29))[0], 'planned')
+
+    def test_measured_overlap_takes_priority_over_another_future_hand(self):
+        sweep = RouteSweep(self.project, self.chest, [at(0), at(0.4)], False)
+        hit = sweep.hand_intersection([[245, 85, 10, 10], [155, 85, 10, 10]], at(0))
+        self.assertEqual(hit[0], "measured")

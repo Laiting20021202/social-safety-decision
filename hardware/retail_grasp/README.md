@@ -1,41 +1,46 @@
 # OpenArm 鱈魚香絲取放測試
 
-單包主動路線使用 `openarm-cod-test run --route active --payload package --verify-led`。初始化現改採雙鏡 RGB、CameraInfo 與曝光對齊關節，不訂閱 RealSense 深度。`OPENARM_RGB_MOUNT` 必須通過相機序號、URDF SHA、外參及獨立 RGB 尺度檢查，才可規劃後續動作。未指定時只會自動選用通過 `mount-rgb --finish` 後的 `~/.local/state/openarm-readiness/survey-mount.json`。`run --route active` 若缺少、大小為零或無法讀取 mount 檔案，在顯示 READY 前即拒絕，未查詢編碼器或使能。檔案存在仍須通過內容驗證，共同特徵不足也會在載入 GPU 模型前拒絕。相對建圖可另開預覽，不能把顯示尺度當成機器人公尺座標。現場先保留架上後包，將前包放回白桌登錄取料處並撤出人員，兩臂由獨立支撐承重，依終端 `READY` 進入原有起姿預檢，通過才可執行動作。放袋與中斷恢復需本輪人工確認碼，詳細指令、GREEN／RED、盲區及急停限制見 [active 路線](active/README.md)。20:34 空手回合到達左臂觀察位後因 SAM3 逾時中止，未夾取，尚未完成回程、帶載停止時間或人員防護驗收。
+目前主要入口是 `auto-pick --verify-led --hand-stop`，每次先空手多角度採集，再以本輪回程、資料與釋放紀錄通過檢查後，啟動另一輪 active 單包取放。兩階段各有 READY／GREEN，失敗即結束，沒有 legacy 回退。系統仍需現場支撐、工作區與盲區淨空及實體急停，不提供即時煞停或人員防護保證。
 
 [single-pouch](single/README.md) 維持觀測與候選預覽功能。下列既有座標、路徑與 domain 4／Thor RViz 說明適用於 legacy。執行主動路線時請明確指定 `--route active`，其本機 t0 RViz 使用獨立 domain 188，資料流見其說明。
 
-## 免外參的 legacy 固定取放
-
-新用法沿用舊收貨盤與貨架固定路徑，雙鏡純 RGB 只提供偵手中止，不需要相機外參或相對建圖。收貨盤、架位、腕鏡和線材須依[既有固定路線](#既有固定路線與顯示)全程淨空，包裝放在舊收貨盤登錄位置，不能使用 active 的白桌取料位。
+## auto-pick 兩階段入口
 
 ```bash
-./hardware/retail_grasp/openarm-cod-test run --route legacy --payload package --verify-led --hand-stop
+./hardware/retail_grasp/openarm-cod-test auto-pick --verify-led --hand-stop
 ```
 
-`--hand-stop` 支援明確指定的 `active` 或 `legacy`，須互動終端、`--verify-led`，不能加 `--site-ready` 或 `--temporal-3d`。legacy 會先等雙鏡偵測就緒，再沿用原生雙臂接管、固定取放及回程。`hand_watch --any-hand` 使用 SAM3／MediaPipe，NUC `relay-any` 在任一鏡偵手時鎖定後續雙臂與夾爪指令，影像過期、斷流或錯誤也拒絕。此模式不啟動 RViz，停止後也不切換唯讀預覽，沒有三維避障或自動恢復。
+第一個 READY 執行空手 `survey-lift`，依既有固定場景核對新 RGB，再以左臂多視角採集，觀察期間見手仍停止續送。操作者以本輪 `RESUME-XXXX` 確認回程。回程後 `--finish` 與 [auto_pick.verified_mount](active/auto_pick.py) 只接受本輪至少六組不重複的合格資料、anchor SHA、留出驗證、成功空手回程與釋放紀錄，舊的 `survey-mount.json` 不可代替這次採集。失敗不啟動取料。
 
-已送出的短段仍可能運動，沒有即時煞停或停距保證。雙臂支撐、READY／GREEN、工作區禁人與實體急停條件持續適用，不可真人伸手測停，免外參不免除固定場景對位。
+通過後關閉第一輪檢視工作，依提示確認雙臂紅燈停用且有獨立支撐，將第一包放在 **active 白桌示教位**，手撤離後才輸入第二個 READY。程式使用本輪 mount 再跑 `run --route active --payload package --verify-led --hand-stop`，重新預檢並抬起後複核雙鏡幾何，取料沿用人工預放示教位置，沒有預夾微調。純 RGB 的相對尺度預覽不提供運動授權，一般取放仍須標定及尺度檢查。
 
 ```mermaid
-flowchart LR
-    subgraph NUC["NUC openarm-dev · ROS domain 4"]
-        RGB["camera1 + fixed_left · existing RGB / CameraInfo"]
-        Relay["active.hand_stop relay-any · session / serials / fresh pair / any hand veto"]
-        Guard["Guarded legacy Player · shelf-route fixed tray and shelf"]
-        JTC["Existing dual-arm JTC and right gripper"]
-        Relay -->|"latched hand-state.json / no automatic resume"| Guard
-        Guard -->|"/left_joint_trajectory_controller/joint_trajectory"| JTC
-        Guard -->|"/right_joint_trajectory_controller/joint_trajectory"| JTC
-        Guard -->|"/right_gripper_controller/commands"| JTC
+flowchart TB
+    subgraph WS["Workstation · auto-pick orchestrator"]
+        Entry["auto-pick --verify-led --hand-stop"]
+        Verify["--finish + auto_pick.verified_mount · current run / unique captures / SHA / return and release records"]
+        Ready["Operator checks red LEDs and support / preplaces white-table pouch / second READY"]
+        Active["New active run · this-run OPENARM_RGB_MOUNT / fresh preflight"]
+        Stop["Any failure · stop / no legacy fallback"]
+        Entry -->|"first READY / GREEN"| Survey
+        Verify -->|"all checks pass"| Ready
+        Ready --> Active
+        Verify -.-> Stop
     end
-    subgraph WS["Workstation · owned SAM3 worker · no RViz"]
-        Watch["hand_watch --any-hand · SAM3 / MediaPipe · RGB only"]
+    subgraph NUC["NUC openarm-dev · domain 4 · native dual-arm takeover"]
+        Survey["Empty survey-lift · checked left JTC windows / any hand stops"]
+        Return["Operator RESUME-XXXX / checked return / release"]
+        Pickup["Active dual-arm and gripper topics / raised stereo verification / taught pickup"]
+        Survey --> Return
     end
-    RGB -->|"SSH paired RGB / K / exposure stamps"| Watch
-    Watch -->|"SSH stdin · relay-any evidence / no geometry or actuation authority"| Relay
+    Return -->|"same-run records and rgb-poses over SSH"| Verify
+    Active -->|"operator heartbeat / checked native trajectory topics"| Pickup
+    Survey -.-> Stop
 ```
 
-本批 273 項 unittest 與 20 項 pytest 通過，empty／package 的 CLI 與模擬 SSH 接線測試均通過。這些只驗證軟體入口、政策綁定和拒絕續送，尚未執行實機固定取放或量測停止距離。
+21:15 的獨立 legacy 回合 `20261207-211513-HzBooXY7` 在 `fold_and_raise` 因左第七軸殘差約 0.0332 rad 停止，當時實測左腕未跟隨命令。新版會記錄未收斂軸與目標／實測／補償值，這是診斷補強，尚未驗證該硬體跟隨問題已解決，也尚未完成 auto-pick 實機兩階段取放或停距驗收。
+
+本批 280 項 unittest 與 20 項 pytest 通過，隔離 ROS 2 假硬體完成單包抓放與回程控制流程，CLI 模擬 SSH 的成功與拒絕分支均通過。假硬體不驗證實體接觸、左腕跟隨、實際停距或兩階段現場操作，尚未實機驗收。
 
 ## 雙鏡 RGB 安裝標定入口
 
@@ -160,7 +165,7 @@ flowchart LR
 
 ## 單包取料與手部暫停限制
 
-單包維持原手防護命令，操作者先將袋子放到已登錄的示教取料位並撤手。
+auto-pick 的第二階段使用以下 active 命令，操作者依第二次 READY 提示先放好第一包並撤手，獨立呼叫此命令仍須有通過驗證的 mount。
 
 ```bash
 ./hardware/retail_grasp/openarm-cod-test run --route active --payload package --verify-led --hand-stop
@@ -168,7 +173,7 @@ flowchart LR
 
 抬腕後由 [active/raised_check.py](active/raised_check.py) 以三組新曝光核對雙鏡配對、標定重投影與機器人停穩，通過才進入示教取料路徑。夾前不做位置微調，也不改示教取料位；夾取後既有袋姿修正流程保留。任一相機／幾何核對不足即等待或拒絕，不把看不到袋子當作新的抓點估計。
 
-[active/hand_pause.py](active/hand_pause.py) 只在 `taught_start`、`right_approach`、`carry_to_shelf`、`return_wrist` 的特定 transit 中，對尚未執行的未來手路衝突暫停續送。須停穩、至少六組新雙鏡、滿一秒且兩組新 SAM3 證據確認無手，才清除暫停並從實測姿勢重新驗路，最多等待三十秒。當前交會、缺投影、觀察抬臂、接觸階段及健康故障仍中止；已鎖定錯誤不由無手畫面解除。這是受限的軟體等待條件，非安全級防護，不代表即時煞停或可真人伸手測試。
+[active/hand_pause.py](active/hand_pause.py) 只在 `taught_start`、`right_approach`、`carry_to_shelf`、`return_wrist` 的特定 transit 中，對尚未執行的未來手路衝突暫停續送。須停穩、至少六組新雙鏡、滿一秒且兩組新 SAM3 證據確認沒有路線衝突，才清除暫停並從實測姿勢重新驗路，最多等待三十秒。當前交會、缺投影、觀察抬臂、接觸階段及健康故障仍中止；已鎖定錯誤不由無手畫面解除。已送出進度與實測姿勢共同排除確實走過的路段，保留未送出的路點、重複姿勢的後續回訪及插補重疊，不只依時間刪路線。手仍可見但已與剩餘路線分離時持續覆核，當前機體相交與未知／健康故障仍為終止型。這是受限的軟體等待條件，非安全級防護，不代表即時煞停或可真人伸手測試。
 
 ```mermaid
 flowchart LR
@@ -176,12 +181,14 @@ flowchart LR
     Human["Operator preplaces pouch at registered taught feed"] --> Pickup["Existing taught pickup · no pregrasp position adjustment"]
     Raised --> Pickup
     Pickup --> Held["Existing held-pouch correction"]
-    Future["Specific transit · future hand-route conflict only"] --> Hold["No new windows · measured standstill / fresh dual RGB + SAM3"]
+    Future["Specific transit · future hand-route conflict only"] --> Hold["No new windows · measured standstill / fresh dual RGB + SAM3 / no remaining-route conflict"]
     Hold -->|"clearance satisfied"| Recheck["Revalidate remaining current-phase route from actual pose"]
     Fault["Current contact / unknown projection / observer phase / health fault"] --> Latch["Terminal stop · queued commands remain"]
 ```
 
 本批離線證據在 `~/.local/state/openarm-readiness/rgb-route-20261207/pickup-1796647650580`。以 20:34:05 實測起姿在隔離的 MoveIt 重放抬升與回程，各驗 460 點，另核對八個角度往返。唯讀真資料目前僅 1／6 合格共視姿態，尚未形成可選用的外參。本輪 267 項單元測試與 19 項 pytest 已通過。尚無本批實機取放、停距或多姿態動作驗收。
+
+取放的印花歧義複核僅使用同輪、通過 RGB 靜止與新鮮度檢查的後續影像。每張仍須單獨通過嚴格印花判斷，多幀只從原曝光候選中取得一致支持，不把後來畫面的座標搬回原點圖，不接受另一袋或移動／歧義影像作為放行。
 
 ## 實驗性雙鏡偵手鎖定
 
@@ -286,6 +293,39 @@ flowchart TB
 最新證據在 `~/.local/state/openarm-readiness/hand-boxes-20261207`。`move.log` 的受控 RGB 平移回放在 −120、+100、0 px 得到重驗通過的袋遮罩，空畫面不延續遮罩。`fast.log` 對舊影像 406／813 各重跑三次，MediaPipe 均找到軟體標籤 `wrist` 的手，0／1220 皆未找到。這四張與合成影像回放沒有完整真人召回或即時穩定性結論。最新版 `native.log` 為 243 項隔離測試，`pytest.log` 為 206 項通過。`hold-replay.log` 的三組一般差分告警在掛上 guard 後不再由差分阻擋。`steady.log` 另有 45 秒靜態預覽，胸鏡 337／337 幀保留藍框且座標界線不變，只驗證該固定畫面。控制限制保留，本批未完成實機停止、人員安全或整體 live 驗收，禁止真人伸手測試。
 
 本輪純 RGB 回放在 `~/.local/state/openarm-readiness/rgb-route-20261207/refined`。`replay-0.mp4`／`replay-15.mp4` 各 1,221 幀，搭配 `events-*.json`、`score.log` 保留手部與影像路線交會判定。指定影格 380／406／813 有 route hit，340／995 沒有，另保留多段未輸出手框的空窗，尚無逐像素真值。這是封存影像與二維路線投影重播，沒有實機停止、完整三維避人或光流授權的驗收結論。較早批次的測試及固定畫面數字保留為歷史證據，不代表本輪初始化與立體框已完成實機驗收。
+
+## 免外參的 legacy 固定取放
+
+此節保留既有獨立入口，auto-pick 不會回退至此路線。它沿用舊收貨盤與貨架固定路徑，雙鏡純 RGB 只提供偵手中止，不需要相機外參或相對建圖。收貨盤、架位、腕鏡和線材須依[既有固定路線](#既有固定路線與顯示)全程淨空，包裝放在舊收貨盤登錄位置，不能使用 active 的白桌取料位。
+
+```bash
+./hardware/retail_grasp/openarm-cod-test run --route legacy --payload package --verify-led --hand-stop
+```
+
+`--hand-stop` 支援明確指定的 `active` 或 `legacy`，須互動終端、`--verify-led`，不能加 `--site-ready` 或 `--temporal-3d`。legacy 會先等雙鏡偵測就緒，再沿用原生雙臂接管、固定取放及回程。`hand_watch --any-hand` 使用 SAM3／MediaPipe，NUC `relay-any` 在任一鏡偵手時鎖定後續雙臂與夾爪指令，影像過期、斷流或錯誤也拒絕。此模式不啟動 RViz，停止後也不切換唯讀預覽，沒有三維避障或自動恢復。
+
+已送出的短段仍可能運動，沒有即時煞停或停距保證。雙臂支撐、READY／GREEN、工作區禁人與實體急停條件持續適用，不可真人伸手測停，免外參不免除固定場景對位。
+
+```mermaid
+flowchart LR
+    subgraph NUC["NUC openarm-dev · ROS domain 4"]
+        RGB["camera1 + fixed_left · existing RGB / CameraInfo"]
+        Relay["active.hand_stop relay-any · session / serials / fresh pair / any hand veto"]
+        Guard["Guarded legacy Player · shelf-route fixed tray and shelf"]
+        JTC["Existing dual-arm JTC and right gripper"]
+        Relay -->|"latched hand-state.json / no automatic resume"| Guard
+        Guard -->|"/left_joint_trajectory_controller/joint_trajectory"| JTC
+        Guard -->|"/right_joint_trajectory_controller/joint_trajectory"| JTC
+        Guard -->|"/right_gripper_controller/commands"| JTC
+    end
+    subgraph WS["Workstation · owned SAM3 worker · no RViz"]
+        Watch["hand_watch --any-hand · SAM3 / MediaPipe · RGB only"]
+    end
+    RGB -->|"SSH paired RGB / K / exposure stamps"| Watch
+    Watch -->|"SSH stdin · relay-any evidence / no geometry or actuation authority"| Relay
+```
+
+該 legacy 批次 273 項 unittest 與 20 項 pytest 通過，empty／package 的 CLI 與模擬 SSH 接線測試均通過。這些只驗證軟體入口、政策綁定和拒絕續送，尚未執行實機固定取放或量測停止距離。
 
 ## 既有固定路線與顯示
 

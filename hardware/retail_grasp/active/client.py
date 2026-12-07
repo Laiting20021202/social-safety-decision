@@ -103,7 +103,7 @@ def planning(folder, poll):
             stop(server)
 
 
-def curve_samples(path):
+def curve_samples(path, *, times=None):
     # Bound the total angular excursion by the Bernstein velocity hull. Use
     # a separate limit for the two fingers driven by the one width command.
     samples = []
@@ -112,5 +112,10 @@ def curve_samples(path):
         n = max(1, int(np.ceil(max(sum(bounds[:-1]) / 0.012, bounds[-1] / 0.001))))
         if n + len(samples) > 14999:
             raise ValueError("excessive spline length")
-        samples.extend(path.curve(np.linspace(a, b, n, endpoint=False)).tolist())
+        grid = np.linspace(a, b, n, endpoint=False)
+        samples.extend(path.curve(grid).tolist())
+        if times is not None:
+            times.extend(grid)
+    if times is not None:
+        times.append(path.duration)
     return [*samples, path.curve(path.duration).tolist()]

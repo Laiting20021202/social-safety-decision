@@ -97,11 +97,13 @@ class Guard:
         self.polling_transit = False
         self.paused = False
         self.present = False
+        self.conflict = False
         self.sam_stamp = 0
 
     def assess(self, boxes, wrist=()):
         self.present = bool(boxes or wrist)
-        if not boxes and not wrist:
+        if not self.present:
+            self.conflict = False
             return
         if self.any_hand:
             raise HandStop("Hand seen on fixed route")
@@ -109,7 +111,8 @@ class Guard:
             raise HandStop("Hand seen during left observation")
         if self.route is None or self.pose is None:
             raise HandStop("Hand observed without a checked route")
-        key = (self.route, self.pose, boxes, wrist)
+        key = (self.route, getattr(self.route, "sent_time", 0), self.pose, boxes, wrist)
+        self.conflict = False
         if self.checked == key:
             return
         for _, sample, regions in wrist:
@@ -123,6 +126,7 @@ class Guard:
             self.checked = key
 
     def interrupt(self, hit, reason):
+        self.conflict = True
         # Only an upcoming span can be rebuilt. Current contact, missing
         # projection, actuation races and faults remain terminal.
         if self.polling_transit and isinstance(hit, tuple) and hit[0] == "planned":

@@ -222,3 +222,44 @@ def rgb_guard(data, name):
         peak_changed_pixels=max(counts),
         hold=bool(live or max(counts) >= 60 or gap > 200),
     )
+
+
+def stationary_print(image, data, photo=None):
+    """Disambiguate the original exposure using later, individually strict detections."""
+    try:
+        return printed_face(image, photo)
+    except ValueError as exc:
+        if str(exc) != "inconsistent pouch candidates" or rgb_guard(data, "camera1")["hold"]:
+            raise
+    proposals = print_candidates(image, photo)
+    if len(proposals) != 3 or min(n for _, n in proposals) < 40:
+        raise ValueError("insufficient print consensus")
+    # Never transfer a later image's coordinates into the pointmap.
+    # A second well-supported instance from match_print is a hard RuntimeError.
+    support = []
+    k, d = data["camera1_K"], data["camera1_D"]
+    for i in np.unique(np.linspace(0, len(data["camera1_rgb_ns"]) - 1, 8, dtype=int)):
+        im = cv2.imdecode(data[f"camera1_rgb_{i}"], 1)
+        if im is None or im.shape != image.shape:
+            raise ValueError("invalid stationary print frame")
+        try:
+            poly, n = printed_face(cv2.undistort(im, k, d) if np.any(d) else im, photo)
+        except ValueError:
+            continue
+        if n >= 40:
+            support.append(poly)
+    if len(support) < 3:
+        raise ValueError("no repeated stable pouch print")
+    center = np.median(np.stack(support).mean(axis=1), axis=0)
+    if any(np.linalg.norm(p.mean(0) - center) > 16 for p in support):
+        raise ValueError("moving or ambiguous stationary print")
+    good = [(p, n) for p, n in proposals if np.linalg.norm(p.mean(0) - center) <= 16]
+    if len(good) < 2:
+        raise ValueError("print disagrees with stationary observations")
+    best = max(good, key=lambda item: item[1])
+    for p in [p for p, _ in proposals] + support:
+        area = cv2.intersectConvexConvex(p, best[0])[0]
+        union = cv2.contourArea(p) + cv2.contourArea(best[0]) - area
+        if not (union > 0 and 0.60 * union <= area <= union * 1.00001):
+            raise ValueError("multiple stationary print projections")
+    return best
