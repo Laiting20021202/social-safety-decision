@@ -8,6 +8,10 @@
 
 本圖是共用邏輯的架構抽象，不表示兩個執行端已可直接切換同一條數值軌跡。程式依據來自開發中研究版本；原生 `--temporal-3d` 為選用通路，端到端實機取放驗收尚未完成。[固定程式版本與圖稿重生](../../research/motion_architecture/README.md)
 
+## 模組詳細圖
+
+總圖的兩個主要模組另有[詳細架構圖與可編輯檔](details/README.md)，配合完整的 [RBF／IK／MoveIt 說明](../../research/motion_architecture/details/motion.md)及 [Temporal 點雲／體素模型說明](../../research/motion_architecture/details/temporal.md)。前者區分示教權重擬合與無訓練的幾何求解；後者列出層級、激活函數、時序記憶及實際訓練設定，並保留 RGB-D 訓練與 RGB-only 部署之間尚待驗證的差異。
+
 ## 下載與編輯
 
 | 檔案 | 用途 |
