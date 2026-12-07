@@ -73,20 +73,24 @@ def collect(node, encoders, seconds, *, chest_only=False, supported_start=False)
     from chest_depth import camera_owner
 
     cv2.setNumThreads(1)
-    cameras = {"camera1": CAMERAS["camera1"]} if chest_only else CAMERAS
+    cameras = {"camera1": CAMERAS["camera1"]} if chest_only and not supported_start else CAMERAS
     owners = {c: camera_owner(c, s) for c, s in cameras.items()}
     if not all(owners.values()):
         raise RuntimeError("missing serial-verified D415 launch")
+    # The attended active scan never subscribes to a RealSense depth topic.
+    channels = [(RGB, CompressedImage), (INFO, CameraInfo)]
+    if not supported_start:
+        channels.append((DEPTH, CompressedImage))
     sources = {}
     for c in cameras:
-        for suffix, kind in ((RGB, CompressedImage), (INFO, CameraInfo), (DEPTH, CompressedImage)):
+        for suffix, kind in channels:
             sources[c, suffix] = message_filters.Subscriber(
                 node, kind, "/camera/" + c + suffix, qos_profile=qos
             )
     pairs, syncs = {c: deque(maxlen=8) for c in cameras}, []
     for c in cameras:
         sync = message_filters.ApproximateTimeSynchronizer(
-            [sources[c, s] for s in (RGB, INFO, DEPTH)], 12, 0.025
+            [sources[c, s] for s, _ in channels], 12, 0.025
         )
         sync.registerCallback(lambda *msgs, key=c: pairs[key].append(msgs))
         syncs.append(sync)
@@ -132,20 +136,26 @@ def collect(node, encoders, seconds, *, chest_only=False, supported_start=False)
     if encoders:
         _, after = joint_sample(supported_start=supported_start)
         out.update(names=names, before=before, after=after)
-    for c, (color, info, depth) in zip(cameras, candidates[-1]):
-        if any(m.header.frame_id != c + "_color_optical_frame" for m in (color, info, depth)):
+    for c, messages in zip(cameras, candidates[-1]):
+        color, info = messages[:2]
+        if any(m.header.frame_id != c + "_color_optical_frame" for m in messages):
             raise ValueError("inconsistent optical frame")
-        if "16UC1" not in depth.format or "compressedDepth" not in depth.format:
-            raise ValueError("depth must be aligned uint16 millimetres")
-        raw = bytes(depth.data)
-        pos = raw.find(b"\x89PNG\r\n\x1a\n", 0, 32)
-        if pos < 0:
-            raise ValueError("missing compressed depth PNG")
+        if supported_start:
+            if "jpeg" not in color.format.lower():
+                raise ValueError("Expected compressed RGB")
+        else:
+            depth = messages[2]
+            if "16UC1" not in depth.format or "compressedDepth" not in depth.format:
+                raise ValueError("depth must be aligned uint16 millimetres")
+            raw = bytes(depth.data)
+            pos = raw.find(b"\x89PNG\r\n\x1a\n", 0, 32)
+            if pos < 0:
+                raise ValueError("missing compressed depth PNG")
+            out[c + "_depth"] = np.frombuffer(raw[pos:], "u1")
         out.update(
             {
                 c + "_jpeg": np.frombuffer(color.data, "u1"),
-                c + "_depth": np.frombuffer(raw[pos:], "u1"),
-                c + "_stamps": [ns(m) for m in (color, info, depth)],
+                c + "_stamps": [ns(m) for m in messages],
                 c + "_K": np.reshape(info.k, (3, 3)),
                 c + "_D": list(info.d),
                 c + "_model": info.distortion_model,
@@ -155,7 +165,7 @@ def collect(node, encoders, seconds, *, chest_only=False, supported_start=False)
         )
     # End depth acquisition for this observation. The following interval is RGB only.
     for c in cameras:
-        for suffix in (INFO, DEPTH):
+        for suffix, _ in channels[1:]:
             node.destroy_subscription(sources[c, suffix].sub)
     from rgb_check import change
 

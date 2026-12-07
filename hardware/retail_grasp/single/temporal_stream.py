@@ -11,14 +11,20 @@ import cv2
 import numpy as np
 import torch
 from live import COLUMNS, observation, projection_grid
-from rectify import K, rectify
+from rectify import K, maps, rectify
+
+
+def rgb_rectify(image, args):
+    k, d, model = args
+    mx, my = maps(tuple(np.ravel(k)), tuple(d), model)
+    return cv2.remap(image[:, :, ::-1], mx, my, cv2.INTER_LINEAR)
 
 
 def encode(array):
     return base64.b64encode(zlib.compress(array.tobytes(), 1)).decode()
 
 
-def stream(model, current, previous, depth, pose, args, shape):
+def stream(model, current, previous, depth, pose, args, shape, *, init_only=False):
     # The thin chest model supplies the temporal decoder. Ask its frozen
     # MASt3R branch for raw pointmaps as well as embeddings. The two views
     # are consecutive exposures of ONE fixed camera, not a stereo pair.
@@ -33,6 +39,17 @@ def stream(model, current, previous, depth, pose, args, shape):
         z = frozen["raw"][0, :, :, 2]
         conf = frozen["raw_conf"][0]
         valid = np.isfinite(z) & (z > 0) & np.isfinite(conf) & (conf > 1)
+        if anchor is None and depth is None:
+            if valid.sum() < 200:
+                raise ValueError("Too little RGB pointmap support")
+            # One fixed display normalization for the whole stream. No metric
+            # reference is emitted, so this can never initialize World.
+            anchor = 0.45 / float(np.median(z[valid]))
+            print(
+                "TEMPORAL_ANCHOR",
+                json.dumps({"relative": True, "display_scale": anchor}),
+                flush=True,
+            )
         if anchor is None:
             measured = depth[::2, ::2]
             idx = valid & (measured > 0.16) & (measured < 1.5)
@@ -92,18 +109,26 @@ def stream(model, current, previous, depth, pose, args, shape):
     def millimeters(z):
         return encode(np.rint(np.clip(z, 0, 3) * 1000).astype("<u2"))
 
-    print(
-        "TEMPORAL_REFERENCE "
-        + json.dumps(
-            {
-                "predicted_mm": millimeters(initial),
-                "anchor_mm": millimeters(depth[::2, ::2]),
-                "K": K.tolist(),
-                "base_from_chest": pose.tolist(),
-            }
-        ),
-        flush=True,
-    )
+    if init_only:
+        print(
+            "RGB_INITIAL "
+            + json.dumps(dict(relative_z=encode(initial.astype("<f4")), K=K.tolist())),
+            flush=True,
+        )
+        return
+    if depth is not None:
+        print(
+            "TEMPORAL_REFERENCE "
+            + json.dumps(
+                {
+                    "predicted_mm": millimeters(initial),
+                    "anchor_mm": millimeters(depth[::2, ::2]),
+                    "K": K.tolist(),
+                    "base_from_chest": pose.tolist(),
+                }
+            ),
+            flush=True,
+        )
     last = 0
     print("TEMPORAL_READY", flush=True)
     while header := sys.stdin.buffer.read(12):
@@ -115,7 +140,10 @@ def stream(model, current, previous, depth, pose, args, shape):
             return
         start = time.perf_counter()
         bgr = cv2.imdecode(np.frombuffer(packet, "u1"), 1)
-        frame, _ = rectify(bgr[:, :, ::-1], zero, *args)
+        if depth is None:
+            frame = rgb_rectify(bgr, args)
+        else:
+            frame, _ = rectify(bgr[:, :, ::-1], zero, *args)
         if last and stamp - last > 1_000_000_000:
             model.reset()
             current = frame
@@ -140,4 +168,10 @@ def stream(model, current, previous, depth, pose, args, shape):
             "labels": encode(labels),
             "ms": round((time.perf_counter() - start) * 1000, 1),
         }
+        if depth is None:
+            mx, my = maps(tuple(np.ravel(args[0])), tuple(args[1]), args[2])
+            coords = np.column_stack(
+                [grid[2 * v[keep], 2 * u[keep]] for grid in (mx, my)]
+            )
+            result["source_uv"] = encode(np.rint(coords).astype("<i2"))
         print("TEMPORAL_LIVE " + json.dumps(result), flush=True)

@@ -8,6 +8,8 @@ from pathlib import Path
 def main(folder):
     path = folder / "request.json"
     req = json.loads(path.read_text())
+    if req.get("rgb_only"):
+        raise ValueError("Relative RGB surfaces cannot authorize --temporal-3d")
     repo = Path(__file__).resolve().parents[1]
     sys.path.insert(0, str(repo / "single"))
     import station

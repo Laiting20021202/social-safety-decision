@@ -40,6 +40,34 @@ class HandStopTests(unittest.TestCase):
     def put(self, **updates):
         self.path.write_text(json.dumps({**self.row, **updates}))
 
+    def test_wrist_region_uses_exposure_pose_and_blocks_publication(self):
+        t = self.row["stamps"][1]
+        self.guard.route = Mock()
+        self.guard.pose = (0.0,) * 15
+        arm = self.player.arm["right"]
+        view = self.guard.route.wrist_intersection
+        view.side_effect = [None, "planned"]
+        sample = [0.0] * 16
+        for x in (10, 145):
+            region = [[x, 70, 18, 25]]
+            self.put(wrist=[[t, [t, sample], region]])
+            if x == 10:
+                arm.publish("outside")
+            else:
+                with self.assertRaisesRegex(HandStop, "Wrist hand"):
+                    arm.publish("inside")
+            view.assert_called_with(region, self.guard.pose, sample)
+        self.put()
+        with self.assertRaises(HandStop):
+            arm.publish("clear after latch")
+        arm.publisher.publish.assert_called_once_with("outside")
+
+    def test_wrist_requires_exposure_matched_feedback(self):
+        t = self.row["stamps"][1]
+        self.put(wrist=[[t, [t - 26_000_000, [0.0] * 16], [[1, 2, 3, 4]]]])
+        with self.assertRaisesRegex(HandStop, "Invalid wrist pose"):
+            self.guard.check()
+
     def test_each_view_stops_both_arms_and_gripper_even_after_green(self):
         for source in (
             "SAM3 wrist",

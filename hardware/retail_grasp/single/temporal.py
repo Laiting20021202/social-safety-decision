@@ -39,6 +39,17 @@ def main():
     with np.load("/scan.npz", allow_pickle=False) as data:
         if not 0 < data["camera1_stamps"][0] - int(data["previous_ns"]) < 1_000_000_000:
             raise ValueError("no adjacent chest frame")
+        if sys.argv[1:] in (["--rgb-stream"], ["--rgb-init"]):
+            from temporal_stream import rgb_rectify, stream
+
+            if any(key.endswith("_depth") for key in data.files):
+                raise ValueError("RGB-only archive required")
+            args = (data["camera1_K"], data["camera1_D"], str(data["camera1_model"]))
+            current, previous = [rgb_rectify(cv2.imdecode(data[key], 1), args)
+                                 for key in ("camera1_jpeg", "previous")]
+            model = CameraReconstructor("rgbd", Path("/model.pth"))
+            return stream(model, current, previous, None, pose, args, current.shape[:2],
+                          init_only=sys.argv[1:] == ["--rgb-init"])
         z = cv2.imdecode(data["camera1_depth"], -1).astype("f4") * 0.001
         args = (data["camera1_K"], data["camera1_D"], str(data["camera1_model"]))
         pair = [

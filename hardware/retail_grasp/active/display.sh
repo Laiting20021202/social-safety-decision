@@ -9,6 +9,11 @@ if systemctl --user is-active --quiet "$unit"; then
     existing=$(systemctl --user show "$unit" -p ExecStart --value)
     [[ $existing == *"$here/single-pouch"* && $existing == *"--active-run"* ]] || exit 1
     systemctl --user stop "$unit"
+    # BindsTo preview cleanup may outlive the viewer by a few milliseconds.
+    for _ in {1..40}; do
+        [[ $(systemctl --user show "$unit" -p LoadState --value) == not-found ]] && break
+        sleep 0.1
+    done
 fi
 systemd-run --user --quiet --collect --unit="$unit" --working-directory="$here" \
     /bin/bash -c 'source /opt/ros/humble/setup.bash; exec "$@"' active-view \

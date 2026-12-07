@@ -5,6 +5,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+from hand_flow import HandFlow
 from rgb_matches import transform
 
 HAND = (0, 0, 255)
@@ -46,6 +47,7 @@ def save(
         return
     try:
         frames = []
+        rectangles = []
         for i, v in enumerate(views):
             frame, masks = annotate(
                 v,
@@ -55,7 +57,10 @@ def save(
             )
             if tracks is not None:
                 for j, group in enumerate(tracks[i]):
-                    for track in group:
+                    stats = cv2.connectedComponentsWithStats(masks[j])[2][1:]
+                    for track, box in zip(group, stats):
+                        if box[4] >= 60:
+                            rectangles.append([i, j, track["id"], *box[:4]])
                         x, y = np.rint(track["center"]).astype(int)
                         text = ("P" if j == 0 else "H") + str(track["id"])
                         cv2.putText(
@@ -92,6 +97,16 @@ def save(
                 file,
                 frames=np.stack(frames),
                 masks=chest_masks,
+                rectangles=np.array(rectangles, dtype="i4").reshape(-1, 7),
+                jpeg=np.frombuffer(views[0]["jpeg"], "u1"),
+                ids=np.asarray(
+                    [
+                        [cls, t["id"], *t["center"]]
+                        for cls, group in enumerate(tracks[0] if tracks else [])
+                        for t in group
+                    ],
+                    float,
+                ).reshape(-1, 4),
                 K=views[0]["K"],
                 stamps=[v["stamp_ns"] for v in views],
                 arrival=views[0]["arrival"],
@@ -132,6 +147,7 @@ class VisualTracks:
         self.templates = {}
         self.last_sam = None
         self.matcher = None
+        self.flow = [HandFlow(), HandFlow()]
         self.references = [None, None]
         self.accepted = [0, 0]
         self.last_match = [0, 0]
@@ -231,33 +247,32 @@ class VisualTracks:
             originals, result = sam
             self.last_sam = originals[0]["stamp_ns"]
             for i, view in enumerate(originals):
-                for cls, name in enumerate(("pouch", "hand")):
-                    if result.get(name) is not None:
-                        self.seed(i, cls, view, result[name][i], view["stamp_ns"])
+                if result.get("pouch") is not None:
+                    self.seed(i, 0, view, result["pouch"][i], view["stamp_ns"])
         groups = [[], []]
         for i, v in enumerate(views):
-            gray = cv2.imdecode(np.frombuffer(v["jpeg"], "u1"), 0)
-            for cls in range(2):
-                mask = np.zeros_like(gray)
-                if cls == 1 and fast.get(i):
-                    for points in fast[i]:
-                        cv2.fillConvexPoly(mask, cv2.convexHull(np.int32(points)), 1)
-                    self.seed(i, cls, v, mask, v["stamp_ns"])
-                else:
-                    stamp, templates = self.templates.get((i, cls), (0, []))
-                    age = (v["stamp_ns"] - stamp) * 1e-9
-                    if 0 <= age <= (2.5 if cls else 5.0):
-                        for template in templates:
-                            if not cls:
-                                x, y, crop, shape = template
-                                proposal = self.proposal(i, v, stamp, shape, x, y, crop)
-                                if proposal is not None and self.verify(
-                                    gray, proposal[1], mask, 0.78
-                                ):
-                                    if proposal[0] != self.last_match[i]:
-                                        self.last_match[i] = proposal[0]
-                                        self.accepted[i] += 1
-                                    continue
-                            self.verify(gray, template, mask, 0.82 if cls else 0.78)
-                groups[cls].append(mask)
+            image = cv2.imdecode(np.frombuffer(v["jpeg"], "u1"), 1)
+            gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+            hand = np.zeros_like(gray)
+            for points in fast.get(i, ()):
+                cv2.fillConvexPoly(hand, cv2.convexHull(np.int32(points)), 1)
+            evidence = None
+            if sam and sam[1].get("hand") is not None:
+                evidence = (sam[0][i]["stamp_ns"], sam[1]["hand"][i])
+            groups[1].append(self.flow[i].update(v["stamp_ns"], image, hand, evidence))
+            mask = np.zeros_like(gray)
+            stamp, templates = self.templates.get((i, 0), (0, []))
+            if 0 <= v["stamp_ns"] - stamp <= 5_000_000_000:
+                for template in templates:
+                    x, y, crop, shape = template
+                    proposal = self.proposal(i, v, stamp, shape, x, y, crop)
+                    if proposal is not None and self.verify(
+                        gray, proposal[1], mask, 0.78
+                    ):
+                        if proposal[0] != self.last_match[i]:
+                            self.last_match[i] = proposal[0]
+                            self.accepted[i] += 1
+                        continue
+                    self.verify(gray, template, mask, 0.78)
+            groups[0].append(mask)
         return groups

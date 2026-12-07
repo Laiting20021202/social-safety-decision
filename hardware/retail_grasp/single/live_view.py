@@ -81,7 +81,14 @@ class OnlineMap:
                 assets if Path(assets).is_dir() else None,
             )
             world = None
-            cmd = [*station.gpu_command(folder), "-i", station.IMAGE, "--stream"]
+            with np.load(folder / "data.npz", allow_pickle=False) as capture:
+                relative = "camera1_depth" not in capture
+            if (folder / "hand-display").exists() and not relative:
+                raise ValueError("Hand preview requires an RGB-only capture")
+            if relative and control is not None:
+                raise ValueError("Relative pointmaps cannot certify metric clearance")
+            mode = "--rgb-stream" if relative else "--stream"
+            cmd = [*station.gpu_command(folder), "-i", station.IMAGE, mode]
             if self.closed.is_set():
                 return
             with subprocess.Popen(
@@ -99,23 +106,58 @@ class OnlineMap:
                     raise RuntimeError("GPU startup failed")
                 self.status = "Waiting for chest RGB"
                 stamp = 0
+                last_inference = 0.0
+                display = None
+                if relative and (folder / "hand-display").exists():
+                    from semantic_display import Display
+
+                    display = Display(folder)
                 while not self.closed.is_set():
                     frame = frames[0]
+                    annotation = None
+                    if display is not None:
+                        data, _ = display.latest()
+                        if data is not None and "jpeg" in data and "ids" in data:
+                            annotation = data
+                            frame = (
+                                float(data["arrival"]),
+                                int(data["stamps"][0]),
+                                None,
+                                data["jpeg"].tobytes(),
+                            )
                     if (
                         frame is None
+                        or (relative and time.monotonic() - last_inference < 0.36)
                         or frame[1] <= stamp
                         or time.monotonic() - frame[0] > 0.35
                     ):
                         self.closed.wait(0.02)
                         continue
                     arrival, stamp, _, packet = frame
+                    last_inference = time.monotonic()
                     p.stdin.write(struct.pack("!QI", stamp, len(packet)) + packet)
                     p.stdin.flush()
                     for line in p.stdout:
                         if line.startswith(b"TEMPORAL_LIVE "):
                             item = json.loads(line[14:])
                             result = decode_map(item, stamp)
-                            feedback = nearest_joints(joints, stamp)
+                            result["relative"] = relative
+                            if annotation is not None:
+                                from relative_boxes import boxes
+
+                                uv = np.frombuffer(
+                                    unpack(item["source_uv"], 19200 * 4), "<i2"
+                                ).reshape(-1, 2)
+                                result["centers"] = annotation["ids"]
+                                result["objects"] = boxes(
+                                    result["surface"][0],
+                                    uv,
+                                    annotation["masks"],
+                                    annotation["ids"],
+                                )
+                            feedback = (
+                                None if relative else nearest_joints(joints, stamp)
+                            )
                             context = (
                                 control.state(stamp) if control is not None else None
                             )
@@ -176,7 +218,9 @@ class OnlineMap:
 
     def fresh(self):
         state = self.latest
-        if state is not None and 0 <= time.monotonic() - state[0] < FRESH_MAP_S:
+        if state is not None and 0 <= time.monotonic() - state[0] < (
+            2.4 if state[2].get("relative") else FRESH_MAP_S
+        ):
             return state
         return None
 

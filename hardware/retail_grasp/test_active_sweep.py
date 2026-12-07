@@ -64,6 +64,20 @@ class SweptVolume(unittest.TestCase):
         )
         self.still = RouteSweep(self.project, self.chest, [at(0)], False)
 
+    def test_wrist_projection_uses_exposure_frame_and_planned_motion(self):
+        box = [[245, 85, 10, 10]]
+        q = [0.0] * 16
+        self.assertEqual(self.still.wrist_intersection(box, at(0), q), "unknown wrist")
+        self.project.wrist_rgb = {
+            **self.chest,
+            "hand_from_wrist": pose(0.42, -1.0),
+        }
+        self.assertIsNone(self.still.wrist_intersection(box, at(0), q))
+        moving = RouteSweep(self.project, self.chest, [at(0), at(0.39)], False)
+        self.assertEqual(moving.wrist_intersection(box, at(0), q)[0], "planned")
+        self.project.wrist_rgb["hand_from_wrist"] = pose(0.03, -1.0)
+        self.assertEqual(self.still.wrist_intersection(box, at(0), q)[0], "measured")
+
     def test_same_size_different_paths_and_measured_start(self):
         center = region(160)
         self.assertEqual(self.still.assess(center, at(0)), "intersects_3d")

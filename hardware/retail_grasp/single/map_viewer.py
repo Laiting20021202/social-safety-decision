@@ -258,6 +258,7 @@ def run(folder, live, plan, active=False):
         if not live or req["capture_sha256"] != capture:
             raise ValueError("active display requires a matching live run")
         with np.load(folder / "data.npz", allow_pickle=False) as data:
+            relative = "camera1_depth" not in data
             stamp = int(data["camera1_stamps"][0])
             stills = [cv2.imdecode(data["camera1_jpeg"], 1), None]
         sets = {}
@@ -291,11 +292,20 @@ def run(folder, live, plan, active=False):
             from semantic_display import Display
 
             semantic = Display(folder)
+            from relative_boxes import draw, outlines
+
+            overlay_pose = np.array(
+                json.loads(
+                    (
+                        station.ROOT / "hardware/hand_guided/chest-survey.json"
+                    ).read_text()
+                )["base_from_camera"]
+            )
         scene.attach(folder.parent / "events.log")
         robot = Robot(node, folder, req)
         sweep_pub = node.create_publisher(MarkerArray, TOPIC + "/swept", 1)
         background = reference_pub = None
-        if semantic is None:
+        if not relative and semantic is None:
             try:
                 background = cloud(
                     *capture_surface(folder, req["chest"]["base_from_chest"])
@@ -326,9 +336,9 @@ def run(folder, live, plan, active=False):
                 from live_view import ControlFeed
 
                 control = ControlFeed(folder, capture)
-            if semantic is None:
-                online = OnlineMap(folder, frames, joint_history, control)
+            online = OnlineMap(folder, frames, joint_history, control)
         tick = 0
+        previous_markers = set()
         while rclpy.ok() and window.poll() is None:
             if reader and tick % 10 == 0 and reader.poll() is None:
                 try:
@@ -350,6 +360,10 @@ def run(folder, live, plan, active=False):
                         if arrays.get("matched_joints")
                         else "   unfiltered"
                     )
+                    if arrays.get("relative"):
+                        status = (
+                            f"RGB only / RELATIVE cloud / display scale only   {age} ms"
+                        )
                     if ns != last_map:
                         last_map = ns
                         count += 1
@@ -367,6 +381,9 @@ def run(folder, live, plan, active=False):
                                         "relay_ms": age,
                                         "inference_ms": cost,
                                         "points": [len(arrays[k][0]) for k in CLOUDS],
+                                        "tracks": [
+                                            obj[:2] for obj in arrays.get("objects", [])
+                                        ],
                                         "robot": source,
                                         "filtered": arrays.get("matched_joints", False),
                                         "metric_boxes": len(
@@ -409,6 +426,30 @@ def run(folder, live, plan, active=False):
                     )
                 title = f"Temporal MASt3R   |   {status}\nOpenArm   |   {source}   |   {label}"
                 marker = labels(title, path)
+                if semantic is not None and annotation is not None:
+                    spatial = []
+                    if state is not None:
+                        centers = {
+                            (int(i), int(t)): np.array(xy)
+                            for i, t, *xy in annotation.get("ids", [])
+                        }
+                        visible = set()
+                        for i, t, *xy in state[2].get("centers", []):
+                            key = (int(i), int(t))
+                            if (
+                                key in centers
+                                and np.linalg.norm(centers[key] - xy) < 18
+                            ):
+                                visible.add(key)
+                        spatial = [
+                            obj
+                            for obj in state[2].get("objects", [])
+                            if obj[:2] in visible
+                        ]
+                        draw(marker, spatial)
+                    outlines(
+                        marker, annotation, overlay_pose, {obj[:2] for obj in spatial}
+                    )
                 sweep = MarkerArray()
                 if semantic is None:
                     scene.draw(
@@ -416,6 +457,19 @@ def run(folder, live, plan, active=False):
                     )
                 for entry in marker.markers + sweep.markers:
                     entry.lifetime.nanosec = 500_000_000
+                current = {
+                    (m.ns, m.id)
+                    for m in marker.markers
+                    if m.ns.startswith(("rgb_", "relative_"))
+                }
+                if previous_markers - current:
+                    from visualization_msgs.msg import Marker
+
+                    for ns, key in previous_markers - current:
+                        m = Marker(ns=ns, id=key, action=Marker.DELETE)
+                        m.header.frame_id = BASE
+                        marker.markers.append(m)
+                previous_markers = current
                 markers.publish(marker)
                 sweep_pub.publish(sweep)
                 if reference_pub is not None and tick % 10 == 0:

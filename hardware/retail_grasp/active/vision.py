@@ -116,6 +116,7 @@ CORNERS = np.array(list(product((-1, 1), repeat=3)))
 class Projection:
     def __init__(self, node, req):
         self.model = node.model
+        self.wrist_rgb = req.get("wrist_rgb")
         self.links = vertices(node.xml)
         self.links.append(
             ("openarm_left_hand", CORNERS * [0.10, 0.10, 0.08] + [0, 0, 0.035])

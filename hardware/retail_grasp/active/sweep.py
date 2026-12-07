@@ -122,14 +122,26 @@ class RouteSweep:
         mid = center @ AXES.T
         return np.stack((mid - extent, mid + extent))
 
-    def hand_intersection(self, rectangles, q):
+    def wrist_intersection(self, rectangles, q, exposure):
+        wrist = getattr(self.project, "wrist_rgb", None)
+        if not wrist:
+            return "unknown wrist"
+        frames = self.project.model.frames(dict(zip((*JOINTS, LEFT_FINGER), exposure)))
+        optical = np.linalg.solve(
+            frames["openarm_body_link0"], frames["openarm_left_hand"]
+        ) @ np.asarray(wrist["hand_from_wrist"])
+        transform = np.linalg.inv(self.optical @ optical)
+        return self.hand_intersection(rectangles, q, view=wrist, transform=transform)
+
+    def hand_intersection(self, rectangles, q, *, view=None, transform=None):
         """Separate each oriented link from a hand cone, including measured pose.
 
         Retain interpolation and camera padding. A slab at the optical origin
         otherwise envelopes rays outside the hand, even for a stationary wrist.
         """
-        k = np.array(self.chest["K"], float)
-        k[:2] *= (np.asarray(SIZE) / np.asarray(self.chest["size"])[::-1])[:, None]
+        camera = self.chest if view is None else view
+        k = np.array(camera["K"], float)
+        k[:2] *= (np.asarray(SIZE) / np.asarray(camera["size"])[::-1])[:, None]
         if (
             not np.isfinite(k).all()
             or min(k[0, 0], k[1, 1]) <= 0
@@ -153,6 +165,9 @@ class RouteSweep:
                 ("measured", actual),
                 ("planned", self.parts),
             ):
+                if transform is not None:
+                    center = center @ transform[:3, :3].T + transform[:3, 3]
+                    rot = transform[:3, :3] @ rot
                 extent = (np.abs(normals @ rot) @ self.half[:, :, None])[..., 0]
                 support = center @ normals.T + extent + pad
                 if not np.isfinite(support).all():

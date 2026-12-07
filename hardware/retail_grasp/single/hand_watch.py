@@ -49,6 +49,15 @@ def detect(detector, views, boxes=None):
     return hit
 
 
+def wrist_regions(view, tracks):
+    if not tracks:
+        return []
+    sample = view.get("joint_sample")
+    if sample is None:
+        raise RuntimeError("Wrist hand without exposure-matched feedback")
+    return [[view["stamp_ns"], sample, [t["rect"] for t in tracks]]]
+
+
 def segment(pipeline, views, result=None):
     _, response, masks, pouch = pipeline.infer(views)
     if result is not None:
@@ -73,7 +82,9 @@ class Link:
         self.reason = None
         self.tracks = [[Tracks(), Tracks()] for _ in range(2)]
 
-    def send(self, stamps, veto, sam_stamp=0, *, hands=None, semantic_only=False):
+    def send(
+        self, stamps, veto, sam_stamp=0, *, hands=None, wrist=None, semantic_only=False
+    ):
         with self.lock:
             if self.reason:
                 raise RuntimeError(self.reason)
@@ -84,6 +95,7 @@ class Link:
                 "veto": veto,
                 "sam_stamp": sam_stamp,
                 "hands": hands or [],
+                "wrist": wrist or [],
                 "semantic_only": semantic_only,
             }
             if veto:
@@ -138,13 +150,14 @@ class Link:
                 for i, view in enumerate(views)
             ]
             result["tracks"] = tracks
-            if tracks[1][1]:
-                veto = "SAM3 wrist: hand position unverified"
-            elif tracks[0][1]:
+            if tracks[0][1] or tracks[1][1]:
                 self.send(
                     [v["stamp_ns"] for v in views],
                     False,
                     hands=[t["rect"] for t in tracks[0][1]],
+                    wrist=[]
+                    if isinstance(self, Preview)
+                    else wrist_regions(views[1], tracks[1][1]),
                     semantic_only=True,
                 )
                 veto = False
@@ -215,7 +228,7 @@ def watch(feed, pipeline, detector, pool, sink, args):
     pending = None
     submitted = 0.0
     count = 0
-    fast_track = Tracks()
+    fast_track = [Tracks(), Tracks()]
     sam_stamp = 0
     announced = False
     # Overlap one new capture with CPU detection and the relay round trip.
@@ -225,19 +238,28 @@ def watch(feed, pipeline, detector, pool, sink, args):
         or count < args.pairs
         or (not announced and count < args.pairs + 20)
     ):
-        _, views, last, _, received, _ = capture.result()
+        raw, views, last, _, received, _ = capture.result()
+        if raw.get("joints"):
+            views[1]["joint_sample"] = raw["joints"][1]
         views[0]["arrival"] = received / 1e9
         if not args.pairs or count + 1 < args.pairs or not announced:
             capture = pool.submit(next_rgb, feed, last)
         boxes = {}
         hit = detect(detector, views, boxes)
-        fast = []
-        for points in boxes.get(0, ()):
-            lo, hi = np.min(points, axis=0), np.max(points, axis=0)
-            fast.append(np.r_[lo, hi])
-        predicted = fast_track.update(last[0], fast, horizon=1.15)
-        if predicted and 1 not in boxes:
-            hit = False
+        predicted = []
+        for i in (0, 1):
+            fast = []
+            for points in boxes.get(i, ()):
+                fast.append(np.r_[np.min(points, axis=0), np.max(points, axis=0)])
+            predicted.append(fast_track[i].update(last[i], fast, horizon=1.15))
+        wrist = []
+        if predicted[0] or predicted[1]:
+            try:
+                if not args.preview:
+                    wrist = wrist_regions(views[1], predicted[1])
+                hit = False
+            except RuntimeError as exc:
+                hit = str(exc)
         if pending is not None:
             finished = time.monotonic()
             if pending.done():
@@ -251,7 +273,11 @@ def watch(feed, pipeline, detector, pool, sink, args):
             pending = pool.submit(link.semantic, pipeline, views)
         try:
             ready = link.send(
-                last, hit, sam_stamp, hands=[track["rect"] for track in predicted]
+                last,
+                hit,
+                sam_stamp,
+                hands=[track["rect"] for track in predicted[0]],
+                wrist=wrist,
             )
         finally:
             link.show(views, boxes)

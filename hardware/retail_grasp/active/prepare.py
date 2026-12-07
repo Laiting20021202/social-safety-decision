@@ -1,4 +1,4 @@
-"""Construct the single current RGB-D observation for an attended single-bag run."""
+"""Construct the dual RGB observation for an attended single-bag run."""
 
 import hashlib
 import json
@@ -15,7 +15,8 @@ import numpy as np
 HERE = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(HERE / "single"), str(HERE)]
 import station
-from geometry import at_exposure, decode, rigid
+from geometry import at_exposure
+from rgb_start import registered
 from scene import printed_face, rgb_guard, shelf, support_map
 
 from active.pouch import print_scale
@@ -90,17 +91,12 @@ def supported_observation(data, stamp, xml):
 def observation(folder):
     source = folder / "data.npz"
     with np.load(source, allow_pickle=False) as data:
-        chest = decode(data, "camera1", paired=False)
         stamp = int(data["camera1_stamps"][0])
         start = supported_observation(data, stamp, (folder / "native.urdf").read_text())
         if rgb_guard(data, "camera1")["hold"]:
             raise ValueError("chest changed or stalled during initialization")
         (folder / "initial.jpg").write_bytes(data["camera1_jpeg"].tobytes())
-    base = rigid(
-        json.loads(
-            (station.ROOT / "hardware/hand_guided/chest-survey.json").read_text()
-        )["base_from_camera"]
-    )
+    chest, base, hand, ks, side_size = registered(folder)
     reference = station.ROOT / "research/three_bag_imitation/cod_snack_reference.jpg"
     shutil.copyfile(reference, folder / "reference.jpg")
     poly, hits = printed_face(chest[0], reference)
@@ -117,6 +113,12 @@ def observation(folder):
         "deck_cells": cells,
         "stamp_ns": stamp,
         "print_inliers": hits,
+        "rgb_only": True,
+        "wrist_rgb": {
+            "hand_from_wrist": hand.tolist(),
+            "K": ks.tolist(),
+            "size": list(side_size),
+        },
         "capture_sha256": station.digest(source),
         "chest": {
             "print_scale_m": print_scale(chest, poly, reference),

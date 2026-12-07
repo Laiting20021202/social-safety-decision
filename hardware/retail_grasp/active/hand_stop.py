@@ -1,6 +1,7 @@
 """NUC-side supplemental veto. No ROS, CAN, trajectory or release authority."""
 
 import json
+import math
 import os
 import re
 import sys
@@ -59,6 +60,29 @@ def rectangles(row):
     return boxes
 
 
+def wrist_regions(row):
+    regions = row.get("wrist", [])
+    if not isinstance(regions, list) or len(regions) > 32:
+        raise HandStop("Invalid wrist evidence")
+    for item in regions:
+        if not isinstance(item, list) or len(item) != 3:
+            raise HandStop("Invalid wrist hand")
+        stamp, sample, boxes = item
+        if (
+            type(stamp) is not int
+            or not isinstance(sample, list)
+            or len(sample) != 2
+            or type(sample[0]) is not int
+            or abs(stamp - sample[0]) > 25_000_000
+            or not isinstance(sample[1], list)
+            or len(sample[1]) != 16
+            or not all(type(x) in (float, int) and math.isfinite(x) for x in sample[1])
+            or not rectangles({"hands": boxes})
+        ):
+            raise HandStop("Invalid wrist pose or rectangle")
+    return regions
+
+
 class Guard:
     def __init__(self, run):
         self.run = run
@@ -69,15 +93,18 @@ class Guard:
         self.pose = None
         self.checked = None
 
-    def assess(self, boxes):
-        if not boxes:
+    def assess(self, boxes, wrist=()):
+        if not boxes and not wrist:
             return
         if self.route is None or self.pose is None:
             raise HandStop("Hand observed without a checked route")
-        key = (self.route, self.pose, boxes)
+        key = (self.route, self.pose, boxes, wrist)
         if self.checked == key:
             return
-        overlap = self.route.hand_intersection(boxes, self.pose)
+        for _, sample, regions in wrist:
+            if self.route.wrist_intersection(regions, self.pose, sample[1]) is not None:
+                raise HandStop("Wrist hand enters route or view unresolved")
+        overlap = self.route.hand_intersection(boxes, self.pose) if boxes else None
         if overlap is not None:
             raise HandStop(f"Hand enters route: {overlap}")
         self.checked = key
@@ -90,7 +117,7 @@ class Guard:
             stamps = validate(row, self.run, time.time_ns())
             if stamps != self.last and any(a <= b for a, b in zip(stamps, self.last)):
                 raise HandStop("Reordered RGB evidence")
-            self.assess(rectangles(row))
+            self.assess(rectangles(row), wrist_regions(row))
             if time.time_ns() - min(stamps) > FRESH_NS:
                 raise HandStop("Hand observation expired during route check")
             self.last = stamps
@@ -116,6 +143,7 @@ def relay(run, stream):
     streak = 0
     ready = False
     recent = []
+    side = []
     current = None
 
     def write(row):
@@ -137,16 +165,24 @@ def relay(run, stream):
                 ):
                     raise HandStop("Hand before route readiness")
                 validate(current, run, now)
-                if not rectangles(row):
+                regions = wrist_regions(row)
+                if any(t != row["stamps"][1] for t, _, _ in regions):
+                    raise HandStop("Wrong wrist exposure")
+                if not rectangles(row) and not regions:
                     raise HandStop("Empty semantic hand event")
                 recent.append((now, rectangles(row)))
+                side.append((now, regions))
+                current["wrist"] = [b for _, seq in side for b in seq]
                 current["hands"] = [b for _, seq in recent for b in seq]
                 write(current)
                 print(json.dumps({"ready": True, "semantic_only": True}), flush=True)
                 continue
             stamps = validate(row, run, now)
             hands = rectangles(row)
-            if hands and not ready:
+            regions = wrist_regions(row)
+            if any(t != stamps[1] for t, _, _ in regions):
+                raise HandStop("Wrong wrist exposure")
+            if (hands or regions) and not ready:
                 raise HandStop("Hand during warmup")
             prior_age = None
             if previous is not None:
@@ -172,7 +208,14 @@ def relay(run, stream):
                 recent = [(t, seq) for t, seq in recent if now - t <= FRESH_NS]
                 if hands:
                     recent.append((now, hands))
-                current = {**row, "hands": [b for _, seq in recent for b in seq]}
+                side = [(t, seq) for t, seq in side if now - t <= FRESH_NS]
+                if regions:
+                    side.append((now, regions))
+                current = {
+                    **row,
+                    "hands": [b for _, seq in recent for b in seq],
+                    "wrist": [b for _, seq in side for b in seq],
+                }
                 rectangles(current)
                 write(current)
                 validate(current, run, time.time_ns())

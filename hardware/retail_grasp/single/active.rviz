@@ -51,7 +51,7 @@ Visualization Manager:
       Position Transformer: XYZ
       Style: Flat Squares
       Size (m): 0.006
-      Decay Time: 0.72
+      Decay Time: 0.0
     - Class: rviz_default_plugins/PointCloud2
       Name: Temporal fixtures (blue)
       Enabled: false
@@ -66,7 +66,7 @@ Visualization Manager:
       Position Transformer: XYZ
       Style: Flat Squares
       Size (m): 0.008
-      Decay Time: 0.72
+      Decay Time: 0.0
     - Class: rviz_default_plugins/PointCloud2
       Name: Temporal pouch (blue)
       Enabled: false
@@ -81,7 +81,7 @@ Visualization Manager:
       Position Transformer: XYZ
       Style: Flat Squares
       Size (m): 0.014
-      Decay Time: 0.72
+      Decay Time: 0.0
     - Class: rviz_default_plugins/MarkerArray
       Name: Route and active perception markers
       Enabled: true

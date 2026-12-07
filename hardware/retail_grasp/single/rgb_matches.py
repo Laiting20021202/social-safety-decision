@@ -97,7 +97,7 @@ class RGBMatcher:
                 cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE
             ) as p:
                 self.process = p
-                while not self.closed.wait(0.12):
+                while not self.closed.wait(0.70):
                     for i, request in enumerate(self.pending):
                         if request is None:
                             continue
