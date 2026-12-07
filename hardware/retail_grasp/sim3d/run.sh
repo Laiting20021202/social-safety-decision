@@ -51,7 +51,7 @@ if [[ $mode == clear || $mode == withdraw || $mode == detour || $mode == hand ||
         interaction+=(--hoi "$SIM_HOI_RESULTS")
     fi
     PYTHONPATH="$site/src/realtime_3d_safety_decision:${PYTHONPATH:-}" OPENBLAS_NUM_THREADS=1 SIM_SCENE="$mode" \
-        python3 "$grasp/sim3d/bridge.py" "$out" "${interaction[@]}" >"$out/bridge.log" 2>&1 &
+        python3 "$grasp/sim3d/bridge.py" "$out" --backend "${SIM_TEMPORAL_BACKEND:-local}" "${interaction[@]}" >"$out/bridge.log" 2>&1 &
     relay=$!
     trap 'touch "$out/finished"; wait "$relay" || { tail -14 "$out/bridge.log"; exit 1; }' EXIT
     if [[ ${SIM_RVIZ:-0} == 1 ]]; then

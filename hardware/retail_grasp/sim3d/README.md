@@ -4,7 +4,7 @@
 
 ## 重跑
 
-從使用者工作區根目錄執行，需 Docker、NVIDIA GPU、既有 `social-safety-decision-isaac:4.5.0`、`openarm-single-temporal:local` 和 `laiting-openarm-test:humble` 映像。以下指令會執行 GPU 與物理模擬。
+從使用者工作區根目錄執行，需本機 Docker、NVIDIA GPU、既有 `social-safety-decision-isaac:4.5.0` 和 `laiting-openarm-test:humble` 映像。預設 `local` 推論另使用本機 `openarm-single-temporal:local`，也可選下節的 Thor 後端。以下指令會執行 GPU 與物理模擬。
 
 ```bash
 export OPENARM_SIM_SITE="$HOME/Desktop/laiting/碩論"
@@ -21,10 +21,32 @@ Temporal 權重、固定版本 runtime 與 V10 mesh 的依賴沿用[單包本機
 
 第一個參數僅接受 1、3、4，用於 `approach` 和 `carry` 的名義指令時間。有固定障礙時，放後空手整理袋底與返回的兩段新連接也以 `Profile` 套用此倍率。夾持、下降、釋放、其餘回程和感知等待不隨此參數一起縮短，整個週期沒有三倍或四倍加速結論。`withdraw` 在未來搬運路段插入物體再移走，`clear` 保持空景，`detour` 要求改道並另外通過物理計分。實驗失敗時保留輸出並以非零狀態退出。
 
+## 本機 Isaac 與可選 Thor 推論
+
+`SIM_TEMPORAL_BACKEND` 接受 `local` 或 `thor`，預設 `local`。選 Thor 時，Isaac、MoveIt、視角選擇、幾何場景處理及 RViz 全留在本機，只把 Temporal 模型推論送到 SSH 別名 `thor`。本機照常執行 Isaac 並負責渲染。
+
+```bash
+SIM_TEMPORAL_BACKEND=thor SIM_RVIZ=1 ACCEPT_EULA=Y ./hardware/retail_grasp/sim3d/run.sh 1 24 integrated
+```
+
+本機先核對固定版本的 MASt3R 原始碼與 runtime。每次啟動建立一個 `/tmp/openarm-temporal-XXXXXXXX` 暫存目錄，一次傳送程式／runtime、相機校準及 t0 `scan.npz` 資料包。後續只經同一 SSH stdin 傳帶曝光時戳的胸鏡 JPEG，回傳點圖及 Temporal 類別。關節、MoveIt 場景與獨立 audit 深度不送入遠端模型。
+
+Thor 使用既有 `openarm-temporal-mast3r:thin-chest` 映像、`--runtime nvidia`、`--network none` 及唯讀掛載。啟動前核對其既有 `MAST3R_WEIGHTS` 與本機 manifest 的 backbone SHA，結束後清理這次暫存目錄。SSH 使用 `-T -x -o BatchMode=yes`，不連接實機或 ROS 馬達 graph。
+
+已完成七筆相同封存 Isaac 曝光的 smoke，證據在本批私有索引的 `thor/thor-vase-evidence.json`。t0 深度、內外參及曝光時戳一致，含 SSH 的逐幀往返中位數 307.1 ms，範圍 283.0–322.4 ms，模型推論中位數 297.4 ms。計時從每張 RGB 送出開始。七筆點圖送本機 MoveIt 後，前兩筆 reroute、後五筆 proceed，每筆保留相同兩個碰撞盒。
+
+本機用同七張圖重測，逐幀送出到回傳中位數 356.3 ms。兩次測量分開執行，均不含 MoveIt 或動作執行。另以本機與 Thor 分別跑相同的 seed 83911、3 倍 `clear` 單包閉環。兩次均完成抬起與部分搬運，之後估計占用和手爪／持袋相交，無可行連接而 HOLD。Seed 24 的三包 PhysX 通過，Temporal 權限為 MONITOR。
+
 ## 三包與連續腕鏡顯示
 
 ```bash
-SIM_RVIZ=1 ACCEPT_EULA=Y ./hardware/retail_grasp/sim3d/run.sh 1 23 integrated
+SIM_RVIZ=1 ACCEPT_EULA=Y ./hardware/retail_grasp/sim3d/run.sh 1 24 integrated
+```
+
+已保存一次 seed 24 的完整 RViz 重播，可用以下指令查看同時間的兩個 RGB 影像、點雲、路線及機器人姿勢。
+
+```bash
+./hardware/retail_grasp/sim3d/rviz.sh "$HOME/.local/state/openarm-readiness/integrated-stock-20261207-1110/seed24-rviz-replay"
 ```
 
 同一個 Isaac process 先抬左腕觀察，再執行繼承的三包研究流程。`active.worker` 檢查最多三條左腕候選，至少兩條可行才執行，本次有三條。逐一走候選及返回，用印花配對分數選視角，確認後返回原停泊位，再跑三包。這項版本沒有讓左手全程維持抬起，也沒有每包重新選視角。
@@ -37,24 +59,34 @@ SIM_RVIZ=1 ACCEPT_EULA=Y ./hardware/retail_grasp/sim3d/run.sh 1 23 integrated
 
 ```mermaid
 flowchart LR
-  subgraph ISAAC["One Isaac Sim 4.5 process / network none"]
+  subgraph ISAAC["Local Isaac Sim 4.5 process / network none"]
     WRIST["stock_scene.Stock / rigid hand camera mount / print-score view selection"]
     TRIAL["Inherited three-pouch study / park left arm / simulation-pose placement inputs"]
     STREAM["frames/*.npz + telemetry.jsonl / chest and wrist JPEG + same-tick joints"]
     WRIST -->|"Checked inspection motion / then return to park"| TRIAL
     TRIAL -->|"Every 24 simulation ticks"| STREAM
   end
-  subgraph WS["Workstation"]
-    BRIDGE["sim3d/bridge.py / active.worker / domain 191 / planning only"]
-    MODEL["Temporal GPU container / t0 depth then chest RGB"]
+  subgraph WS["Local workstation"]
+    BRIDGE["sim3d/bridge.py / local scene processing / MONITOR only"]
+    PLAN["Humble container / active.worker + MoveIt / domain 191 / execution disabled"]
+    LOCAL["Default local Temporal GPU container"]
     VIEW["rviz_view.py / locked loopback domain 198-203"]
-    RV["RViz / /openarm_sim/camera + wrist + cloud + routes + obstacles + executed / URDF + TF"]
-    BRIDGE -->|"left-views.json / view + connect / collision-checked candidates"| WRIST
-    TRIAL -->|"Sparse asynchronous sample probes / no actuation authority"| MODEL
-    MODEL -->|"Pointmap and MONITOR decision / archived evidence only"| VIEW
-    STREAM -->|"Latest images and encoder pose / independent of planning exposure cadence"| VIEW
-    VIEW -->|"ROS 2 visualization topics / no controller topics"| RV
+    RV["Local RViz / chest + wrist + cloud + routes + boxes + telemetry / URDF + TF"]
+    BRIDGE <-->|"JSON request_id / view, connect, validate, refine"| PLAN
+    BRIDGE -->|"left-views.json / collision-checked candidates"| WRIST
+    TRIAL -->|"Sparse asynchronous sample probes / no actuation authority"| BRIDGE
+    BRIDGE <-->|"local backend / t0 then stamped chest JPEGs / pointmap + labels"| LOCAL
+    BRIDGE -->|"Archived pointmap and MONITOR result"| VIEW
+    STREAM -->|"Latest same-tick images and pose / separate from planning exposures"| VIEW
+    VIEW -->|"ROS 2 visualization only / no controller topics"| RV
   end
+  subgraph THOR["Optional SSH alias thor / ARM64 GPU"]
+    STAGE["One temporary vendor + runtime + calibration + t0 bundle / cleanup on exit"]
+    REMOTE["openarm-temporal-mast3r:thin-chest / runtime nvidia / network none / backbone SHA check"]
+    STAGE -->|"Read-only mounts / no live depth"| REMOTE
+  end
+  BRIDGE -->|"thor backend / one bootstrap bundle"| STAGE
+  BRIDGE <-->|"SSH stdin/stdout / stamped chest JPEGs and pointmap + labels"| REMOTE
 ```
 
 ## 新情境與三包參考
@@ -111,7 +143,7 @@ flowchart LR
       SCENE --> GATE
       SCENE --> PHYS
     end
-    subgraph GPU["Temporal GPU container / network none / RTX 4060 Ti"]
+    subgraph GPU["Default local Temporal GPU container / network none / RTX 4060 Ti"]
       NET["temporal_stream.py / thin chest decoder + frozen MASt3R"]
     end
     subgraph PLAN["Humble planning container / network none / localhost domain 191"]
@@ -127,7 +159,7 @@ flowchart LR
     STOCK -->|"Independent 3-bag report / row_y_spread_m"| OUT
     GATE -->|"anchor.npz / t0 RGB-D + camera pose + K"| HOST
     GATE -->|"sample-NNN.npz / RGB only + q + tick + remaining path"| HOST
-    HOST -->|"t0 anchor / then stamped adjacent chest JPEGs"| NET
+    HOST -->|"Default local backend / t0 anchor then stamped chest JPEGs"| NET
     NET -->|"TEMPORAL_REFERENCE / TEMPORAL_LIVE / optical Z + temporal labels"| HOST
     HOST -->|"Exposure-aligned joints / base-frame pointmap"| WORLD
     HOST -->|"Same RGB + sequence / hand mode only"| HAND
@@ -150,6 +182,10 @@ flowchart LR
     VIEW -->|"/openarm_sim/{cloud,reference,camera,wrist,routes,obstacles,status,executed}"| RVIZ
     VIEW -->|"/robot_description / /tf / no controller topics"| RVIZ
   end
+  subgraph THOR["Optional Thor inference / SSH / no ROS control"]
+    TNET["openarm-temporal-mast3r:thin-chest / runtime nvidia / network none / SHA-checked backbone"]
+  end
+  HOST <-->|"thor backend / one t0 bootstrap then stamped JPEGs / pointmaps + labels"| TNET
 ```
 
 只有初始化讀一次單胸深度，後續使用同一固定胸鏡的相鄰 RGB。t0 深度錨定初始尺度，後續點圖再對 t0 靜態支撐區求尺度一致性，沒有重新取深度。使用曝光配對關節的 FK 與 V10 凸碰撞包絡剔除本體點，保留 6 mm 模型帶。新分組區分手臂、已夾袋、已登記放好袋與遮蔽，這些點不建立前景障礙，遮住先前障礙時保留未知。袋體仍保留在 MoveIt 的攜袋或已放袋碰撞模型，點圖顯示也可保留已知袋表面，這是幾何分組。這份自訂實作的概念參考 [MoveIt Humble self-filter 教學](https://moveit.picknik.ai/humble/doc/examples/perception_pipeline/perception_pipeline_tutorial.html)，本入口透過 JSON 幾何更新 MoveIt。
@@ -252,6 +288,9 @@ python3 hardware/retail_grasp/sim3d/hand_demo.py "$SIM_RUN_DIR" "$SIM_RUN_DIR/de
 |---|---|
 | `vase-ghost-final-audit.json`、`Temporal-MASt3R-vase-before-after.png` | sample 1 在固定花瓶區域評估 2,606 個點，原模型深度誤差中位 137.9 mm。超出已量表面後方 45 mm 的點由 2,606 個降為 0，保留 1,792 個 t0 已知點。七個選定曝光都沒有留下該類後方點，原兩個碰撞盒完全相同。這是指定花瓶區域的顯示稽核 |
 | `integrated-first.log` | 試次 1 失敗。取得三條已檢查腕鏡候選，保存 757 組影像與 238 筆模型探測。PhysX 已釋放兩包，第二包退爪後倒下，第三包僅有 inspect 階段標記，沒有 feed。`physics_passed=false`、`placement_completed=false`，不能借用先前 `stock` 的 3／3 |
+| `seed24-integrated-summary.json`、`OpenArm-Isaac三包取放.mp4` | seed 24 的三筆供料與三包物理計分均通過，保存 996 組影像、196 筆監看探測，排位展差 7.61 mm。單一設定，`vision_authority=monitor only`，放置仍有模擬姿態輸入。當輪執行期間更新啟動腳本，Bash 在計分存檔後重讀時報 EOF。本版腳本語法與獨立閉環啟動均已驗證 |
+| `thor/thor-vase-evidence.json` | 七筆同曝光封存輸入在 Thor 完成推論並回本機 MoveIt，前二 reroute、後五 proceed，兩個碰撞盒一致。屬獨立封存重播，沒有模擬或實體動作 |
+| `thor-live-single-summary.json`、`local-live-single-summary.json` | 相同 seed 的 3 倍 `clear` 實際閉環。本機與 Thor 皆在持袋段因估計占用相交而 HOLD，`placement_completed=false` |
 | `integrated-rviz-live.log`、`OpenArm-RViz雙鏡頭-實錄.mp4` | 連續胸／腕影像及腕部 TF 經 RViz 實際重播與跟讀，與模型監看序號分開。另以 sample 20 固定同曝光雙鏡頭和姿態 |
 
 此顯示規則不保證其他物體或場景的深度準確度，碰撞模型與控制權限未因去除顯示點而改變。試驗性重新登錄首包的方案在第一包傾角失敗，已回復為連續物理流程。實機仍暫停。

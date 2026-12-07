@@ -112,10 +112,25 @@ def digest(path):
     return h.hexdigest()
 
 
-def assets():
+def temporal_sources():
     cache = Path(os.environ.get("OPENARM_STUDY_CACHE", Path.home() / ".cache/openarm-multimodal"))
     manifest = json.loads((HERE / "runtime.json").read_text())
     vendor = Path(os.environ.get("MAST3R_ROOT", cache / "mast3r-python"))
+    runtime = cache / manifest["runtime_sha256"]
+    tree = hashlib.sha256()
+    for f in sorted(vendor.rglob("*.py")):
+        tree.update(f.relative_to(vendor).as_posix().encode() + b"\0")
+        tree.update(bytes.fromhex(digest(f)))
+    if tree.hexdigest() != manifest["python_tree_sha256"]:
+        raise ValueError("unexpected MASt3R Python tree")
+    for name, expected in manifest["temporal_files"].items():
+        if digest(runtime / name) != expected:
+            raise ValueError(f"unexpected temporal runtime file {name}")
+    return vendor, runtime, manifest["backbone_sha256"]
+
+
+def assets():
+    vendor, runtime, expected = temporal_sources()
     weight = Path(
         os.environ.get(
             "MAST3R_WEIGHTS",
@@ -123,19 +138,8 @@ def assets():
             / "當前資料/active_risk_isaac/assets/local/weights/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth",
         )
     )
-    runtime = cache / manifest["runtime_sha256"]
-    tree = hashlib.sha256()
-    for f in sorted(vendor.rglob("*.py")):
-        tree.update(f.relative_to(vendor).as_posix().encode() + b"\0")
-        tree.update(bytes.fromhex(digest(f)))
-    if (
-        tree.hexdigest() != manifest["python_tree_sha256"]
-        or digest(weight) != manifest["backbone_sha256"]
-    ):
-        raise ValueError("unexpected MASt3R Python tree or checkpoint")
-    for name, expected in manifest["temporal_files"].items():
-        if digest(runtime / name) != expected:
-            raise ValueError(f"unexpected temporal runtime file {name}")
+    if digest(weight) != expected:
+        raise ValueError("unexpected MASt3R checkpoint")
     return vendor, weight, runtime
 
 

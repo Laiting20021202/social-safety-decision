@@ -17,7 +17,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "single"), str(ROOT)]
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from types import SimpleNamespace
 
 import station
@@ -297,10 +297,17 @@ def prepare(folder):
         )
 
 
-def maps(folder, semantics=None):
+def maps(folder, semantics=None, backend="local"):
     prepare(folder)
-    cmd = [*station.gpu_command(folder), "-i", station.IMAGE, "--stream"]
-    with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as gpu:
+    if backend == "thor":
+        import thor
+
+        launch = thor.command(folder)
+    else:
+        launch = nullcontext([*station.gpu_command(folder), "-i", station.IMAGE, "--stream"])
+    with launch as cmd, subprocess.Popen(
+        cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE
+    ) as gpu:
         try:
             ref = None
             for line in gpu.stdout:
@@ -357,11 +364,15 @@ def main():
     p.add_argument("--record", action="store_true")
     p.add_argument("--hand", action="store_true")
     p.add_argument("--hoi", type=Path)
+    p.add_argument("--backend", choices=("local", "thor"), default="local")
     args = p.parse_args()
     try:
         if args.record:
-            for ref, sample, item, latency in maps(args.out):
-                print("FRAME", sample["seq"], item["ms"], flush=True)
+            for ref, sample, item, latency in maps(args.out, backend=args.backend):
+                print(
+                    f"FRAME {sample['seq']} INFERENCE_MS {item['ms']} ROUNDTRIP_MS {1000 * latency:.1f}",
+                    flush=True,
+                )
         elif args.hand or args.hoi:
             from interaction import HandDetector, hoi_detr_frame
 
@@ -397,12 +408,12 @@ def main():
             with ThreadPoolExecutor(max_workers=1) as pool:
                 adapter = SimpleNamespace(submit=lambda *v: pool.submit(detect, *v))
                 try:
-                    control(args.out, maps(args.out, adapter))
+                    control(args.out, maps(args.out, adapter, backend=args.backend))
                 finally:
                     if detector:
                         detector.close()
         else:
-            control(args.out, maps(args.out))
+            control(args.out, maps(args.out, backend=args.backend))
     except Exception:
         (args.out / "error.txt").write_text(traceback.format_exc())
         raise

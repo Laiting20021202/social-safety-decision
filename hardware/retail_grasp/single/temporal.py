@@ -44,7 +44,8 @@ def main():
         current, depth = pair[0]
         if np.count_nonzero(depth) < 200:
             raise ValueError("insufficient depth coverage")
-    model = CameraReconstructor("rgbd", Path("/model.pth"))
+    backbone = Path(os.environ.get("OPENARM_TEMPORAL_BACKBONE", "/model.pth"))
+    model = CameraReconstructor("rgbd", backbone)
     if sys.argv[1:] == ["--stream"]:
         from temporal_stream import stream
 
