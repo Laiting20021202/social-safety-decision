@@ -40,7 +40,7 @@ class Link:
         self.lock = threading.Lock()
         self.reason = None
 
-    def send(self, stamps, veto):
+    def send(self, stamps, veto, sam_stamp=0):
         with self.lock:
             if self.reason:
                 raise RuntimeError(self.reason)
@@ -49,6 +49,7 @@ class Link:
                 "serials": list(CAMERAS.values()),
                 "stamps": stamps,
                 "veto": veto,
+                "sam_stamp": sam_stamp,
             }
             if veto:
                 self.reason = veto
@@ -57,8 +58,13 @@ class Link:
             self.sink.stdin.flush()
             if veto:
                 raise RuntimeError(veto)
-            age = int(read(self.sink))
-            print(json.dumps(dict(row, age_ms=age / 1e6)), flush=True)
+            ack = json.loads(read(self.sink))
+            if "error" in ack:
+                raise RuntimeError("NUC hand stop: " + ack["error"])
+            print(json.dumps({**row, **ack}), flush=True)
+            if ack["streak"] == 1 and ack["prior_age_ms"] is not None:
+                print("HAND_WARMUP_RETRY", ack["prior_age_ms"], flush=True)
+            return ack["ready"] is True
 
     def semantic(self, pipeline, views):
         try:
@@ -68,6 +74,7 @@ class Link:
         if veto:
             self.send([v["stamp_ns"] for v in views], veto)
         print("SAM3", views[0]["stamp_ns"], flush=True)
+        return views[0]["stamp_ns"]
 
 
 def watch(feed, pipeline, detector, pool, sink, args):
@@ -79,23 +86,31 @@ def watch(feed, pipeline, detector, pool, sink, args):
     pending = None
     submitted = 0.0
     count = 0
-    completed = announced = False
-    while not args.pairs or count < args.pairs:
-        _, views, last, *_ = next_rgb(feed, last)
+    sam_stamp = 0
+    announced = False
+    # Overlap one new capture with CPU detection and the relay round trip.
+    capture = pool.submit(next_rgb, feed, last)
+    while (
+        not args.pairs
+        or count < args.pairs
+        or (not announced and count < args.pairs + 20)
+    ):
+        _, views, last, *_ = capture.result()
+        if not args.pairs or count + 1 < args.pairs or not announced:
+            capture = pool.submit(next_rgb, feed, last)
         hit = detect(detector, views)
         if pending is not None:
             if time.monotonic() - submitted > 2:
                 hit = hit or "SAM3 worker timeout"
             elif pending.done():
-                pending.result()
-                completed = True
+                sam_stamp = pending.result()
                 pending = None
         if pending is None and not hit:
             submitted = time.monotonic()
             pending = pool.submit(link.semantic, pipeline, views)
-        link.send(last, hit)
+        ready = link.send(last, hit, sam_stamp)
         count += 1
-        if count >= 5 and not announced and completed:
+        if ready and not announced:
             announced = True
             print("HAND_WATCH_READY", feed.staged, flush=True)
             if args.ready:
@@ -104,6 +119,8 @@ def watch(feed, pipeline, detector, pool, sink, args):
                 tmp.replace(args.ready)
     if pending:
         pending.result()
+    if not announced:
+        raise RuntimeError("Hand warmup incomplete. Check more pairs before motion.")
 
 
 def main():
@@ -131,7 +148,7 @@ def main():
             subprocess.Popen(
                 [*station.SSH, cmd], stdin=subprocess.PIPE, stdout=subprocess.PIPE
             ) as sink,
-            ThreadPoolExecutor(max_workers=1) as pool,
+            ThreadPoolExecutor(max_workers=2) as pool,
         ):
             try:
                 watch(feed, pipeline, detector, pool, sink, args)

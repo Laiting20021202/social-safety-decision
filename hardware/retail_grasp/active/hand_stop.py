@@ -32,10 +32,13 @@ def validate(row, run, now):
         or not isinstance(stamps, list)
         or len(stamps) != 2
         or any(type(s) is not int for s in stamps)
-        or max(stamps) - min(stamps) > 45_000_000
-        or not all(0 <= now - s <= FRESH_NS for s in stamps)
     ):
-        raise HandStop("Missing, skewed or stale dual RGB hand observation")
+        raise HandStop("Missing RGB pair or wrong camera identities")
+    skew = max(stamps) - min(stamps)
+    if skew > 45_000_000 or not all(0 <= now - s <= FRESH_NS for s in stamps):
+        raise HandStop(
+            f"Invalid current RGB pair: age_ms={(now - min(stamps)) / 1e6:.1f} skew_ms={skew / 1e6:.1f}"
+        )
     return stamps
 
 
@@ -73,6 +76,9 @@ def relay(run, stream):
     path = state_path(run)
     tmp = path.with_suffix(".tmp")
     previous = None
+    first = 0
+    streak = 0
+    ready = False
 
     def write(row):
         tmp.write_text(json.dumps(row))
@@ -83,16 +89,40 @@ def relay(run, stream):
             row = json.loads(line)
             now = time.time_ns()
             stamps = validate(row, run, now)
-            if previous:
-                last = validate(previous, run, now)
-                if any(a <= b for a, b in zip(stamps, last)):
+            prior_age = None
+            if previous is not None:
+                if any(a <= b for a, b in zip(stamps, previous)):
                     raise HandStop("Repeated hand input")
-            write(row)
-            Guard(run).check()
-            print(now - min(stamps), flush=True)
-            previous = row
+                prior_age = now - min(previous)
+                if prior_age > FRESH_NS:
+                    if ready:
+                        raise HandStop(
+                            f"Hand update gap after readiness: previous_age_ms={prior_age / 1e6:.1f}"
+                        )
+                    # No command state exists yet. Start over with this fresh pair.
+                    streak = 0
+            if not streak:
+                first = stamps[0]
+            streak += 1
+            sam_stamp = row.get("sam_stamp", 0)
+            if type(sam_stamp) is not int or not 0 <= sam_stamp <= stamps[0]:
+                raise HandStop("Invalid SAM3 exposure")
+            if not ready and streak >= 5 and sam_stamp >= first:
+                ready = True
+            if ready:
+                write(row)
+                Guard(run).check()
+            ack = {
+                "age_ms": (now - min(stamps)) / 1e6,
+                "prior_age_ms": None if prior_age is None else prior_age / 1e6,
+                "streak": streak,
+                "ready": ready,
+            }
+            print(json.dumps(ack), flush=True)
+            previous = stamps
     except Exception as exc:
         write({"run": run, "veto": str(exc)})
+        print(json.dumps({"error": str(exc)}), flush=True)
         raise
     else:
         write({"run": run, "veto": "Detector closed"})

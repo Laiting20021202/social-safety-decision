@@ -114,3 +114,47 @@ class HandStopTests(unittest.TestCase):
             self.assertRaises(HandStop),
         ):
             self.player.lease.check()
+
+    def test_gap_at_sixth_pair_restarts_only_before_ready(self):
+        # Five initial pairs, then a fresh pair arrives after the prior one
+        # expired. A late SAM result for the old sequence cannot unlock it.
+        base = self.row["stamps"][0]
+
+        def frame(ms, sam=0):
+            t = base + ms * 1_000_000
+            clock.return_value = t + 150_000_000
+            return json.dumps(
+                {**self.row, "stamps": [t, t + 35_000_000], "sam_stamp": sam}
+            )
+
+        def packets():
+            for ms in range(0, 1000, 200):
+                yield frame(ms)
+                self.assertFalse(self.path.exists())
+            for ms in range(1200, 2200, 200):
+                yield frame(ms, base)
+                self.assertFalse(self.path.exists())
+            yield frame(2200, base + 1200_000_000)
+            self.guard.check()
+            self.assertEqual(self.guard.last[0], base + 2200_000_000)
+            yield frame(2600, base + 1200_000_000)
+
+        with (
+            patch("active.hand_stop.time.time_ns") as clock,
+            self.assertRaisesRegex(HandStop, "gap after readiness"),
+        ):
+            relay(self.run, packets())
+        with self.assertRaisesRegex(HandStop, "gap after readiness"):
+            self.guard.check()
+
+    def test_veto_and_stale_current_pair_are_fatal_during_warmup(self):
+        for veto, reason in (
+            ("SAM3 wrist", "SAM3 wrist"),
+            (False, "Invalid current RGB"),
+        ):
+            with self.assertRaisesRegex(HandStop, reason):
+                relay(
+                    self.run, [json.dumps({**self.row, "veto": veto, "stamps": [1, 2]})]
+                )
+            with self.assertRaisesRegex(HandStop, reason):
+                Guard(self.run).check()
