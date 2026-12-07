@@ -8,7 +8,7 @@ openarm-cod-test build-image [--source DIRECTORY] [--base IMAGE]
 openarm-cod-test rehearse [--backend project|lab] [--payload package|empty] [--route active|legacy] [--temporal-3d]
 openarm-cod-test install-image
 openarm-cod-test rehearse-lift RGB_CAPTURE_DIRECTORY [--obstacle]
-openarm-cod-test mount-rgb --live | --collect | [--inspect] CAPTURE_DIRECTORY...
+openarm-cod-test mount-rgb --live | --seek SECONDS [--collect] | --collect | [--inspect] CAPTURE_DIRECTORY...
 openarm-cod-test check|rviz|feedback
 openarm-cod-test observe-hands [--pairs 8] [--out DIRECTORY] [--mount FILE --urdf FILE]
 openarm-cod-test check-hand-stop [--pairs 40]

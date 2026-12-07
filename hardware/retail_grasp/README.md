@@ -10,6 +10,8 @@
 
 ```text
 ./hardware/retail_grasp/openarm-cod-test mount-rgb --live
+./hardware/retail_grasp/openarm-cod-test mount-rgb --seek 120
+./hardware/retail_grasp/openarm-cod-test mount-rgb --seek 120 --collect
 ./hardware/retail_grasp/openarm-cod-test mount-rgb --collect
 ./hardware/retail_grasp/openarm-cod-test mount-rgb --inspect CAPTURE_DIRECTORY...
 ./hardware/retail_grasp/openarm-cod-test mount-rgb CAPTURE_DIRECTORY...
@@ -17,16 +19,19 @@
 
 `--live` 先檢查雙鏡共同紋理與視差，失敗即結束，沒有編碼器查詢或使能。`--collect` 必須在有人值守的終端，每筆輸入 `SAMPLE` 才取 RGB 與停用狀態的編碼器。依既有停用示教程序，雙臂獨立支撐並停穩後採集，入口不會抬臂。`--inspect` 只查既有資料可用性，不求外參。直接傳資料目錄才估計外參，至少六個不重複姿勢，保留兩組檢查，還須有非平面共視與多軸姿態支持。
 
+`--seek 120` 在每次搜尋最多等待 120 秒，沒有共視會繼續觀察直到超時。只有連續三組穩定共視，且相對已收資料為新角度、具有足夠旋轉軸支持，才選中樣本。這是在影像中挑取已觀測角度，不會控制實機轉動，也不提供停臂保護。`--seek 120 --collect` 仍限停用示教與雙臂獨立支撐，先輸入一次 `SURVEY`，其後對合格角度自動讀 RGB／停用編碼器，最多 12 次，不必每組輸入 `SAMPLE`。單獨 `--collect` 保留逐組 `SAMPLE`。任一搜尋超時即結束，未通過共視不查詢編碼器。
+
 [single/rgb_mount.py](single/rgb_mount.py) 將輸出放入新的 `~/.local/state/openarm-readiness/d415-mount-*`。`mount-candidate.json` 僅為候選，跨視角與留出檢查通過後才寫 `mount.json`，兩者皆不自動安裝或使能。日後 `run` 仍須由 `OPENARM_RGB_MOUNT` 通過驗證，且當次取放起姿要有真正雙目配對及獨立尺度支持，不能以名義安裝或相對預覽取代。
 
 ```mermaid
 flowchart LR
     subgraph NUC["NUC openarm-dev · domain 4 · no enable or motion"]
         RGB["camera1 + fixed_left · RGB / CameraInfo"]
-        Enc["Disabled stationary encoder capture · SAMPLE only"]
+        Enc["Disabled stationary encoder capture · SAMPLE or authorized SURVEY"]
     end
     subgraph WS["Local workstation · rgb_mount"]
         Live["--live · three paired RGB checks"]
+        Seek["--seek · wait for three stable novel views / timeout · no arm command"]
         Capture["--collect or recorded real capture directories"]
         Inspect["--inspect · input checks only"]
         Fit["Six or more distinct poses · fit / two held-out views / metric cross-view check"]
@@ -37,10 +42,14 @@ flowchart LR
     end
     RGB -->|"SSH tidybot_openarm · paired JPEG / K / stamps"| Live
     Live -->|"overlap passes before encoder query"| Capture
+    RGB -->|"paired RGB / observed optical orientation"| Seek
+    Seek -->|"--collect after SURVEY · accepted sample only"| Capture
     Enc -->|"RGB-only capture bundle / native.urdf"| Capture
 ```
 
 證據在 `~/.local/state/openarm-readiness/rgb-route-20261207/mount-1955`。`live.log` 為即時 0／32 共同點，既有七組不重複影像亦未達共視門檻，尚未完成外參。`inspect.log` 保存拒絕原因，`checks.log` 的四項選定測試通過、三項未選入。這些驗證輸入與拒絕行為，沒有完成實機動作或尺度驗收。
+
+最新 `--seek` 實拍連續觀察約七秒、36 組，無共視時持續等到超時，未選中可採樣角度。紀錄在 `~/.local/state/openarm-readiness/rgb-route-20261207/split-1796645211548/seek.log`，本批十項測試通過。這項測試沒有抬臂、停臂或完成標定。
 
 ## 實驗性雙鏡偵手鎖定
 

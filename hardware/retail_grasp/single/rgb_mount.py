@@ -13,6 +13,7 @@ import numpy as np
 import station
 from capture import CAMERAS, PAIR_NS
 from geometry import at_exposure, rigid, wrist_pose
+from mount_search import novel, seek
 from rgb_start import color, correspondences
 from scene import rgb_guard
 from scipy.spatial.transform import Rotation
@@ -265,7 +266,13 @@ def main():
     parser.add_argument("--collect", action="store_true")
     parser.add_argument("--inspect", action="store_true")
     parser.add_argument("--live", action="store_true")
+    parser.add_argument("--seek", type=int, metavar="SECONDS")
     args = parser.parse_args()
+    if args.seek is not None:
+        if args.live or args.inspect or args.captures or not 1 <= args.seek <= 600:
+            parser.error("--seek 1..600 may only be combined with --collect")
+        if not args.collect:
+            return 0 if seek([], args.seek, pair_pose) else 2
     if args.live:
         if args.captures or args.collect or args.inspect:
             parser.error("Use --live alone")
@@ -282,19 +289,33 @@ def main():
     if args.collect and not sys.stdin.isatty():
         parser.error("An attended terminal is required")
     rows = []
+    auto = args.seek is not None
+    if auto:
+        print("僅限停用示教與雙臂獨立支撐。手臂不會自行移動，無主動停臂。")
+        print("每個新穩定角度自動讀取雙鏡及停用編碼器，最多 12 次，Ctrl+C 結束。")
+        if input("輸入 SURVEY 授權本輪採集，其他輸入結束。 ").strip() != "SURVEY":
+            return 2
     for i in range(12 if args.collect else len(args.captures)):
         if args.collect:
-            print("不啟動驅動。僅限實驗室停用示教，兩臂獨立支撐、急停可及、人員撤離。")
-            print(
-                "兩鏡須看見同一處有前後層次的靜止紋理。每次改變左腕位置和角度後停穩。"
-            )
-            if (
-                input("輸入 SAMPLE 授權本次讀取編碼器和 RGB，其他輸入結束。 ").strip()
-                != "SAMPLE"
-            ):
-                return 2
-            if not live_check():
-                continue
+            if auto:
+                if not seek([v["r"] for v in rows], args.seek, pair_pose):
+                    return 2
+            else:
+                print(
+                    "不啟動驅動。僅限實驗室停用示教，兩臂獨立支撐、急停可及、人員撤離。"
+                )
+                print(
+                    "兩鏡須看見同一處有前後層次的靜止紋理。每次改變左腕位置和角度後停穩。"
+                )
+                if (
+                    input(
+                        "輸入 SAMPLE 授權本次讀取編碼器和 RGB，其他輸入結束。 "
+                    ).strip()
+                    != "SAMPLE"
+                ):
+                    return 2
+                if not live_check():
+                    continue
             folder = out / f"pose-{i:02d}"
             folder.mkdir()
             station.acquire(folder, True, 2.0, mount_rgb=True)
@@ -302,6 +323,8 @@ def main():
             folder = args.captures[i].resolve()
         try:
             row = record(folder)
+            if auto and not novel(row["r"], [v["r"] for v in rows]):
+                raise ValueError("採集時角度重複或旋轉軸不足")
             if any(
                 np.linalg.norm(row["h"][:3, 3] - v["h"][:3, 3]) < 0.012
                 and np.linalg.norm(row["h"][:3, :3] - v["h"][:3, :3]) < 0.09
