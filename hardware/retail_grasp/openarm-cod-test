@@ -7,6 +7,7 @@ usage() {
 openarm-cod-test build-image [--source DIRECTORY] [--base IMAGE]
 openarm-cod-test rehearse [--backend project|lab] [--payload package|empty] [--route active|legacy] [--temporal-3d]
 openarm-cod-test install-image
+openarm-cod-test rehearse-lift RGB_CAPTURE_DIRECTORY [--obstacle]
 openarm-cod-test check|rviz|feedback
 openarm-cod-test observe-hands [--pairs 8] [--out DIRECTORY] [--mount FILE --urdf FILE]
 openarm-cod-test check-hand-stop [--pairs 40]
@@ -45,6 +46,9 @@ main() {
                  python3 "$here/trial_records.py" "$1" "${remote[@]}"
                  if [[ -d $1/active-data ]]; then python3 "$here/active/review.py" "$1"; fi
                  return ;;
+        rehearse-lift)
+            [[ $# == 1 || ( $# == 2 && $2 == --obstacle ) ]] || { usage >&2; exit 2; }
+            exec python3 "$here/single/rgb_lift.py" "$@" ;;
         check-hand-stop)
             if (( $# == 0 )); then set -- --pairs 40; fi
             [[ $# == 2 && $1 == --pairs ]] || exit 2
@@ -77,6 +81,13 @@ main() {
     if [[ $route == active ]]; then
         [[ $payload == package && $ready == 0 ]] || { echo 'active 需要單包實物與現場確認。' >&2; exit 2; }
         [[ $mode == rehearse || ( $verify == 1 && -t 0 ) ]] || { echo 'active 實機需要互動終端與 --verify-led。' >&2; exit 2; }
+    fi
+    if [[ $mode == run && $route == active ]]; then
+        if [[ -z ${OPENARM_RGB_MOUNT:-} || ! -f $OPENARM_RGB_MOUNT || ! -r $OPENARM_RGB_MOUNT || ! -s $OPENARM_RGB_MOUNT ]]; then
+            echo '實機雙臂取放缺少可讀的 OPENARM_RGB_MOUNT 標定檔。未查詢編碼器、未使能。' >&2
+            echo '只做離線左臂演練可用 rehearse-lift <本輪 active-data 目錄>。不會移動實機。' >&2
+            exit 2
+        fi
     fi
     export OPENARM_ROUTE=$route
     if (( metric )) && [[ ( $mode != run && $mode != rehearse ) || $route != active ]]; then

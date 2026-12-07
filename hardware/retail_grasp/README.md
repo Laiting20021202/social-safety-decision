@@ -1,6 +1,6 @@
 # OpenArm 鱈魚香絲取放測試
 
-單包主動路線使用 `openarm-cod-test run --route active --payload package --verify-led`。初始化現改採雙鏡 RGB、CameraInfo 與曝光對齊關節，不訂閱 RealSense 深度。`OPENARM_RGB_MOUNT` 必須通過相機序號、URDF SHA、外參及獨立 RGB 尺度檢查，才可規劃後續動作。缺少外參或共同特徵不足時，在載入 GPU 模型前即拒絕動作。相對建圖可另開預覽，不能把顯示尺度當成機器人公尺座標。現場先保留架上後包，將前包放回白桌登錄取料處並撤出人員，兩臂由獨立支撐承重、自然垂下後才輸入 `READY`。放袋與中斷恢復需本輪人工確認碼，詳細指令、GREEN／RED、盲區及急停限制見 [active 路線](active/README.md)。本次偵手補強只有無動作資料檢查與舊影像回放，尚未完成帶載停止時間或人員防護驗收。
+單包主動路線使用 `openarm-cod-test run --route active --payload package --verify-led`。初始化現改採雙鏡 RGB、CameraInfo 與曝光對齊關節，不訂閱 RealSense 深度。`OPENARM_RGB_MOUNT` 必須通過相機序號、URDF SHA、外參及獨立 RGB 尺度檢查，才可規劃後續動作。`run --route active` 若缺少、大小為零或無法讀取 mount 檔案，在顯示 READY 前即拒絕，未查詢編碼器或使能。檔案存在仍須通過內容驗證，共同特徵不足也會在載入 GPU 模型前拒絕。相對建圖可另開預覽，不能把顯示尺度當成機器人公尺座標。現場先保留架上後包，將前包放回白桌登錄取料處並撤出人員，兩臂由獨立支撐承重、自然垂下後才輸入 `READY`。放袋與中斷恢復需本輪人工確認碼，詳細指令、GREEN／RED、盲區及急停限制見 [active 路線](active/README.md)。本次偵手補強只有無動作資料檢查與舊影像回放，尚未完成帶載停止時間或人員防護驗收。
 
 [single-pouch](single/README.md) 維持觀測與候選預覽功能。下列既有座標、路徑與 domain 4／Thor RViz 說明適用於 legacy。執行主動路線時請明確指定 `--route active`，其本機 t0 RViz 使用獨立 domain 188，資料流見其說明。
 
@@ -125,6 +125,38 @@ hardware/retail_grasp/openarm-cod-test rehearse --payload empty
 建置輸出為 `laiting-openarm-test:humble`。已建好映像時直接執行後兩行即可。建置預設從固定的公開 Git 提交取得原始碼並重建現場差異。若手上已有完整的實驗室 workspace，也可用 `build-image --source /path/to/openarm_dev`，該目錄包含 `environment.sh` 和 `ros2_ws/src`。預設基底為 ROS Humble Jammy；`--base IMAGE` 可選另一個本機 Humble 基底。
 
 `rehearse` 只在工作站啟動獨立容器，使用 Docker `--network none`、ROS loopback、domain 189、原生雙臂 JTC 和 `mock_components/GenericSystem`。包裝演練在右爪模型加入單指 27 mm 厚度止擋與馬達反作用力。空夾演練跑同一條貨架路徑，夾爪閉到底。若特別指定 `rehearse --backend lab`，工作站本機需要已有學弟的容器及其 workspace。接觸模型驗證控制流程；真實摩擦、包裝重量及落架穩定性需要現場確認。
+
+### 純 RGB 左臂抬升演練
+
+`rehearse-lift RGB_CAPTURE_DIRECTORY [--obstacle]` 讀取已有的純 RGB `data.npz` 與 `native.urdf`，建立模擬貨架並規劃左臂，右臂不執行。雙鏡起初無共同紋理仍可規劃觀察位，輸出僅有 `left_view`／`observe_again`，實際抬升後仍須重新觀測。以下先將變數指向既有採集目錄。
+
+```bash
+./hardware/retail_grasp/openarm-cod-test rehearse-lift "$RGB_CAPTURE_DIRECTORY"
+./hardware/retail_grasp/openarm-cod-test rehearse-lift "$RGB_CAPTURE_DIRECTORY" --obstacle
+```
+
+[rgb_lift](single/rgb_lift.py) 複製輸入到新的本機 `~/.local/state/openarm-readiness/rgb-left-*` 目錄，原始採集保持唯讀。MoveIt 使用本機 `laiting-isaac-verified-control:humble`，左 JTC 使用 `laiting-openarm-test:humble`。兩個容器均採用 `--network none`、ROS loopback domain 189，硬體外掛替換為 `mock_components/GenericSystem`。這是控制器演練，沒有 Isaac 物理或實機馬達。
+
+```mermaid
+flowchart LR
+    Input["Recorded RGB data.npz + native.urdf"] --> Host["Local rgb_lift · copy input / synthetic shelf / left-only request"]
+    subgraph Mock["Local Humble Docker containers · network none · loopback domain 189"]
+        Plan["MoveIt · checked left_view / observe_again"]
+        Player["left_rehearsal · test_path"]
+        JTC["Left JTC + GenericSystem"]
+        Inject["Optional known 40 mm box · RouteSweep test"]
+        Plan -->|"plan.json / recorded start"| Player
+        Player -->|"/left_joint_trajectory_controller/joint_trajectory"| JTC
+        Inject -->|"future sweep hit · synthetic geometry"| JTC
+    end
+    Host -->|"request.json / motion_authority=false"| Plan
+    JTC -->|"/joint_states / controller result"| Result["left-mock.log · result / stationary feedback"]
+    Inject -->|"mock-only /left_joint_trajectory_controller/follow_joint_trajectory cancel"| JTC
+```
+
+證據在 `~/.local/state/openarm-readiness/rgb-route-20261207/lift-194554`。`rehearsal.log` 完成左臂 mock 演練，起始雙鏡 0／32 配對、胸鏡印花 89 內點，候選抬高約 216.5 mm，安裝仍未驗證。`final-stop.log` 注入已知 40 mm 方盒後，隔離 JTC action 回覆 CANCELED，取得 66 筆回授，保持區間最大變化 0 rad，尚餘目標差約 0.775 rad。方盒不是相機量測，零變化來自理想 GenericSystem。此取消測試只用 mock `FollowJointTrajectory` action，實機仍用 trajectory topic，不能當作實機取消、停止距離或人員避讓驗收。
+
+另在同一模擬起姿與路線用 `Player.send_window` 進行一次 topic 對照。停止續送後，`topic.log` 記錄約 0.62 秒時仍有關節變化，最大角度差為 0.0146 rad。此數字來自速率 1 的單一模擬片段，不含影像延遲與實體慣性，不能視為停止時間上限。
 
 ## 實機測試
 

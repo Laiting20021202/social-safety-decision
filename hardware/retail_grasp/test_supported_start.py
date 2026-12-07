@@ -143,6 +143,7 @@ sys.exit(75 if n < int(os.environ["BLOCKED"]) else 43)
         env = dict(
             os.environ,
             XDG_STATE_HOME=str(root),
+            OPENARM_RGB_MOUNT=str(here / "active" / "prepare.py"),  # CLI presence check only
             PATH=f"{root}:{os.environ['PATH']}",
             CANCEL=str(int(cancel)),
             BLOCKED=str(blocked),
@@ -181,6 +182,25 @@ sys.exit(75 if n < int(os.environ["BLOCKED"]) else 43)
         self.assertTrue((run / "active-review.json").is_file(), proc.stdout)
         self.assertTrue((run / "active-source.partial").is_file())
         return proc, markers
+
+    def test_missing_mount_exits_before_ready_and_encoder_access(self):
+        cli = Path(__file__).with_name("openarm-cod-test")
+        master, slave = pty.openpty()
+        try:
+            with tempfile.TemporaryDirectory() as state:
+                proc = subprocess.run(
+                    [cli, "run", "--route", "active", "--verify-led", "--hand-stop"],
+                    env=dict(os.environ, OPENARM_RGB_MOUNT="", XDG_STATE_HOME=state),
+                    stdin=slave, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                    timeout=3, text=True,
+                )
+                self.assertEqual(proc.returncode, 2)
+                self.assertIn("OPENARM_RGB_MOUNT", proc.stdout)
+                self.assertNotIn("READY", proc.stdout)
+                self.assertFalse(list(Path(state).iterdir()))
+        finally:
+            os.close(slave)
+            os.close(master)
 
     def test_recheck_archives_every_blocked_scan_and_rescans(self):
         proc, markers = self.invoke("RECHECK\nRECHECK\n")

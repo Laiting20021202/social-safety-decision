@@ -55,7 +55,7 @@ def mock_description(xml, initial):
     return ET.tostring(root, encoding="unicode")
 
 
-def test_path(node, path, initial):
+def test_path(node, path, initial, *, challenge_request=None):
     import rclpy
     from sensor_msgs.msg import JointState
     from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
@@ -67,6 +67,8 @@ def test_path(node, path, initial):
         if set(msg.name) != set(LEFT) or len(msg.position) != 8:
             raise ValueError("joint broadcast was not exclusively left")
         latest.update(zip(msg.name, msg.position))
+        if challenge_request is not None:
+            latest["stamp_ns"] = msg.header.stamp.sec * 10**9 + msg.header.stamp.nanosec
 
     node.create_subscription(JointState, "/joint_states", read, 5)
     pub = node.create_publisher(JointTrajectory, "/" + JTC + "/joint_trajectory", 1)
@@ -82,7 +84,7 @@ def test_path(node, path, initial):
     start = [initial[k] for k in LEFT]
     if error(start) > 1e-6 or not np.allclose(start[:7], path[0], atol=1e-7):
         raise ValueError("mock does not hold measured start")
-    print("MOCK measured start held", list(latest), flush=True)
+    print("MOCK measured start held", list(LEFT), flush=True)
     residuals = []
     for target in path[1:]:
         goal = [*target, start[-1]]
@@ -100,6 +102,11 @@ def test_path(node, path, initial):
                     time_from_start=Duration(sec=s, nanosec=ns),
                 )
             )
+        if challenge_request is not None:
+            from mock_lift_stop import challenge
+
+            return challenge(node, JTC, msg, initial, Path("/scan/native.urdf").read_text(),
+                             challenge_request, latest, profile.duration)
         pub.publish(msg)
         begin = time.monotonic()
         while time.monotonic() - begin < profile.duration + 0.25:
@@ -186,7 +193,12 @@ def main():
         rclpy.init()
         node = rclpy.create_node("left_lift_mock")
         try:
-            test_path(node, view["path"], initial)
+            req = None
+            if sys.argv[1:] == ["--obstacle"]:
+                req = json.loads((folder / "request.json").read_text())
+                if not req.get("lift_only") or req.get("synthetic_fixture") is not True:
+                    raise ValueError("Obstacle rehearsal requires the isolated RGB forecast")
+            test_path(node, view["path"], initial, challenge_request=req)
         finally:
             node.destroy_node()
             rclpy.try_shutdown()
