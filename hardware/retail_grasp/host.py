@@ -246,6 +246,9 @@ def run(mode):
     initial = snapshot('initial', inventory=False)
     container_id = select_container()
     active = mode == 'run' and os.getenv('OPENARM_ROUTE') == 'active'
+    hand = os.getenv('OPENARM_REQUIRE_HAND') == '1'
+    if hand != (HERE / 'active-data/hand-session').exists() or (hand and not active):
+        raise RuntimeError('Hand-stop launch/session mismatch')
     if active:
         if owners() or os.environ.get('OPENARM_VERIFY_LED') != '1':
             raise RuntimeError('active requires exclusive CAN and attended LED verification')
@@ -289,6 +292,8 @@ def run(mode):
         python3 -c 'import time,rclpy; rclpy.init(); n=rclpy.create_node("cod_check_domain"); time.sleep(1.2); assert ("controller_manager","/") not in n.get_node_names_and_namespaces(), "another ROS controller manager already exists on this physical domain"'""", check=True)
     verify_startup_feedback(container_id, path)
     require_heartbeat()
+    if hand:
+        inside(container_id, path, 'OPENARM_HAND_STOP=$(cat active-data/hand-session) python3 active/hand_stop.py check', check=True)
     # Separate the process lifetime from SSH. Only shut down a process we started,
     # after the cycle records and verifies release at the measured support.
     inside(container_id, path, """source overlay/install/local_setup.bash
@@ -304,7 +309,7 @@ def run(mode):
             raise RuntimeError('native controller process failed to start')
         preflight('native_started')
         rc = inside(container_id, path, 'export OPENARM_SITE_READY=1; exec python3 -u cycle.py run --payload "$OPENARM_PAYLOAD"',
-                 options=['-i','-e','OPENARM_PAYLOAD=' + os.environ['OPENARM_PAYLOAD'],
+                 options=['-i','-e','OPENARM_REQUIRE_HAND=' + str(int(hand)), '-e','OPENARM_PAYLOAD=' + os.environ['OPENARM_PAYLOAD'],
                           '-e','OPENARM_ROUTE=' + os.getenv('OPENARM_ROUTE','legacy'),
                           '-e','OPENARM_VERIFY_LED=' + os.environ.get('OPENARM_VERIFY_LED','0')]).returncode
     finally:

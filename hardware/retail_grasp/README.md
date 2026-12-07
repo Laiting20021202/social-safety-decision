@@ -1,8 +1,58 @@
 # OpenArm 鱈魚香絲取放測試
 
-單包主動路線使用 `openarm-cod-test run --route active --payload package --verify-led`。它先量一次胸口 RGB-D、規劃左臂觀察位，再用腕鏡印花可見度選視角，以編碼器回授重算右臂取放。現場先保留架上後包，將前包放回白桌登錄取料處並撤出人員，兩臂由獨立支撐承重、自然垂下後才輸入 `READY`。放袋與中斷恢復需本輪人工確認碼，詳細指令、GREEN／RED、盲區及急停限制見 [active 路線](active/README.md)。本批只完成隔離演練及實機唯讀資料檢查，尚未實體抬手、測試閉環速度或接觸。
+單包主動路線使用 `openarm-cod-test run --route active --payload package --verify-led`。它先量一次胸口 RGB-D、規劃左臂觀察位，再用腕鏡印花可見度選視角，以編碼器回授重算右臂取放。現場先保留架上後包，將前包放回白桌登錄取料處並撤出人員，兩臂由獨立支撐承重、自然垂下後才輸入 `READY`。放袋與中斷恢復需本輪人工確認碼，詳細指令、GREEN／RED、盲區及急停限制見 [active 路線](active/README.md)。本次偵手補強只有無動作資料檢查與舊影像回放，尚未完成帶載停止時間或人員防護驗收。
 
 [single-pouch](single/README.md) 維持觀測與候選預覽功能。下列既有座標、路徑與 domain 4／Thor RViz 說明適用於 legacy。執行主動路線時請明確指定 `--route active`，其本機 t0 RViz 使用獨立 domain 188，資料流見其說明。
+
+## 實驗性雙鏡偵手鎖定
+
+先以無動作入口檢查現有雙鏡與偵測程序。它不啟動驅動、不使能馬達，也不送出動作。
+
+```bash
+./hardware/retail_grasp/openarm-cod-test check-hand-stop --pairs 40
+```
+
+`--hand-stop` 僅接受互動式 `run --route active --payload package --verify-led --hand-stop`，不能與 `--temporal-3d` 混用。既有 READY、GREEN、PLACE 與現場支撐／淨空條件持續適用。執行期間工作區及手臂可達範圍禁人，不可伸手測停，實體急停仍由現場人員掌握。
+
+[single/hand_watch.py](single/hand_watch.py) 在本機以 MediaPipe 處理每組新 RGB，SAM3 背景補查雙鏡，任一偵手即 veto。SAM3 的陰性結果不更新影像 freshness，背景工作超過兩秒亦觸發。NUC `openarm-dev`／domain 4 提供胸鏡 `camera1` 及左夾爪鏡 `fixed_left`，經 SSH 別名 `tidybot_openarm` 配對；這個 companion 沒有三維位置、距離、避障規劃或動作授權。
+
+[active/hand_stop.py](active/hand_stop.py) 把本輪 session、相機序號、曝光及 veto 綁到 NUC 的 `hand-state.json`。影像差超過 45 ms、曝光超過 450 ms、資料中斷／亂序／重複或偵測失敗都會鎖定。`motion.Player` 在雙臂與右夾爪每次 publish 前再檢查，觸發後停止續送，記錄 `hand_stop_latched`，不自動恢復、回位或開爪。GREEN、RESUME 及後來的無手畫面都不能解除本輪鎖定。
+
+**這不是立停。** 已送到控制器的軌跡仍可能繼續執行，實際停臂時間、距離及帶載行為尚未量測。快路徑與背景 SAM3 的處理時間也不同，不能把單組影像 age 當作完整偵測或煞停時間。鎖定後須依[現場急停及支撐程序](NOTES.md)處理，不能由偵測陰性推定三維淨空。
+
+```mermaid
+flowchart TB
+    subgraph NUC["OpenArm NUC · openarm-dev · ROS domain 4"]
+        RGB["D415 camera1 + fixed_left"]
+        Source["hand_camera_source · read-only paired RGB + CameraInfo"]
+        Joint["Existing joint publisher"]
+        Relay["active.hand_stop relay · session / serial / stamp validation"]
+        State["Private hand-state.json · latched veto"]
+        Guard["Guard + GuardedPublisher · every send boundary"]
+        JTC["Existing JTC and gripper controllers · queued motion remains"]
+        RGB -->|"/camera/{camera1,fixed_left}/color/image_raw/compressed + /color/camera_info"| Source
+        Joint -->|"/joint_states · source subscription only"| Source
+        Relay -->|"atomic state write / failure latch"| State
+        State --> Guard
+        Guard -->|"/left_joint_trajectory_controller/joint_trajectory"| JTC
+        Guard -->|"/right_joint_trajectory_controller/joint_trajectory"| JTC
+        Guard -->|"/right_gripper_controller/commands"| JTC
+    end
+    subgraph Workstation["Local workstation"]
+        Watch["hand_watch · MediaPipe per pair / background mask task"]
+        Launch["openarm-cod-test · check-hand-stop or run --hand-stop"]
+        Launch -->|"warmup / bind this run"| Watch
+    end
+    subgraph GPU["Owned local SAM3 GPU container"]
+        SAM["HandPipeline · SAM3 hand prompt"]
+    end
+    Watch <-->|"background paired RGB / masks · positive veto only"| SAM
+    Source -->|"SSH tidybot_openarm · paired JPEG / K / source stamps"| Watch
+    Watch -->|"SSH stdin · session / serials / stamps / veto · no 3D or command authority"| Relay
+    Guard -.->|"veto or stale data · block further publishes / no automatic resume"| Launch
+```
+
+本批私有證據在 `~/.local/state/openarm-readiness/hand-stop-20261207`。`watch.log` 完成 40 組無動作 RGB 配對，全部未觸發，NUC 接收 age 中位 137.8 ms、範圍 129.8–151.3 ms。另一次 `cli.log` 完成 80 組，快速路徑接收時影像年齡中位 135.5 ms，最大 204.0 ms。`prelaunch.log` 確認 NUC 驅動啟動前的讀取檢查通過。上述數據未量測人手介入至馬達停止的時間。`replay.log` 的四張舊影像中，406 僅 SAM3 在軟體標籤 `wrist` 的側鏡找到手，813 為兩模型找到手，0／1220 皆未找到。該標籤不代表已驗證本次可動腕鏡，四張回放沒有完整召回或安全保證。`native.log` 的 236 項離線測試通過，包含 Player 實際 publish 邊界、雙臂／夾爪鎖定、過期與斷流，沒有實機馬達停止驗收。
 
 ## 既有固定路線與顯示
 

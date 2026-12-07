@@ -42,9 +42,12 @@ class Heartbeat:
         self.in_motion = False
         self.lamp = self.refill = self.resume = self.place = None
         self.temporal = None
+        self.hand_guard = None
         self.last = time.monotonic()
 
     def check(self):
+        if self.hand_guard is not None:
+            self.hand_guard.check()
         if self.mock:
             return
         if select.select([0], [], [], 0)[0]:
@@ -104,6 +107,12 @@ class Player:
         self.lease = Heartbeat(node.mock)
         self.arm = {s: node.create_publisher(JointTrajectory, TOPICS[s], 1) for s in SIDES}
         self.finger = node.create_publisher(Float64MultiArray, TOPICS['gripper'], 1)
+        guard = vars(node).get('hand_guard')
+        if guard is not None:
+            from active.hand_stop import GuardedPublisher
+            self.lease.hand_guard = guard
+            self.arm = {s: GuardedPublisher(guard, pub) for s, pub in self.arm.items()}
+            self.finger = GuardedPublisher(guard, self.finger)
         self.startup_deadline = None
         self.next_check = 0.
         self.last_stamp = 0
@@ -833,7 +842,9 @@ def execute(node, rest, stages, payload, *, keep_driver=False, initial_command=N
                empty_pinches=total_grips if payload == 'empty' else 0, shelf_releases=releases, returned_to_rest=True,
                max_rest_error_rad=a, existing_driver_retained=keep_driver, positions=actual)
     except BaseException as exc:
-        if not isinstance(exc, OperatorStop) and not keep_driver and not motion_started and not node.mock and not Path(__file__).with_name("released-at-rest").exists():
+        if vars(node).get('hand_guard') is not None and node.hand_guard.failed:
+            report('hand_stop_latched', reason=node.hand_guard.failed, stage=node.stage)
+        elif not isinstance(exc, OperatorStop) and not keep_driver and not motion_started and not node.mock and not Path(__file__).with_name("released-at-rest").exists():
             try:
                 finish_at_rest(node, rest)
             except RuntimeError as release_error:

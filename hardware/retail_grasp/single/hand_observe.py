@@ -50,6 +50,7 @@ def source():
             "capture.py",
             "-C",
             str(RETAIL),
+            "active/hand_stop.py",
             "route.py",
             "shelf-route.json",
             "-C",
@@ -76,6 +77,7 @@ def source():
             try:
                 if read(feed) != b"READY":
                     raise RuntimeError("Camera source initialization failed")
+                feed.staged = staged
                 yield feed
             finally:
                 feed.stdin.close()
@@ -201,7 +203,7 @@ def save_pair(folder, index, prepared, raw, decision, hand, pouch):
     (case / "decision.json").write_text(json.dumps(decision, allow_nan=False) + "\n")
 
 
-def observation(out, feed, pipeline, index, last, calibration):
+def next_rgb(feed, last):
     started = time.monotonic_ns()
     feed.stdin.write(b"NEXT\n")
     feed.stdin.flush()
@@ -220,6 +222,12 @@ def observation(out, feed, pipeline, index, last, calibration):
     ):
         raise ValueError("Stale, unpaired or repeated RGB exposure")
     views = [canonical(row, name) for row, name in zip(rows, ("chest", "wrist"))]
+    return raw, views, stamps, started, received, capture_age
+
+
+def observation(out, feed, pipeline, index, last, calibration):
+    raw, views, stamps, started, received, capture_age = next_rgb(feed, last)
+    rows = raw["views"]
     q = None
     if calibration is not None and raw["joints"] is not None:
         q = exposure_pose(views, raw["joints"], calibration)

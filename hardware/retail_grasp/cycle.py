@@ -42,6 +42,14 @@ def main():
         if trace:
             stream = resources.enter_context(Path(trace).open('x'))
             node.record_tracking(stream)
+        session = Path(__file__).with_name('active-data') / 'hand-session'
+        if session.exists() != (os.getenv('OPENARM_REQUIRE_HAND') == '1'):
+            raise RuntimeError('Missing hand-stop launch/session binding')
+        if session.exists():
+            from active.hand_stop import Guard
+            node.hand_guard = Guard(session.read_text())
+            node.hand_guard.check()
+            report('hand_stop_attached', session=node.hand_guard.run)
         if os.environ.get('OPENARM_ROUTE') == 'active':
             if opts.mode not in ('run', 'rehearse'):
                 raise ValueError('active requires a fresh supported startup')
