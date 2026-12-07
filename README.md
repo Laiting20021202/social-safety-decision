@@ -16,7 +16,7 @@
 | 單包胸鏡抬手預覽、Temporal RViz 與左臂 mock 演練 | [終端入口、Isaac 觀察位與驗證證據](hardware/retail_grasp/single/README.md)（無實機使能或移動、不放袋） |
 | 單包路線、抬腕三包模擬與物件融合 | [active](hardware/retail_grasp/active/README.md) · [本機 Isaac／Thor／RViz](hardware/retail_grasp/sim3d/README.md) · [融合、真人第二手框與雙目探測](research/object_scene_fusion/README.md)（seed 24 抬腕三包 PhysX 通過，Temporal 為 MONITOR，真人手框局部修正僅離線驗證） |
 | 雙鏡人類語意、三維候選與路徑可觀測性 | [Temporal joint head、有界背靠修正與診斷](research/object_scene_fusion/README.md#雙鏡感知診斷批次)（第五輪 PhysX／MONITOR，雙鏡 head 已接回，三包閉環與實機未驗收，持袋盒的尺寸與真值比較已記錄） |
-| 同曝光 SAM3 手／袋遮罩、Temporal 幾何與時序路線 | [研究與評分](research/object_scene_fusion/README.md#手部角色與時序路線) · [可動腕鏡、停臂量測與實機唯讀觀測](hardware/retail_grasp/sim3d/README.md#手部資料與時序路線)（抬腕單手介入單包模擬停穩後恢復，雙手介入碰到左臂，實拍 8 組全 HOLD，未啟用實機動作） |
+| 同曝光 SAM3 手／袋遮罩、Temporal 幾何與時序路線 | [雙鏡搬運正式重跑、恢復計時與失敗證據](research/object_scene_fusion/README.md#雙鏡搬運正式重跑與恢復計時) · [模擬入口](hardware/retail_grasp/sim3d/README.md)（同種子單手恢復延遲 7.83→0.20 模擬秒、仍 0 新鮮觀測，雙手兩場均碰到左臂，其中一場完成擺放，非即時／真機驗收） |
 | 提交變更、更新 README、合併與清理分支 | [版本控制與歷史分支](docs/BRANCHES_AND_PROGRESS.md) |
 
 21:06 空手觀察的三尺度印花回放取得 252 個背景匹配及 3,523 次 MoveIt 檢查，取放另維持同輪新鮮多幀重驗與嚴格單例條件，這些回放沒有完成新版實機驗收。

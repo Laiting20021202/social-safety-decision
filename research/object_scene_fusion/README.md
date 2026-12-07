@@ -2,6 +2,74 @@
 
 此研究核對「持袋被重建成障礙」的反例，試驗實例遮罩、雙鏡幾何與既有 RGB Temporal joint head。新增手部路線估計短時速度並檢查時序掃掠，物件圖與一般動作／關係辨識仍為提案。SAM3 與 Temporal 沒有共同 backbone，實機控制驗收未完成。
 
+## 雙鏡搬運正式重跑與恢復計時
+
+此批使用本機 Isaac Sim 4.5、單包 seed 83911、名義三倍運動段，以及同曝光胸鏡／左腕 RGB。私有證據在 `~/.local/state/openarm-readiness/formal-20261207-2131`，[五場評分與檔案雜湊](../../results/object_scene_fusion/dual-rgb-transfer.json)按場次列出。單一種子的 351 次判斷均逾 450 ms，不能把逐筆判斷當成獨立試驗。
+
+| 場景與計時方式 | PROCEED／HOLD | 450 ms 內新鮮觀測 | PhysX 與執行結果 |
+|---|---:|---:|---|
+| `clear`／original | 64／0 | 0／64 | 單包放置與回程通過，沒有手部接觸 |
+| `single-reach`／original | 67／9，共 76 筆 | 0／76 | 單包 PhysX 通過，未記錄手部接觸，不能解讀成實時停臂通過 |
+| `reach` 雙手／original | 6／32，共 38 筆 | 0／38 | 手碰左夾爪而失敗，外層 runner 又因執行期間變更出現 exit 127，失敗摘要已在腳本錯誤前寫入 |
+| `single-reach`／immediate（post） | 68／17，共 85 筆 | 0／85 | PhysX 通過，兩次停止、兩次恢復，搬運 11.76 模擬秒 |
+| `reach` 雙手／original（凍結重跑） | 66／22，共 88 筆 | 0／88 | 完成單包放置及回程，但第二隻手碰到左手掌與手指，整場失敗 |
+
+五場觀測年齡中位約 658／678／676／660／670 ms，若套用 native freshness 則每筆 `live_action` 都為 HOLD。模擬在推論等待時暫停物理步進，影片顯示 simulation time，三倍只套用名義運動段，沒有壁鐘即時性或真機成效結論。原版單手場另有七筆 Isaac PROCEED 在離線原生 Guard 幾何重播得到 latched，表示兩路規則不能當成同一個已驗收閉環。
+
+[isaac.py](../../hardware/retail_grasp/sim3d/isaac.py) 的 `SIM_REBUILD_CLOCK=original|immediate` 只用於 `hand-route`，預設 `immediate`。`original` 保留原 study 的 carry 內迴圈，重建路線後仍可能等舊段計時走完。`immediate` 在替代路線已產生時，讓舊 carry 迴圈於下一個 tick 交回控制，完成該 tick 原有的夾持、追蹤及失敗檢查後，才用新 profile 自己的時計執行。其他 phase、物理計分及失敗條件保留。原版單手樣本的 resume tick 5432 到動作 tick 6372 相隔 940 ticks，約 7.83 模擬秒，修正後同種子單手場第一次恢復到 `max |delta q| > 0.01 rad` 為 0.20 模擬秒，原版為 7.83 秒。這是恢復計時交接的單案例差異，沒有降低模型壁鐘延遲的證據，修正場 85 筆仍全部不符合 freshness。
+
+`sim-tests.log` 記錄 170 項 sim3d CPU 測試通過。[test_carry_clock.py](../../hardware/retail_grasp/sim3d/test_carry_clock.py) 不匯入 Kit，檢查只有 carry 替代路線可中斷舊迴圈、失敗與其他 phase 保留，以及固定迴圈 marker 改動／重複時拒絕。這些測試不代替新計時方式的完整 PhysX 重跑。
+
+### 重跑與封存
+
+先依[模擬素材設定](../../hardware/retail_grasp/sim3d/README.md#重跑)準備既有映像、固定版本場景與 URDF，設定 `OPENARM_SIM_SITE`、`SIM_HAND_RIG`、`SIM_WRIST_MOUNT`、`ACCEPT_EULA=Y`。mount 是模擬剛性相機安裝，沒有實機標定聲稱。請在不再並行編輯的固定 Git checkout 執行，輸出目錄必須尚不存在。
+
+```bash
+./research/object_scene_fusion/record_transfer.sh single-reach original "$HOME/.local/state/openarm-readiness/transfer-original-NEW"
+./research/object_scene_fusion/record_transfer.sh single-reach immediate "$HOME/.local/state/openarm-readiness/transfer-immediate-NEW"
+```
+
+[record_transfer.sh](record_transfer.sh) 也接受 `clear`、`reach`，固定呼叫 `run.sh 3 83911 hand-route`，明確取消 tracking replay 與 strict live-timing override，以免混淆條件。它記錄來源狀態、資產及 runner SHA、映像 ID、exit code，保留原始影片並做完整解碼／幀數核對，最後產生 SHA256SUMS。為避免執行中變更影響後續場次，封存入口從 Git checkout 取得 HEAD，以 `git archive` 凍結已提交的實驗程式及分析器，從輸出資料夾的副本啟動。外部模型、場景與機器人素材仍需另行保存。
+
+[route_audit.py](route_audit.py) 對照 sample JSON／NPZ 的 seq、tick、同曝光 q16、腕鏡 FK 與遮罩，輸出 CSV 及原生 Guard 的離線幾何旁路。其 `1.15 s + semantic service time` 是 standalone watch 延遲的代理，沒有重播完整傳輸與排隊，FK 零殘差只表示同一模型座標鏈一致。`fresh` 另依保存的壁鐘曝光年齡檢查，不會因幾何通過而放寬。
+
+[route_video.py](route_video.py) 逐幀重播完整 15 fps 原片，附該決策原始雙鏡遮罩、點圖與剩餘 TCP 路線，沒有真 RViz runtime。新曝光前只顯示上一筆決策及其年齡，不能當作每張影片影格都重新推論。[transfer_summary.py](transfer_summary.py) 再核對 scenario、seed、決策串流、原片／附註片時長與幀數及輸出 SHA。影片、raw NPZ、模型權重與完整原始紀錄留在私有證據目錄。
+
+```mermaid
+flowchart TB
+    subgraph Isaac["Local Isaac Sim 4.5 container · no robot IO"]
+        Plant["Pinned study / HandGate / original or immediate carry clock"]
+        Samples["sample-NNN NPZ + JSON / paired RGB / K / T / q / simulation stamp"]
+        Physics["Independent PhysX placement / contacts / raw 15 fps film"]
+        Plant --> Samples
+        Plant --> Physics
+    end
+    subgraph WS["Local workstation"]
+        Bridge["hand_bridge / HandPipeline · timed route decision"]
+        Audit["route_audit · alignment / age / shadow native Guard"]
+        Video["route_video · complete offline annotated replay"]
+        Summary["transfer_summary · trial metadata / media checks / hashes"]
+    end
+    subgraph GPU["Owned inference workers · local SAM3 and Thor TemporalPair"]
+        Models["Same-exposure masks / RGB pointmaps / temporal memory"]
+    end
+    subgraph Plan["Local Humble MoveIt container · domain 191"]
+        FCL["JSON refine / checked candidate path"]
+    end
+    Samples -->|"disk sample interface"| Bridge
+    Bridge <-->|"RGB stdin / SSH and model receipts"| Models
+    Bridge <-->|"JSON request_id / hand envelope boxes"| FCL
+    Bridge -->|"action / pending replacement / wall age and live_action"| Plant
+    Samples --> Audit
+    Bridge -->|"saved masks and decision results"| Audit
+    Audit -->|"CSV + JSON / no command authority"| Video
+    Physics -->|"original film and scorer output"| Video
+    Video --> Summary
+    Audit --> Summary
+```
+
+下方角色頭、真人及早期成功案例保留為歷史資料，不取代此批失敗、時鐘差異及 0 fresh 的限制。
+
 ## 手部角色與時序路線
 
 精選數字、confusion matrix、來源 SHA 與首輪結果見 [hand-route-study.json](../../results/object_scene_fusion/hand-route-study.json)。私有證據在 `~/.local/state/openarm-readiness/hand-route-20261207`。本批依物件角色使用 SAM3 的 `human hand`、`red and black snack bag` 提示，與同一曝光的 Temporal 輸出綁定。一般移動前景不會直接取得動態障礙身分。

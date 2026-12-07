@@ -20,6 +20,7 @@ case "$mode" in teach|baseline|capture|clear|withdraw|detour|hand|handoff|vase|s
 case "$rate" in 1|3|4) ;; *) exit 2 ;; esac
 [[ $seed =~ ^[0-9]+$ ]]
 if [[ $mode == hand-route ]]; then
+    case "${SIM_REBUILD_CLOCK:-immediate}" in immediate|original) ;; *) echo "Invalid SIM_REBUILD_CLOCK" >&2; exit 2 ;; esac
     case "${SIM_HAND_SCENARIO:-reach}" in clear|single-reach|reach) ;;
         *) echo 'hand-route requires clear, single-reach or reach' >&2; exit 2 ;;
     esac
@@ -81,6 +82,7 @@ fi
 docker run --rm --init --network none --gpus all --shm-size=1g \
     "${extra[@]}" \
     -e ACCEPT_EULA=Y -e PRIVACY_CONSENT=N -e NVIDIA_DRIVER_CAPABILITIES=all -e PYTHONUNBUFFERED=1 \
+    -e SIM_REBUILD_CLOCK="${SIM_REBUILD_CLOCK:-immediate}" \
     -e SIM_RATE="$rate" -e SIM_SCENE="$mode" -e SIM_HAND_SCENARIO="${SIM_HAND_SCENARIO:-reach}" -e PYTHONPATH=/sim-code:/grasp:/curl:/task -e OPENBLAS_NUM_THREADS=1 \
     -v "$site/hardware/isaac_curl:/curl:ro" -v "$grasp:/grasp:ro" -v "$site/src/openarm_sim:/sim-code:ro" \
     -v "$site/research/three_bag_imitation:/task:ro" -v "$(dirname "$ISAAC_ROBOT_USD"):/robot:ro" \

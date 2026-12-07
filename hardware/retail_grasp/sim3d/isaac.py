@@ -8,6 +8,23 @@ from pathlib import Path
 from types import ModuleType
 
 
+def interruptible_carry(definitions):
+    """Let the pinned study yield its superseded profile on the next tick.
+
+    The original inner loop owns the phase clock. Its final hold step, grip,
+    tracking and failure checks must finish before asking for a new profile.
+    """
+    marker = b"                for k in range(1, round(HZ * duration) + 1):\n"
+    if definitions.count(marker) != 1:
+        raise ValueError("Expected one pinned study motion loop")
+    return definitions.replace(
+        marker,
+        marker
+        + b'                    if name == "carry" and self.carry_replaced():\n'
+        + b"                        break\n",
+    )
+
+
 # This exact archived entry invokes main() even on import. Load the definitions
 # without its CLI dispatch, preserving __file__ and all scene/physics defaults.
 def load_scene():
@@ -23,6 +40,11 @@ def load_scene():
     definitions, sep, _ = data.partition(b"\ntry:\n    main()\n")
     if not sep:
         raise ValueError("Study CLI changed")
+    if (
+        os.environ.get("SIM_SCENE") == "hand-route"
+        and os.environ.get("SIM_REBUILD_CLOCK", "immediate") == "immediate"
+    ):
+        definitions = interruptible_carry(definitions)
     exec(compile(definitions, str(src), "exec"), vars(module))  # noqa: S102 - SHA-256 pinned study entry above
     return module
 
@@ -134,6 +156,7 @@ def run(lab):
 
         write(args.out / "model", trial.fixture, trial.nominal[0].centre, lab.SOURCE_Z)
         gate = HandGate(lab, trial)
+        trial.carry_replaced = lambda: gate.pending is not None
         observer = Stock(lab, trial, gate)
         mount_path = Path("/wrist-mount-input.json")
         observer.approve_views(
@@ -159,6 +182,11 @@ def run(lab):
         stress = install(lab, trial, timings, Path("/tracking.jsonl"))
     active = {}
     phase_ticks = []
+    clock = (
+        os.environ.get("SIM_REBUILD_CLOCK", "immediate")
+        if mode == "hand-route"
+        else None
+    )
 
     def approach(path, grip):
         from empty_return import gaps
@@ -321,6 +349,8 @@ def run(lab):
                 for _ in range(3):
                     if gate.pending is None:
                         break
+                    if mode == "hand-route":
+                        gate.stop_events[-1]["rebuild_tick"] = trial.tick
                     path = np.array(gate.pending)
                     gate.pending = None
                     path[0] = trial.robot.get_joint_positions()[trial.ri]
@@ -409,6 +439,7 @@ def run(lab):
             "hand_scenario": getattr(gate, "scenario", None),
             "segments": timings,
             "phase_ticks": phase_ticks,
+            "rebuild_clock": clock,
             "placement_inspections": film.inspections,
         }
         (args.out / "summary.json").write_text(json.dumps(partial, indent=2))
@@ -482,6 +513,7 @@ def run(lab):
         if film.teach
         else "FK and calibrated band template with RGB shelf registration",
         "phase_ticks": phase_ticks,
+        "rebuild_clock": clock,
         "placement_inspections": film.inspections,
         "robot_authorized": False,
         "replay_error_rad": stress,
