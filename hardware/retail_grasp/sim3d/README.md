@@ -6,15 +6,27 @@
 
 ## 手部資料與時序路線
 
-`hand-capture` 產生固定雙鏡的 80 組訓練／留出資料。`hand-route` 將同曝光 SAM3 手／紅黑袋提示與 Temporal 幾何接至手部速度、時間掃掠及三筆清場後恢復，作用於近端 carry 與袋姿檢查點。一般移動前景不會直接變成動態障礙。部署介面、英文資料流與 precision／recall 見[手部角色與時序路線](../../../research/object_scene_fusion/README.md#手部角色與時序路線)。以下沿用本頁 Docker、素材、Thor Temporal head 與本機 SAM3 依賴，只執行模擬。
+`hand-capture` 產生固定雙鏡的 80 組訓練／留出資料。新版 `hand-route` 先由 `observer_paths` 產生 MoveIt 檢查過的左腕候選，再用 `Stock` 搜尋印花視角並抬左臂，才執行單包。腕鏡以剛性安裝及 FK 跟隨左手。SAM3 同曝光的 `human hand`／`snack bag` 提示與 Temporal 幾何接至手部速度、時間掃掠及三筆清場後恢復，作用於近端 carry 與袋姿檢查點。一般移動前景不會直接變成動態障礙。資料切分與 precision／recall 見[研究紀錄](../../../research/object_scene_fusion/README.md#手部角色與時序路線)，表內紅黑袋提示屬前版評分。以下沿用既有私有模型、素材及 Docker，只執行模擬。
 
 ```bash
 SIM_HAND_RIG=$(./hardware/retail_grasp/sim3d/prepare-hand.sh)
 SIM_HAND_RIG="$SIM_HAND_RIG" ACCEPT_EULA=Y ./hardware/retail_grasp/sim3d/run.sh 1 24 hand-capture
-SIM_HAND_RIG="$SIM_HAND_RIG" SIM_HAND_SCENARIO=reach ACCEPT_EULA=Y ./hardware/retail_grasp/sim3d/run.sh 3 83911 hand-route
+SIM_HAND_RIG="$SIM_HAND_RIG" SIM_HAND_SCENARIO=single-reach ACCEPT_EULA=Y ./hardware/retail_grasp/sim3d/run.sh 3 83911 hand-route
 ```
 
 首輪 seed 83911 單包 PhysX 通過，105 筆觀察含 40 HOLD／65 PROCEED，第 46 筆恢復，無成功 reroute、無紀錄手／手臂接觸。兩隻模擬手最多同時定位一隻，完整回合壁鐘回覆中位 674.6 ms。推論等待會暫停物理步進，未驗證實機停止延遲。舊 clear 回合的重複 stamp 已改為先實際前進一個 tick 再取像。精簡資料通道的 `83911-3x-4SZnG5c7` 也通過單包、未記錄手部或手臂接觸。第 34 筆 MoveIt 拒絕目標仍撞手的改道，第 46 筆恢復。兩次袋姿平移修正為 4.02、4.35 mm。暖機後處理時間中位 642.3 ms。
+
+可選 `SIM_WRIST_MOUNT` 指向原有 `wrist-mount.json` 的 4×4 hand-to-optical JSON，入口保存原矩陣副本，驗證剛體格式並以 FK 更新相機，不會把名義安裝當作實機標定。本次沿用既有左腕觀察試驗的名義 mount。胸鏡的 4×4 矩陣與 `chest-survey.json` 一致，例子指向左腕矩陣的本機封存副本。
+
+```bash
+SIM_WRIST_MOUNT="$HOME/.local/state/openarm-readiness/hand-hardware-20261207/isaac-wrist/83911-3x-cJOalPI0/wrist-mount-input.json" SIM_HAND_RIG="$SIM_HAND_RIG" SIM_HAND_SCENARIO=single-reach ACCEPT_EULA=Y ./hardware/retail_grasp/sim3d/run.sh 3 83911 hand-route
+```
+
+新版 `summary.json.stops` 保存 `hold_tick`、停前 `initial_rad_s`、`settled_tick` 與 `resume_tick`。每 0.1 模擬秒檢查一個窗，停穩要求最後至少 0.05 秒的速度持續不超過 0.045 rad/s，`(settled_tick-hold_tick)/120` 是取樣停臂時間。`single-reach` 只放一隻介入手驗收右腕搬運停臂。`reach` 保留第二隻介入手。兩種介入情境的通過條件均要求停前速度大於門檻、實測停穩後再恢復的完整事件，不能只靠 HOLD 數量判定。這仍是物理模擬時間，不涵蓋壁鐘推論等待。
+
+共用 `HandPipeline` 更新後，固定視角 `83911-3x-sFqUb8QH` 單包 PhysX 通過，105 筆為 40 HOLD／65 PROCEED，全部 105 筆的 `live_action` 在 450 ms 門檻下皆為 HOLD。它沒有新版 `stops` 證據。同一外參的雙手 `reach` 回合 `83911-3x-cJOalPI0` 完成單包，右臂由 0.298 降至 0.041 rad/s 後恢復。但第二隻手碰到左手掌及左指，回合判定失敗。88 筆 `live_action` 均為 HOLD。
+
+單手介入 `83911-3x-h9T9Bc4Z` 通過單包 PhysX 檢查，無手部或手臂接觸。右臂峰值速度由 0.06365 rad/s 降到恢復前的 0.04035 rad/s。第 5324 tick 的人手遮罩與路徑投影重疊且距離未定，觸發停等，5336 tick 通過低速檢查，5432 tick 恢復。物理時間共停等 0.90 秒。全部 75 筆套用實機時限均為 HOLD，這輪無法驗證實機即時停臂。
 
 已保存特徵及獨立 audit 的 CPU 評分可重跑如下，需 NumPy、SciPy、OpenCV，輸出請另取新目錄。`features72`、`separate-sam3` 及 capture 為私有原始資料，本 Git 僅保留[精選數字與 SHA](../../../results/object_scene_fusion/hand-route-study.json)。
 
@@ -23,6 +35,69 @@ CAPTURE=/run/user/1004/openarm-hands/24-1x-zZuPBumu
 EVIDENCE="$HOME/.local/state/openarm-readiness/hand-route-20261207"
 PYTHONPATH=hardware/retail_grasp python3 research/object_scene_fusion/shared_feature_study.py score "$CAPTURE" "$HOME/.local/state/openarm-readiness/shared-feature-score-NEW" --features "$EVIDENCE/features72" --teacher "$EVIDENCE/separate-sam3"
 ```
+
+## 實機雙 RGB 唯讀觀測
+
+從工作區執行以下入口，只訂閱 NUC `openarm-dev`、ROS domain 4 的相機及關節，透過 SSH 別名 `tidybot_openarm` 傳回本機。這項入口不使能、抬臂或送出軌跡。
+
+```bash
+./hardware/retail_grasp/openarm-cod-test observe-hands --pairs 8
+```
+
+[hand_camera_source](../single/hand_camera_source.py) 在 NUC 時鐘配對胸鏡 `camera1` 與左夾爪後方 D415，後者沿用 `fixed_left` topic 名。訂閱兩路 `/color/image_raw/compressed`、`/color/camera_info` 及 `/joint_states`，不取 RealSense depth。雙鏡允許差 45 ms，曝光與關節配對須差不超過 25 ms。相機序號／publisher 會核對，等待新影像而不累積推論佇列。
+
+[hand_observe](../single/hand_observe.py) 與 Isaac `hand_bridge` 共用 [HandPipeline](hand_pipeline.py)。SAM3 處理同組 RGB，Temporal 的 `features="rgbd"` 是 RGB 推論的點圖介面，需經驗證的光學外參及曝光對齊 q 才會啟動。`--mount FILE --urdf FILE` 須一併提供並通過相機序號、URDF SHA 及標定誤差查核。照片 `10ba233` 已確認實體 D415 固定於左夾爪後方，本次未找到數值 optical mount，`/tf_static` 只有相機內部變換。實機 phase、已檢查時間路線與 actuator adapter 尚未接入，不能由此入口取得動作權限。
+
+最新私有 `~/.local/state/openarm-readiness/hand-hardware-20261207/real-shared`／`observe-final.log` 已取得 8／8 組，雙鏡差 32.51–34.88 ms，暖機後 SAM3 中位 603.4 ms。改用共用的 `snack bag` 提示後，胸鏡 4／8 組有袋遮罩，像素數 28,454–28,502，其餘四組未檢出，沒有完整召回結論。腕鏡朝向空白板，袋遮罩皆零，兩鏡手遮罩皆零。八組無外參與合格的曝光對齊關節，Temporal 未執行，且 age upper bound 834.7–1,255.9 ms 超過 native 450 ms，因此全部 HOLD。前版 `real-shadow-v2` 雖兩種 mask 全零，胸鏡實際有可見袋子，不能解讀成沒有袋或證明淨空。原 JPEG、SHA、overlay 及 `pair-*/decision.json` 留在本機，未加入 Git。
+
+```mermaid
+flowchart TB
+    subgraph NUC["OpenArm NUC · openarm-dev · ROS domain 4"]
+        Chest["Chest D415 · camera1"]
+        Wrist["Left gripper D415 · legacy fixed_left namespace"]
+        Joints["Existing joint publisher"]
+        Source["hand_camera_source · NUC-clock pairing · read only"]
+        Chest -->|"/camera/camera1/color/image_raw/compressed + /camera/camera1/color/camera_info"| Source
+        Wrist -->|"/camera/fixed_left/color/image_raw/compressed + /camera/fixed_left/color/camera_info"| Source
+        Joints -->|"/joint_states"| Source
+    end
+    subgraph Workstation["Local workstation"]
+        Observe["observe-hands / hand_observe · no phase or actuator adapter"]
+        Pipeline["HandPipeline · shared with Isaac hand_bridge"]
+        Evidence["Private pair-*/decision.json · RGB SHA · labels"]
+        Observe -->|"paired RGB / K / stamp · verified mount and q if available"| Pipeline
+        Pipeline -->|"decision + native age gate ≤450 ms"| Evidence
+    end
+    subgraph Isaac["Local Isaac Sim 4.5 container · no hardware IO"]
+        View["Stock · checked wrist candidates / rigid mount / FK camera"]
+        Plant["HandGate · moving / settled / resume"]
+        Stops["summary.json.stops · simulation ticks and velocities"]
+        View --> Plant
+        Plant -->|"measured stop and resume"| Stops
+    end
+    subgraph SimHost["Local simulation adapter and Humble container"]
+        Adapter["hand_bridge · observer_paths / timed route"]
+        Planner["MoveIt / FCL · loopback domain 191"]
+        Adapter <-->|"JSON request_id · view / connect / validate / refine"| Planner
+        Adapter -->|"left-views.json"| View
+    end
+    View -->|"paired JPEG / K / FK / q / stamp"| Adapter
+    Adapter -->|"same HandPipeline core"| Pipeline
+    Pipeline -->|"action plus live_action"| Adapter
+    Adapter -->|"simulation commands or wait"| Plant
+    subgraph LocalGPU["Owned local GPU container"]
+        SAM["SAM3 · same-exposure hand and pouch prompts"]
+    end
+    subgraph Thor["Conditional Thor GPU worker"]
+        Temporal["TemporalPair RGBD pointmap · verified geometry and q required"]
+    end
+    Source -->|"SSH tidybot_openarm · NEXT / JSON / JPEG"| Observe
+    Pipeline <-->|"same-exposure RGB / masks"| SAM
+    Pipeline -.->|"only with verified poses and matched q · not run in real eight-pair trial"| Temporal
+    Temporal -.->|"pointmaps / memory receipt"| Pipeline
+```
+
+Isaac 預設仍可依暫停物理步進的 `action` 完成示範，同時記錄套用真實曝光年齡限制的 `live_action`，兩者可能不同。加上 `SIM_HAND_REQUIRE_LIVE_TIMING=1` 才會用後者決定模擬動作，超過 450 ms 即 HOLD。此旗標不會切換實機控制。可動腕鏡及停臂量測回合尚待核對，先前單包成功不代表新版停止條件或壁鐘即時控制通過。
 
 ## 重跑
 

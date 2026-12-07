@@ -7,7 +7,6 @@ import os
 import sys
 import time
 import traceback
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -17,14 +16,14 @@ sys.path[:0] = [str(ROOT / "single"), str(ROOT)]
 
 from active.metric import BASE, SelfFilter
 from active.worker import grasp_transform
-from sim3d.bridge import planner, wait
+from sim3d.bridge import observer_paths, planner, wait
 from sim3d.dual_bridge import frames
 from sim3d.dual_world import project
-from sim3d.hand_motion import HandPolicy, RobotSweep, cone_hit, forecast
+from sim3d.hand_motion import RobotSweep, forecast
+from sim3d.hand_pipeline import HandPipeline, live_decision
 from sim3d.pouch_rgb import ShelfPrint
-from sim3d.semantic import POUCH_PROMPT, PROMPT, SemanticPair
+from sim3d.semantic import POUCH_PROMPT
 from sim3d.shared_semantics import feature_pixels, pose_update
-from sim3d.temporal_pair import TemporalPair
 from taught import load_route
 from trajectory_profile import Profile
 
@@ -34,11 +33,6 @@ HORIZON = 0.48
 def short_route(path, seconds):
     n = min(len(seconds), max(2, np.searchsorted(seconds, HORIZON, side="right")))
     return path[:n], seconds[:n]
-
-
-def masks_from(views, name):
-    rows = [v["concept_masks"].get(name) for v in views]
-    return np.stack(rows) if all(row is not None for row in rows) else None
 
 
 def pouch_pose(observer, sample, frame_pair, pouch, hand):
@@ -154,14 +148,13 @@ def run(out):
         (model / "native.urdf").read_text(), os.environ["OPENARM_DESCRIPTION_ROOT"]
     )
     robot = RobotSweep(mesh, grasp_transform(load_route()["packets"][0]))
-    policy, blocked = HandPolicy(), 0
+    blocked = 0
     print_observer = ShelfPrint()
     with (
         planner(model) as request,
-        TemporalPair() as temporal,
-        SemanticPair() as semantic,
-        ThreadPoolExecutor(max_workers=2) as pool,
+        HandPipeline() as pipeline,
     ):
+        observer_paths(out, request)
         seq = 0
         while True:
             seq += 1
@@ -173,11 +166,9 @@ def run(out):
                 sample = dict(data)
             views = frames(sample)
             q = sample["q"]
-            v = pool.submit(temporal.infer, views, q, features="rgbd")
-            s = pool.submit(semantic.infer, views, hand_pouch=True)
-            reconstruction, segmentation = v.result(), s.result()
-            hand = masks_from(segmentation["views"], PROMPT)
-            pouch = masks_from(segmentation["views"], POUCH_PROMPT)
+            reconstruction, segmentation, hand, pouch = pipeline.infer(views, q)
+            hand = None if hand is None else np.stack(hand)
+            pouch = None if pouch is None else np.stack(pouch)
             pose = (
                 None
                 if hand is None
@@ -201,17 +192,11 @@ def run(out):
             path = path.copy()
             path[0] = q[7:15]
             timed = robot.envelope(q, path, loaded=bool(sample["loaded"]))
-            stamp = views[0]["stamp_ns"] / 1e9
-            if hand is None:
-                policy.clear = 0
-                policy.held = True
-                result = {"action": "hold", "reason": "Hand mask unavailable"}
-            elif reconstruction["processed"]:
+            result, semantic_grid = pipeline.decide(
+                views, reconstruction, hand, timed, seconds
+            )
+            if semantic_grid is not None:
                 grid = reconstruction["image_uv"]
-                semantic_grid = (feature_pixels(hand, grid) == 1).astype("u1")
-                result = policy.step(
-                    reconstruction, semantic_grid, stamp, timed, seconds
-                )
                 observed = {
                     k: reconstruction[k]
                     for k in ("pointmap_base", "point_confidence", "image_uv", "K", "T")
@@ -236,19 +221,6 @@ def run(out):
                     hand=hand,
                     pouch=pouch if pouch is not None else np.zeros_like(hand),
                 )
-            else:
-                # A view still gives a valid silhouette when metric scale fails.
-                overlap = cone_hit(timed, hand, views)
-                resumed = policy.update_hold(overlap)
-                policy.hands, policy.stamp = [], None
-                result = {
-                    "action": "hold" if policy.held else "proceed",
-                    "reason": "Hand with unresolved range"
-                    if overlap
-                    else reconstruction["failure"],
-                    "unknown_in_route": overlap,
-                    "resumed": resumed,
-                }
             blocked = blocked + 1 if result["action"] == "hold" else 0
             if (
                 blocked >= 2
@@ -265,7 +237,7 @@ def run(out):
                         views[0]["stamp_ns"],
                         q,
                         sample["path"],
-                        policy,
+                        pipeline.policy,
                         robot,
                     )
                     if candidate is not None:
@@ -281,9 +253,27 @@ def run(out):
                 semantic_elapsed_ms=segmentation["elapsed_ms"],
                 elapsed_ms=(time.monotonic() - start) * 1000,
                 hand_pixels=None if hand is None else hand.sum((1, 2)).tolist(),
+                pouch_prompt=POUCH_PROMPT,
                 pouch_pixels=None if pouch is None else pouch.sum((1, 2)).tolist(),
                 pose=pose,
             )
+            exposed = sample.get("exposure_monotonic_ns")
+            age = (
+                None if exposed is None else (time.monotonic_ns() - int(exposed)) / 1e6
+            )
+            qualified = live_decision(result, age)
+            result.update(
+                exposure_age_ms=age,
+                live_action=qualified["action"],
+                clock_hold=qualified.get("clock_hold"),
+            )
+            if os.environ.get("SIM_HAND_REQUIRE_LIVE_TIMING") == "1":
+                if qualified.get("clock_hold"):
+                    pipeline.hold(qualified["clock_hold"])
+                result.update(
+                    action=qualified["action"],
+                    resumed=qualified.get("resumed", False),
+                )
             print("HAND_ROUTE", json.dumps(result), flush=True)
             temp = out / f"{stem}.tmp"
             temp.write_text(json.dumps(result, allow_nan=False))

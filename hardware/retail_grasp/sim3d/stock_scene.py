@@ -277,7 +277,7 @@ class Stock:
             if len(pair) == 2 and pair[0].distance < 0.75 * pair[1].distance
         )
 
-    def approve_views(self):
+    def approve_views(self, mount=None):
         file = self.folder / "left-views.json"
         deadline = time.monotonic() + 120
         while not file.is_file():
@@ -287,7 +287,23 @@ class Stock:
         self.plan = json.loads(file.read_text())
         if len(self.plan["paths"]) < 2:
             raise RuntimeError("Fewer than two collision-checked wrist viewpoints")
-        self.camera_mount(np.asarray(self.plan["nominal"]))
+        if mount is None:
+            self.camera_mount(np.asarray(self.plan["nominal"]))
+        else:
+            self.mount = np.asarray(mount, float)
+            if (
+                self.mount.shape != (4, 4)
+                or not np.isfinite(self.mount).all()
+                or not np.allclose(self.mount[3], [0, 0, 0, 1])
+                or not np.allclose(
+                    self.mount[:3, :3].T @ self.mount[:3, :3], np.eye(3), atol=1e-6
+                )
+                or not np.isclose(np.linalg.det(self.mount[:3, :3]), 1.0)
+            ):
+                raise ValueError("Invalid simulated wrist mount")
+            (self.folder / "wrist-mount.json").write_text(
+                json.dumps(self.mount.tolist())
+            )
         self.t.world.render = self.wrist_render
 
     def observe(self, plan=None):

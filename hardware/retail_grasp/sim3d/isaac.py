@@ -130,9 +130,21 @@ def run(lab):
     if mode == "hand-route":
         from sim3d.fixtures import write
         from sim3d.hand_gate import HandGate
+        from sim3d.stock_scene import Stock
 
         write(args.out / "model", trial.fixture, trial.nominal[0].centre, lab.SOURCE_Z)
         gate = HandGate(lab, trial)
+        observer = Stock(lab, trial, gate)
+        mount_path = Path("/wrist-mount-input.json")
+        observer.approve_views(
+            json.loads(mount_path.read_text()) if mount_path.is_file() else None
+        )
+        observer.observe()
+        observer.close()
+        gate.observer = observer
+        (args.out / "left-views-history.json").write_text(
+            json.dumps(observer.views, indent=2)
+        )
     else:
         gate = Gate(lab, trial) if mode not in ("baseline", "teach") else None
     film = Film(lab, trial, mode == "teach")
@@ -393,6 +405,8 @@ def run(lab):
                 if "VisitorVase" in k or "VisitorItem" in k or "VisitorCube" in k
             ),
             "observations": gate.events,
+            "stops": getattr(gate, "stop_events", []),
+            "hand_scenario": getattr(gate, "scenario", None),
             "segments": timings,
             "phase_ticks": phase_ticks,
             "placement_inspections": film.inspections,
@@ -440,6 +454,13 @@ def run(lab):
             and not gate.hand_misses
             and gate.hand.completed
         )
+    if mode == "hand-route" and gate.scenario != "clear":
+        ok = ok and any(
+            stop.get("initial_rad_s", 0.0) > 0.045
+            and "settled_tick" in stop
+            and "resume_tick" in stop
+            for stop in gate.stop_events
+        )
     result = {
         "seed": seed,
         "speed": rate,
@@ -465,6 +486,8 @@ def run(lab):
         "robot_authorized": False,
         "replay_error_rad": stress,
         "observations": gate.events if gate else [],
+        "stops": getattr(gate, "stop_events", []),
+        "hand_scenario": getattr(gate, "scenario", None),
     }
     if ok and film.teach:
         (args.out / "film-prior.json").write_text(

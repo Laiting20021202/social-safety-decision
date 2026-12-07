@@ -4,6 +4,8 @@ import numpy as np
 
 from active.metric import BASE, bounds
 
+MAX_MAP_AGE_NS = 450_000_000
+
 
 def scene_command(scene, capture, now_ns):
     """Only accept an observation from this run and clock, with a bounded age."""
@@ -12,7 +14,7 @@ def scene_command(scene, capture, now_ns):
     stamp = scene["stamp_ns"]
     if (
         type(stamp) is not int
-        or not 0 <= now_ns - stamp <= 450_000_000
+        or not 0 <= now_ns - stamp <= MAX_MAP_AGE_NS
         or scene["frame"] != BASE
         or scene["covered"] is not False
         or scene["capture_sha256"] != capture
@@ -101,8 +103,9 @@ def evaluate(request, scene, capture, now_ns, q, full_path, *, loaded):
             or not np.allclose(knots[-1], path[-1, 7:14])
         ):
             raise ValueError("Invalid reconnection")
-        from active.client import curve_samples
         from trajectory_profile import Profile
+
+        from active.client import curve_samples
 
         poses = np.tile(current, (len(knots), 1))
         poses[:, 7:14] = knots

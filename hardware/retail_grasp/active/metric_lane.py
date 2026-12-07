@@ -3,7 +3,7 @@
 import json
 import time
 
-from active.temporal_control import scene_command
+from active.temporal_control import MAX_MAP_AGE_NS, scene_command
 
 PREFIX = b"TEMPORAL "
 MAX_LINE = 8192
@@ -19,7 +19,7 @@ def packet(raw):
             type(item["context"]) is int
             and 0 < item["context"] < 10000
             and type(item["stamp_ns"]) is int
-            and -25_000_000 <= time.time_ns() - item["stamp_ns"] <= 450_000_000
+            and -25_000_000 <= time.time_ns() - item["stamp_ns"] <= MAX_MAP_AGE_NS
         ):
             return item
     except (ValueError, KeyError, TypeError):
