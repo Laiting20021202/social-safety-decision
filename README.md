@@ -12,7 +12,7 @@
 | 規劃胸口與左夾爪後方相機外參、免現場校正的主動觀測 | [相機配置與啟動感知設計](research/camera_extrinsics/README.md)（提案，實機驗證待完成） |
 | 錄製雙 RGB-D 與關節示範、檢查同步、取回回合 | [示教採集與回看](hardware/hand_guided/README.md) |
 | 下載 OpenArm 三包取放權重、原生控制參考、新版軟袋 USD 與示範影片 | [OpenArm 夾取模型](results/three_bag_imitation/README.md) |
-| 查實體貨架取放、隔離演練與現場條件 | [RGB 左臂離線演練](hardware/retail_grasp/README.md#純-rgb-左臂抬升演練) · [偵手與實機限制](hardware/retail_grasp/README.md#實驗性雙鏡偵手鎖定)（`rehearse-lift` 使用 GenericSystem，缺 mount 檔案的 active run 在 READY 前拒絕） |
+| 查實體貨架取放、隔離演練與現場條件 | [雙鏡 RGB 共視與安裝標定入口](hardware/retail_grasp/README.md#雙鏡-rgb-安裝標定入口) · [RGB 左臂離線演練](hardware/retail_grasp/README.md#純-rgb-左臂抬升演練)（目前無有效共視、外參未完成，不自動安裝或使能） |
 | 單包胸鏡抬手預覽、Temporal RViz 與左臂 mock 演練 | [終端入口、Isaac 觀察位與驗證證據](hardware/retail_grasp/single/README.md)（無實機使能或移動、不放袋） |
 | 單包路線、抬腕三包模擬與物件融合 | [active](hardware/retail_grasp/active/README.md) · [本機 Isaac／Thor／RViz](hardware/retail_grasp/sim3d/README.md) · [融合、真人第二手框與雙目探測](research/object_scene_fusion/README.md)（seed 24 抬腕三包 PhysX 通過，Temporal 為 MONITOR，真人手框局部修正僅離線驗證） |
 | 雙鏡人類語意、三維候選與路徑可觀測性 | [Temporal joint head、有界背靠修正與診斷](research/object_scene_fusion/README.md#雙鏡感知診斷批次)（第五輪 PhysX／MONITOR，雙鏡 head 已接回，三包閉環與實機未驗收，持袋盒的尺寸與真值比較已記錄） |

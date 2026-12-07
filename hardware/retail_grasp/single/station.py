@@ -19,7 +19,9 @@ IMAGE = "openarm-single-temporal:local"
 sys.path.insert(0, str(RETAIL))
 
 
-def acquire(folder, encoders, seconds, *, baseline=False, chest_only=False, supported_start=False):
+def acquire(folder, encoders, seconds, *, baseline=False, chest_only=False, supported_start=False, mount_rgb=False):
+    if mount_rgb and (not encoders or baseline or chest_only or supported_start):
+        raise ValueError("RGB mount survey needs both cameras and stationary encoders")
     if supported_start and not chest_only:
         raise ValueError("supported start requires the attended chest scan")
     if chest_only and (not encoders or baseline):
@@ -66,7 +68,9 @@ def acquire(folder, encoders, seconds, *, baseline=False, chest_only=False, supp
             [
                 "python3",
                 "nuc.py",
-                "active"
+                "mount-rgb"
+                if mount_rgb
+                else "active"
                 if supported_start
                 else "baseline"
                 if baseline

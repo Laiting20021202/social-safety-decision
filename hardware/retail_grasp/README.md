@@ -4,6 +4,44 @@
 
 [single-pouch](single/README.md) 維持觀測與候選預覽功能。下列既有座標、路徑與 domain 4／Thor RViz 說明適用於 legacy。執行主動路線時請明確指定 `--route active`，其本機 t0 RViz 使用獨立 domain 188，資料流見其說明。
 
+## 雙鏡 RGB 安裝標定入口
+
+`mount-rgb` 檢查或採集胸鏡與左腕鏡，既有 `fixed_left` 名稱保留。下列 `CAPTURE_DIRECTORY...` 請換成已有實機 RGB 採集目錄，每組含 `data.npz` 與 `native.urdf`。
+
+```text
+./hardware/retail_grasp/openarm-cod-test mount-rgb --live
+./hardware/retail_grasp/openarm-cod-test mount-rgb --collect
+./hardware/retail_grasp/openarm-cod-test mount-rgb --inspect CAPTURE_DIRECTORY...
+./hardware/retail_grasp/openarm-cod-test mount-rgb CAPTURE_DIRECTORY...
+```
+
+`--live` 先檢查雙鏡共同紋理與視差，失敗即結束，沒有編碼器查詢或使能。`--collect` 必須在有人值守的終端，每筆輸入 `SAMPLE` 才取 RGB 與停用狀態的編碼器。依既有停用示教程序，雙臂獨立支撐並停穩後採集，入口不會抬臂。`--inspect` 只查既有資料可用性，不求外參。直接傳資料目錄才估計外參，至少六個不重複姿勢，保留兩組檢查，還須有非平面共視與多軸姿態支持。
+
+[single/rgb_mount.py](single/rgb_mount.py) 將輸出放入新的 `~/.local/state/openarm-readiness/d415-mount-*`。`mount-candidate.json` 僅為候選，跨視角與留出檢查通過後才寫 `mount.json`，兩者皆不自動安裝或使能。日後 `run` 仍須由 `OPENARM_RGB_MOUNT` 通過驗證，且當次取放起姿要有真正雙目配對及獨立尺度支持，不能以名義安裝或相對預覽取代。
+
+```mermaid
+flowchart LR
+    subgraph NUC["NUC openarm-dev · domain 4 · no enable or motion"]
+        RGB["camera1 + fixed_left · RGB / CameraInfo"]
+        Enc["Disabled stationary encoder capture · SAMPLE only"]
+    end
+    subgraph WS["Local workstation · rgb_mount"]
+        Live["--live · three paired RGB checks"]
+        Capture["--collect or recorded real capture directories"]
+        Inspect["--inspect · input checks only"]
+        Fit["Six or more distinct poses · fit / two held-out views / metric cross-view check"]
+        Output["Candidate then checked mount.json · no automatic installation"]
+        Capture --> Inspect
+        Capture -->|"solve mode only"| Fit
+        Fit -->|"checks pass only"| Output
+    end
+    RGB -->|"SSH tidybot_openarm · paired JPEG / K / stamps"| Live
+    Live -->|"overlap passes before encoder query"| Capture
+    Enc -->|"RGB-only capture bundle / native.urdf"| Capture
+```
+
+證據在 `~/.local/state/openarm-readiness/rgb-route-20261207/mount-1955`。`live.log` 為即時 0／32 共同點，既有七組不重複影像亦未達共視門檻，尚未完成外參。`inspect.log` 保存拒絕原因，`checks.log` 的四項選定測試通過、三項未選入。這些驗證輸入與拒絕行為，沒有完成實機動作或尺度驗收。
+
 ## 實驗性雙鏡偵手鎖定
 
 先以無動作入口檢查現有雙鏡與偵測程序。它不啟動驅動、不使能馬達，也不送出動作。

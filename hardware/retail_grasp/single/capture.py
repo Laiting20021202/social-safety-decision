@@ -65,7 +65,7 @@ def check_owner(node, name, suffix):
     return bytes(keys[0].endpoint_gid)
 
 
-def collect(node, encoders, seconds, *, chest_only=False, supported_start=False):
+def collect(node, encoders, seconds, *, chest_only=False, supported_start=False, rgb_only=False):
     import message_filters
     import rclpy
     from rclpy.qos import qos_profile_sensor_data as qos
@@ -77,9 +77,10 @@ def collect(node, encoders, seconds, *, chest_only=False, supported_start=False)
     owners = {c: camera_owner(c, s) for c, s in cameras.items()}
     if not all(owners.values()):
         raise RuntimeError("missing serial-verified D415 launch")
-    # The attended active scan never subscribes to a RealSense depth topic.
+    rgb_only = rgb_only or supported_start
+    # Active and calibration captures never subscribe to RealSense depth.
     channels = [(RGB, CompressedImage), (INFO, CameraInfo)]
-    if not supported_start:
+    if not rgb_only:
         channels.append((DEPTH, CompressedImage))
     sources = {}
     for c in cameras:
@@ -140,7 +141,7 @@ def collect(node, encoders, seconds, *, chest_only=False, supported_start=False)
         color, info = messages[:2]
         if any(m.header.frame_id != c + "_color_optical_frame" for m in messages):
             raise ValueError("inconsistent optical frame")
-        if supported_start:
+        if rgb_only:
             if "jpeg" not in color.format.lower():
                 raise ValueError("Expected compressed RGB")
         else:
@@ -232,6 +233,7 @@ def main():
     p.add_argument("--baseline", action="store_true")
     p.add_argument("--chest-only", action="store_true")
     p.add_argument("--supported-start", action="store_true")
+    p.add_argument("--rgb-only", action="store_true")
     p.add_argument("--seconds", type=float, default=2.0)
     args = p.parse_args()
     if args.supported_start and (not args.encoders or not args.chest_only or args.baseline):
@@ -250,7 +252,7 @@ def main():
     node = rclpy.create_node("single_pouch_snapshot")
     try:
         values = collect(node, args.encoders, args.seconds, chest_only=args.chest_only,
-                         supported_start=args.supported_start)
+                         supported_start=args.supported_start, rgb_only=args.rgb_only)
         np.savez(binary, **values)
         binary.close()
     finally:

@@ -8,6 +8,7 @@ openarm-cod-test build-image [--source DIRECTORY] [--base IMAGE]
 openarm-cod-test rehearse [--backend project|lab] [--payload package|empty] [--route active|legacy] [--temporal-3d]
 openarm-cod-test install-image
 openarm-cod-test rehearse-lift RGB_CAPTURE_DIRECTORY [--obstacle]
+openarm-cod-test mount-rgb --live | --collect | [--inspect] CAPTURE_DIRECTORY...
 openarm-cod-test check|rviz|feedback
 openarm-cod-test observe-hands [--pairs 8] [--out DIRECTORY] [--mount FILE --urdf FILE]
 openarm-cod-test check-hand-stop [--pairs 40]
@@ -46,6 +47,7 @@ main() {
                  python3 "$here/trial_records.py" "$1" "${remote[@]}"
                  if [[ -d $1/active-data ]]; then python3 "$here/active/review.py" "$1"; fi
                  return ;;
+        mount-rgb) exec python3 "$here/single/rgb_mount.py" "$@" ;;
         rehearse-lift)
             [[ $# == 1 || ( $# == 2 && $2 == --obstacle ) ]] || { usage >&2; exit 2; }
             exec python3 "$here/single/rgb_lift.py" "$@" ;;
@@ -85,7 +87,7 @@ main() {
     if [[ $mode == run && $route == active ]]; then
         if [[ -z ${OPENARM_RGB_MOUNT:-} || ! -f $OPENARM_RGB_MOUNT || ! -r $OPENARM_RGB_MOUNT || ! -s $OPENARM_RGB_MOUNT ]]; then
             echo '實機雙臂取放缺少可讀的 OPENARM_RGB_MOUNT 標定檔。未查詢編碼器、未使能。' >&2
-            echo '只做離線左臂演練可用 rehearse-lift <本輪 active-data 目錄>。不會移動實機。' >&2
+            echo '實機外參採集入口為 mount-rgb --collect。只取 RGB 與停用狀態下的編碼器，不使能或抬臂。' >&2
             exit 2
         fi
     fi

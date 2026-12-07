@@ -31,7 +31,7 @@ def snapshot(label, idle):
     return report
 
 
-def capture(encoders, duration, baseline=False, chest_only=False, supported_start=False):
+def capture(encoders, duration, baseline=False, chest_only=False, supported_start=False, rgb_only=False):
     record = info(CONTAINER)
     if not record["State"]["Running"] or record["HostConfig"]["NetworkMode"] != "host":
         raise RuntimeError("openarm-dev must be running in the host network")
@@ -76,6 +76,8 @@ xacro "$file" arm_type:=v10 bimanual:=true ros2_control:=true use_fake_hardware:
                     command += " --chest-only"
                 if supported_start:
                     command += " --supported-start"
+                if rgb_only:
+                    command += " --rgb-only"
                 if baseline:
                     command += " --baseline"
                 subprocess.run(
@@ -100,9 +102,10 @@ if __name__ == "__main__":
     with LOCK.open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         capture(
-            sys.argv[1] in ("encoders", "baseline", "lift", "active"),
+            sys.argv[1] in ("encoders", "baseline", "lift", "active", "mount-rgb"),
             float(sys.argv[2]),
             sys.argv[1] == "baseline",
             sys.argv[1] in ("lift", "active"),
             sys.argv[1] == "active",
+            sys.argv[1] == "mount-rgb",
         )
