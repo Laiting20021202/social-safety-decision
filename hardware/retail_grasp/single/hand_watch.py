@@ -7,27 +7,55 @@ import subprocess
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from pathlib import Path
 
 import cv2
 import numpy as np
+import semantic_display as display
 from hand_observe import CAMERAS, HandPipeline, next_rgb, read, source, station
+from hand_tracks import Tracks, components
+from rgb_matches import RGBMatcher
 
 
-def detect(detector, views):
-    for view in views:
+def detect(detector, views, boxes=None):
+    hit = False
+    for i, view in enumerate(views):
         image = cv2.imdecode(np.frombuffer(view["jpeg"], np.uint8), 1)
-        if detector.process(
-            cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
-        ).multi_hand_landmarks:
-            return "MediaPipe " + view["camera_id"]
-    return False
+        rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+        h, w = image.shape[:2]
+        k = (view["stamp_ns"] // 100_000_000) % 3
+        for rotation in (0, (1, 3, 2)[k]):
+            hands = detector.process(
+                np.ascontiguousarray(np.rot90(rgb, rotation))
+            ).multi_hand_landmarks
+            if not hands:
+                continue
+            if boxes is not None:
+                boxes[i] = []
+                for hand in hands:
+                    points = []
+                    for p in hand.landmark:
+                        x, y = (
+                            (p.x, p.y),
+                            (1 - p.y, p.x),
+                            (1 - p.x, 1 - p.y),
+                            (p.y, 1 - p.x),
+                        )[rotation]
+                        points.append((x * w, y * h))
+                    boxes[i].append(points)
+            hit = "MediaPipe " + view["camera_id"]
+            break
+    return hit
 
 
-def segment(pipeline, views):
-    _, _, masks, _ = pipeline.infer(views)
+def segment(pipeline, views, result=None):
+    _, response, masks, pouch = pipeline.infer(views)
+    if result is not None:
+        result.update(hand=masks, pouch=pouch)
     if masks is None or len(masks) != 2:
-        raise RuntimeError("Incomplete SAM3 hand masks")
+        reasons = [v.get("failure") for v in response["views"]]
+        raise RuntimeError(f"Incomplete SAM3 hand masks: {reasons}")
     for view, mask in zip(views, masks):
         if mask.any():
             return "SAM3 " + view["camera_id"]
@@ -35,12 +63,17 @@ def segment(pipeline, views):
 
 
 class Link:
-    def __init__(self, sink, run):
+    def __init__(self, sink, run, folder=None):
+        self.folder = folder
+        self.latest = None
+        self.visual = display.VisualTracks()
+        self.visible_ids = [[Tracks(), Tracks()] for _ in range(2)]
         self.sink, self.run = sink, run
         self.lock = threading.Lock()
         self.reason = None
+        self.tracks = [[Tracks(), Tracks()] for _ in range(2)]
 
-    def send(self, stamps, veto, sam_stamp=0):
+    def send(self, stamps, veto, sam_stamp=0, *, hands=None, semantic_only=False):
         with self.lock:
             if self.reason:
                 raise RuntimeError(self.reason)
@@ -50,6 +83,8 @@ class Link:
                 "stamps": stamps,
                 "veto": veto,
                 "sam_stamp": sam_stamp,
+                "hands": hands or [],
+                "semantic_only": semantic_only,
             }
             if veto:
                 self.reason = veto
@@ -62,30 +97,125 @@ class Link:
             if "error" in ack:
                 raise RuntimeError("NUC hand stop: " + ack["error"])
             print(json.dumps({**row, **ack}), flush=True)
-            if ack["streak"] == 1 and ack["prior_age_ms"] is not None:
+            if ack.get("streak") == 1 and ack["prior_age_ms"] is not None:
                 print("HAND_WARMUP_RETRY", ack["prior_age_ms"], flush=True)
             return ack["ready"] is True
 
+    def show(self, views, boxes):
+        if self.folder is None:
+            return
+        pouch, hand = self.visual.update(views, boxes, self.latest)
+        ids = [
+            [
+                self.visible_ids[i][j].update(v["stamp_ns"], components(group[i]))
+                for j, group in enumerate((pouch, hand))
+            ]
+            for i, v in enumerate(views)
+        ]
+        display.save(self.folder, views, hand=hand, pouch=pouch, tracks=ids, live=True)
+        if any(mask.any() for mask in hand):
+            print(
+                "HAND_VISIBLE",
+                views[0]["stamp_ns"],
+                [int(m.sum()) for m in hand],
+                flush=True,
+            )
+
     def semantic(self, pipeline, views):
+        result = {}
         try:
-            veto = segment(pipeline, views)
+            veto = segment(pipeline, views, result)
+            horizon = time.monotonic() - views[0]["arrival"] + 1.15
+            tracks = [
+                [
+                    self.tracks[i][j].update(
+                        view["stamp_ns"],
+                        components(result[name][i]) if result[name] is not None else [],
+                        horizon=horizon if j == 1 else 0,
+                    )
+                    for j, name in enumerate(("pouch", "hand"))
+                ]
+                for i, view in enumerate(views)
+            ]
+            result["tracks"] = tracks
+            if tracks[1][1]:
+                veto = "SAM3 wrist: hand position unverified"
+            elif tracks[0][1]:
+                self.send(
+                    [v["stamp_ns"] for v in views],
+                    False,
+                    hands=[t["rect"] for t in tracks[0][1]],
+                    semantic_only=True,
+                )
+                veto = False
         except Exception as exc:  # noqa: BLE001 - every worker failure must latch
             veto = f"SAM3 failed: {exc}"
+        try:
+            if veto:
+                self.send([v["stamp_ns"] for v in views], veto)
+        finally:
+            if result.get("hand") is not None and any(m.any() for m in result["hand"]):
+                display.save(self.folder, views, hand=result["hand"], event=True)
+            if self.folder is not None and result.get("pouch") is not None:
+                from scene import printed_face
+
+                masks = np.asarray(result["pouch"]).copy()
+                for i, v in enumerate(views):
+                    if masks[i].any():
+                        continue
+                    try:
+                        image = cv2.imdecode(np.frombuffer(v["jpeg"], "u1"), 1)
+                        poly, _ = printed_face(image)
+                        mask = np.zeros(image.shape[:2], "u1")
+                        cv2.fillConvexPoly(mask, np.rint(poly).astype("i4"), 1)
+                        masks[i] = mask
+                    except (ValueError, RuntimeError, cv2.error):
+                        pass
+                result["pouch"] = masks
+            self.latest = views, result
+            display.save(self.folder, views, **result)
+        print(
+            "SAM3",
+            views[0]["stamp_ns"],
+            "hand_px",
+            (
+                []
+                if result.get("hand") is None
+                else [int(m.sum()) for m in result["hand"]]
+            ),
+            "temporal_fits",
+            self.visual.accepted,
+            flush=True,
+        )
+        return views[0]["stamp_ns"], time.monotonic()
+
+
+class Preview(Link):
+    """Read-only preview. No NUC hand-state writer or actuator connection."""
+
+    def send(self, stamps, veto, sam_stamp=0, **_):
         if veto:
-            self.send([v["stamp_ns"] for v in views], veto)
-        print("SAM3", views[0]["stamp_ns"], flush=True)
-        return views[0]["stamp_ns"]
+            print("PREVIEW_ONLY", stamps, veto, flush=True)
+        return False
 
 
 def watch(feed, pipeline, detector, pool, sink, args):
-    link = Link(sink, feed.staged)
-    _, views, last, *_ = next_rgb(feed, (0, 0))
+    folder = args.ready.parent if args.ready else args.preview
+    link = (Preview if args.preview else Link)(sink, feed.staged, folder)
+    link.visual.matcher = getattr(args, "matcher", None)
+    _, views, last, _, received, _ = next_rgb(feed, (0, 0))
+    views[0]["arrival"] = received / 1e9
     # Warm both models before opening a session. An old negative never renews it.
-    if hit := detect(detector, views) or segment(pipeline, views):
+    boxes, result = {}, {}
+    if not args.preview and (
+        hit := detect(detector, views, boxes) or segment(pipeline, views, result)
+    ):
+        display.save(folder, views, fast=boxes, **result)
         raise RuntimeError("Startup hand veto: " + hit)
     pending = None
     submitted = 0.0
     count = 0
+    fast_track = Tracks()
     sam_stamp = 0
     announced = False
     # Overlap one new capture with CPU detection and the relay round trip.
@@ -95,20 +225,36 @@ def watch(feed, pipeline, detector, pool, sink, args):
         or count < args.pairs
         or (not announced and count < args.pairs + 20)
     ):
-        _, views, last, *_ = capture.result()
+        _, views, last, _, received, _ = capture.result()
+        views[0]["arrival"] = received / 1e9
         if not args.pairs or count + 1 < args.pairs or not announced:
             capture = pool.submit(next_rgb, feed, last)
-        hit = detect(detector, views)
+        boxes = {}
+        hit = detect(detector, views, boxes)
+        fast = []
+        for points in boxes.get(0, ()):
+            lo, hi = np.min(points, axis=0), np.max(points, axis=0)
+            fast.append(np.r_[lo, hi])
+        predicted = fast_track.update(last[0], fast, horizon=1.15)
+        if predicted and 1 not in boxes:
+            hit = False
         if pending is not None:
-            if time.monotonic() - submitted > 2:
-                hit = hit or "SAM3 worker timeout"
-            elif pending.done():
-                sam_stamp = pending.result()
+            finished = time.monotonic()
+            if pending.done():
+                sam_stamp, finished = pending.result()
                 pending = None
-        if pending is None and not hit:
+            if finished - submitted > 2:
+                hit = hit or "SAM3 worker timeout"
+        keyframe = pending is None and (not hit or args.preview)
+        if keyframe:
             submitted = time.monotonic()
             pending = pool.submit(link.semantic, pipeline, views)
-        ready = link.send(last, hit, sam_stamp)
+        try:
+            ready = link.send(
+                last, hit, sam_stamp, hands=[track["rect"] for track in predicted]
+            )
+        finally:
+            link.show(views, boxes)
         count += 1
         if ready and not announced:
             announced = True
@@ -128,6 +274,7 @@ def main():
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--pairs", type=int, choices=range(5, 301), metavar="5..300")
     group.add_argument("--ready", type=Path)
+    group.add_argument("--preview", type=Path)
     args = parser.parse_args()
     import mediapipe as mp
 
@@ -142,7 +289,13 @@ def main():
         ) as detector,
         HandPipeline() as pipeline,
         source() as feed,
+        RGBMatcher() if not args.pairs else nullcontext() as matcher,
     ):
+        args.matcher = matcher
+        if args.preview:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                watch(feed, pipeline, detector, pool, None, args)
+            return
         cmd = f"docker exec -i -w {feed.staged} openarm-dev python3 -u active/hand_stop.py relay"
         with (
             subprocess.Popen(

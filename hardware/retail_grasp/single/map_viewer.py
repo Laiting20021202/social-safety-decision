@@ -283,19 +283,29 @@ def run(folder, live, plan, active=False):
     ]
     frames = [None] * (3 if active else 2)
     online = reader = None
+    semantic = None
+    annotation = None
     if active:
         scene = Scene(capture)
+        if (folder / "hand-display").exists():
+            from semantic_display import Display
+
+            semantic = Display(folder)
         scene.attach(folder.parent / "events.log")
         robot = Robot(node, folder, req)
         sweep_pub = node.create_publisher(MarkerArray, TOPIC + "/swept", 1)
-        try:
-            background = cloud(
-                *capture_surface(folder, req["chest"]["base_from_chest"])
-            )
-            reference_pub = node.create_publisher(PointCloud2, TOPIC + "/t0/surface", 1)
-        except (ValueError, KeyError, OSError) as error:
-            background = reference_pub = None
-            print("RViz t0 reference unavailable", error, flush=True)
+        background = reference_pub = None
+        if semantic is None:
+            try:
+                background = cloud(
+                    *capture_surface(folder, req["chest"]["base_from_chest"])
+                )
+                reference_pub = node.create_publisher(
+                    PointCloud2, TOPIC + "/t0/surface", 1
+                )
+            except (ValueError, KeyError, OSError) as error:
+                background = reference_pub = None
+                print("RViz t0 reference unavailable", error, flush=True)
         streams = {
             k: node.create_publisher(PointCloud2, TOPIC + "/live/" + k, 1)
             for k in CLOUDS
@@ -316,7 +326,8 @@ def run(folder, live, plan, active=False):
                 from live_view import ControlFeed
 
                 control = ControlFeed(folder, capture)
-            online = OnlineMap(folder, frames, joint_history, control)
+            if semantic is None:
+                online = OnlineMap(folder, frames, joint_history, control)
         tick = 0
         while rclpy.ok() and window.poll() is None:
             if reader and tick % 10 == 0 and reader.poll() is None:
@@ -329,7 +340,7 @@ def run(folder, live, plan, active=False):
             if active:
                 source = robot.update(frames[2], now)
                 label, path = scene.read(folder.parent / "events.log")
-                state = online.fresh()
+                state = online.fresh() if online else None
                 if state is not None:
                     arrival, ns, arrays, cost = state
                     age = round(1000 * (time.monotonic() - arrival))
@@ -371,13 +382,15 @@ def run(folder, live, plan, active=False):
                                 ),
                                 flush=True,
                             )
+                elif online is None:
+                    status = "RGB only / 2D tracks"
                 else:
                     status = (
                         online.status
                         if not online.latest or online.status == "GPU error"
                         else "STALE map"
                     )
-                if state is not None:
+                if state is not None and semantic is None:
                     metric = state[2].get("metric")
                     if metric is not None:
                         status += f"  |  {len(metric['boxes_mm'])} collision boxes"
@@ -387,10 +400,20 @@ def run(folder, live, plan, active=False):
                     path = []
                     if scene.trace:
                         label = "path hidden / no joint feedback"
+                if semantic is not None:
+                    annotation, delay = semantic.latest()
+                    status += (
+                        f" | detection {delay:.1f}s ago"
+                        if annotation is not None
+                        else " | waiting for labels"
+                    )
                 title = f"Temporal MASt3R   |   {status}\nOpenArm   |   {source}   |   {label}"
                 marker = labels(title, path)
                 sweep = MarkerArray()
-                scene.draw(marker, req["chest"], state, visible=bool(path), sweep=sweep)
+                if semantic is None:
+                    scene.draw(
+                        marker, req["chest"], state, visible=bool(path), sweep=sweep
+                    )
                 for entry in marker.markers + sweep.markers:
                     entry.lifetime.nanosec = 500_000_000
                 markers.publish(marker)
@@ -429,6 +452,14 @@ def run(folder, live, plan, active=False):
                 else:
                     bgr = stills[i]
                     status = "AT CAPTURE  " + t0
+                if semantic is not None:
+                    if annotation is not None:
+                        bgr = annotation["frames"][i]
+                        status = f"RED hand / BLUE pouch   {delay:.2f}s"
+                    else:
+                        bgr = cv2.resize(bgr, (640, 360))
+                        status += "  |  NO FRESH LABELS"
+                    bgr = cv2.copyMakeBorder(bgr, 32, 0, 0, 0, cv2.BORDER_CONSTANT)
                 msg = image_msg(bgr, eye + "    " + status)
                 msg.header.stamp = now
                 pub.publish(msg)

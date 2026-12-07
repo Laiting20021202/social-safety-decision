@@ -128,7 +128,7 @@ main() {
                 echo '單包。兩臂須停用並由獨立支撐承重，CAN 無其他控制器。白桌取料位沿用第一包，貨架只留後包。'
                 echo '長邊著桌、紅色封口朝底座正 Y，袋面靠邊。手離開後才啟動。左手先抬起找視角，全程監看盲區。'
                 if (( hand )); then
-                    echo '實驗性雙鏡偵手。偵手或斷流鎖定本輪，已送軌跡仍會運行一段。人員全程在可達範圍外，禁止伸手測停。'
+                    echo '雙鏡偵手。紅框人手、藍框香絲。手可能進入路線、位置不明或斷流會鎖定。其他移動物體可能無法偵測，已送軌跡仍會運行一段。人員全程在可達範圍外，禁止伸手測停。'
                 else
                     echo '遇障會停穩並自動重看，清除或繞路檢查通過後可自行恢復。請勿進入工作區。'
                 fi
@@ -206,6 +206,7 @@ main() {
         if (( metric )); then
             python3 "$here/active/metric_request.py" "$run/active-data"
         fi
+        if (( hand )); then touch "$run/active-data/hand-display"; fi
         bash "$here/active/display.sh" "$run/active-data" </dev/null || echo 'RViz 未啟動，請核對工作站圖形環境。' >&2
         if (( hand )); then
             echo '啟動胸鏡與腕鏡偵手。等待 NUC 確認，尚未啟動驅動。'

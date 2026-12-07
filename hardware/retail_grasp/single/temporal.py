@@ -31,6 +31,10 @@ def main():
     torch.set_num_threads(2)
     cv2.setNumThreads(1)
     Path("/tmp/mast3r_joint_rgbd.pt").symlink_to("/runtime/weights/thin/chest.pt")
+    if sys.argv[1:] == ["--rgb-matches"]:
+        from rgb_matches import serve
+
+        return serve(CameraReconstructor("rgbd", Path("/model.pth")))
     pose = np.array(json.loads(Path("/survey.json").read_text())["base_from_camera"])
     with np.load("/scan.npz", allow_pickle=False) as data:
         if not 0 < data["camera1_stamps"][0] - int(data["previous_ns"]) < 1_000_000_000:

@@ -13,8 +13,9 @@ from capture import CAMERAS, INFO, PAIR_NS, RGB, check_owner, ns
 from chest_depth import camera_owner
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
-from route import JOINTS, LEFT_FINGER
 from sensor_msgs.msg import CameraInfo, CompressedImage, JointState
+
+from route import JOINTS, LEFT_FINGER
 
 
 def view(name, rgb, info):
@@ -99,11 +100,20 @@ class Source:
                     candidates.append((stamps, pair))
             if candidates:
                 stamps, pair = max(candidates, key=lambda x: min(x[0]))
-                owners = {
-                    (name, suffix): check_owner(self.node, name, suffix)
-                    for name in self.cameras
-                    for suffix in (RGB, INFO)
-                }
+                # DDS can deliver an image before graph discovery completes.
+                # Discard those startup frames, never accept an unknown owner.
+                try:
+                    owners = {
+                        (name, suffix): check_owner(self.node, name, suffix)
+                        for name in self.cameras
+                        for suffix in (RGB, INFO)
+                    }
+                except RuntimeError:
+                    if self.endpoint_ids is not None:
+                        raise
+                    for queue in self.pairs.values():
+                        queue.clear()
+                    continue
                 if self.endpoint_ids is not None and owners != self.endpoint_ids:
                     raise RuntimeError("Camera publisher changed")
                 self.endpoint_ids, self.latest = owners, stamps

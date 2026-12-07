@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 
 from active.background import ALARM_AREA
-from active.obstacle import BORDER_PX, SIZE, volumes
+from active.obstacle import BORDER_PX, PAD_M, SIZE, volumes
 from route import JOINTS, LEFT_FINGER, SHELF
 
 # curve_samples limits total angular travel per interval to 0.012 rad.
@@ -56,8 +56,10 @@ class RouteSweep:
         # Group successive boxes for the same link. This can only enlarge
         # the forbidden volume. Each block overlaps the next by one pose.
         chunks = []
+        parts = [self.optical_parts(q) for q in poses]
+        self.parts = tuple(np.stack(values) for values in zip(*parts))
         for i in range(0, len(poses), 24):
-            block = np.array([self.at(q) for q in poses[i : i + 25]])
+            block = np.array([self.limits(*pair) for pair in parts[i : i + 25]])
             chunks.append(np.stack((block[:, 0].min(axis=0), block[:, 1].max(axis=0))))
         self.bounds = np.concatenate(chunks, axis=1)
         if not np.isfinite(self.bounds).all():
@@ -100,7 +102,7 @@ class RouteSweep:
             )
         return result
 
-    def at(self, q):
+    def optical_parts(self, q):
         frames = self.project.model.frames(
             dict(zip((*JOINTS, LEFT_FINGER), [*q, self.project.lf]))
         )
@@ -108,11 +110,61 @@ class RouteSweep:
         transforms = camera @ np.stack([frames[n] for n in self.names])
         rotations = transforms[:, :3, :3]
         center = (rotations @ self.center[:, :, None])[:, :, 0] + transforms[:, :3, 3]
+        return center, rotations
+
+    def at(self, q):
+        return self.limits(*self.optical_parts(q))
+
+    def limits(self, center, rotations):
         extent = (np.abs(AXES @ rotations) @ self.half[:, :, None])[
             :, :, 0
         ] + SAMPLE_MARGIN
         mid = center @ AXES.T
         return np.stack((mid - extent, mid + extent))
+
+    def hand_intersection(self, rectangles, q):
+        """Separate each oriented link from a hand cone, including measured pose.
+
+        Retain interpolation and camera padding. A slab at the optical origin
+        otherwise envelopes rays outside the hand, even for a stationary wrist.
+        """
+        k = np.array(self.chest["K"], float)
+        k[:2] *= (np.asarray(SIZE) / np.asarray(self.chest["size"])[::-1])[:, None]
+        if (
+            not np.isfinite(k).all()
+            or min(k[0, 0], k[1, 1]) <= 0
+            or not np.allclose(k[2], [0, 0, 1])
+        ):
+            raise ValueError("Invalid projection")
+        actual = self.optical_parts(q)
+        for x, y, w, h in rectangles:
+            normals = np.array(
+                [
+                    k[0] - (x - BORDER_PX) * k[2],
+                    (x + w + BORDER_PX) * k[2] - k[0],
+                    k[1] - (y - BORDER_PX) * k[2],
+                    (y + h + BORDER_PX) * k[2] - k[1],
+                    k[2],
+                ]
+            )
+            normals /= np.linalg.norm(normals, axis=1, keepdims=True)
+            pad = SAMPLE_MARGIN + PAD_M * np.abs(normals).sum(axis=1)
+            for source, (center, rot) in (
+                ("measured", actual),
+                ("planned", self.parts),
+            ):
+                extent = (np.abs(normals @ rot) @ self.half[:, :, None])[..., 0]
+                support = center @ normals.T + extent + pad
+                if not np.isfinite(support).all():
+                    raise ValueError("Invalid hand sweep")
+                hit = np.all(support >= 0, axis=-1)
+                if hit.any():
+                    return (
+                        source,
+                        self.components[int(hit.argmax()) % len(self.components)],
+                        (x, y, w, h),
+                    )
+        return None
 
     def intersects(self, rectangle, actual, details=None):
         # Compare in the optical coordinate system of the same twenty

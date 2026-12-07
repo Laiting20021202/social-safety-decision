@@ -167,10 +167,13 @@ def gpu_command(folder):
         (weight, "/model.pth"),
         (runtime, "/runtime"),
         (HERE, "/task"),
-        (folder / "data.npz", "/scan.npz"),
-        (ROOT / "hardware/hand_guided/chest-survey.json", "/survey.json"),
     ):
         cmd += ["-v", f"{src.resolve()}:{target}:ro"]
+    if folder is not None:
+        cmd += [
+            "-v", f"{(folder / 'data.npz').resolve()}:/scan.npz:ro",
+            "-v", f"{(ROOT / 'hardware/hand_guided/chest-survey.json').resolve()}:/survey.json:ro",
+        ]
     return cmd
 
 

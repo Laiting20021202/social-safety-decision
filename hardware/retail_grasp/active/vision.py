@@ -262,6 +262,7 @@ class RGBReader:
 class Cameras:
     """The projection is only an image-change interlock. Blind volumes require supervision."""
 
+    hand_guard = None
     checked_count = 0
     last_image = None
     change = None
@@ -277,6 +278,7 @@ class Cameras:
         cv2.setNumThreads(1)
         self.node = node
         self.folder = folder
+        self.hand_guard = vars(node).get("hand_guard")
         self.expected_size = tuple(req["chest"]["size"])
         self.project = Projection(node, req)
         self.initial_image = cv2.imread(str(folder / "initial.jpg"))
@@ -418,7 +420,19 @@ class Cameras:
             self.reason = f"stale RGB {CHEST}"
             return True
         stamp, frame = self.frames[CHEST]
-        if self.last_stamp != stamp:
+        if self.hand_guard is not None:
+            # Only the attached dual-camera guard can select this mode.
+            # Preserve coverage and source health, skip generic pixel alarms.
+            self.hand_guard.check()
+            if self.last_stamp != stamp:
+                mask = self.project.mask(q, self.carrying, self.released)
+                ignore = mask | self.initial | self.last_mask
+                self.last_mask, self.last_stamp = mask, stamp
+                self.checked_count += 1
+                self.image_reason = (
+                    "insufficient visible area" if ignore.mean() > 0.72 else None
+                )
+        elif self.last_stamp != stamp:
             mask = self.project.mask(q, self.carrying, self.released)
             ignore = mask | self.initial | self.last_mask
             image = small(frame)

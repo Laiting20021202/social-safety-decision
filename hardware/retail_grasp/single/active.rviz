@@ -68,7 +68,7 @@ Visualization Manager:
       Size (m): 0.008
       Decay Time: 0.72
     - Class: rviz_default_plugins/PointCloud2
-      Name: Temporal pouch (orange)
+      Name: Temporal pouch (blue)
       Enabled: false
       Topic:
         Value: /single_pouch/live/pouches
@@ -76,14 +76,14 @@ Visualization Manager:
         Durability Policy: Volatile
         Depth: 1
       Color Transformer: FlatColor
-      Color: 255; 144; 51
+      Color: 0; 64; 255
       Alpha: 1.0
       Position Transformer: XYZ
       Style: Flat Squares
       Size (m): 0.014
       Decay Time: 0.72
     - Class: rviz_default_plugins/MarkerArray
-      Name: Checked green route and orange collision boxes (mm)
+      Name: Route and active perception markers
       Enabled: true
       Topic:
         Value: /single_pouch/preview

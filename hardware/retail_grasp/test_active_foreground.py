@@ -44,6 +44,25 @@ class ChestChangeTests(unittest.TestCase):
         with patch("active.vision.time.time_ns", return_value=stamp + 86_000_000):
             return self.cam.blocked(self.q)
 
+    def test_hand_guard_ignores_foreground_but_preserves_coverage_and_faults(self):
+        change = self.zero.copy()
+        change[42:75,159:244] = 255
+        self.assertTrue(self.frame(100,change))
+        self.assertIn("RGB change",self.cam.reason)
+        self.cam.hand_guard = Mock()
+        with patch("active.vision.chest_change",side_effect=AssertionError):
+            self.assertFalse(self.frame(200,change))
+            self.cam.watch_wrist = True
+            self.assertTrue(self.frame(300, change))
+            self.assertIn("invalid RGB",self.cam.reason)
+            self.cam.watch_wrist = False
+            self.cam.project.mask.return_value = np.ones_like(self.mask)
+            self.assertTrue(self.frame(400,change))
+            self.assertEqual(self.cam.reason, "insufficient visible area")
+            self.cam.hand_guard.check.side_effect=RuntimeError("hand veto")
+            with self.assertRaisesRegex(RuntimeError,"hand veto"):
+                self.frame(500,change)
+
     def test_119_px_component_and_robot_mask(self):
         raw = self.zero.copy()
         raw[3:110, :12] = 255

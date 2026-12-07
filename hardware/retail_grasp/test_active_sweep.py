@@ -79,6 +79,17 @@ class SweptVolume(unittest.TestCase):
         self.assertEqual(len(travel.hand_envelope(False)), 6)
         self.assertEqual(travel.hand_envelope(True), [])
 
+    def test_hand_cone_checks_current_future_and_payload_without_filling_the_view(self):
+        outside = [[245, 85, 10, 10]]
+        self.assertIsNone(self.still.hand_intersection(outside, at(0)))
+        self.assertEqual(self.still.hand_intersection(outside, at(0.39))[0], "measured")
+        carrying = RouteSweep(self.project, self.chest, [at(0)], True)
+        self.assertEqual(carrying.hand_intersection(outside, at(0))[1], "carried_pouch")
+        moving = RouteSweep(
+            self.project, self.chest, [at(x) for x in np.linspace(0, 0.4, 50)], False
+        )
+        self.assertEqual(moving.hand_intersection(outside, at(0))[0], "planned")
+
     def test_metric_depth_and_detailed_display_are_independent(self):
         far = [[-10, -10, 475, 10, 10, 525]]
         near = [[-10, -10, 975, 10, 10, 1025]]

@@ -42,12 +42,45 @@ def validate(row, run, now):
     return stamps
 
 
+def rectangles(row):
+    boxes = row.get("hands", [])
+    if not isinstance(boxes, list) or len(boxes) > 64:
+        raise HandStop("Ambiguous hand regions")
+    for box in boxes:
+        if (
+            not isinstance(box, list)
+            or len(box) != 4
+            or any(type(x) is not int for x in box)
+        ):
+            raise HandStop("Invalid hand rectangle")
+        x, y, w, h = box
+        if x < 0 or y < 0 or w <= 0 or h <= 0 or x + w > 320 or y + h > 180:
+            raise HandStop("Hand outside camera bounds")
+    return boxes
+
+
 class Guard:
     def __init__(self, run):
         self.run = run
         self.path = state_path(run)
         self.failed = None
         self.last = [0, 0]
+        self.route = None
+        self.pose = None
+        self.checked = None
+
+    def assess(self, boxes):
+        if not boxes:
+            return
+        if self.route is None or self.pose is None:
+            raise HandStop("Hand observed without a checked route")
+        key = (self.route, self.pose, boxes)
+        if self.checked == key:
+            return
+        overlap = self.route.hand_intersection(boxes, self.pose)
+        if overlap is not None:
+            raise HandStop(f"Hand enters route: {overlap}")
+        self.checked = key
 
     def check(self):
         if self.failed:
@@ -57,6 +90,9 @@ class Guard:
             stamps = validate(row, self.run, time.time_ns())
             if stamps != self.last and any(a <= b for a, b in zip(stamps, self.last)):
                 raise HandStop("Reordered RGB evidence")
+            self.assess(rectangles(row))
+            if time.time_ns() - min(stamps) > FRESH_NS:
+                raise HandStop("Hand observation expired during route check")
             self.last = stamps
         except (OSError, ValueError, HandStop) as exc:
             self.failed = f"hand_stop {time.time_ns()} {exc}"
@@ -79,6 +115,8 @@ def relay(run, stream):
     first = 0
     streak = 0
     ready = False
+    recent = []
+    current = None
 
     def write(row):
         tmp.write_text(json.dumps(row))
@@ -88,7 +126,28 @@ def relay(run, stream):
         for line in stream:
             row = json.loads(line)
             now = time.time_ns()
+            # A slower SAM3 detection adds a veto candidate without ever
+            # extending the fast exposure lease or acknowledging a new frame.
+            if row.get("semantic_only") is True:
+                if (
+                    not ready
+                    or not current
+                    or row.get("run") != run
+                    or row.get("veto") is not False
+                ):
+                    raise HandStop("Hand before route readiness")
+                validate(current, run, now)
+                if not rectangles(row):
+                    raise HandStop("Empty semantic hand event")
+                recent.append((now, rectangles(row)))
+                current["hands"] = [b for _, seq in recent for b in seq]
+                write(current)
+                print(json.dumps({"ready": True, "semantic_only": True}), flush=True)
+                continue
             stamps = validate(row, run, now)
+            hands = rectangles(row)
+            if hands and not ready:
+                raise HandStop("Hand during warmup")
             prior_age = None
             if previous is not None:
                 if any(a <= b for a, b in zip(stamps, previous)):
@@ -110,8 +169,13 @@ def relay(run, stream):
             if not ready and streak >= 5 and sam_stamp >= first:
                 ready = True
             if ready:
-                write(row)
-                Guard(run).check()
+                recent = [(t, seq) for t, seq in recent if now - t <= FRESH_NS]
+                if hands:
+                    recent.append((now, hands))
+                current = {**row, "hands": [b for _, seq in recent for b in seq]}
+                rectangles(current)
+                write(current)
+                validate(current, run, time.time_ns())
             ack = {
                 "age_ms": (now - min(stamps)) / 1e6,
                 "prior_age_ms": None if prior_age is None else prior_age / 1e6,

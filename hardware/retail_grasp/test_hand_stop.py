@@ -158,3 +158,54 @@ class HandStopTests(unittest.TestCase):
                 )
             with self.assertRaisesRegex(HandStop, reason):
                 Guard(self.run).check()
+
+    def test_forecast_enters_swept_route_and_blocks_new_publish(self):
+        from single.hand_tracks import Tracks
+        from test_active_sweep import SweptVolume, at
+
+        fixture = SweptVolume()
+        fixture.setUp()
+        self.guard.route = fixture.still
+        self.guard.pose = tuple(at(0))
+        trajectory = Tracks()
+
+        def place(t, x):
+            track = trajectory.update(t, [[x - 10, 170, x + 10, 190]], horizon=1.15)
+            self.put(hands=[track[0]["rect"]])
+            return track[0]["id"]
+
+        ident = place(1_000_000_000, 500)
+        self.player.arm["right"].publish("far")
+        self.assertEqual(ident, place(1_100_000_000, 510))
+        self.player.arm["right"].publish("away")
+        self.assertEqual(ident, place(1_200_000_000, 480))
+        with self.assertRaisesRegex(HandStop, "Hand enters route"):
+            self.player.arm["right"].publish("approaching")
+        self.put(hands=[])
+        with self.assertRaises(HandStop):
+            self.player.finger.publish("after")
+
+    def test_hand_without_route_and_corrupt_projection_fail_closed(self):
+        self.put(hands=[[10, 20, 30, 40]])
+        with self.assertRaisesRegex(HandStop, "without a checked route"):
+            self.guard.check()
+        self.put(hands=[[0, 0, 400, 40]])
+        with self.assertRaisesRegex(HandStop, "bounds"):
+            Guard(self.run).check()
+
+    def test_sam_adds_hand_without_refreshing_the_fast_pair(self):
+        t = self.row["stamps"][1]
+
+        def packets():
+            for i in range(5):
+                s = t + i * 1_000_000
+                yield json.dumps({**self.row, "stamps": [s, s], "sam_stamp": t})
+            yield json.dumps(
+                {**self.row, "semantic_only": True, "hands": [[90, 80, 40, 20]]}
+            )
+            last = json.loads(self.path.read_text())
+            self.assertEqual(last["stamps"], [t + 4_000_000] * 2)
+            self.assertEqual(last["hands"], [[90, 80, 40, 20]])
+
+        with patch("active.hand_stop.time.time_ns", return_value=t + 50_000_000):
+            relay(self.run, packets())

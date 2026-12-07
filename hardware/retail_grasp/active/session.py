@@ -629,7 +629,10 @@ class Active:
         # Prepare the geometric broad phase on a separate thread while the
         # independent MoveIt process checks the exact same command samples.
         pending = None
-        if self.vision is not None and (self.transit or self.metric is not None):
+        guard = getattr(self.node, "hand_guard", None)
+        if self.vision is not None and (
+            self.transit or self.metric is not None or guard is not None
+        ):
             pending = self.vision.prepare_sweep(points)
         if self.node.mock and getattr(self, "metric_projection", None) is not None:
             from active.sweep import RouteSweep
@@ -656,6 +659,9 @@ class Active:
             self.sweep = pending.result()
             self.last_clear_log = None
             report("active_swept_volume", phase=self.phase, samples=self.sweep.samples)
+        if guard is not None:
+            guard.route = self.sweep
+            guard.check()
         if self.capture:
             trace = []
             link = "openarm_left_hand" if self.raised else SHELF["tip_link"]
@@ -856,6 +862,9 @@ class Active:
         ]
 
     def stage(self, phase):
+        guard = getattr(self.node, "hand_guard", None)
+        if guard is not None:
+            guard.route = None
         self.sweep = None
         self.phase = phase
         self.node.stage = "bag1/" + phase
