@@ -1,16 +1,39 @@
-# Handoff — 抬腕三包觀察與物件融合
+# Handoff — 雙鏡三維控制與三包閉環驗收
 
 提交與差異以 `git log`、`git show`、`git diff` 為準。
 
 ## Active Work
 
+- [ ] 雙鏡幾何進控制 — 新增共同曝光、兩鏡 K／FK 位姿與影像 hash 的輸入；以官方 MASt3R 描述子互配與已知基線三角測量產生公制點，未匹配區不得標為淨空。先離線 replay 自體／持袋／外來物，再接 MoveIt。
+- [ ] 三包真正閉環 — 讓同一 Isaac 場景消費 HOLD／已驗 reroute／恢復，移除放置控制對當前 PhysX 袋姿的依賴，左手保持可用觀察位。驗收含無障礙、固定障礙與活動人手，三包獨立物理計分、零非預期接觸、恢復後完成並錄影。
+- [ ] 實機測試入口 — 只在模擬同一控制介面通過後準備指令，明列未驗實機標定；本輪禁止實機動作、NUC 或 CAN 控制。
 - [x] ~~新版抬腕三包單設定驗收~~ — `24-1x-LKYTfjPe` 三包獨立 PhysX 計分通過，九次階段檢查皆保留初始抬腕位，沒有觸發重選。仍為 Temporal MONITOR，詳見[模擬入口與證據](hardware/retail_grasp/sim3d/README.md)。
 - [ ] 物件融合配對驗證 — 依[研究紀錄](research/object_scene_fusion/README.md)比較 Temporal 原版、單張 mask、影片 ID 及外來人手 veto。驗收需同曝光／時戳、遮擋反例與獨立標註，再考慮接入控制。
 - [x] ~~固定真人影像比較與裁切搜尋回歸~~ — [三個 profile](results/object_scene_fusion/real-hand-search-probe.json)共 63 次離線推論，任一手為 7／12、10／12、10／12，新增完整搜尋找回 813 的右下接觸手框，406 兩接觸手保留。10 項 sim3d 測試通過，340／380 仍漏、兩張胸鏡盲區無偵測，未驗完整手部召回或控制。
 
-### Next session
+### Next session — 2026-12-07 Temporal decoder reconnection
 
-按[研究紀錄](research/object_scene_fusion/README.md)接續處理 340／380 漏檢、完整手部標註及側鏡三維校準。原始兩 profile 與三 profile 重跑的時間分開保存，不作控制期限。真人資料只有影像級正例，雙目改善來自獨立 Isaac 校準探測，兩者不可混用。抬腕重選仍需受控退化試驗。
+- W=`/home/david/.local/state/openarm-single-20261206`, branch `feat/retail-single-preview`, HEAD `3a3f3c741acdb0087ad71068ccda8a128ec28857`, draft PR27. Root user tree/index untouched. Batch uncommitted. E=`/home/david/.local/state/openarm-readiness/dual-control-20261207`.
+- E/checkpoint-before.json is independently restored on Thor `/home/hrc/.local/state/openarm-readiness/dual-control-recovery-Dbl9WD`. After explicit staging use E/verify-remote.py + checkpoint-module.py and verify after checkpoint before commit/push. Do not reset user's dirty root.
+- User explicitly requested the learned Temporal decoder back. `temporal_pair.py` runs real **RGB** `mast3r_joint_rgb.pt` SHA `5cd7d82fd3ae0bc7058c99d88e7f47119803eee22cf3b75305e87ad1f01f5670` on Thor, both JPEG/K/T/q16, current extrinsics, geometry + learned memories. Does NOT substitute the RGB-D-trained thin/chest.pt. `OPENARM_TEMPORAL_RGB_HEAD` defaults to the original site root checkpoint.
+- `dual_bridge` concurrently runs StereoPair, SemanticPair and TemporalPair. Head geometry/classes/probability/evidence/K/T saved in `sample-NNN-temporal.npz`; JSON binds images/calibration/joints, head/runtime hashes and sequence/reset. `temporal_fusion` positive 12.5mm voxels containing current foreign metric centres expand their collision envelope (union, no new box count); all measured geometry remains. Unsupported inference stays unknown. Boxes enter scene.boxes_mm→evaluate, but strict unknown gate still HOLDs: this is not closed-loop qualification.
+- E/temporal-pair-worker-smoke: 11 tests and true Thor120/121 success (1289/317ms), repeated stamp rejected; private CPU true_shape patch hashes recorded and six arrays exactly match original runtime for these two samples. Latest full sim3d suite 158 passed; single 35 passed.
+- E/temporal-rgb-head-replay:20 true forwards,10 sparse saved samples120–129 recurrent/cold,37 SHA verified before GT. Both geometry+learned memories reset, not a decoder-only ablation. Recurrent visible-free-ray ghost1404 vs1766 (-20.5%) but still22.45% of evaluable front occupancy wrong, ghosts persist across10, boundary P90 70–121mm. No human class. Sample gaps1.06–2s, not full camera video. Agent observer_hold owns private evaluation only.
+- SAM3 uses hand/arm/person shared embedding; actual image-level12/12 positive,7/7 negative, no pixel recall claim. Both-camera geometry/semantic hashes and FK exposure alignment checked. E/two-view-negative-control: actual paired MASt3R737 matches, blank chest0, blank wrist0.
+- Ownership: both-camera FK shadow→unknown,6mm held-filter margin, released RGB pouches explicit known-world collision objects; human always overrides. New provisional detach preserves last held RGB/FK provenance as released_fk_prior until successful released RGB pose. No source means unknown; prior cannot pass row inspection. See known_objects schema and E/provisional-detach.
+- E/new-ownership-replay156 samples: sample128 live56→0 but33 retained boxes; release gap141 temporarily foreign before fit. Strict gate not relaxed. Recoloring gray history is NOT clearing occupancy.
+- Isaac run4 `/run/user/1004/openarm-dual/24-1x-smUteMaU` and run5 `24-1x-ln8yOERk`:3/3 PhysX PASS at1x, RGB/PnP supported release, MONITOR only. Run5 1201 pairs/190 probes, final live0/retained38/known3. Run5 predates provisional detach + restored head.
+- Run6 `24-1x-Dh147goI` finished FAIL on bag 1 before releasing. RGB backing gaps 19.48→9.39→4.50 mm; release limit 3 mm. Real Temporal: 48 probes / 35 successes / 28 memory reuses, zero expanded boxes.
+- Run7 `24-1x-cSbFnuUm` finished FAIL on bag 1 before release. Two fixed-scene planners now use the pinned six-fixture manifest, and the observer worker receives measured RGB-held geometry and released object IDs. The backing correction saw 5.64 mm. Its MoveIt call compared the commanded 2.5 mm finger joint against the measured 18.09 mm. E/run7-finger-replay/report.json replays the same exposure/profile using the actual measured finger and exposes an independent right_link7/carried_pouch collision. 52 probes / 42 head successes / 34 memory reuses / zero expanded boxes. Holds: 31 insufficient route coverage, 11 reciprocal matches, 10 invalid metric scale. All 52 exceeded the 450 ms decision age limit (p50 1,250.735 ms, p90 1,873.857 ms).
+- E/plan-fcl-support/dimensions-diagnostic: same run6 pose/profile/ACM, 40×150×200 mm collides at 11/11 states, and test sizes 20×124×174 / 16×118×168 mm pass 11/11. This does not qualify smaller envelopes for a bent, imperfectly localized pouch. The current box remains in service.
+- Runs 8 and 9 stopped during wrist reacquisition because the observation entered the right-arm correction checks. `observe_backing` now checks the stationary right arm separately, and actual `repair_backing` uses the exposure-measured finger position and the current grip drive target.
+- Run10 `24-1x-bmTNivOa`, E/isaac-dual-10.log: the corrected request reached FCL. First-pouch estimated backing gap 6.34 mm, 1 mm correction rejected on right_link7/carried_pouch, zero steps executed and no release. 48 probes, 36 successful heads and 30 memory reuses, no expanded groups. All held (29 unobserved routes, 7 insufficient reciprocal matches, 12 invalid metric scale), all exceeded 450 ms (p50 1,277.8 ms). The 20×124×174 mm test box missed true seven-band vertices by up to 16.02 mm in 7/13 exposures; original 40×150×200 mm also missed up to 6.02 mm in 2/13. Sim collision dimensions unchanged.
+- Reproduction: OPENARM_SIM_SITE=/home/david/Desktop/laiting/碩論 ACCEPT_EULA=Y SIM_OUTPUT_ROOT=/run/user/1004/openarm-dual SIM_RVIZ=0 ./hardware/retail_grasp/sim3d/run.sh 1 24 dual-audit. E/score-payload-envelope.py compares audit-only same-tick shell geometry offline with the controller RGB/FK attachment.
+- RViz input panels show receipt-checked actual chest/wrist JPEGs and head memory state. image_msg argument crash fixed via direct Image. Private Xvfb:95 session76561, auth E/rviz-runtime/Xauthority. Run5 replay session89586, recording53037 E/rviz-run5-replay.mp4; verify completion. Do not stop unrelated services/GUIs. Root output renders and records the simulation only.
+- Storage root~1GB, tmpfs~620MB before run6. Finished runs1–5 independently SHA archived on Thor E-equivalent isaac-archive; E/isaac-archive-manifest*.json. Local sample NPZ losslessly compressed; original byte SHA refers to Thor copy. Stock now writes compressed samples directly. Archive before any deletion.
+- DA3 and SGBM held-out free-space candidates failed (E/dense-heldout,E/sgbm-heldout); no GT tuned correction. Scout allows explicit separate Isaac-only observed-occupancy/unknown-assumed-free comparison, but none implemented. Do not silently weaken strict/hardware gate.
+
+Remaining: model the bent held pouch with an uncertainty envelope; fix anonymous ghost retention, sparse route coverage and exposure-to-decision latency; genuine three-bag human/vase stop/reroute/resume control; honest demo; then dual hardware command. No NUC/CAN/physical motion this arc. 3–4x end-to-end speed and sim2real NOT passed. Use this draft PR for follow-up; keep source recordings private and verify the recovery checkpoint before further commits. Do not merge incomplete qualification.
 
 ## Decisions
 
@@ -18,7 +41,7 @@
 |---|---|---|
 | 研究輸入 | t0 一次深度，後續 RGB、標定與同步 FK。[接續計畫](research/rgb_only_restock/README.md)、[相機設計](research/camera_extrinsics/README.md)與[文獻](參考資料/README.md)保留 | 使用者變更輸入條件時另列比較組 |
 | 抬腕觀察 | 保留選中視角，在 approach／carry／return_wrist 前用獨立 fixture-only MoveIt 驗完整右臂樣本與左臂連接 | 配對試驗支持其他觀察策略後更新 |
-| 三包控制 | 繼承研究仍含模擬袋姿，Temporal 為 MONITOR，觀察幾何預檢沒有障礙控制權限 | 完成閉環對照與獨立驗收後另批接線 |
+| 三包控制 | dual-audit 使用 RGB/PnP/FK 放置；Temporal 為 MONITOR，障礙閉環仍未驗收 | 完成閉環對照與獨立驗收後另批接線 |
 | 物件所有權 | 追蹤 ID、共同移動、當幀遮罩及外來人手證據分開，重疊未知時另找腕鏡視角 | 有實際遮擋標註與完整反例測試才調整 |
 | 手框搜尋 | 模擬 bridge 的 --hand 掃整張及原有三個裁切區，保留跨裁切重疊框聯集，其他呼叫者預設維持舊行為 | 有配對召回與延遲證據才更改，框數不當手數 |
 

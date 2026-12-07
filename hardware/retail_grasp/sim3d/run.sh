@@ -16,7 +16,7 @@ done
 rate=${1:-3}
 seed=${2:-83911}
 mode=${3:-withdraw}
-case "$mode" in teach|baseline|capture|clear|withdraw|detour|hand|handoff|vase|stock|integrated) ;; *) exit 2 ;; esac
+case "$mode" in teach|baseline|capture|clear|withdraw|detour|hand|handoff|vase|stock|integrated|dual-audit) ;; *) exit 2 ;; esac
 case "$rate" in 1|3|4) ;; *) exit 2 ;; esac
 [[ $seed =~ ^[0-9]+$ ]]
 out_root=${SIM_OUTPUT_ROOT:-"$site/outputs/temporal-control"}
@@ -36,7 +36,7 @@ if [[ -n ${SIM_TRACKING:-} ]]; then
     chmod g+r "$out/tracking.jsonl"
     extra+=(-v "$out/tracking.jsonl:/tracking.jsonl:ro")
 fi
-if [[ $mode == clear || $mode == withdraw || $mode == detour || $mode == hand || $mode == vase || $mode == handoff || $mode == integrated ]]; then
+if [[ $mode == clear || $mode == withdraw || $mode == detour || $mode == hand || $mode == vase || $mode == handoff || $mode == integrated || $mode == dual-audit ]]; then
     export OPENARM_DESCRIPTION_ROOT=${OPENARM_DESCRIPTION_ROOT:-$site/.openarm-vendor/nuc-v10-description}
     export MAST3R_WEIGHTS=${MAST3R_WEIGHTS:-$site/當前資料/active_risk_isaac/assets/local/weights/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth}
     mkdir "$out/model"
@@ -50,8 +50,14 @@ if [[ $mode == clear || $mode == withdraw || $mode == detour || $mode == hand ||
     if [[ -n ${SIM_HOI_RESULTS:-} ]]; then
         interaction+=(--hoi "$SIM_HOI_RESULTS")
     fi
+    bridge=("$grasp/sim3d/bridge.py" "$out" --backend "${SIM_TEMPORAL_BACKEND:-local}" "${interaction[@]}")
+    if [[ $mode == dual-audit ]]; then
+        export OPENARM_TEMPORAL_RGB_HEAD=${OPENARM_TEMPORAL_RGB_HEAD:-"$site/openarm-temporal-mast3r/weights/mast3r_joint_rgb.pt"}
+        [[ -f $OPENARM_TEMPORAL_RGB_HEAD ]] || { echo 'Missing dual RGB Temporal checkpoint' >&2; exit 2; }
+        bridge=("$grasp/sim3d/dual_bridge.py" "$out")
+    fi
     PYTHONPATH="$site/src/realtime_3d_safety_decision:${PYTHONPATH:-}" OPENBLAS_NUM_THREADS=1 SIM_SCENE="$mode" \
-        python3 "$grasp/sim3d/bridge.py" "$out" --backend "${SIM_TEMPORAL_BACKEND:-local}" "${interaction[@]}" >"$out/bridge.log" 2>&1 &
+        python3 "${bridge[@]}" >"$out/bridge.log" 2>&1 &
     relay=$!
     trap 'touch "$out/finished"; wait "$relay" || { tail -14 "$out/bridge.log"; exit 1; }' EXIT
     if [[ ${SIM_RVIZ:-0} == 1 ]]; then

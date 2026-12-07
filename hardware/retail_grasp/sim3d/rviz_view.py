@@ -21,13 +21,12 @@ from visualization_msgs.msg import Marker, MarkerArray
 RETAIL = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(RETAIL), str(RETAIL / "single")]
 
+from active.metric import bounds
 from live_view import Robot, decode_map
 from map_audit import Audit, raster
 from map_viewer import cloud
-from route_view import wireframe
-
-from active.metric import bounds
 from route import JOINTS, LEFT_FINGER, SHELF
+from route_view import wireframe
 from trajectory_profile import Profile
 
 BASE = "openarm_body_link0"
@@ -39,6 +38,8 @@ COLORS = {
     "clear": (0.24, 1.0, 0.58, 1.0),
     "alternative": (0.15, 0.83, 1.0, 1.0),
     "box": (1.0, 0.67, 0.18, 1.0),
+    "retained": (0.60, 0.65, 0.72, 0.40),
+    "known": (0.27, 0.67, 1.0, 0.85),
     "executed": (0.89, 0.48, 1.0, 1.0),
 }
 
@@ -124,8 +125,9 @@ class View:
         self.robot = Robot(node, source / "model", req)
         self.camera = np.asarray(req["chest"]["base_from_chest"])
         tag = source / "mode.txt"
+        self.dual = tag.is_file() and tag.read_text().strip() == "dual-audit"
         self.streaming = (
-            tag.is_file() and tag.read_text().strip() == "integrated"
+            tag.is_file() and tag.read_text().strip() in ("integrated", "dual-audit")
         ) or (source / "frames").is_dir()
         keep = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.pub = {
@@ -138,6 +140,8 @@ class View:
                 "status": MarkerArray,
                 "camera": Image,
                 "executed": MarkerArray,
+                "model_chest": Image,
+                "model_wrist": Image,
                 "wrist": Image,
                 "audit": PointCloud2,
             }.items()
@@ -194,9 +198,20 @@ class View:
         saved_audit = source / "audit" / (sample.name + ".npz")
         reference = source / "reference.json"
         packet = None
-        if scene is not None or (saved_audit.is_file() and reference.is_file()):
+        dual = source / (sample.name + "-dual.npz")
+        if dual.is_file():
+            if scene is None or scene["stamp_ns"] != expected or scene["frame"] != BASE:
+                raise ValueError("Dual observation and metric scene differ")
+            with np.load(dual) as data:
+                show = data["shown"]
+                self.pointmap = self.workspace(
+                    data["xyz_base"][show], data["rgb"][show]
+                )
+            self.map_seq = seq
+            self.new_map = cloud(*self.pointmap)
+        elif scene is not None or (saved_audit.is_file() and reference.is_file()):
             packet = json.loads(sample.with_name(sample.name + "-map.json").read_text())
-        if scene is not None:
+        if scene is not None and packet is not None:
             if scene["stamp_ns"] != expected or scene["frame"] != BASE:
                 raise ValueError("Decision and metric scene differ")
             xyz, rgb = decode_map(packet, expected)["surface"]
@@ -263,24 +278,43 @@ class View:
         self.latest["routes"] = MarkerArray(markers=routes)
         obstacles = [clear_markers()]
         if scene:
+            old_count = scene.get("retained_box_count", 0)
+            live_count = len(scene["boxes_mm"]) - old_count
+            known_count = scene["fixed_count"] + scene.get("known_object_count", 0)
             for i, (lo, hi) in enumerate(bounds(scene["boxes_mm"]), start=1):
                 center, size = (lo + hi) / 2, hi - lo
-                m = marker(Marker.LINE_LIST, 2 * i - 1, COLORS["box"])
+                # Historical occupancy is still retained in the planning data.
+                # Show it as uncertain history, not a current orange detection.
+                tone = (
+                    "retained"
+                    if i > live_count
+                    else "known"
+                    if i <= known_count
+                    else "box"
+                )
+                m = marker(Marker.LINE_LIST, 2 * i - 1, COLORS[tone])
                 m.scale.x = 0.003
                 m.points = [point(v) for v in wireframe([(center, size, np.eye(3))])]
                 obstacles.append(m)
                 dims = " x ".join(str(round(1000 * v)) for v in size)
-                obstacles.append(
-                    label(
-                        2 * i,
-                        f"{dims} mm",
-                        [center[0], center[1], hi[2] + 0.012],
-                        COLORS["box"],
-                        0.012,
+                if i <= min(live_count, known_count + 6):
+                    obstacles.append(
+                        label(
+                            2 * i,
+                            f"{dims} mm",
+                            [center[0], center[1], hi[2] + 0.012],
+                            COLORS[tone],
+                            0.012,
+                        )
                     )
-                )
         self.latest["obstacles"] = MarkerArray(markers=obstacles)
         display = f"{decision.upper()}    FRAME {seq:03d}"
+        if self.streaming:
+            display = "MONITOR " + display
+        if self.dual and scene:
+            old_count = scene.get("retained_box_count", 0)
+            known_count = scene["fixed_count"] + scene.get("known_object_count", 0)
+            display += f"\nBlue: {known_count} known | Orange: {len(scene['boxes_mm']) - old_count - known_count} current | Gray: {old_count} retained"
         if scene is None and self.map_seq:
             display += f"    LAST CLOUD {self.map_seq:03d}"
         tone = (
@@ -297,6 +331,19 @@ class View:
             self.latest["camera"] = panel(
                 self.rgb, item, scene, self.map_seq, len(self.pointmap[0]), self.mode
             )
+        if self.dual:
+            from sim3d.model_inputs import panels
+
+            with np.load(sample.with_suffix(".npz")) as original:
+                a, b = panels(original, item)
+            for key, canvas in (("model_chest", a), ("model_wrist", b)):
+                self.latest[key] = Image(
+                    height=canvas.shape[0],
+                    width=canvas.shape[1],
+                    encoding="bgr8",
+                    step=canvas.shape[1] * 3,
+                    data=canvas.tobytes(),
+                )
         for key, msg in self.latest.items():
             self.pub[key].publish(msg)
         if self.new_map is not None:
@@ -384,13 +431,28 @@ def run(opts):
         env.pop("QT_QPA_PLATFORM_PLUGIN_PATH", None)
         env.pop("QT_QPA_FONTDIR", None)
         config = Path(__file__).with_name("decision.rviz")
-        if not view.streaming:
+        if not view.streaming or view.dual:
             import yaml
 
             config_dir = tempfile.TemporaryDirectory(prefix="openarm-rviz-")
             layout = yaml.safe_load(config.read_text())
             displays = layout["Visualization Manager"]["Displays"]
-            displays[:] = [p for p in displays if p["Name"] != "Live left wrist RGB"]
+            if not view.streaming:
+                displays[:] = [
+                    p for p in displays if p["Name"] != "Live left wrist RGB"
+                ]
+            if view.dual:
+                displays[:] = [
+                    p
+                    for p in displays
+                    if p["Name"]
+                    not in ("Chest RGB and decision context", "Live left wrist RGB")
+                ]
+                for display in displays:
+                    if display["Name"].startswith("Actual model input"):
+                        display["Enabled"] = True
+                    if display["Name"].startswith("t0-anchored Temporal surface"):
+                        display["Name"] = "Dual MASt3R measured surface"
             config = Path(config_dir.name) / "decision.rviz"
             config.write_text(yaml.safe_dump(layout, sort_keys=False))
         window = subprocess.Popen(["rviz2", "-d", str(config)], env=env)

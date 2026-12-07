@@ -33,6 +33,7 @@ class Stock:
         self.last_probe = -120
         self.previous_probe = 0
         self.proposal = None
+        self.loaded = False
         self.plan = None
         self.last_score = None
         self.score_tick = -120
@@ -123,11 +124,21 @@ class Stock:
             if t.tick - self.last_probe >= 120:
                 prev = self.folder / f"sample-{self.previous_probe:03d}.json"
                 if not self.previous_probe or prev.is_file():
-                    path, loaded = self.proposal or (np.tile(q[7:15], (2, 1)), False)
+                    path, loaded = self.proposal or (
+                        np.tile(q[7:15], (2, 1)),
+                        self.loaded,
+                    )
                     self.submit(q, eye, path, loaded)
         self.telemetry.write(json.dumps(row) + "\n")
 
     def submit(self, q, rgb, path, loaded, *, observer=False):
+        # Both RGBs and the wrist extrinsic must describe this exposure. A phase
+        # boundary can fall between ordinary video renders, so refresh here.
+        for _ in range(3):
+            self.wrist_render()
+        q = self.joints()
+        rgb = self.t.chest.get_rgba()[:, :, :3].copy()
+        wrist = self.t.side.get_rgba()[:, :, :3].copy()
         self.previous_probe += 1
         self.last_probe = self.t.tick
         self.gate.seq = self.previous_probe
@@ -135,27 +146,82 @@ class Stock:
         # The bridge only receives the standardized sample. Even the
         # ground-truth audit app never changes or acknowledges a decision.
         temp = self.folder / ".sample.npz"
+        if observer and self.t.phase == "repair_backing":
+            # The drive retains its loaded preload. Collision geometry uses the
+            # measured finger position, with the packet between the pads.
+            path = path.copy()
+            path[:, 7] = q[14]
+        audit_data = {}
         depth = self.t.axial_depth[self.t.chest.prim_path].get_data()
         if depth is not None:
+            metric = np.rint(np.clip(np.nan_to_num(depth, posinf=0.0), 0, 1.5) * 1000)
+            audit_data["depth_mm"] = metric.astype("<u2")
+        held_source = getattr(self.t.film_observer, "last_held_fit", None)
+        if loaded and held_source is not None and self.gate.mode == "dual-audit":
+            # Offline ground truth for measuring the RGB collision envelope.
+            # This separate archive is never used by the bridge or player.
+            packet = self.t.packets[self.t.bag]
+            audit_data.update(
+                payload_boundary_m=packet.asset.boundary(*packet.state()),
+                payload_tick=self.t.tick,
+                payload_id=self.t.bag + 1,
+            )
+        if audit_data:
             audit = self.folder / "audit"
             audit.mkdir(exist_ok=True)
-            metric = np.rint(np.clip(np.nan_to_num(depth, posinf=0.0), 0, 1.5) * 1000)
-            np.savez_compressed(audit / f"{stem}.npz", depth_mm=metric.astype("<u2"))
-        np.savez(
+            np.savez_compressed(audit / f"{stem}.npz", **audit_data)
+        provenance = (
+            {
+                "source_tick": int(held_source["source_tick"]),
+                "source_rgb_array_sha256": list(held_source["source_rgb_array_sha256"]),
+                "source_rgb_pose": np.asarray(held_source["source_rgb_pose"]).tolist(),
+                "source_tool_pose": np.asarray(
+                    held_source["source_tool_pose"]
+                ).tolist(),
+            }
+            if held_source is not None
+            else {}
+        )
+        np.savez_compressed(
             temp,
             q=q,
+            phase=str(self.t.phase),
+            held_source_json=json.dumps(provenance, allow_nan=False),
             path=path,
             loaded=loaded,
+            held_transform=np.asarray(self.t.tool_from_film)
+            if loaded and self.t.tool_from_film is not None
+            else [],
+            world_objects_json=json.dumps(
+                self.t.film_observer.world_objects()
+                if callable(getattr(self.t.film_observer, "world_objects", None))
+                else []
+            ),
             rgb=rgb,
+            wrist_rgb=wrist,
+            chest_K=self.t.chest.get_intrinsics_matrix(),
+            wrist_K=self.t.side.get_intrinsics_matrix(),
+            chest_pose=np.asarray(self.t.fixture["chest_base_from_optical"]),
+            wrist_pose=self.avatar_pose.copy(),
+            camera_stamps_ns=np.full(
+                2,
+                1_000_000_000 + round(self.last_probe * 1e9 / self.lab.HZ),
+                dtype=np.int64,
+            ),
+            exposure_monotonic_ns=time.monotonic_ns(),
             tick=self.last_probe,
             seq=self.previous_probe,
             observer_request=observer,
             observer_scan=observer
             and (
-                self.last_score is None
+                bool(getattr(self, "force_scan", False))
+                or self.last_score is None
                 or self.last_score < max(8, self.selected_score * 0.5)
             ),
             observer_nominal=np.asarray(self.plan["nominal"]) if observer else [],
+            observer_mount=self.mount if self.mount is not None else [],
+            observer_target=getattr(self, "observer_target", []),
+            observer_pointing=bool(getattr(self, "pointing", False)),
         )
         temp.rename(self.folder / (stem + ".npz"))
 
@@ -178,6 +244,23 @@ class Stock:
         t.hold(0.30)
 
     def score(self):
+        if getattr(self, "target_prior", None) is not None:
+            from active.vision import CORNERS
+            from pouch_rgb import ShelfPrint
+
+            prior = self.target_prior
+            outline = (CORNERS * [0.020, 0.059, 0.084]) @ prior[:3, :3].T + prior[:3, 3]
+            if not hasattr(self, "target_print"):
+                self.target_print = ShelfPrint()
+            estimate = self.target_print.camera_estimate(
+                self.t.side.get_rgba()[:, :, :3],
+                self.t.side.get_intrinsics_matrix().astype(float),
+                self.avatar_pose,
+                outline,
+                prior[:3, 3],
+                prior[:3, :3],
+            )
+            return 0 if estimate is None else estimate[2]
         from visual_pouch import FilmObserver
 
         if not hasattr(self, "print_observer"):
@@ -244,9 +327,13 @@ class Stock:
         )
         t.phase = before_phase
 
-    def prepare_phase(self, phase, path, grip):
+    def prepare_phase(self, phase, path, grip, *, loaded=None):
         """Recheck an upcoming transit while the right hand holds measured joints."""
         t = self.t
+        if phase == "repair_backing" and not np.allclose(
+            t.q[t.grip], grip, atol=1e-6, rtol=0
+        ):
+            raise ValueError("Backing correction would change the grip drive target")
         t.phase = phase
         t.q[t.ri] = t.robot.get_joint_positions()[t.ri]
         t.hold(0.30)
@@ -261,7 +348,7 @@ class Stock:
         q = self.joints()
         curve = self.lab.reference(path)
         points = transit_samples(curve, grip)
-        loaded = phase == "carry"
+        loaded = phase == "carry" if loaded is None else loaded
         self.last_score = self.score()
         self.submit(q, t.chest.get_rgba()[:, :, :3], points, loaded, observer=True)
         answer = self.folder / f"left-views-{self.previous_probe:03d}.json"
@@ -273,7 +360,8 @@ class Stock:
         plan = json.loads(answer.read_text())
         if not plan["paths"]:
             raise RuntimeError(
-                "No raised observer view clears the next right-arm route"
+                "No raised observer view clears the next right-arm route: "
+                + "; ".join(plan.get("rejected", ["No checked candidate"]))
             )
         if plan.get("keep_current"):
             self.views.append(
@@ -288,8 +376,80 @@ class Stock:
                     "right_path_checks": plan["right_path_checks"],
                 }
             )
+        elif getattr(self, "pointing", False):
+            self.move(np.asarray(plan["paths"][0]))
+            self.views.append(
+                {
+                    "tick": t.tick,
+                    "bag": t.bag + 1,
+                    "pointing": True,
+                    "next_phase": phase,
+                    "q": self.joints()[:7].tolist(),
+                    "target": self.observer_target.tolist(),
+                    "lift_m": 0.0,
+                    "right_path_checks": plan["right_path_checks"],
+                }
+            )
         else:
             self.observe(plan)
+        return plan
+
+    def record_support_recovery(self, event):
+        """Persist corrections beside the RGB exposures that motivated them."""
+        event = dict(event, tick=int(self.t.tick), bag=int(self.t.bag) + 1)
+        observer = self.t.film_observer
+        source = getattr(observer, "last_held_fit", None)
+        if source is not None:
+            event.update(
+                source_tick=source["source_tick"],
+                source_rgb_array_sha256=source["source_rgb_array_sha256"],
+            )
+        observer.events.append(event)
+        with (self.folder / "support-recovery.jsonl").open("a") as log:
+            log.write(json.dumps(event, allow_nan=False) + "\n")
+
+    def ensure_rgb_view(self, prior_matrix, phase, loaded):
+        """Keep the tracked pouch near the wrist image centre at rest waypoints."""
+        target = np.asarray(prior_matrix)[:3, 3]
+        optical = (target - self.avatar_pose[:3, 3]) @ self.avatar_pose[:3, :3]
+        if optical[2] > 0.14 and np.linalg.norm(optical[:2]) < optical[2] * np.tan(
+            np.deg2rad(12)
+        ):
+            return True
+        self.pointing = True
+        try:
+            return self.request_rgb_view(prior_matrix, phase, 0, loaded)
+        except RuntimeError as exc:
+            self.views.append(
+                {
+                    "tick": self.t.tick,
+                    "bag": self.t.bag + 1,
+                    "next_phase": phase,
+                    "pointing_rejected": str(exc),
+                    "lift_m": 0.0,
+                }
+            )
+            return False
+        finally:
+            self.pointing = False
+
+    def request_rgb_view(self, prior_matrix, phase, attempt, loaded):
+        """Retain the right arm and actively re-aim a checked left camera pose."""
+        self.target_prior = np.asarray(prior_matrix).copy()
+        self.observer_target = self.target_prior[:3, 3].copy()
+        self.force_scan = True
+        try:
+            q = self.joints()
+            # Acquisition can raise or aim the left wrist with the right arm
+            # stationary. The scoped right-arm repair applies only to the
+            # subsequent, validated translation.
+            planning_phase = "observe_backing" if phase == "repair_backing" else phase
+            self.prepare_phase(
+                planning_phase, np.tile(q[7:14], (2, 1)), q[14], loaded=loaded
+            )
+        finally:
+            self.force_scan = False
+        return True
 
     def install(self):
         self.t.step = self.stepped
@@ -297,7 +457,29 @@ class Stock:
         reference = self.lab.reference
 
         def monitored(*args, **kwargs):
+            recovery = None
+            brace_count = 0
+            if kwargs.get("supported") and callable(kwargs.get("measured_joints")):
+                from sim3d.support_recovery import SupportRecovery
+
+                recovery = SupportRecovery(
+                    args[1],
+                    args[6],
+                    kwargs["measured_joints"],
+                    lambda path, grip: self.prepare_phase(
+                        "repair_backing", path, grip, loaded=True
+                    ),
+                    self.record_support_recovery,
+                )
             for phase, path, grip, seconds in saved(*args, **kwargs):
+                if phase == "approach":
+                    sync = getattr(self.t.film_observer, "_sync_bag", None)
+                    if callable(sync):
+                        sync()
+                if phase == "lift":
+                    self.loaded = True
+                elif phase == "withdraw":
+                    self.loaded = False
                 self.proposal = None
                 if phase in ("approach", "carry", "return_wrist"):
                     self.prepare_phase(phase, path, grip)
@@ -309,7 +491,26 @@ class Stock:
                         ),
                         True,
                     )
-                yield phase, path, grip, seconds
+                # The pinned generator assigns qb from its own path after its
+                # yield resumes. Keep the already-executed player copy separate
+                # so a checked corrective endpoint can update that continuation.
+                repairable = recovery is not None and phase in (
+                    "brace_before_open",
+                    "correct_bottom",
+                )
+                yield phase, path.copy() if repairable else path, grip, seconds
+                if phase == "brace_before_open":
+                    brace_count += 1
+                if repairable and (brace_count >= 2 or phase == "correct_bottom"):
+                    self.proposal = None
+                    # Carry over the active drive target from the completed
+                    # phase. The generator's nominal grip can differ.
+                    preload = float(self.t.q[self.t.grip[0]])
+                    for corrective in recovery.after(path, preload):
+                        _, route, width, _ = corrective
+                        self.proposal = (transit_samples(reference(route), width), True)
+                        yield corrective
+                        self.proposal = None
             self.proposal = None
 
         self.lab.phases = monitored

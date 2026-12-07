@@ -7,6 +7,8 @@ from active.metric import BASE, bounds
 
 def scene_command(scene, capture, now_ns):
     """Only accept an observation from this run and clock, with a bounded age."""
+    if scene.get("unknown_between_rays", False) is not False:
+        raise ValueError("Sparse matches leave the route unobserved")
     stamp = scene["stamp_ns"]
     if (
         type(stamp) is not int

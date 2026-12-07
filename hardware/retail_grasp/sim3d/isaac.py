@@ -40,13 +40,27 @@ def run(lab):
     )
     (seed,) = args.seeds
     mode = os.environ["SIM_SCENE"]
-    if mode in ("stock", "integrated"):
+    if mode in ("stock", "integrated", "dual-audit"):
         if rate != 1:
             raise ValueError("The three-pouch reference runs at 1x")
         args.motion_policy, args.grip_policy = "seam", "adaptive"
+        if mode == "dual-audit":
+            # The visual branch must brace against the measured previous pouch
+            # before release; a correct deck height alone does not support it.
+            args.motion_policy = "supported"
+            args.visual_servo = True
         trial = lab.Trial(world, seed, True)
+        if mode == "dual-audit":
+            from sim3d.fixtures import write
+
+            if trial.on_shelf:
+                raise ValueError("Expected the authored empty initial shelf")
+            write(
+                args.out / "model", trial.fixture, trial.nominal[0].centre, lab.SOURCE_Z
+            )
         observer = None
-        if mode == "integrated":
+        rgb_adapter = None
+        if mode in ("integrated", "dual-audit"):
             from sensor import Gate
             from stock_scene import Stock
 
@@ -56,10 +70,24 @@ def run(lab):
                 observer.approve_views()
                 observer.install()
                 observer.observe()
+                if mode == "dual-audit":
+                    from rgb_stock import install
+
+                    rgb_adapter = install(lab, trial, observer)
             trial.run()
+        except Exception:
+            trial.close()
+            raise
         finally:
             if observer is not None:
                 observer.close()
+                (args.out / "left-views-history.json").write_text(
+                    json.dumps(observer.views, indent=2)
+                )
+            if rgb_adapter is not None:
+                (args.out / "rgb-events.json").write_text(
+                    json.dumps(rgb_adapter.events, indent=2)
+                )
         report = json.loads((args.out / f"seed-{seed}.json").read_text())
         summary = {
             "seed": seed,

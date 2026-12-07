@@ -1,6 +1,135 @@
 # Temporal 幾何與物件實例融合
 
-本批核對「持袋被重建成障礙」的反例，試驗同曝光 EdgeTAM 遮罩能否協助物件關聯，並新增真人介入資料與校準雙目離線探測。物件圖、動作及關係辨識仍為提案，沒有共同 backbone、聯合訓練或完整三維速度估計，也未接入實機控制。
+本批核對「持袋被重建成障礙」的反例，試驗實例遮罩、雙鏡幾何與既有 RGB Temporal joint head 的接線。物件圖、動作及關係辨識仍為提案，本批沒有新做 SAM3 與幾何模型的共同 backbone／聯合訓練，也未完成三維速度估計或實機控制驗收。
+
+## 雙鏡感知診斷批次
+
+本批精選數字、模型版本及原始報告 SHA-256 見 [dual-perception-diagnostics.json](../../results/object_scene_fusion/dual-perception-diagnostics.json)。私有證據根目錄為 `~/.local/state/openarm-readiness/dual-control-20261207`。真人固定側鏡／胸鏡測試與校準 Isaac 胸鏡／腕鏡測試各有自己的輸入及標定，不把它們合併成已驗證的雙鏡控制系統。
+
+第六輪 `dual-audit` 已將真正 RGB Temporal joint head 接回雙鏡流程，與官方 MASt3R descriptors／已知姿態三角化及 SAM3 並行。下表的前期雙鏡幾何數字屬於 descriptor 路線，時序 head 的獨立重播另列於下。
+
+[TemporalPair](../../hardware/retail_grasp/sim3d/temporal_pair.py) 在自有 Thor worker 讀取原雙鏡 JPEG、K/T、曝光與 q16，維持 geometry_memory 與 learned_memory。head SHA-256 為 `5cd7d82fd3ae0bc7058c99d88e7f47119803eee22cf3b75305e87ad1f01f5670`。`run.sh` 使用 `OPENARM_TEMPORAL_RGB_HEAD`，預設 `$OPENARM_SIM_SITE/openarm-temporal-mast3r/weights/mast3r_joint_rgb.pt`，不下載或重新訓練。每次成功回覆將 `geometry`、`classes`、`probability`、`evidence`、`K`、`T` 六個 array 存到 `sample-*-temporal.npz`；sample JSON 另存 session、前後 stamp、memory REUSED／RESET 與 head SHA。這些輸出檔不是完整 latent-memory checkpoint。
+
+[temporal_fusion.envelope](../../hardware/retail_grasp/sim3d/temporal_fusion.py) 只在正佔用 voxel 內有本幀校準 foreign cell 中心支持時，union 擴張該量測群組的原碰撞盒，再寫入 `scene.boxes_mm → evaluate`。原量測幾何保留，不增加盒數，推論成 empty 不會刪盒，無支持的預測保留 UNKNOWN。這條接線已影響碰撞資料，coverage／age strict gate 的閉環驗收仍未通過。head 沒有人類類別，人類證據仍由獨立 SAM3 處理。
+
+| Temporal 證據 | 已核對結果與限制 |
+|---|---|
+| 真 Thor worker smoke | 第 120／121 筆成功，第一筆 RESET、第二筆 REUSED，重複曝光被拒絕。僅將 true_shape 留在 CPU 的修改，與原 runtime 兩筆六個 array 逐值一致，沒有 20 筆等價聲稱 |
+| 20 次既有 RGB head 開發序列重播 | 10 recurrent、10 cold，樣本 120–129，相隔約 1.06–2.00 秒，非完整影片或 held-out 驗證。cold 同時清除 geometry_memory 與 learned_memory，不能歸因於單一 decoder |
+| 胸鏡可見自由射線上的錯佔用 | recurrent／cold 為 1,404／1,766 次，佔可評估前方 occupied 中心 22.45%／26.81%。這組重播次數少約 20.5%，但兩模式全部 10 張仍有 ghost，遮擋後方仍列 UNKNOWN |
+| 誤差與時間 | 每張邊界距離中位數再取中位為 10.96／11.25 mm，recurrent 的逐張 P90 仍約 70–121 mm。同步 decode 區域中位 320.4／300.7 ms，不包含傳輸、排隊與整體控制，不能作速度或安全結論 |
+| 真 MoveIt／FCL 消費反例 | 合成 Temporal classes，以第五輪 sample 95 關節做隔離規劃。原盒兩個狀態通過，融合包絡後觸發 `openarm_right_link4/temporal_workspace` collision，證明新盒進入碰撞檢查。這是合成邊界案例，沒有感知精度、strict gate 或動作驗收 |
+
+原始數字與固定評分規則在 `temporal-rgb-head-replay/evaluation/report.json`，預測 hash 鎖定後才讀獨立深度，只評估胸鏡可見範圍。此處的錯佔用與下方 DA3 的 false-free 是不同診斷，沒有因此取得淨空放行。
+
+模擬規劃改由 [plan_service](../../hardware/retail_grasp/sim3d/plan_service.py) 啟動 [SimPlanning](../../hardware/retail_grasp/sim3d/plan_worker.py)。`sim-fixture.json` 固定六個 authored fixture，空初始架若殘留 legacy `reference_pouch` 才查詢並移除。`sim_observation` 綁定 tick／hash／q16、持袋 RGB 來源及已知袋紀錄。`repair_backing` 只允許 carried pouch 與 shelf、backboard 或前一袋支撐面的受限 ACM 配對，`finally` 還原 ACM，foreign 障礙及機體碰撞持續檢查，沒有實體控制入口。
+
+[support_recovery](../../hardware/retail_grasp/sim3d/support_recovery.py) 最多三步、每步不超過 2 mm、總計不超過 6 mm，IK 依 2→1→0.5 mm 回退，誤差須在 0.3 mm／0.2° 內。每步先驗碰，再執行與重新 RGB 觀察，release criterion 維持 3 mm。`plan-fcl-support/report.json` 的真實量測姿態重播仍因 `openarm_right_link7/carried_pouch` HOLD，加入 foreign blocker 也仍 HOLD，不能稱修正成功。
+
+私有尺寸診斷沿用同一個 11 狀態 profile、相同 ACM 與 touch links。原 40×150×200 mm 盒 11／11 碰撞，link7 最大穿透約 1.35 mm；診斷用 20×124×174 與 16×118×168 mm 盒各 11／11 通過。ACM 及世界場景已復原，產品仍使用原保守盒。七段模擬軟袋的 12–16×118×168 mm 尺寸線索尚未完成碰撞形狀資格驗證，不能藉縮盒放行，也不能由此認定第七輪拒絕的唯一原因。
+
+| 實驗 | 已量測結果 | 驗證界線 |
+|---|---|---|
+| 前版 Local SAM3 單提示 `human hand`、threshold 0.5 | 全部 19 張固定側鏡中，12／12 正例找到任一手、7／7 未見手影像沒有偵測。38 張雙鏡 mask 綁定原 JPEG SHA、相機及曝光。左側處理中位 414.3 ms，雙鏡往返 818.0 ms | 胸鏡沒有完整影像標註，未計入 19 張分數。單提示 QA 確認第 813 幀漏掉夾爪左下方可見手／腕皮膚約 `[450,181,489,226]`，不是完整手部或像素召回。此計時不套用到新版三提示 |
+| Thor 官方 MASt3R 24D descriptors，已知相機姿態三角化 | 兩個封存 Isaac 曝光各接受 661／651 個稀疏點。獨立深度評估 659／648 點，Z 誤差中位 5.86／5.21 mm，P90 8.80／9.07 mm | 最大誤差仍為 794.8／923.6 mm。這是通過配對門檻的稀疏點，射線之間及無匹配處仍未知 |
+| 原生 dense 輸出與局部配準 | 回傳兩組原始 `288×512×3` 點圖及 confidence，原尺度未核實。另以稀疏公尺點做 Sim(3) 與局部軸向修正，在距支持點 12 native pixels 內的診斷 P90 為 9.35／10.06 mm | 整幅修正後 P90 仍約 666.7／628.0 mm。抽樣右臂路線在工作區有 5,912／5,655 個待觀測頂點，僅 325／297 個受到支持。報告內的 `free` 是診斷欄位，不可當整條路線淨空 |
+| `view_pose` 與 RGB placement | 四組 look-at 目標在離線 MoveIt 取得檢查路徑，分別驗 176／144／223／136 個狀態。第四輪以支撐流程及 RGB 背靠距離檢查完成三包 PhysX 計分 | 三包設定仍為 MONITOR，沒有完整人手插入繞行、反應速度或實機驗收，不能把物理計分當成感知避障閉環成功 |
+
+SAM3 使用固定 checkpoint SHA `9999e2341ceef5e136daa386eecb55cb414446a00ac2b55eb2dfd2f7c3cf8c9e`、source commit `5dd401d1c5c1d5c3eedff06d41b77af824517619`。[SemanticPair](../../hardware/retail_grasp/sim3d/semantic.py) 自行擁有本機隔離 Docker worker，沒有呼叫既有 HTTP 模型 session，測試後已移除。MASt3R 使用既有 Thor 映像及 backbone SHA `e28f91b488554653e2b46ddae9c78c1143e0bcb2e27d3e26cdb0b717f1568eb2`，[StereoPair](../../hardware/retail_grasp/sim3d/stereo.py) 的實際 descriptor shape 為 `1×288×512×24`，自有遠端容器及暫存目錄在測試後清理。SAM3、稀疏雙目與 RGB Temporal head 使用獨立 worker，本批沒有新聯合訓練。上述延遲來自小型封存測試，不能當成控制停止時間。
+
+新版固定搜尋 `human hand`、`human arm`、`person`，每個相機只做一次 image embedding，再執行三次文字提示。原 `hand_mask`／boxes／scores 保留 hand-only 意義，新增 `human_mask` 是三種遮罩的精確聯集，任一提示失敗即為不完整觀測並 HOLD。正式 worker 的第 145／813 幀雙鏡四個 view 已實際推論，legacy hand 及各提示／聯集 mask 與原封存結果逐位元相同。38 個 view 的 CPU 回放亦通過，但該回放不是另一次神經推論。
+
+三提示視覺 QA 中，第 813 幀原先漏掉的粗略矩形有 908 個 `person` mask 像素，`human hand`／`human arm` 在此區為零。該矩形不是皮膚真值，不能將 908／1,755 解讀成召回率或宣稱完整人體覆蓋。人類證據優先於機體、持袋與已放物分類。任一相機被 FK 機體遮蔽的三角化點保留 UNKNOWN，不能把錯誤距離畫成橘色外來物或清除占用。
+
+第四輪第 128 筆雙鏡陰影回放後剩餘的 56 個前景點，事後包絡關聯為 49 個落在先前已放袋的 RGB 包絡內、7 個超出持袋名義包絡 0.17–2.24 mm。這是幾何歸因，沒有像素所有權真值。新增 [known_objects](../../hardware/retail_grasp/sim3d/known_objects.py) 以成功的 released RGB fits 登記三包任務 ID、pose、source tick 與兩張 RGB hash。已放袋保留為藍色世界碰撞盒，持袋分類使用 6 mm margin，人類證據仍優先。`after_opening` 在重新觀測前即解除 loaded。
+
+第六輪同時加入 `released_fk_prior`，以先前成功的持袋 RGB 量測及開爪時 FK 暫時保留世界碰撞物，之後由新的 released RGB fit 取代。來源 tick／hash 與預測 pose tick 分開，這個先驗不構成新的放置量測或站穩驗收。head 與 detach prior 在同一輪改動，不能由整輪結果單獨歸因 head。
+
+新的 156 筆事後序列回放已完成，幾何值及兩路 JPEG94 SHA／stamp 與原輸入一致，沒有讀取 GT。第 128 筆前景由 56 降至 0，但仍保留 33 個匿名舊占用盒。第 141 筆解除錯誤 loaded 後不再分類成 payload，前景反而為 134，不能為了少橘點而繼續隱藏已放開的袋子。原有 4 個人類點都保留，人工注入遮罩的優先邏輯亦通過，兩者不等於真人偵測召回。匿名歷史占用尚未轉移到已知物件，問題沒有全數解決。
+
+物件記錄保留的是最後量測，不證明袋子之後沒有移動。此生命週期借用 [MoveIt Humble attach／detach](https://moveit.picknik.ai/humble/doc/examples/planning_scene_ros_api/planning_scene_ros_api_tutorial.html) 的原則，抓持時由機體攜帶，放開後回到世界碰撞幾何，沒有因分類成「我的物體」而刪除碰撞。[nvblox release 5.0 技術文件](https://nvidia-isaac-ros.github.io/v/release-5.0/concepts/scene_reconstruction/nvblox/technical_details.html)則將動態占用隨時間退回 UNKNOWN。此處引用未知空間原則，未部署 nvblox，release 5.0 的概念也不是本工作區 Isaac 4.5／ROS Humble 的部署驗證。
+
+第 128 筆的雙鏡輸入負對照，以原始影像得到 737 個公尺配對點，空白胸鏡或空白腕鏡各為 0。這支持兩路影像參與配對，沒有證明零配對等於淨空。[model_inputs](../../hardware/retail_grasp/sim3d/model_inputs.py) 影像板核對相機、stamp、tick、JPEG SHA 與 worker receipts，經 `/openarm_sim/model_chest`、`/openarm_sim/model_wrist` 顯示。第五輪 X95 動態顯示已觀察到兩個實際輸入，私有 `rviz-run5-replay.mp4` 為 160 秒、1500×950、10 fps。新版 decoder 成功回覆時另顯示 memory REUSED／RESET 與 head SHA，第五輪本身尚未接 head，影像板不構成控制驗收。
+
+`stereo.py` 保留原 JPEG、個別 K、FK 相機姿態與 stamp，已知姿態提供公尺三角化，當前評估深度在推論存檔後才讀取。[dual_depth.register](../../hardware/retail_grasp/sim3d/dual_depth.py) 的支持半徑與殘差是經驗診斷，沒有未見表面的最壞誤差保證。這批數字也不能和前期已放袋面的 20.51 mm PnP 尺度診斷合併成同一指標。
+
+新腕鏡軌跡的 10 張 held-out 樣本仍來自 seed 24，沒有跨 seed 泛化結論。DA3／DensePair 診斷有 7 張通過品質門檻，7 張全部仍出現 raw false-free。即使以評估用機體標籤排除 own 區域，仍有 5／7 張的非機體工作區出現錯誤淨空，最大 245.2 mm。5×5 min-pool 並扣 50 mm 仍未通過，不能以 5–50 mm 邊界把它當淨空感測器，沒有接入放行。
+
+同 10 張影像另做 OpenCV 4.11 CPU 雙向 SGBM，以 MASt3R 配對設定 rectification canvas。有效覆蓋僅 0–11.8%，部分點誤差為毫米量級，仍有 82.3 mm 偏遠離群，另有僅 13 點的樣本中位誤差 189.5 mm。零覆蓋或未匹配區維持未知，這條診斷也沒有控制權限。
+
+一次 DPT shape 錯誤未在相同影像的獨立／並行推論重現。新版每個請求重建 CPU `true_shape` 並檢查實際輸入尺寸，四次實際呼叫成功，原第 22／76 筆的 dense 及 sparse 結果保持相同。完整失敗 traceback 現在會回傳並保存，根因仍未確立，不能宣稱已診斷 CUDA 或 JPEG 問題。
+
+新增接線如下。`dual_world` 產生的占用是候選，`unknown_between_rays=True` 時，既有 `scene_command` 直接拒絕，不能因多次空 mask、成功配對或幾個支持點而授權路線。新增測試涵蓋空／失效遮罩、相機與時戳綁定、重複曝光、接觸人手優先保留、未觀測路線拒絕與失敗 trace。以下接線仍是診斷狀態。
+
+`dual_bridge` 以曝光的 monotonic 時刻累計實際排隊、推論及規劃耗時，沒有以 `now=stamp` 把舊影像當新影像。規劃後再檢查 450 ms 年齡門檻，逾時仍 HOLD，即使 Isaac 物理步進暫停也不凍結觀測年齡。新陰影與放置 guard 測試已分項驗證，整批總檢查另以最終紀錄為準。
+
+```mermaid
+flowchart LR
+  subgraph LOCAL["Local workstation / experimental diagnostic path"]
+    ISAAC["Isaac Sim 4.5 / chest + rigid wrist camera / dual-audit MONITOR"]
+    INPUT["Same-exposure JPEG + K + FK camera pose + stamp + JPEG SHA"]
+    BRIDGE["sim3d.dual_bridge / exposure identity + real queue, inference and planning age"]
+    SAM["Owned local Docker / SAM3 shared embedding / hand + arm + person / partial failure -> HOLD"]
+    OCC["dual_world / human priority / both-camera FK shadow -> UNKNOWN / no clearance certificate"]
+    FUSION["temporal_fusion / supported positive voxels union measured group boxes / unsupported UNKNOWN"]
+    REG["Independent dual_depth.register / archived dense registration diagnostic / not admitted to control"]
+    GUARD["active.temporal_control.scene_command / source age and coverage gate"]
+    HOLD["unknown_between_rays -> HOLD / no control authorization"]
+    MOVEIT["Existing Humble MoveIt / loopback domain 191 / planning only"]
+    ADAPTER["sim3d.plan_service -> plan_worker.SimPlanning / six fixtures / RGB-bound context / scoped ACM restored"]
+    RGB["Independent rgb_stock / RGB pose + backing-gap guard / no contact claim"]
+    REPAIR["support_recovery / at most 3 x 2 mm / fresh RGB after admitted steps / release gate 3 mm"]
+    AUDIT["Separate audit-only NPZ / same-tick seven-band boundary / no model or control input"]
+    OBJECTS["known_objects / measured RGB or explicit released_fk_prior / source tick and SHA / blue collision boxes"]
+    OBS["Independent observer / observe_backing / view_pose -> left IK -> checked connect"]
+    PANELS["model_inputs.panels / JPEG SHA + worker receipts / memory REUSED or RESET + head SHA"]
+    SAVED["sample-temporal.npz / six output arrays / sample JSON sequence and head SHA"]
+    RVIZ["Humble RViz / loopback domain 198-203 / both model inputs"]
+    ISAAC --> INPUT --> BRIDGE
+    BRIDGE <-->|"Paired JPEG identities / legacy hand_mask + human_mask union"| SAM
+    BRIDGE --> OCC
+    OCC -->|"Current calibrated foreign centres + original group boxes"| FUSION
+    FUSION -->|"scene.boxes_mm / retain original geometry / no extra boxes"| GUARD
+    GUARD -->|"Unknown sparse coverage rejected"| HOLD
+    GUARD -.->|"Admission requires separately verified coverage / not accepted here"| ADAPTER
+    INPUT --> RGB
+    ISAAC -->|"Independent post-decision assessment only"| AUDIT
+    RGB -->|"RGB support gap + measured right joints / no depth"| REPAIR
+    REPAIR <-->|"JSON validate / repair_backing / fixed-current left wrist and observed grip"| ADAPTER
+    RGB -->|"after_opening detach prior / later successful released RGB fit"| OBJECTS
+    OBJECTS -->|"Keep padded collision geometry / human priority"| OCC
+    BRIDGE -->|"Saved source identities and worker receipts"| PANELS
+    INPUT -->|"Original model exposure"| PANELS
+    PANELS -->|"/openarm_sim/model_chest and /openarm_sim/model_wrist"| RVIZ
+    RGB -->|"Bounded look-at request / measured q + calibrated mount"| OBS
+    OBS <-->|"JSON request_id / view_pose and connect"| ADAPTER
+    ADAPTER <-->|"/get_planning_scene / /apply_planning_scene / /check_state_validity / /plan_kinematic_path"| MOVEIT
+  end
+  subgraph THOR["Thor / owned Docker and scratch / network none"]
+    NET["StereoPair / frozen official MASt3R / 24D reciprocal matches"]
+    JOINT["TemporalPair / actual RGB joint head / geometry_memory + learned_memory"]
+  end
+  BRIDGE <-->|"SSH / source-bound JPEG + K + pose / sparse metric matches and unscaled dense heads"| NET
+  BRIDGE <-->|"SSH / paired JPEG + K/T + q16 + stamps / causal sequence state"| JOINT
+  JOINT -->|"Validated classes + probability + evidence / only supported positives"| FUSION
+  JOINT -->|"geometry, classes, probability, evidence, K, T + sequence metadata"| SAVED
+  NET -->|"Candidate geometry / no audit GT depth"| OCC
+  NET -.->|"Archived dense heads + sparse metric anchors / offline diagnostic only"| REG
+```
+
+Isaac 第二輪 `24-1x-ixiVfJzz` 因浮點端點拒絕，第三輪 `24-1x-ffQLeItt` 倒袋失敗。第四輪 `24-1x-smUteMaU` 三包 PhysX 通過，展差 12.82 mm。第五輪 `24-1x-ln8yOERk` 亦已總核三包物理通過，1,201 組影像、190 筆探測、展差 15.99 mm，最後 live 前景 0、retained 38 盒、known 3 物件，仍為 MONITOR。接回 head 的第六輪 `24-1x-Dh147goI` 失敗，第一包背靠估計 4.5 mm 超過 3 mm。48 筆中有 35 筆成功 head 輸出、28 筆 memory REUSED，未到釋放，不能據此驗證 provisional detach。
+
+第七輪 `24-1x-cSbFnuUm` 也 FAIL。`support-recovery.jsonl` 記錄第一包間隙 5.64 mm，2 mm IK 未達容差後退到 1 mm 候選，但規劃觀測／左臂與指距一致性拒絕，微調沒有執行。後查得碰撞指距綁定用了 2.5 mm drive target，而實測單指關節為 18.09 mm；改用實測指距重播，又獨立顯示 link7／carried pouch collision。52 筆中 42 筆 head 成功、34 筆 REUSED、擴盒群組 0，全部 HOLD，原因為 31 未觀測路線、11 配對不足、10 metric scale，觀測年齡 P50／P90 為 1,250.7／1,873.9 ms。
+
+第八、九輪停在第一包。腕鏡重觀察沿用 `repair_backing` 名稱，誤觸右臂微調的夾持指令檢查。新版用 `observe_backing` 檢查右臂靜止時的左腕視角，實際靠背微調再使用同次曝光的實測指距驗碰並沿用現行夾持指令。3 mm 放袋門檻維持。sim3d 158 項、single 35 項測試通過。
+
+第八輪另外保存同 tick 的七段袋邊界，共 11 筆與實際用於碰撞盒的 RGB／FK 姿態比對。20×124×174 mm 在 7／11 筆漏包，最大外逸 12.35 mm。16×118×168 mm 在 11／11 筆漏包，最大外逸 14.35 mm。原盒也有 1／11 筆外逸 2.35 mm。七段真值只寫到獨立 audit NPZ，供整輪後計算。現行碰撞盒保留原尺寸。第十輪 `24-1x-bmTNivOa` 的 1 mm 微調已進入 FCL，被右腕與持袋盒相交擋下。第一包靠背差 6.34 mm，尚未開爪。第十輪 13 筆獨立量測中，20×124×174 mm 盒在 7 筆漏包，最大外逸 16.02 mm，原盒在 2 筆漏包，最大 6.02 mm。48 筆監看全部 HOLD，29 筆缺路徑覆蓋、7 筆配對不足、12 筆尺度支持不足。觀測年齡中位 1,277.8 ms，48 筆均超過 450 ms。三包人手繞行、牆鐘速度與 sim2real 尚未驗收。
+
+離線實際重跑入口在私有證據內的 `sam3-all-cases/run.py`、`stereo-worker/smoke.py` 與 `dense-register/{probe,coverage}.py`，對應 README 記錄模型與本機素材依賴。先複製到新私有實驗位置並檢查各腳本固定的輸入／輸出路徑，避免覆寫原始紀錄。SAM3 需要既有本機映像及 cache，StereoPair 需要既有 Thor 映像、官方權重及驗證 vendor，這些入口不等於乾淨 checkout 可直接執行的控制命令。Git 僅收精選數字與 SHA 索引，真人照片、weights 與原始 NPZ 留在私有目錄。
+
+Temporal 實際 worker smoke 入口為 `temporal-pair-worker-smoke/run.py`，只重算評分用 `temporal-rgb-head-replay/evaluation/evaluate.py`。兩者依各自已封存輸入與固定權重，重跑前同樣須另設私有輸出位置。API 為 context-managed `TemporalPair.infer([chest, wrist], q16)`，缺少正確 head 檔或 SHA、相機／曝光／關節不符時拒絕。
+
+支撐規劃與尺寸診斷入口為私有 `plan-fcl-support/probe.py`、`dimensions-diagnostic/run.py`，原命令與 source SHA 在各自 `delivery.json`／`reproduction.json`。其 Humble 容器使用 network none、loopback domain 191 與唯讀模型，沒有硬體或 GT 控制入口。
 
 ## 已量測與反例
 

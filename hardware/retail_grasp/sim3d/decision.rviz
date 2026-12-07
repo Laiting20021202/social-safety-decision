@@ -100,6 +100,20 @@ Visualization Manager:
         Value: /openarm_sim/wrist
         Reliability Policy: Reliable
         Durability Policy: Transient Local
+    - Class: rviz_default_plugins/Image
+      Name: Actual model input - chest
+      Enabled: false
+      Topic:
+        Value: /openarm_sim/model_chest
+        Reliability Policy: Reliable
+        Durability Policy: Transient Local
+    - Class: rviz_default_plugins/Image
+      Name: Actual model input - wrist
+      Enabled: false
+      Topic:
+        Value: /openarm_sim/model_wrist
+        Reliability Policy: Reliable
+        Durability Policy: Transient Local
   Tools:
     - Class: rviz_default_plugins/Interact
     - Class: rviz_default_plugins/MoveCamera

@@ -193,6 +193,22 @@ def solve(task, cmd):
     bag = corrected_grasp(grasp_transform(task.record()), cmd.get("pouch_adjustment"))
     if op == "view":
         return task.view()
+    if op == "view_pose":
+        # Optical target comes from a calibrated camera mount, never an object
+        # ground-truth pose. Return a checked path; this worker cannot actuate.
+        from planner import HAND
+
+        target = np.asarray(cmd["hand_pose"], dtype=float)
+        if (
+            target.shape != (4, 4)
+            or not np.isfinite(target).all()
+            or not np.allclose(target[3], [0, 0, 0, 1])
+            or not np.allclose(target[:3, :3].T @ target[:3, :3], np.eye(3), atol=1e-6)
+            or not np.isclose(np.linalg.det(target[:3, :3]), 1.0, atol=1e-6)
+        ):
+            raise ValueError("Invalid observer hand pose")
+        goal = task.ik(q[:7], target, side="left", link=HAND)
+        return solve(task, dict(cmd, op="connect", side="left", goal=goal.tolist()))
     if op == "recheck_start":
         rest = np.asarray(cmd["rest"], dtype=float)
         if (

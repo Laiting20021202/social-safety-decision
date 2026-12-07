@@ -239,6 +239,13 @@ def control(folder, stream):
 def observer_paths(folder, request, sample=None):
     from active.vision import candidate_views
 
+    context = {}
+    phase = "raised_observer_transit"
+    if sample is not None and (folder / "model/sim-fixture.json").is_file():
+        from sim3d.observer_scene import observation
+
+        context["sim_observation"] = observation(sample)
+        phase = context["sim_observation"]["phase"]
     if sample is None:
         with np.load(folder / "anchor.npz") as data:
             q = data["q"][:15].tolist()
@@ -253,8 +260,54 @@ def observer_paths(folder, request, sample=None):
         q = sample["q"][:15].tolist()
         nominal = sample["observer_nominal"].tolist()
         paths = []
-        candidates = [np.asarray(q[:7]), *candidate_views(nominal)]
+        repair = phase == "repair_backing"
+        candidates = [np.asarray(q[:7])]
+        if not repair:
+            candidates.extend(candidate_views(nominal))
         output = folder / f"left-views-{int(sample['seq']):03d}.json"
+        if (
+            not repair
+            and "observer_target" in sample
+            and np.asarray(sample["observer_target"]).shape == (3,)
+        ):
+            # Reorient the rigid wrist camera toward the current RGB/FK target.
+            # Every candidate is solved and collision checked in the worker.
+            eye = np.asarray(sample["wrist_pose"])[:3, 3]
+            mount = np.asarray(sample["observer_mount"])
+            target = np.asarray(sample["observer_target"])
+            aimed = []
+            for offset in ([0, 0, 0], [0, 0, 0.035], [0, 0.035, 0], [0, -0.035, 0]):
+                origin = eye + offset
+                z = target - origin
+                if np.linalg.norm(z) < 0.10:
+                    continue
+                z /= np.linalg.norm(z)
+                x = np.cross(z, [0, 0, 1])
+                if np.linalg.norm(x) < 0.1:
+                    continue
+                x /= np.linalg.norm(x)
+                pose = np.eye(4)
+                pose[:3, :3] = np.column_stack([x, np.cross(z, x), z])
+                pose[:3, 3] = origin
+                try:
+                    view = request(
+                        {
+                            "op": "view_pose",
+                            "q": q,
+                            "hand_pose": (pose @ np.linalg.inv(mount)).tolist(),
+                            "loaded": bool(sample["loaded"]),
+                            "phase": phase,
+                            **context,
+                        }
+                    )
+                    aimed.append(np.asarray(view["path"][-1]))
+                except ValueError:
+                    continue
+            candidates = (
+                aimed
+                if bool(sample.get("observer_pointing", False))
+                else [candidates[0], *aimed, *candidates[1:]]
+            )
     checks = 0
     rejected = []
     keep_current = False
@@ -270,13 +323,17 @@ def observer_paths(folder, request, sample=None):
                         "points": points.tolist(),
                         "loaded": bool(sample["loaded"]),
                         "raised": False,
-                        "phase": "raised_observer_transit",
+                        "phase": phase,
+                        "observer_candidate_left": not np.allclose(
+                            goal, q[:7], atol=1e-6, rtol=0
+                        ),
+                        **context,
                     }
                 )
                 checks += checked["checked"]
                 if np.max(abs(goal - q[:7])) < 0.010:
                     paths.append([q[:7], q[:7]])
-                    if not bool(sample["observer_scan"]):
+                    if phase == "repair_backing" or not bool(sample["observer_scan"]):
                         keep_current = True
                         break
                     continue
@@ -287,13 +344,19 @@ def observer_paths(folder, request, sample=None):
                     "q": q,
                     "goal": goal.tolist(),
                     "loaded": bool(sample["loaded"]) if sample is not None else False,
+                    "phase": phase,
+                    **context,
                 }
             )
         except ValueError as exc:
             rejected.append(str(exc))
             continue
         paths.append(result["path"])
-        if len(paths) == 3:
+        if len(paths) == (
+            1
+            if sample is not None and bool(sample.get("observer_pointing", False))
+            else 3
+        ):
             break
     result = {
         "nominal": nominal,

@@ -15,6 +15,7 @@
 | 查實體貨架取放、隔離演練與現場條件 | [取放程式](hardware/retail_grasp/README.md) · [實機啟動與驗證紀錄](hardware/retail_grasp/NOTES.md) |
 | 單包胸鏡抬手預覽、Temporal RViz 與左臂 mock 演練 | [終端入口、Isaac 觀察位與驗證證據](hardware/retail_grasp/single/README.md)（無實機使能或移動、不放袋） |
 | 單包路線、抬腕三包模擬與物件融合 | [active](hardware/retail_grasp/active/README.md) · [本機 Isaac／Thor／RViz](hardware/retail_grasp/sim3d/README.md) · [融合、真人第二手框與雙目探測](research/object_scene_fusion/README.md)（seed 24 抬腕三包 PhysX 通過，Temporal 為 MONITOR，真人手框局部修正僅離線驗證） |
+| 雙鏡人類語意、三維候選與路徑可觀測性 | [Temporal joint head、有界背靠修正與診斷](research/object_scene_fusion/README.md#雙鏡感知診斷批次)（第五輪 PhysX／MONITOR，雙鏡 head 已接回，三包閉環與實機未驗收，持袋盒的尺寸與真值比較已記錄） |
 | 提交變更、更新 README、合併與清理分支 | [版本控制與歷史分支](docs/BRANCHES_AND_PROGRESS.md) |
 
 新工作由 `research_scout` 查核既有實驗、可重用基線及當期一手來源；編輯後由 `project_steward` 整理檔案、更新 README 與流程圖。兩個角色隨此專案提供。新 checkout 可執行 `python3 scripts/install_research_skills.py --install` 補齊固定版本的 19 個研究與 Isaac Sim 技能，再用同一指令省略 `--install` 核對。提交前用 `python3 scripts/check_delivery.py --staged` 檢查文件是否與更新同一個提交。[代理設定](.codex/agents/) · [技能版本](.agents/skills/skill-sources.lock.json)

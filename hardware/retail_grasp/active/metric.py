@@ -47,8 +47,12 @@ class SelfFilter:
 
         return cls(Model(xml), vertices(xml, root))
 
-    def ownership(self, points, joints, origin, held=None, placed=None):
+    def ownership(
+        self, points, joints, origin, held=None, placed=None, *, payload_padding=0.0
+    ):
         """Separate the robot, its carried and placed payloads, and occluded rays."""
+        if not np.isfinite(payload_padding) or not 0 <= payload_padding <= 0.012:
+            raise ValueError("Invalid payload filtering margin")
         arm = self.mask(points, joints)
         hidden = self.mask(points, joints, origin) & ~arm
         payload = np.zeros(len(points), bool)
@@ -56,7 +60,7 @@ class SelfFilter:
             frames = self.model.frames(dict(zip((*JOINTS, LEFT_FINGER), joints)))
             pose = np.linalg.solve(frames[BASE], frames[SHELF["tip_link"]]) @ held
             local = (points - pose[:3, 3]) @ pose[:3, :3]
-            half = np.array([0.020, 0.075, 0.100])
+            half = np.array([0.020, 0.075, 0.100]) + payload_padding
             payload = np.all(abs(local) <= half, axis=1) & ~arm
             hidden |= occluded(points, origin, pose, half) & ~payload
         placed_return = np.zeros(len(points), bool)

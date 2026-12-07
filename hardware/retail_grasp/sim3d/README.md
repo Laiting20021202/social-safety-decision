@@ -2,6 +2,8 @@
 
 此入口在 Isaac Sim 4.5 中測試單包取放，將 t0 後的胸鏡 RGB 點圖接到既有 `active.worker` 做障礙檢查。[active 入口](../active/README.md)另有可選的原生 `--temporal-3d` 接線，維持正常速度，實體端到端驗收尚未完成。既有單包場景一開始已擺好左臂，`integrated` 新版保留選中的抬腕視角，在右臂各段移動前複驗或重選。兩者都沒有實體手臂或 sim2real 驗收。
 
+新 `dual-audit` 是[雙鏡感知診斷](../../../research/object_scene_fusion/README.md#雙鏡感知診斷批次)，維持 MONITOR，三包與避障閉環尚未驗收。其失敗與進行中回合見下方[目前雙鏡診斷](#目前雙鏡診斷)。
+
 ## 重跑
 
 從使用者工作區根目錄執行，需本機 Docker、NVIDIA GPU、既有 `social-safety-decision-isaac:4.5.0` 和 `laiting-openarm-test:humble` 映像。預設 `local` 推論另使用本機 `openarm-single-temporal:local`，也可選下節的 Thor 後端。以下指令會執行 GPU 與物理模擬。
@@ -153,7 +155,7 @@ flowchart LR
     end
     subgraph PLAN["Humble planning container / network none / localhost domain 191"]
       SERVICE["sim3d/plan_service.py / active.client"]
-      WORKER["active.worker / execution disabled"]
+      WORKER["sim3d.plan_worker / active.worker.route / planning only"]
       MOVEIT["MoveIt move_group"]
       SERVICE <-->|"JSON request_id / temporal_scene + validate, refine, connect"| WORKER
       WORKER -->|"/apply_planning_scene / temporal_workspace"| MOVEIT
@@ -207,7 +209,7 @@ Temporal 感知與重規劃接在 `carry`，有固定障礙時也檢查放後空
 
 規劃容器沿用 `active.client` 與 `active.worker`，實際 ROS graph 為 localhost domain 191。MoveIt server 的 `allow_trajectory_execution=false`，並停用 MoveGroupMoveAction、MoveGroupExecuteTrajectoryAction，沒有 CAN、硬體控制器或實機指令。物理模擬靠本地目標函式前進。
 
-單包控制路由的 `Gate.observe` 等 GPU 與 MoveIt 回覆時不推進 Isaac 物理步數，觀測新鮮度的 450 ms 上限使用同一模擬 tick 時鐘。命令倍率、模擬耗時及牆鐘推論延遲必須分開閱讀。這項同步實驗沒有量測真實運行中的停止距離或人手即時避讓。
+既有單包路由的 `Gate.observe` 等 GPU 與 MoveIt 回覆時不推進 Isaac 物理步數，觀測新鮮度的 450 ms 上限使用同一模擬 tick 時鐘。新 `dual-audit` 的年齡檢查另見下方[目前雙鏡診斷](#目前雙鏡診斷)，會累計真實耗時。命令倍率、模擬耗時及牆鐘推論延遲必須分開閱讀。這項同步實驗沒有量測真實運行中的停止距離或人手即時避讓。
 
 ## 活動人手試驗
 
@@ -287,7 +289,38 @@ python3 hardware/retail_grasp/sim3d/hand_demo.py "$SIM_RUN_DIR" "$SIM_RUN_DIR/de
 
 需本機 OpenCV、SciPy、ffmpeg 與前述 V10 mesh。輸入唯讀，MP4 為另存的衍生檔，沒有 GPU 重推論或控制指令。RGB 放置成功回合的私有證據影片為 `~/.local/state/openarm-readiness/placement-recovery-20261206-2154/OpenArm-三維決策與RGB擺放.mp4`，逐一呈現當時的判定與袋面量測。
 
-## 本批抬腕與物件融合
+## 目前雙鏡診斷
+
+`dual-audit` 現在並行使用 Thor `StereoPair`、Thor `TemporalPair` 與本機隔離 `SemanticPair`，沿用原曝光 JPEG、K、FK 相機姿態、stamp 與 q16。這條路線沒有用 `SIM_TEMPORAL_BACKEND` 切換模型，也沒有接到實體 NUC。完整英文三 worker 資料流與數字見[研究紀錄](../../../research/object_scene_fusion/README.md#雙鏡感知診斷批次)及[精選 JSON](../../../results/object_scene_fusion/dual-perception-diagnostics.json)。
+
+MASt3R descriptors／已知姿態三角化提供量測支持，接回的真正 RGB Temporal joint head 維持 geometry_memory 與 learned_memory。head SHA 為 `5cd7d82fd3ae0bc7058c99d88e7f47119803eee22cf3b75305e87ad1f01f5670`，`OPENARM_TEMPORAL_RGB_HEAD` 預設取 `$OPENARM_SIM_SITE/openarm-temporal-mast3r/weights/mast3r_joint_rgb.pt`。q16 順序為左七軸、右七軸、右指、左指。`sample-*-temporal.npz` 保存 geometry／classes／probability／evidence／K／T，sample JSON 另記 memory sequence 與 head SHA。
+
+只有 positive voxel 包含本幀校準 foreign cell 中心時，才 union 擴張該群組碰撞盒，直接進 `scene.boxes_mm → evaluate`，原幾何保留、盒數不增，無支持的預測仍 UNKNOWN。原 strict coverage／age gate 仍須驗證。真 Thor 兩筆 smoke 成功且重複曝光被拒絕，CPU true_shape 與原 runtime 兩筆六 array 完全一致。另以合成 classes 的真 MoveIt／FCL 反例驗證新包絡觸發碰撞，這不是感知精度或閉環驗收。10 recurrent／10 cold 開發重播同時切換兩種 memory，不能歸因單 decoder，兩模式仍有 ghost。
+
+第 128 筆雙鏡負對照為原始 737 點、空白胸鏡或腕鏡各 0 點，這只驗證輸入依賴。模型曝光板以 JPEG SHA、stamp、tick 及 worker receipts 綁定 `/openarm_sim/model_chest`、`/openarm_sim/model_wrist`，第五輪 X95 動態雙輸入已觀察並保存私有錄影。新版成功 decoder 輸出另顯示 memory REUSED／RESET 與 head SHA，不能把第五輪影片當作當時已接 head 的證據。
+
+SAM3 每相機共用一次 embedding，固定查 `human hand`、`human arm`、`person`。原 hand-only 輸出保留，`human_mask` 為三者聯集，部分失敗即 HOLD。第 145／813 幀雙鏡四個 view 的實際推論與原結果逐位元相同，38-view CPU 回放亦通過，沒有完整人體像素召回結論。人類優先於機體／持袋分類，任一相機被 FK 機體遮蔽的點維持 UNKNOWN，不當作橘色外來物，也不能據此清場。
+
+新增 `known_objects` 以成功的 released RGB fits 記錄三包 ID、姿態、source tick 與 RGB hash，已放袋保留成藍色世界碰撞盒。持袋 filter margin 為 6 mm，人類證據仍優先。`after_opening` 在重新觀測前解除 loaded。156 筆事後回放的第 128 筆前景由 56 降至 0，仍留 33 個匿名舊盒；第 141 筆解除 loaded 後前景為 134。不能以減少橘點當成碰撞物消失或淨空，完整歸因與回放限制見研究紀錄。
+
+第六輪新增 `released_fk_prior`，以先前成功的持袋 RGB 量測及開爪時 FK 暫保留碰撞物，之後才以新的 released RGB fit 更新，先驗不算站穩量測。這與 head 在同一輪變更，整輪差異不能單獨歸因 head。
+
+新時間檢查累計真實排隊、推論與規劃耗時，物理步進暫停也不會使舊影像變新，規劃後逾 450 ms 仍 HOLD。稀疏配對之間的未知空間仍被 `scene_command` 拒絕。10 張 held-out 診斷中，DA3／DensePair 的 7 張品質通過樣本全部仍有 raw false-free，排除機體後 5／7 張仍有錯誤淨空，最深約 245 mm。SGBM 覆蓋只有 0–11.8% 且有離群，兩條都沒有接入放行。
+
+| 回合 | 結果與範圍 |
+|---|---|
+| `24-1x-ixiVfJzz`，第二輪 | 第三包觀察因約 1.32×10⁻⁷ rad 的浮點限位端點拒絕。後續僅正規化 10⁻⁶ rad 的數值帶，離線邊界規劃通過，較大超界仍拒絕 |
+| `24-1x-ffQLeItt`，第三輪 | 第二包開爪未背靠而倒，退爪後袋面不可見並停止，`physics_passed=false`，影片保存在私有回合 |
+| `24-1x-smUteMaU`，第四輪 | 三包 PhysX 計分通過，`physics_passed=true`、`placement_completed=true`，1,156 組影像、156 筆探測，展差 12.82 mm。使用支撐流程與 RGB 背靠距離檢查，仍為 MONITOR，沒有完整人手繞行驗收 |
+| `24-1x-ln8yOERk`，第五輪 | 已總核三包 PhysX 通過、1,201 組影像、190 筆探測、展差 15.99 mm，最後 live 0／retained 38 盒／known 3 物件。仍為 MONITOR，該輪尚未接 TemporalPair |
+| `24-1x-Dh147goI`，第六輪 | 接回 head 後第一包 `verify_bottom` 背靠 4.5 mm 超過 3 mm，保持夾持，PhysX FAIL。48 筆有 35 筆成功 decoder、28 筆 memory REUSED，未到釋放，未驗 provisional detach |
+| `24-1x-cSbFnuUm`，第七輪 | 第一包靠背差 5.64 mm，量測指距與指令被混用而拒絕微調。第 52 筆改用實測指距重播後，MoveIt 判定右腕與持袋盒碰撞。42／52 成功解碼，34 筆帶入記憶，全部 HOLD |
+| `24-1x-69UmUkvp`、`24-1x-5ZisDACA`，第八／九輪 | 第一包重新找腕鏡視角時，請求被誤列為右臂靠背微調。已分成 `observe_backing` 與 `repair_backing`，前者右臂維持當前姿勢，後者按實測指距檢查並沿用當下夾持指令 |
+| `24-1x-bmTNivOa`，第十輪 | 第一包靠背差 6.34 mm，實測指距的 1 mm 微調進入 FCL，被 `openarm_right_link7/carried_pouch` 擋下，未開爪。36／48 成功解碼，30 筆帶入記憶，48 筆均 HOLD 且超過 450 ms |
+
+RGB 模型在 `verify_bottom` 的既有 bottom-ready 條件成立時，背靠間隙須不超過 3 mm，否則維持夾持。這是輪廓與支撐面的估姿一致性，不是接觸量測。`after_lift` 保留抬起面向貨架視角。sim3d 158 項、single 35 項測試通過。第十輪 13 筆獨立量測中，20×124×174 mm 盒 7 筆漏包，最大 16.02 mm。原盒也有 2 筆漏包，最大 6.02 mm，碰撞幾何仍沿用原盒。這些物理結果沒有完成三包人手繞行、牆鐘速度或 sim2real 驗收，實體操作仍未恢復。
+
+## 前期抬腕與物件融合
 
 私有索引為 `~/.local/state/openarm-readiness/self-filter-20261207`。`left-observer-geometry.log` 指向 `24-1x-LKYTfjPe`，同目錄保存 `left-raised-summary.json`。新版 seed 24 的三筆供料及三包獨立 PhysX 計分通過，`physics_passed=true`、`placement_completed=true`，排位展差 9.73 mm。初始左腕上升 208.17 mm，三個候選印花配對數為 18／10／17，選中 18 後保持到結束。九次階段預檢全部保留當前腕姿，每次驗 401–1,601 個右臂狀態，沒有實際觸發重選。保存 993 組同步雙鏡影像及 170 筆監看探測，`vision_authority=monitor only`。
 

@@ -211,13 +211,18 @@ class Planning:
                     object=box("carried_pouch", bag[:3, 3], [0.040, 0.15, 0.20], TIP, bag[:3, :3]),
                 )
             )
-        positions = [float(joints[n]) for n in NAMES]
+        positions = np.array([float(joints[n]) for n in NAMES])
+        # Float32 PhysX/ROS serialization can put a limit endpoint a fraction
+        # of a micrometre (or microradian) beyond its decimal URDF value.
+        # Normalize only that numerical band; actual out-of-range states fail.
+        epsilon = 1e-6
         if (
             not np.isfinite(positions).all()
-            or np.any(positions < self.limits[:, 0])
-            or np.any(positions > self.limits[:, 1])
+            or np.any(positions < self.limits[:, 0] - epsilon)
+            or np.any(positions > self.limits[:, 1] + epsilon)
         ):
             raise ValueError("joint outside V10 bounds")
+        positions = np.clip(positions, self.limits[:, 0], self.limits[:, 1]).tolist()
         return RobotState(
             joint_state=JointState(name=NAMES, position=positions),
             is_diff=False,
