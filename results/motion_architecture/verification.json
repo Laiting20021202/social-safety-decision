@@ -1,0 +1,12 @@
+{
+  "cells": 115,
+  "text_labels": 56,
+  "pictures": 6,
+  "edges_and_curve_paths": 29,
+  "text_overlap_pairs": [],
+  "xml_well_formed": true,
+  "embedded_images": true,
+  "pointcloud_count": 10614,
+  "drawio_cli_export": false,
+  "renderer": "Shared native geometry + SVG + Pillow; archived point cloud via matplotlib"
+}

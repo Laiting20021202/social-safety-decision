@@ -4,6 +4,12 @@ Isaac Sim、相機驅動與 OpenArm 驅動提供 ROS 2 I/O。控制容器依相�
 
 ![OpenArm Docker、ROS 2 節點與 Sim-to-Real 介面](architecture.svg)
 
+## 示教與 Temporal 場景更新的共用運動流程
+
+[OpenArm 運動架構圖](../results/motion_architecture/README.md)將動作參考、胸鏡場景更新與 MoveIt 規劃畫成共用邏輯，最後分為 Isaac／PhysX 關節位置目標與原生 JointTrajectoryController 短段軌跡。t0 使用一次 RGB-D 定尺度，後續以 RGB 更新場景；路線受阻時須從當前量測關節重新規劃並驗碰。
+
+這份圖稿依開發中研究版本整理，並非下方 ROS 2 套件介面已全部部署的宣告。圖片來自不同時間的紀錄，原生 Temporal 端到端實機驗收仍待完成；固定提交來源、圖稿重生方式與驗證範圍見[研究說明](../research/motion_architecture/README.md)。
+
 ## ROS 2 套件分工
 
 | 套件 | 職責 |
