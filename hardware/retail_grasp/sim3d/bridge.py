@@ -100,6 +100,8 @@ def control(folder, stream):
     world = None
     camera = None
     with planner(model) as request:
+        if os.environ.get("SIM_SCENE") == "integrated":
+            observer_paths(folder, request)
         for ref, sample, item, latency in stream:
             begin = time.monotonic()
             if world is None:
@@ -226,6 +228,31 @@ def control(folder, stream):
             tmp = folder / f"sample-{seq:03d}.tmp"
             tmp.write_text(json.dumps(result, allow_nan=False))
             tmp.rename(tmp.with_suffix(".json"))
+
+
+def observer_paths(folder, request):
+    from active.vision import candidate_views
+
+    with np.load(folder / "anchor.npz") as data:
+        q = data["q"][:15].tolist()
+    first = request({"op": "view", "q": q})
+    if "path" not in first:
+        raise ValueError(f"Left observer blocked {first.get('hold')}")
+    paths = [first["path"]]
+    nominal = paths[0][-1]
+    for goal in list(candidate_views(nominal))[1:]:
+        try:
+            result = request(
+                {"op": "connect", "side": "left", "q": q, "goal": goal.tolist()}
+            )
+        except ValueError:
+            continue
+        paths.append(result["path"])
+        if len(paths) == 3:
+            break
+    temp = folder / "left-views.tmp"
+    temp.write_text(json.dumps({"nominal": nominal, "paths": paths}))
+    temp.rename(temp.with_suffix(".json"))
 
 
 def jpeg(rgb):

@@ -40,12 +40,26 @@ def run(lab):
     )
     (seed,) = args.seeds
     mode = os.environ["SIM_SCENE"]
-    if mode == "stock":
+    if mode in ("stock", "integrated"):
         if rate != 1:
             raise ValueError("The three-pouch reference runs at 1x")
         args.motion_policy, args.grip_policy = "seam", "adaptive"
         trial = lab.Trial(world, seed, True)
-        trial.run()
+        observer = None
+        if mode == "integrated":
+            from sensor import Gate
+            from stock_scene import Stock
+
+            observer = Stock(lab, trial, Gate(lab, trial))
+        try:
+            if observer is not None:
+                observer.approve_views()
+                observer.install()
+                observer.observe()
+            trial.run()
+        finally:
+            if observer is not None:
+                observer.close()
         report = json.loads((args.out / f"seed-{seed}.json").read_text())
         summary = {
             "seed": seed,
@@ -61,7 +75,15 @@ def run(lab):
             ],
             "row_y_spread_m": report["row_y_spread_m"],
             "failure": report["failure_reason"],
+            "left_views": observer.views if observer else [],
+            "vision_authority": "monitor only" if observer else "none",
+            "scoring": "original three-pouch PhysX study",
         }
+        if observer:
+            summary.update(image_frames=observer.frame, probes=observer.previous_probe)
+            summary["physics_passed"] &= any(
+                item["lift_m"] >= 0.080 for item in observer.views
+            )
         (args.out / "summary.json").write_text(json.dumps(summary, indent=2))
         print("STOCK_RESULT", json.dumps(summary), flush=True)
         return

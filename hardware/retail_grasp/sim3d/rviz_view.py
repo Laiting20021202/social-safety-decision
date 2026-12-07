@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -21,6 +22,7 @@ RETAIL = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(RETAIL), str(RETAIL / "single")]
 
 from live_view import Robot, decode_map
+from map_audit import Audit, raster
 from map_viewer import cloud
 from route_view import wireframe
 
@@ -121,6 +123,10 @@ class View:
         req = json.loads((source / "model/request.json").read_text())
         self.robot = Robot(node, source / "model", req)
         self.camera = np.asarray(req["chest"]["base_from_chest"])
+        tag = source / "mode.txt"
+        self.streaming = (
+            tag.is_file() and tag.read_text().strip() == "integrated"
+        ) or (source / "frames").is_dir()
         keep = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.pub = {
             key: node.create_publisher(typ, f"{TOPIC}/{key}", keep)
@@ -132,9 +138,12 @@ class View:
                 "status": MarkerArray,
                 "camera": Image,
                 "executed": MarkerArray,
+                "wrist": Image,
+                "audit": PointCloud2,
             }.items()
         }
         with np.load(source / "anchor.npz") as anchor:
+            self.audit = Audit(anchor)
             self.rgb = anchor["rgb"]
             self.q = anchor["q"]
             v, u = np.indices(anchor["depth"].shape)
@@ -150,6 +159,9 @@ class View:
         self.item = None
         self.nominal = None
         self.latest = {}
+        self.latest_scene = None
+        self.audit_result = []
+        self.image_seq = 0
 
     @staticmethod
     def workspace(xyz, rgb):
@@ -179,20 +191,46 @@ class View:
         world_path = source / f"world-{seq:03d}.json"
         scene = json.loads(world_path.read_text()) if world_path.is_file() else None
         expected = 1_000_000_000 + round(item["tick"] * 1e9 / RATE)
+        saved_audit = source / "audit" / (sample.name + ".npz")
+        reference = source / "reference.json"
+        packet = None
+        if scene is not None or (saved_audit.is_file() and reference.is_file()):
+            packet = json.loads(sample.with_name(sample.name + "-map.json").read_text())
         if scene is not None:
             if scene["stamp_ns"] != expected or scene["frame"] != BASE:
                 raise ValueError("Decision and metric scene differ")
-            packet = json.loads(sample.with_name(sample.name + "-map.json").read_text())
             xyz, rgb = decode_map(packet, expected)["surface"]
             xyz = self.camera[:3, 3] + (xyz - self.camera[:3, 3]) * scene["scale"]
+            if self.audit is not None:
+                if self.audit.K is None:
+                    self.audit.prepare(json.loads(reference.read_text()))
+                colors, _, estimate, _ = self.audit.estimate(
+                    self.rgb, packet, scene["scale"]
+                )
+                xyz, rgb = raster(estimate, colors, self.audit.K, self.audit.pose)
             self.pointmap = self.workspace(xyz, rgb)
             self.map_seq = seq
             self.new_map = cloud(*self.pointmap)
+        if self.audit and saved_audit.is_file() and packet:
+            if self.audit.K is None:
+                self.audit.prepare(json.loads(reference.read_text()))
+            with np.load(saved_audit) as data:
+                (xyz, colors), error = self.audit.compare(
+                    self.rgb,
+                    data["depth_mm"].astype("f4") * 0.001,
+                    packet,
+                    scene["scale"] if scene else 1.0,
+                )
+            self.pub["audit"].publish(cloud(*self.workspace(xyz, colors)))
+            if scene:
+                self.audit_result = error
+                print("GEOMETRY_AUDIT", seq, json.dumps(error), flush=True)
         # The full checked/rejected sample is separate from the hardware state.
         candidate = self.tcp(
             np.c_[np.tile(q[:7], (len(path), 1)), path, np.full(len(path), q[15])]
         )
         self.item = item
+        self.latest_scene = scene
         decision = item["action"]
         if self.nominal is None:
             saved = source / "carry-nominal.npz"
@@ -255,9 +293,10 @@ class View:
         self.latest["status"] = MarkerArray(
             markers=[label(0, display, [0.29, -0.25, 0.78], COLORS[tone], 0.027)]
         )
-        self.latest["camera"] = panel(
-            self.rgb, item, scene, self.map_seq, len(self.pointmap[0]), self.mode
-        )
+        if not self.streaming:
+            self.latest["camera"] = panel(
+                self.rgb, item, scene, self.map_seq, len(self.pointmap[0]), self.mode
+            )
         for key, msg in self.latest.items():
             self.pub[key].publish(msg)
         if self.new_map is not None:
@@ -267,6 +306,33 @@ class View:
             f"current_boxes={len(scene['boxes_mm']) if scene else 0}",
             flush=True,
         )
+
+    def images(self, row):
+        from map_viewer import image_msg
+
+        with np.load(self.source / row["image"]) as frame:
+            if frame["tick"] != row["tick"]:
+                raise ValueError("RViz image and joint feedback differ")
+            left = cv2.imdecode(frame["wrist"], cv2.IMREAD_COLOR)
+            chest = cv2.imdecode(frame["chest"], cv2.IMREAD_COLOR)
+        t = row["tick"] / RATE
+        context = f"Bag {row['bag']} / 3  |  {row['phase']}  |  {t:.2f} s"
+        reading = self.item["action"].upper() if self.item else "MAP STARTING"
+        if self.streaming and self.item:
+            reading = "MONITOR " + reading
+        stamp = f"  |  Map #{self.map_seq:03d}" if self.map_seq else ""
+        self.pub["camera"].publish(image_msg(chest, f"{context}  |  {reading}{stamp}"))
+        self.pub["wrist"].publish(image_msg(left, f"LEFT WRIST  |  {context}"))
+        self.image_seq += 1
+        if self.image_seq == 1 or self.image_seq % 25 == 0:
+            print(
+                "LIVE_IMAGES",
+                self.image_seq,
+                row["tick"],
+                row["phase"],
+                row["bag"],
+                flush=True,
+            )
 
     def tick(self, q=None):
         now = self.node.get_clock().now().to_msg()
@@ -311,16 +377,43 @@ def run(opts):
     node = rclpy.create_node("openarm_isaac_view")
     view = View(node, source, "LIVE" if opts.follow else "REPLAY")
     window = None
+    config_dir = None
     if not opts.topics_only:
         # cv2 wheels can export their own incompatible Qt plugin directory.
         env = os.environ.copy()
         env.pop("QT_QPA_PLATFORM_PLUGIN_PATH", None)
         env.pop("QT_QPA_FONTDIR", None)
-        window = subprocess.Popen(
-            ["rviz2", "-d", str(Path(__file__).with_name("decision.rviz"))], env=env
-        )
+        config = Path(__file__).with_name("decision.rviz")
+        if not view.streaming:
+            import yaml
+
+            config_dir = tempfile.TemporaryDirectory(prefix="openarm-rviz-")
+            layout = yaml.safe_load(config.read_text())
+            displays = layout["Visualization Manager"]["Displays"]
+            displays[:] = [p for p in displays if p["Name"] != "Live left wrist RGB"]
+            config = Path(config_dir.name) / "decision.rviz"
+            config.write_text(yaml.safe_dump(layout, sort_keys=False))
+        window = subprocess.Popen(["rviz2", "-d", str(config)], env=env)
     seen = 0
-    future = list(records(source)) if not opts.follow else []
+    available = list(records(source))
+    future = available if not opts.follow else []
+    if opts.follow and available:
+        active = available[-1]
+        prior = next(
+            (
+                row
+                for row in reversed(available[:-1])
+                if (source / f"world-{row['seq']:03d}.json").is_file()
+            ),
+            None,
+        )
+        if (
+            prior is not None
+            and not (source / f"world-{active['seq']:03d}.json").is_file()
+        ):
+            view.update(prior)
+        view.update(active)
+        seen = active["seq"]
     if opts.sample:
         future = [record for record in future if record["seq"] == opts.sample]
         if not future:
@@ -329,9 +422,13 @@ def run(opts):
     if future:
         view.update(future.pop(0))
     start = time.monotonic() + (2.5 if not opts.follow and not opts.sample else 0.0)
-    offset, executed, measured_q = 0, [], None
+    offset, executed, left_path, measured_q = 0, [], [], None
     telemetry = source / "telemetry.jsonl"
     try:
+        if opts.sample and view.streaming and telemetry.is_file():
+            for _, row in feedback(source, t0, 0):
+                if row["tick"] == t0 and "image" in row:
+                    view.images(row)
         while rclpy.ok() and (window is None or window.poll() is None):
             if opts.follow:
                 file = source / f"sample-{seen + 1:03d}.json"
@@ -352,14 +449,38 @@ def run(opts):
                     else t0 + (time.monotonic() - start) * RATE * opts.rate
                 )
                 length = len(executed)
+                left_length = len(left_path)
+                image_row = None
                 for next_offset, row in feedback(source, elapsed, offset):
                     offset = next_offset
                     measured_q = row["q"]
                     if row["phase"] == "carry":
                         executed.append(view.tcp([measured_q])[0])
-                if len(executed) != length:
+                    if row["phase"].startswith("left_"):
+                        frames = view.robot.model.frames(
+                            dict(zip((*JOINTS, LEFT_FINGER), measured_q))
+                        )
+                        left_path.append(
+                            np.linalg.solve(frames[BASE], frames["openarm_left_hand"])[
+                                :3, 3
+                            ]
+                        )
+                    if "image" in row:
+                        image_row = row
+                if image_row:
+                    view.images(image_row)
+                if len(executed) != length or len(left_path) != left_length:
                     view.pub["executed"].publish(
-                        MarkerArray(markers=[line(1, executed, "executed", 0.003)])
+                        MarkerArray(
+                            markers=[
+                                line(i, trace, color, 0.003)
+                                for i, trace, color in (
+                                    (1, executed, "executed"),
+                                    (2, left_path, "alternative"),
+                                )
+                                if len(trace) > 1
+                            ]
+                        )
                     )
             view.tick(measured_q)
             rclpy.spin_once(node, timeout_sec=0.075)
@@ -369,6 +490,8 @@ def run(opts):
         if window is not None and window.poll() is None:
             window.terminate()
             window.wait(timeout=4)
+        if config_dir is not None:
+            config_dir.cleanup()
         node.destroy_node()
         if rclpy.ok():
             rclpy.shutdown()

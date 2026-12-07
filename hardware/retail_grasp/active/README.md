@@ -269,7 +269,7 @@ bash hardware/retail_grasp/active/display.sh "$RUN_DIR/active-data"
 
 `--temporal-3d` 將同一份推論經 `ControlFeed` 接到原生路由。校準後讀胸鏡 RGB 和 joint stamp，原生以 `temporal_context` 宣告目前袋框或已放袋框。工作站只發布相同 capture、曝光晚於該 context 的場景，以 `TEMPORAL` JSON 沿既有 operator stdin、SSH 與 host Docker 送到 `MetricLane`。資料包最多 450 ms，需相同 context 與 capture。已支持的舊占用若遮住或尚未取得三筆獨立清除證據，就以局部保守盒送 MoveIt，按路線是否相交判斷，保留機體與袋體碰撞。地圖封包不續傳人員 heartbeat，過期或影像失效會停止續發，清場須三筆不同時戳，停穩後重新規劃，終點受阻維持等待。
 
-[sim3d 重跑與證據](../sim3d/README.md)則以 Isaac Sim 4.5 獨立驗證 GPU 點圖、相同 `active.worker` 和物理計分。兩個入口都在單胸 t0 深度之後只用 RGB。模擬場景左臂一開始已擺好，沒有動態腕鏡或實體 sim2real 驗收。原生仍保留腕鏡換視角與胸鏡袋面註冊，正常速度不變。
+[sim3d 重跑與證據](../sim3d/README.md)則以 Isaac Sim 4.5 獨立驗證 GPU 點圖、相同 `active.worker` 和物理計分。兩個入口都在單胸 t0 深度之後只用 RGB。既有單包場景左臂一開始已擺好，新增三包 `integrated` 會先以剛性腕鏡安裝變換選景，再回停泊位。三包 Temporal 僅監看，放置部分仍使用模擬姿態，尚未完成 RGB-only 避障整合或實體 sim2real 驗收。原生仍保留腕鏡換視角與胸鏡袋面註冊，正常速度不變。
 
 ```mermaid
 flowchart LR
@@ -282,12 +282,14 @@ flowchart LR
     WORKER["Humble container / active.worker / localhost domain 191 / execution disabled"]
     PRINT["Postrelease SIFT/PnP / chest + fixed side RGB / band fallback"]
     REPLAY["hand_demo.py / archived pointmap + scene boxes + geometric sweeps / offline MP4"]
-    VIEW["rviz.sh + rviz_view.py / ROS 2 Humble / loopback domain 198"]
+    VIEW["rviz.sh + rviz_view.py / ROS 2 Humble / loopback domains 198-203 / flock"]
     SIMRV["decision.rviz / actual RViz runtime"]
     STOCK["Pinned 3-pouch PhysX reference / stock mode / no Temporal bridge"]
+    INTEGRATED["integrated / checked wrist views then park / three-pouch study / MONITOR only"]
+    INTEGRATED -->|"Every 24 ticks / frames + aligned telemetry / separate sparse model probes"| VIEW
     STOCK -->|"Independent three-pouch report"| REF["Original PhysX reference score"]
     ISAAC -->|"Cached or growing anchor, samples, scenes and telemetry"| VIEW
-    VIEW -->|"/openarm_sim/{cloud,reference,camera,routes,obstacles,status,executed} / /robot_description / /tf"| SIMRV
+    VIEW -->|"/openarm_sim/{cloud,reference,camera,wrist,routes,obstacles,status,executed} / /robot_description / /tf"| SIMRV
     ISAAC -->|"Settled RGB only / placement_inspections"| PRINT
     PRINT -->|"Accepted pose or template fallback / independent PhysX score"| ISAAC
     BRIDGE -->|"Same-sequence archived scenes and decisions / no RViz runtime"| REPLAY
@@ -306,11 +308,13 @@ Isaac 的 Temporal 觀察及重規劃接搬運與固定障礙下的放後空手�
 
 ## 可核對證據與重跑
 
-本批索引為 `~/.local/state/openarm-readiness/rviz-stock-20261206-2247`，[真正 ROS 2 RViz 入口](../sim3d/README.md#ros-2-humble-rviz)、三種新情境及詳細證據集中在 sim3d。先前擺放結果保留於 `placement-recovery-20261206-2154`。`World` 保留有幾何支持的占用射線及不確定度，三筆獨立清除證據後才解除，遮蔽期間保留局部盒。sim3d bridge 將成功生成的場景在每次路線評估前保存，HOLD 也能核對當時點圖、數值尺寸與手／袋幾何。
+本批索引為 `~/.local/state/openarm-readiness/integrated-stock-20261207-1110`，[三包與連續腕鏡顯示](../sim3d/README.md#三包與連續腕鏡顯示)及去重影稽核集中在 sim3d。先前結果保留於 `rviz-stock-20261206-2247` 與 `placement-recovery-20261206-2154`。`World` 保留有幾何支持的占用射線及不確定度，三筆獨立清除證據後才解除，遮蔽期間保留局部盒。sim3d bridge 將成功生成的場景在每次路線評估前保存，HOLD 也能核對當時點圖、數值尺寸與手／袋幾何。
 
 `83911-3x-cHTmDmTu` 在三次人手伸入後完成放袋，兩筆 RGB 袋面定位接受，並通過獨立 PhysX 計分。另有同 seed 及 seed 83912 因貨架前遮住舊占用而 HOLD 的失敗回合。原生 GenericSystem 的 `generic-system.log` 通過 275 項測試並完成 `cycle_complete`，仍是合成幾何流程。
 
-本批新增 domain 198 的實際 RViz 查看器，可固定 sample 或 follow 模擬輸出，與 domain 188 的原生 active 服務分開。`hand_demo.py` 仍是存檔幾何 MP4。原始三包 PhysX 參考及新 wrapper 在 seed 23 各做到 3／3、展差約 0.81 mm，但未整合進單包 RGB-only／障礙路線。新搬杯測試已有漏判及未完成回合，花瓶循序測試在改道到架面後回程中止，後筆雖完成放置但總計分未過。實機實驗仍暫停，原生速度維持正常，停止距離、模型延遲與實體端到端效果均未驗收。
+模擬 RViz 以鎖分配 localhost domains 198–203，與原生 domain 188 分開。`integrated` 在同一 process 提供胸／腕 JPEG 和同 tick 關節更新，模型探測較稀疏，結果標為 MONITOR，HOLD 不會制動三包參考流程。原 `stock` 的 3／3 並非此模式的驗收。腕鏡先抬起選景再停泊，沒有全程維持抬手。試次 1 已釋放兩包，第二包退爪後倒下，第三包沒有 feed，整體未通過。
+
+顯示修正每像素只畫一面，使用 RGB 匹配的 t0 支撐並隱藏未驗證的後方點。指定花瓶曝光中的後方錯點從 2,606 個降為 0，原碰撞盒不變，獨立量測深度只供 audit。這項 sim3d 顯示處理沒有改寫 native domain 188 的模型輸入。實機仍暫停，原生速度、停止距離及實體三包效果未驗收。
 
 <details>
 <summary>先前版本的驗證紀錄</summary>
