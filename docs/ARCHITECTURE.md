@@ -10,6 +10,8 @@ Isaac Sim、相機驅動與 OpenArm 驅動提供 ROS 2 I/O。控制容器依相�
 
 這份圖稿依開發中研究版本整理，並非下方 ROS 2 套件介面已全部部署的宣告。圖片來自不同時間的紀錄，原生 Temporal 端到端實機驗收仍待完成；固定提交來源、圖稿重生方式與驗證範圍見[研究說明](../research/motion_architecture/README.md)。
 
+[模組詳細架構](../results/motion_architecture/details/README.md)進一步分解兩部分：[RBF、IK 與 MoveIt](../research/motion_architecture/details/motion.md)區分示教擬合、數值求解與碰撞規劃；[Temporal 模型](../research/motion_architecture/details/temporal.md)區分預訓練 pointmap 幾何、適配特徵、因果體素記憶與三尺度 3D CNN。記憶不回饋至 MASt3R Transformer，體素類別須與幾何支持共同形成碰撞盒。訓練參數、資料分割與來源快照見[詳細文件索引](../research/motion_architecture/details/README.md)。
+
 ## ROS 2 套件分工
 
 | 套件 | 職責 |

@@ -2,6 +2,15 @@
 
 本研究圖稿整理 2026-12-07 的單包運動控制流程：共用感知、動作參考與規劃，最後分成 Isaac／PhysX 與實機 JointTrajectoryController 執行端。它呈現邏輯分工，不表示兩個執行端已能直接切換同一份部署設定或數值軌跡。[圖稿、圖說與素材紀錄](../../results/motion_architecture/README.md)
 
+## 模組詳細架構與訓練
+
+| 模組 | 詳細內容 | 圖稿 |
+|---|---|---|
+| [示教 RBF、IK 與 MoveIt](details/motion.md) | 示教切段與相位、17 個 Gaussian basis、272 個 ridge 係數、端點與走廊適配、受限 IK、時間化、驗碰與 RRTConnect。 | [詳細架構圖](../../results/motion_architecture/details/README.md#示教-rbfik-與-moveit) |
+| [Temporal 點雲與體素模型](details/temporal.md) | MASt3R encoder／decoder、並行幾何與分類支路、激活函數、27 通道體素輸入、記憶、3D CNN 與實際 thin adaptation 訓練。 | [詳細架構圖](../../results/motion_architecture/details/README.md#temporal-點雲與體素模型) |
+
+[詳細圖重生與來源界線](details/README.md)另列公開固定版本及尚未發表的本地快照。這些文件解釋保存的模型與訓練紀錄，不新增訓練、運動實驗或實機驗收結果。
+
 ## 固定版本的實作依據
 
 控制程式依據來自仍在開發中的 [PR #27](https://github.com/Laiting20021202/social-safety-decision/pull/27) 與 [PR #10](https://github.com/Laiting20021202/social-safety-decision/pull/10)。下列連結固定到各研究版提交；發布圖稿不代表這兩份研究變更已合併或完成實機驗收。
