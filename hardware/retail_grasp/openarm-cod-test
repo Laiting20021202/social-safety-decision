@@ -9,6 +9,7 @@ openarm-cod-test rehearse [--backend project|lab] [--payload package|empty] [--r
 openarm-cod-test install-image
 openarm-cod-test rehearse-lift RGB_CAPTURE_DIRECTORY [--obstacle]
 openarm-cod-test observe-lift --verify-led --hand-stop
+openarm-cod-test survey-lift --verify-led --hand-stop
 openarm-cod-test mount-rgb --live | --seek SECONDS [--collect] | --collect | [--inspect] CAPTURE_DIRECTORY...
 openarm-cod-test check|rviz|feedback
 openarm-cod-test observe-hands [--pairs 8] [--out DIRECTORY] [--mount FILE --urdf FILE]
@@ -27,13 +28,15 @@ main() {
     mode=${1:-check}
     if (( $# )); then shift; fi
     remote=(env LC_ALL=C.UTF-8 ssh -T -x -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=1 -o ServerAliveCountMax=3 tidybot_openarm)
-    local observer=0
+    local observer=0 survey=0
     local -a prep_opts=()
-    if [[ $mode == observe-lift ]]; then
+    if [[ $mode == observe-lift || $mode == survey-lift ]]; then
+        if [[ $mode == survey-lift ]]; then survey=1; fi
         [[ $# == 2 && $1 == --verify-led && $2 == --hand-stop ]] || { usage >&2; exit 2; }
         mode=run
         observer=1
         prep_opts=(--observer)
+        if (( survey )); then prep_opts=(--survey-rgb); fi
         set -- --route active --payload empty --verify-led --hand-stop
     fi
     case "$mode" in
@@ -95,9 +98,12 @@ main() {
         [[ $mode == rehearse || ( $verify == 1 && -t 0 ) ]] || { echo 'active 實機需要互動終端與 --verify-led。' >&2; exit 2; }
     fi
     if [[ $mode == run && $route == active && $observer == 0 ]]; then
+        if [[ ! -v OPENARM_RGB_MOUNT && -f $HOME/.local/state/openarm-readiness/survey-mount.json ]]; then
+            export OPENARM_RGB_MOUNT="$HOME/.local/state/openarm-readiness/survey-mount.json"
+        fi
         if [[ -z ${OPENARM_RGB_MOUNT:-} || ! -f $OPENARM_RGB_MOUNT || ! -r $OPENARM_RGB_MOUNT || ! -s $OPENARM_RGB_MOUNT ]]; then
             echo '實機雙臂取放缺少可讀的 OPENARM_RGB_MOUNT 標定檔。未查詢編碼器、未使能。' >&2
-            echo '實機外參採集入口為 mount-rgb --collect。只取 RGB 與停用狀態下的編碼器，不使能或抬臂。' >&2
+            echo '需先完成空手 survey-lift --verify-led --hand-stop 的多視角標定，或使用已驗證的外參。' >&2
             exit 2
         fi
     fi
@@ -141,6 +147,9 @@ main() {
     if [[ $mode == run || $mode == feedback ]] && (( ! ready )); then
         echo '請確認關節馬達已通電、急停已釋放、雙臂垂下有支撐、路線淨空，人在急停旁。'
         if (( observer )); then
+            if (( survey )); then
+                echo '純 RGB 標定。左腕抬起後會在兩軸自動換角度，最多八次，每次回到中心。確認完整掃視範圍、支架和線材淨空。右臂保持，禁止放入取料包。'
+            fi
             echo '空手左臂觀察。雙臂皆使能，右臂保持。確認與 12/07 18:54 同一貨架、底座、支架及走線。'
             echo '抬升盲區由現場監看，確認全程和回程淨空、雙臂停用有支撐、人員在工作範圍外、急停可及。'
             echo '雙鏡偵手只中止後續短段。無一般物體避障，勿伸手測試。RED 停止續送，危急用急停。'
@@ -241,6 +250,7 @@ main() {
         if (( metric )); then
             python3 "$here/active/metric_request.py" "$run/active-data"
         fi
+        if (( survey )); then touch "$run/active-data/survey-rgb"; fi
         if (( hand )); then touch "$run/active-data/hand-display"; fi
         bash "$here/active/display.sh" "$run/active-data" </dev/null || echo 'RViz 未啟動，請核對工作站圖形環境。' >&2
         if (( hand )); then
@@ -315,6 +325,9 @@ main() {
     if (( collected )); then return "$collected"; fi
     if (( result[2] )); then return "${result[2]}"; fi
     if (( result[3] )); then return "${result[3]}"; fi
+    if (( survey )); then
+        python3 "$here/single/rgb_mount.py" --finish "$run/active-data/rgb-poses"
+    fi
     return "$viewer_status"
 }
 

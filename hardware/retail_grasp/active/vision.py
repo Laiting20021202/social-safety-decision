@@ -179,6 +179,7 @@ class RGBReader:
     def __init__(self, expected_size):
         self.expected_size = expected_size
         self.frames, self.errors, self.faults = {}, {}, {}
+        self.decoded = {name: deque(maxlen=8) for name in (CHEST, WRIST)}
         self.history = {name: deque(maxlen=8) for name in (CHEST, WRIST)}
         self.arrivals, self.intervals = {}, {}
         self.lock = threading.Lock()
@@ -273,11 +274,12 @@ class RGBReader:
             with self.lock:
                 self.frames[name] = stamp, image
                 self.history[name].append(stamp)
+                self.decoded[name].append((stamp, image))
                 self.errors.pop(name, None)
         except (RuntimeError, ValueError, cv2.error) as exc:
             with self.lock:
                 self.errors[name] = self.faults[name] = str(exc)
-                for queue in self.history.values():
+                for queue in (*self.history.values(), *self.decoded.values()):
                     queue.clear()
 
 

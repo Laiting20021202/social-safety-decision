@@ -1,6 +1,6 @@
 # OpenArm 鱈魚香絲取放測試
 
-單包主動路線使用 `openarm-cod-test run --route active --payload package --verify-led`。初始化現改採雙鏡 RGB、CameraInfo 與曝光對齊關節，不訂閱 RealSense 深度。`OPENARM_RGB_MOUNT` 必須通過相機序號、URDF SHA、外參及獨立 RGB 尺度檢查，才可規劃後續動作。`run --route active` 若缺少、大小為零或無法讀取 mount 檔案，在顯示 READY 前即拒絕，未查詢編碼器或使能。檔案存在仍須通過內容驗證，共同特徵不足也會在載入 GPU 模型前拒絕。相對建圖可另開預覽，不能把顯示尺度當成機器人公尺座標。現場先保留架上後包，將前包放回白桌登錄取料處並撤出人員，兩臂由獨立支撐承重，依終端 `READY` 進入原有起姿預檢，通過才可執行動作。放袋與中斷恢復需本輪人工確認碼，詳細指令、GREEN／RED、盲區及急停限制見 [active 路線](active/README.md)。20:34 空手回合到達左臂觀察位後因 SAM3 逾時中止，未夾取，尚未完成回程、帶載停止時間或人員防護驗收。
+單包主動路線使用 `openarm-cod-test run --route active --payload package --verify-led`。初始化現改採雙鏡 RGB、CameraInfo 與曝光對齊關節，不訂閱 RealSense 深度。`OPENARM_RGB_MOUNT` 必須通過相機序號、URDF SHA、外參及獨立 RGB 尺度檢查，才可規劃後續動作。未指定時只會自動選用通過 `mount-rgb --finish` 後的 `~/.local/state/openarm-readiness/survey-mount.json`。`run --route active` 若缺少、大小為零或無法讀取 mount 檔案，在顯示 READY 前即拒絕，未查詢編碼器或使能。檔案存在仍須通過內容驗證，共同特徵不足也會在載入 GPU 模型前拒絕。相對建圖可另開預覽，不能把顯示尺度當成機器人公尺座標。現場先保留架上後包，將前包放回白桌登錄取料處並撤出人員，兩臂由獨立支撐承重，依終端 `READY` 進入原有起姿預檢，通過才可執行動作。放袋與中斷恢復需本輪人工確認碼，詳細指令、GREEN／RED、盲區及急停限制見 [active 路線](active/README.md)。20:34 空手回合到達左臂觀察位後因 SAM3 逾時中止，未夾取，尚未完成回程、帶載停止時間或人員防護驗收。
 
 [single-pouch](single/README.md) 維持觀測與候選預覽功能。下列既有座標、路徑與 domain 4／Thor RViz 說明適用於 legacy。執行主動路線時請明確指定 `--route active`，其本機 t0 RViz 使用獨立 domain 188，資料流見其說明。
 
@@ -14,6 +14,7 @@
 ./hardware/retail_grasp/openarm-cod-test mount-rgb --seek 120 --collect
 ./hardware/retail_grasp/openarm-cod-test mount-rgb --collect
 ./hardware/retail_grasp/openarm-cod-test mount-rgb --inspect CAPTURE_DIRECTORY...
+./hardware/retail_grasp/openarm-cod-test mount-rgb --finish SURVEY_POSE_DIRECTORY
 ./hardware/retail_grasp/openarm-cod-test mount-rgb CAPTURE_DIRECTORY...
 ```
 
@@ -21,7 +22,7 @@
 
 `--seek 120` 在每次搜尋最多等待 120 秒，沒有共視會繼續觀察直到超時。只有連續三組穩定共視，且相對已收資料為新角度、具有足夠旋轉軸支持，才選中樣本。這是在影像中挑取已觀測角度，不會控制實機轉動，也不提供停臂保護。`--seek 120 --collect` 仍限停用示教與雙臂獨立支撐，先輸入一次 `SURVEY`，其後對合格角度自動讀 RGB／停用編碼器，最多 12 次，不必每組輸入 `SAMPLE`。單獨 `--collect` 保留逐組 `SAMPLE`。任一搜尋超時即結束，未通過共視不查詢編碼器。
 
-[single/rgb_mount.py](single/rgb_mount.py) 將輸出放入新的 `~/.local/state/openarm-readiness/d415-mount-*`。`mount-candidate.json` 僅為候選，跨視角與留出檢查通過後才寫 `mount.json`，兩者皆不自動安裝或使能。日後 `run` 仍須由 `OPENARM_RGB_MOUNT` 通過驗證，且當次取放起姿要有真正雙目配對及獨立尺度支持，不能以名義安裝或相對預覽取代。
+[single/rgb_mount.py](single/rgb_mount.py) 將輸出放入新的 `~/.local/state/openarm-readiness/d415-mount-*`。一般採集的 `mount-candidate.json` 僅為候選，跨視角與留出檢查通過後才寫 `mount.json`。`survey-lift` 成功回程後會以 `--finish` 核對 `active-data/rgb-poses`，至少六組有效姿態通過才建立 `survey-mount.json` 連結供下次 active 自動選用，不會藉此使能。驗證過的多視角標定可在起始共視不足時，以 SHA 綁定的固定胸鏡標定點重新辨認尺度；抬起後仍須三次新雙鏡幾何複核，名義安裝與相對預覽都不能替代。
 
 ```mermaid
 flowchart LR
@@ -35,10 +36,14 @@ flowchart LR
         Capture["--collect or recorded real capture directories"]
         Inspect["--inspect · input checks only"]
         Fit["Six or more distinct poses · fit / two held-out views / metric cross-view check"]
-        Output["Candidate then checked mount.json · no automatic installation"]
+        Output["Candidate then checked mount.json · no actuation"]
+        SurveyData["Completed survey-lift rgb-poses · after confirmed return"]
+        Pointer["survey-mount.json · next-run selection only"]
         Capture --> Inspect
         Capture -->|"solve mode only"| Fit
         Fit -->|"checks pass only"| Output
+        SurveyData -->|"--finish / at least six qualified views"| Fit
+        Output -->|"--finish passes only"| Pointer
     end
     RGB -->|"SSH tidybot_openarm · paired JPEG / K / stamps"| Live
     Live -->|"overlap passes before encoder query"| Capture
@@ -53,23 +58,24 @@ flowchart LR
 
 ## 原生左臂觀察階段覆核
 
-新入口只做空手左臂觀察與確認回程，不抓袋，也不自動標定。
+`observe-lift` 做空手單一觀察位，`survey-lift` 另自動走多個已驗路的候選角度並採集，兩者不抓袋，均須人工確認回程。
 
 ```bash
 ./hardware/retail_grasp/openarm-cod-test observe-lift --verify-led --hand-stop
+./hardware/retail_grasp/openarm-cod-test survey-lift --verify-led --hand-stop
 ```
 
-本輪會自動啟動 domain 188 的 RViz，顯示不提供動作授權。
+本輪會自動啟動 domain 188 的 RViz，顯示不提供動作授權。 `survey-lift` 最多嘗試八個候選角度，每次移動與返回中心均經 MoveIt 檢查，不可行角度略過；停穩時由 [raised_rgb](single/raised_rgb.py) 以既有 JointState 夾住曝光，保存通過序號、內參、時間與靜止檢查的 RGB 姿態。背景採樣不延後偵手檢查。
 
 此模式不依賴 `OPENARM_RGB_MOUNT`，只採新雙鏡 RGB 與回授，不讀深度流。[observer_trial](active/observer_trial.py) 核對 `20261207-185415-y5tXk1mO` 原場景檔案 SHA，以新胸鏡 RGB 檢查固定貨架、印花與相機配置，再沿用該回合的固定幾何和加大的袋區禁入範圍。**舊場景當時使用過深度**，新 RGB 一致性不是重新量測三維淨空。一般實物取放仍保留 mount、共視與獨立尺度門檻。
 
 操作者須確認仍是 12 月 7 日 18:54 的同一貨架、底座、支架及走線，並現場確認抬升盲區、整段去程及回程淨空。雙臂停用且有獨立支撐時，依 READY／GREEN 及既有預檢啟動。**雙臂皆會使能並接管**，只有空手 `left_observe`／`left_aim` 的後續短段發給左 JTC，右臂及夾爪不續送指令。沒有一般物體三維避障，不能從垂姿、可見畫面或離線成功推定本次可啟動。
 
-[active/lift.py](active/lift.py) 在每次 publish 前核對回授、已驗證掃掠、雙鏡 freshness、左臂限定及短段零速終點。觀察期間任一鏡見手即鎖定後續短段，不自動恢復。這不能取消已送 JTC 段，也不代表立即煞停或停穩，停距尚未驗證。`observe-lift` 固定使用 `--hand-stop`，沒有 `--temporal-3d`；兩旗標仍互斥，純 RGB 不授權一般物體三維放行。
+[active/lift.py](active/lift.py) 在每次 publish 前核對回授、已驗證掃掠、雙鏡 freshness、左臂限定及短段零速終點。觀察期間任一鏡見手即鎖定後續短段，不自動恢復。這不能取消已送 JTC 段，也不代表立即煞停或停穩，停距尚未驗證。`observe-lift`／`survey-lift` 固定使用 `--hand-stop`，沒有 `--temporal-3d`；兩旗標仍互斥，純 RGB 不授權一般物體三維放行。
 
 20:26:19 的失敗紀錄沒有保存當下兩鏡時差。後續實測重現兩鏡「最新一張」回呼交錯導致的時間差誤判。修正後，各鏡保留最多八筆已成功解碼曝光戳，時間閘門從同一份快照挑最新完整配對，差不超過 45 ms、年齡不超過 220 ms，啟動也會等待配對。只有時間檢查可用仍新鮮的較早配對，警報與覆蓋仍看最新影像；斷流、解碼錯誤及來源健康失敗不會被歷史配對掩蓋。
 
-到位後持續偵手，終端提供本輪 `RESUME-XXXX`。操作者重新確認回程、支撐與線材淨空後，須在 120 秒內輸入該碼，才重新檢查並送出左臂回程。逾時不自動回位。`RED` 中止續送，危急使用實體急停，禁止真人伸手測試。
+單點觀察或多角度採集完成後持續偵手，終端提供本輪 `RESUME-XXXX`。操作者重新確認回程、支撐與線材淨空後，須在 120 秒內輸入該碼，才重新檢查並送出左臂回程。逾時不自動回位。`RED` 中止續送，危急使用實體急停，禁止真人伸手測試。
 
 ```mermaid
 flowchart LR
@@ -85,6 +91,7 @@ flowchart LR
     end
     subgraph NUC["NUC openarm-dev · domain 4 · both arms enabled and taken over"]
         Lift["Empty left_observe / left_aim · Lift publication guard"]
+        Angles["survey-lift only · up to eight checked outward / center-return views"]
         Hand["Dual-camera hand-stop · fresh evidence / any hand veto"]
         Decoded["Latest decoded RGB / up to eight stamps per camera"]
         Pair["Newest complete timing pair · skew ≤45 ms / age ≤220 ms"]
@@ -98,7 +105,9 @@ flowchart LR
         Health -->|"latest alarms remain authoritative"| Lift
         Hand --> Lift
         Lift -->|"checked short windows · no right or gripper publishes"| Left
-        Left --> Wait
+        Left -->|"observe-lift"| Wait
+        Left -->|"survey-lift / checked candidates only"| Angles
+        Angles -->|"stationary capture complete"| Wait
         Wait -->|"this-run code / recheck reverse path"| Lift
         Lift -.->|"failure"| Latch
         Wait -.->|"not confirmed"| Latch
@@ -116,6 +125,31 @@ flowchart LR
 
 本批 260 項 unittest 與 17 項 pytest 通過。domain 188 唯讀訂閱十秒，174／174 則訊息只含一個 P1 空間目標，76／76 組不同曝光的雙鏡畫面經印花比對使用同一 ID，僅驗證當前單袋場景。另一次七十秒診斷有 533 對、48 次 SAM3、最長 1,522.7 ms 未逾時，該診斷在加入跨鏡印花核對前，不能當作新版整體時限或停臂保證。私有證據在 `~/.local/state/openarm-readiness/rgb-route-20261207/sam-203405` 與當輪紀錄。
 
+## 單包取料與手部暫停限制
+
+單包維持原手防護命令，操作者先將袋子放到已登錄的示教取料位並撤手。
+
+```bash
+./hardware/retail_grasp/openarm-cod-test run --route active --payload package --verify-led --hand-stop
+```
+
+抬腕後由 [active/raised_check.py](active/raised_check.py) 以三組新曝光核對雙鏡配對、標定重投影與機器人停穩，通過才進入示教取料路徑。夾前不做位置微調，也不改示教取料位；夾取後既有袋姿修正流程保留。任一相機／幾何核對不足即等待或拒絕，不把看不到袋子當作新的抓點估計。
+
+[active/hand_pause.py](active/hand_pause.py) 只在 `taught_start`、`right_approach`、`carry_to_shelf`、`return_wrist` 的特定 transit 中，對尚未執行的未來手路衝突暫停續送。須停穩、至少六組新雙鏡、滿一秒且兩組新 SAM3 證據確認無手，才清除暫停並從實測姿勢重新驗路，最多等待三十秒。當前交會、缺投影、觀察抬臂、接觸階段及健康故障仍中止；已鎖定錯誤不由無手畫面解除。這是受限的軟體等待條件，非安全級防護，不代表即時煞停或可真人伸手測試。
+
+```mermaid
+flowchart LR
+    Mount["Validated survey mount + reobserved static landmarks"] --> Raised["Raised wrist · three fresh calibrated stereo checks"]
+    Human["Operator preplaces pouch at registered taught feed"] --> Pickup["Existing taught pickup · no pregrasp position adjustment"]
+    Raised --> Pickup
+    Pickup --> Held["Existing held-pouch correction"]
+    Future["Specific transit · future hand-route conflict only"] --> Hold["No new windows · measured standstill / fresh dual RGB + SAM3"]
+    Hold -->|"clearance satisfied"| Recheck["Revalidate remaining current-phase route from actual pose"]
+    Fault["Current contact / unknown projection / observer phase / health fault"] --> Latch["Terminal stop · queued commands remain"]
+```
+
+本批離線證據在 `~/.local/state/openarm-readiness/rgb-route-20261207/pickup-1796647650580`。以 20:34:05 實測起姿在隔離的 MoveIt 重放抬升與回程，各驗 460 點，另核對八個角度往返。唯讀真資料目前僅 1／6 合格共視姿態，尚未形成可選用的外參。本輪 267 項單元測試與 19 項 pytest 已通過。尚無本批實機取放、停距或多姿態動作驗收。
+
 ## 實驗性雙鏡偵手鎖定
 
 先以無動作入口檢查現有雙鏡與偵測程序。它不啟動驅動、不使能馬達，也不送出動作。
@@ -128,7 +162,7 @@ flowchart LR
 
 [single/hand_watch.py](single/hand_watch.py) 以 MediaPipe 處理每組新 RGB，SAM3 背景補查雙鏡。這是 `HandPipeline` 的語義旁路，沒有與 MASt3R encoder 融合。只有掛上 `--hand-stop` guard 才跳過一般 RGB 差分告警，相機健康／覆蓋、關節與已知碰撞檢查保留。其他移動物體可能漏掉。NUC `openarm-dev`／domain 4 提供胸鏡 `camera1` 與左夾爪鏡 `fixed_left`，經 SSH 別名 `tidybot_openarm` 配對。SAM3 陰性不更新曝光 freshness，背景工作超過兩秒亦鎖定。
 
-胸鏡手框依影像中心位移估速度，快路徑外推 1.15 秒，慢模型再加上本次處理耗時，形成保守視線範圍。[Guard](active/hand_stop.py) 用本段已驗證取樣路線的 `RouteSweep` 及實測關節姿勢檢查可能交會，交會即鎖定。看見手卻沒有路線／實測姿勢時即鎖定。腕鏡手框以曝光時關節姿勢和已驗證的腕鏡外參投影到同一段路線。外參未驗證時無法啟動，執行時缺少對應姿勢則鎖定。這是二維視線的保守交會判定，未量測手部三維距離，沒有新增自動繞人或三維放行權限。
+胸鏡手框依影像中心位移估速度，快路徑外推 1.15 秒，慢模型再加上本次處理耗時，形成保守視線範圍。[Guard](active/hand_stop.py) 用本段已驗證取樣路線的 `RouteSweep` 及實測關節姿勢檢查可能交會。只有上節列出的未來路段交會可暫停後重新驗路，實測姿勢交會仍鎖定。看見手卻沒有路線／實測姿勢時即鎖定。腕鏡手框以曝光時關節姿勢和已驗證的腕鏡外參投影到同一段路線。外參未驗證時無法啟動，執行時缺少對應姿勢則鎖定。這是二維視線的保守交會判定，未量測手部三維距離，沒有新增自動繞人或三維放行權限。
 
 紅／藍二維框只留在胸鏡與腕鏡各自的 RGB 視窗，不投射成三維空間中的平面框。主三維視窗只顯示有同曝光 MASt3R 點圖支持、且仍與可見標籤對應的胸鏡目標，保留手臂姿態與已檢查路線。袋子 `P` 藍色、手 `H` 紅色。立體框由相鄰同鏡 RGB 估計，並非已校準的雙目公尺框。`active/prepare` 現也使用純 RGB。[rgb_start](single/rgb_start.py) 僅在 `OPENARM_RGB_MOUNT` 的驗證通過後，以雙鏡互配三角化校核尺度、保留獨立點檢查。預覽的固定相對尺度不進入控制，也不能由光流或有框畫面取得運動授權。
 
@@ -138,7 +172,7 @@ flowchart LR
 
 預熱修復針對先前第六筆檢查時 `previous` 已過期的中止。現在只在尚未 ready、當前 pair 仍通過身分／曝光／veto 檢查時，重算連續五組，且須有這段曝光範圍內完成的 SAM3 結果才宣告 `HAND_WATCH_READY`。ready 前不建立可供控制讀取的陰性狀態，最多預取一對 RGB。ready 後 previous 過期仍按 450 ms 鎖定，沒有重試恢復。
 
-[active/hand_stop.py](active/hand_stop.py) 把本輪 session、相機序號、曝光及 veto 綁到 NUC 的 `hand-state.json`。影像差超過 45 ms、曝光超過 450 ms、資料中斷／亂序／重複或偵測失敗都會鎖定。`motion.Player` 在雙臂與右夾爪每次 publish 前再檢查，觸發後停止續送，記錄 `hand_stop_latched`，不自動恢復、回位或開爪。GREEN、RESUME 及後來的無手畫面都不能解除本輪鎖定。
+[active/hand_stop.py](active/hand_stop.py) 把本輪 session、相機序號、曝光及 veto 綁到 NUC 的 `hand-state.json`。影像差超過 45 ms、曝光超過 450 ms、資料中斷／亂序／重複或偵測失敗都會鎖定。`motion.Player` 在雙臂與右夾爪每次 publish 前再檢查，終止型錯誤停止續送並記錄 `hand_stop_latched`，不自動恢復、回位或開爪。GREEN、RESUME 及後來的無手畫面不能解除終止型鎖定；只有上節限定的未來 transit 衝突可等待清場後重新驗路。
 
 **這不是立停。** 已送到控制器的軌跡仍可能繼續執行，實際停臂時間、距離及帶載行為尚未量測。快路徑與背景 SAM3 的處理時間也不同，不能把單組影像 age 當作完整偵測或煞停時間。鎖定後須依[現場急停及支撐程序](NOTES.md)處理，不能由偵測陰性推定三維淨空。
 

@@ -274,6 +274,11 @@ class Active:
     def checkpoint(
         self, player, actual, velocity, *, retry_print=False, wait_for_clear=False
     ):
+        guard = getattr(self.node, "hand_guard", None)
+        if guard is not None and guard.paused is True:
+            from active.hand_pause import wait_clear
+
+            return wait_clear(self, player, guard, report)
         if self.lift_guard is not None:
             if retry_print or wait_for_clear:
                 self.lift_guard.stop("Observer requires a new stationary observation")
@@ -1055,7 +1060,7 @@ class Active:
                 view = self.request("view")
                 if "path" not in view or view.get("hand_lift_m", 0) < 0.08:
                     raise ValueError("No checked observation lift")
-                return observe_and_return(self, view, report)
+                return observe_and_return(self, view, report, survey_rgb=req.get("survey_rgb") is True)
             if not self.node.mock:
                 aligned = align(player, self.planner, req, self.recovery_axes)
                 if aligned:
@@ -1393,6 +1398,11 @@ class Active:
     def pick_and_place(self, observer):
         p = self.player
         pickup, plan = self.prepare_pickup(observer)
+        if not self.node.mock:
+            from active.raised_check import confirm
+
+            confirm(self, report)
+            report("assisted_taught_pickup", pregrasp_trim=False)
         self.move("taught_start", "right", pickup["entry"][1:])
         approach = self.pickup["right_approach"].targets
         self.move(

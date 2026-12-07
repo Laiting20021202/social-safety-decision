@@ -435,7 +435,17 @@ class Player:
             recovery = self.grip_recoveries
             scene_epoch = self.scene_resumes
             while True:
-                actual, velocity = self.monitor()
+                guard = getattr(self.node, 'hand_guard', None)
+                recoverable = (guard is not None and active is not None and not correcting
+                               and active.phase in ('taught_start', 'right_approach', 'carry_to_shelf', 'return_wrist')
+                               and active.transit and active.sweep is not None)
+                if recoverable:
+                    guard.polling_transit = True
+                try:
+                    actual, velocity = self.monitor()
+                finally:
+                    if recoverable:
+                        guard.polling_transit = False
                 elapsed = (self.node.get_clock().now().nanoseconds - origin)*1e-9
                 if elapsed < 0.:
                     raise RuntimeError('ROS clock moved backward')

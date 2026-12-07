@@ -200,7 +200,8 @@ def main():
     semantic(folder)
     if sys.argv[2:] == ["--mock"]:
         return
-    observer = sys.argv[2:] == ["--observer"]
+    survey = sys.argv[2:] == ["--survey-rgb"]
+    observer = survey or sys.argv[2:] == ["--observer"]
     if (
         (sys.argv[2:] and not observer)
         or not sys.stdin.isatty()
@@ -211,6 +212,8 @@ def main():
     os.environ.update(LC_ALL="C.UTF-8", LANG="C.UTF-8")
     station.acquire(folder, True, 2.0, chest_only=True, supported_start=True)
     req = observation(folder, observer=observer)
+    if survey:
+        req["survey_rgb"] = True
     for name, record in req.get("support_recovery", {}).get("joints", {}).items():
         print(
             f"{name} 兩筆實測 {record['before_rad']:.6f} / {record['after_rad']:.6f} rad，"

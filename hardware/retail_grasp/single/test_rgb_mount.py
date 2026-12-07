@@ -64,3 +64,53 @@ def test_seek_timeout_never_requests_encoders(monkeypatch, tmp_path):
     )
     assert rgb_mount.main() == 2
     assert not list(tmp_path.rglob("mount*.json"))
+
+
+def test_raised_record_needs_stationary_bracket_and_raw_rgb():
+    import base64
+    import numpy as np
+    from capture import CAMERAS
+    from raised_rgb import capture
+
+    def frame(t):
+        views = [
+            dict(
+                topic_camera=name,
+                serial=serial,
+                stamp_ns=t,
+                info_stamp_ns=t,
+                K=np.eye(3).ravel().tolist(),
+                D=[0.0] * 5,
+                size=[640, 360],
+                frame_id=name + "_color_optical_frame",
+                distortion_model="plumb_bob",
+                jpeg_b64=base64.b64encode(b"raw").decode(),
+            )
+            for name, serial in CAMERAS.items()
+        ]
+        return dict(
+            views=views,
+            joints=[[t - 100, [0.0] * 16], [t + 100, [0.0] * 16]],
+            nuc_now_ns=t + 500,
+        )
+
+    rows = [frame(10**12 + i * 100000000) for i in range(5)]
+    data = capture(rows)
+    assert not any(k.endswith("_depth") for k in data)
+    assert data["before"][0, 0] < data["camera1_stamps"][0] < data["after"][0, 0]
+    rows[-1]["joints"][1][1][2] = 0.02
+    with pytest.raises(ValueError, match="Moving"):
+        capture(rows)
+    rows[-1]["joints"] = None
+    with pytest.raises(ValueError, match="Missing"):
+        capture(rows)
+
+
+def test_incomplete_survey_never_installs_mount(tmp_path, monkeypatch):
+    import rgb_mount
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr("sys.argv", ["mount-rgb", "--finish", str(tmp_path)])
+    with pytest.raises(ValueError, match="0/6"):
+        rgb_mount.main()
+    assert not list(tmp_path.rglob("survey-mount.json"))

@@ -152,7 +152,10 @@ def checked_transfer(task, rest, start=None, *, bag=None):
 def route(task, cmd):
     """Scope controller-order compensation to one planning request."""
     if isinstance(getattr(task, "req", None), dict) and "attended_observer" in task.req and (
-        cmd["op"] not in ("view", "validate") or cmd.get("loaded") or
+        (cmd["op"] not in ("view", "validate") and not (
+            task.req.get("survey_rgb") is True and cmd["op"] == "connect"
+            and cmd.get("side") == "left" and not cmd.get("replan")
+        )) or cmd.get("loaded") or
         (cmd["op"] == "validate" and (cmd.get("phase") not in ("left_observe", "left_aim")
                                     or not cmd.get("raised")))
     ):
@@ -358,6 +361,8 @@ def solve(task, cmd):
                 task.valid(side, p, carried) for p in dense(direct, 0.01)
             ):
                 return {"strategy": "DIRECT", "path": direct.tolist()}
+            if "attended_observer" in task.req:
+                raise ValueError("No direct observer connection")
             task.req["force_rrt"] = bool(cmd.get("replan"))
             path = planned_connection(task, side, start, goal, carried)
             return {"strategy": "REPLAN", "path": path.tolist()}

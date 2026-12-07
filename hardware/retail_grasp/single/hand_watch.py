@@ -234,6 +234,11 @@ def watch(feed, pipeline, detector, pool, sink, args):
     ):
         display.save(folder, views, fast=boxes, **result)
         raise RuntimeError("Startup hand veto: " + hit)
+    recorder = None
+    if args.ready and (folder / "survey-rgb").is_file():
+        from raised_rgb import Recorder
+
+        recorder = Recorder(folder)
     pending = None
     submitted = 0.0
     count = 0
@@ -248,6 +253,8 @@ def watch(feed, pipeline, detector, pool, sink, args):
         or (not announced and count < args.pairs + 20)
     ):
         raw, views, last, _, received, _ = capture.result()
+        if recorder is not None:
+            recorder.offer(raw)
         if raw.get("joints"):
             views[1]["joint_sample"] = raw["joints"][1]
         views[0]["arrival"] = received / 1e9

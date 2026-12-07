@@ -101,15 +101,22 @@ def registered(folder):
             raise ValueError("RGB pair skew")
         joints = at_exposure(data["names"], data["before"], data["after"], t)
         other = wrist_pose(model, joints, hand)
-    a, b = correspondences(im, side)
-    stereo = triangulate(a, b, k, ks, base, other, image_hw=im.shape[:2])
-    pixels = a[stereo["keep"]]
+    try:
+        a, b = correspondences(im, side)
+    except ValueError as exc:
+        if not str(exc).startswith("Insufficient common RGB texture"):
+            raise
+        pixels, measured = survey_scale_points(mount, im, k, ks, base, hand)
+        print("垂姿無共視，已重認固定胸鏡標定點", len(pixels), "抬升後仍需雙鏡複核。")
+    else:
+        stereo = triangulate(a, b, k, ks, base, other, image_hw=im.shape[:2])
+        pixels = a[stereo["keep"]]
+        measured = stereo["depth_m"][stereo["keep"], 0]
     if len(pixels) < 32:
         raise ValueError("Insufficient triangulated RGB support")
     x, y = np.rint(pixels).astype(int).T
     _, relative, _ = initial(folder)
     sampled = relative[y.clip(0, len(im) - 1), x.clip(0, im.shape[1] - 1)]
-    measured = stereo["depth_m"][stereo["keep"], 0]
     scale = scale_check(sampled, measured, pixels)
     return (im, relative * scale, k), base, hand, ks, side.shape[:2]
 
@@ -147,3 +154,39 @@ def scale_check(sampled, measured, pixels):
     ):
         raise ValueError("RGB scale failed independent reprojection check")
     return scale
+
+
+def survey_scale_points(mount, image, k, ks, base, hand):
+    """Reobserve verified static landmarks with the fixed chest before wrist lift."""
+    from scipy.spatial import cKDTree
+    from rgb_mount import record
+    from scene import printed_face
+    from sim3d.stereo import triangulate
+
+    meta = json.loads(Path(mount).read_text())
+    if (meta.get("method") != "rgb_fk_multiview_pnp" or meta.get("held_out") != 2
+            or len(meta.get("captures", [])) < 6):
+        raise ValueError("No validated multi-view RGB landmarks")
+    folder = Path(meta["captures"][0])
+    row = record(folder)
+    if (row["digest"] != meta["robot_sha256"] or row["hw"] != image.shape[:2]
+            or not np.allclose(k, row["k"]) or not np.allclose(ks, row["ks"])
+            or meta.get("anchor_sha256") != station.digest(folder / "data.npz")):
+        raise ValueError("Survey camera, reference or robot changed")
+    with np.load(folder / "data.npz", allow_pickle=False) as data:
+        reference, _ = color(data, "camera1")
+    a, b = correspondences(reference, image)
+    stationary = np.linalg.norm(a - b, axis=1) <= 1.5
+    poly, _ = printed_face(reference)
+    outside = np.array([cv2.pointPolygonTest(poly, tuple(x), True) < -8 for x in a])
+    stable = a[outside & stationary]
+    if (len(stable) < max(60, 0.75 * outside.sum())
+            or np.any(np.ptp(stable, axis=0) < np.array(image.shape[1::-1]) * 0.45)):
+        raise ValueError("Survey background no longer fixed")
+    tri = triangulate(row["a"], row["b"], k, ks, base, row["h"] @ hand, image_hw=row["hw"])
+    distance, index = cKDTree(a[stationary]).query(row["a"][tri["keep"]])
+    selected = distance < 0.75
+    pixels = b[stationary][index[selected]]
+    if len(np.unique(np.rint(pixels), axis=0)) < 32:
+        raise ValueError("Too few reobserved survey landmarks")
+    return pixels, tri["depth_m"][tri["keep"], 0][selected]

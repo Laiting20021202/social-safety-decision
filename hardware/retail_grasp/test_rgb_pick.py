@@ -1,0 +1,124 @@
+"""Offline checks of raised survey, stereo evidence and hand interruption."""
+
+import unittest
+from types import SimpleNamespace as NS
+from unittest.mock import Mock, patch
+
+import numpy as np
+
+from active.hand_pause import Clearance, wait_clear
+from active.hand_stop import Guard, GuardedPublisher, HandStop
+from active.observer_trial import survey
+from active.raised_check import stereo_support
+from active.worker import route
+
+
+class PickChecks(unittest.TestCase):
+    def test_survey_rechecks_each_return(self):
+        task = Mock()
+        task.aim.return_value = True
+        survey(task, np.zeros(7), Mock())
+        self.assertEqual(task.aim.call_count, 16)
+        self.assertEqual(task.player.wait.call_count, 9)
+        for call in task.aim.call_args_list[1::2]:
+            np.testing.assert_array_equal(call.args[1], np.zeros(7))
+        task.aim.side_effect = [True, False]
+        with self.assertRaisesRegex(RuntimeError, "return"):
+            survey(task, np.zeros(7), Mock())
+
+    def test_survey_never_accepts_pickup_or_right_arm(self):
+        task = NS(req={"attended_observer": "fixture", "survey_rgb": True})
+        for op in ("pickup", "transfer", "connect"):
+            with self.assertRaisesRegex(ValueError, "observer"):
+                route(task, {"op": op, "side": "right"})
+
+    def test_triangulation_checks_geometry(self):
+        xyz = np.array(
+            [
+                [x, y, z, 1]
+                for x in np.linspace(-0.10, 0.10, 8)
+                for y in np.linspace(-0.08, 0.08, 6)
+                for z in (0.4, 0.5)
+            ]
+        )
+        k = np.array([[450, 0, 320], [0, 450, 180], [0, 0, 1]])
+        p = [k @ np.c_[np.eye(3), [d, 0, 0]] for d in (0, -0.09)]
+        a, b = [(xyz @ m.T)[:, :2] / xyz[:, 2:3] for m in p]
+        self.assertEqual(stereo_support(a, b, p), len(xyz))
+        with self.assertRaises(ValueError):
+            stereo_support(a, b + [0, 20], p)
+        with self.assertRaises(ValueError):
+            stereo_support(b, a, p)
+
+    def test_clearance_rejects_repeated_and_stale_masks(self):
+        c = Clearance()
+        for i in range(1, 30):
+            self.assertFalse(
+                c.update(i * 100000000, (i * 100000000,) * 2, 200000000, False)
+            )
+        self.assertFalse(c.update(3000000000, (2900000000,) * 2, 2700000000, False))
+        self.assertTrue(c.update(3100000000, (3100000000,) * 2, 2800000000, False))
+        self.assertFalse(c.update(3200000000, (3200000000,) * 2, 2900000000, True))
+        self.assertFalse(c.update(3300000000, (3300000000,) * 2, 3100000000, False))
+
+    def test_only_future_overlap_can_pause_and_no_publication(self):
+        guard = Guard("/tmp/openarm-hand-rgb-12345678")
+        guard.polling_transit = True
+        guard.pose = (0,) * 15
+        guard.route = Mock()
+        guard.route.hand_intersection.return_value = ("planned", "right", (1, 2, 3, 4))
+        guard.assess([[1, 2, 3, 4]])
+        self.assertTrue(guard.paused)
+        raw = Mock()
+        with patch.object(guard, "check"), self.assertRaises(HandStop):
+            GuardedPublisher(guard, raw).publish(None)
+        raw.publish.assert_not_called()
+        guard.route.hand_intersection.return_value = ("measured", "right", (1, 2, 3, 4))
+        with self.assertRaises(HandStop):
+            guard.assess([[1, 2, 3, 4]])
+
+    def test_clear_requires_rebuild_from_stopped_feedback(self):
+        task = Mock(phase="carry_to_shelf")
+        task.vision.blocked.return_value = False
+        guard = Mock(polling_transit=True, route=task.sweep, present=False, paused=True)
+        player = Mock(grip=None, scene_resumes=0, command=(0.0,) * 15)
+        actual = (0.1,) * 14 + (0.002,)
+        player.feedback.return_value = (actual, (0.0,) * 15)
+
+        def clock():
+            t = clock.t = clock.t + 200000000
+            guard.last = [t, t]
+            guard.sam_stamp = t - 100000000
+            return t
+
+        clock.t = 0
+        with patch("active.hand_pause.time.time_ns", side_effect=clock):
+            wait_clear(task, player, guard, Mock())
+        self.assertEqual(player.scene_resumes, 1)
+        self.assertIsNone(guard.route)
+        self.assertIsNone(task.sweep)
+        self.assertFalse(guard.paused)
+        self.assertEqual(player.command, (*actual[:-1], 0.0))
+        player.send_window.assert_not_called()
+
+    def test_stereo_gate_preserves_taught_approach_and_holds_on_failure(self):
+        from active.session import Active
+        from taught import load_route, stages_from_recording
+
+        rest = (0.0,) * 15
+        task = Active(NS(mock=False, hand_guard=Mock()), rest,
+                      stages_from_recording(load_route(), rest))
+        task.prepare_pickup = Mock(return_value=({"entry": [rest[:7], rest[:7]]}, {}))
+        task.move = Mock()
+        task.player = Mock()
+        task.stage = Mock(side_effect=RuntimeError("stop before contact"))
+        with patch("active.raised_check.confirm", side_effect=ValueError("bad geometry")):
+            with self.assertRaisesRegex(ValueError, "geometry"):
+                task.pick_and_place(None)
+        task.move.assert_not_called()
+        with patch("active.raised_check.confirm"):
+            with self.assertRaisesRegex(RuntimeError, "before contact"):
+                task.pick_and_place(None)
+        taught = task.pickup["right_approach"].targets
+        self.assertEqual(task.move.call_args.args[2], [q[7:14] for q in taught])
+        task.player.close_at_pickup.assert_not_called()

@@ -94,7 +94,40 @@ def verify_mode(req, observer):
         raise ValueError("Observation data cannot authorize pickup")
 
 
-def observe_and_return(task, view, report):
+def survey_goals(center):
+    import numpy as np
+
+    # Wrist-only turns around a common pivot leave scale poorly constrained.
+    for shoulder, roll, pitch, yaw in (
+        (-0.09, 0, 0, -0.18), (0, 0.14, 0.14, 0), (0, 0.14, -0.14, 0),
+        (0.09, 0, 0, -0.18), (0.09, 0, 0, 0.18), (0, 0.18, 0, 0),
+        (0, 0, 0.20, 0), (0, 0, -0.20, 0),
+    ):
+        target = np.array(center, dtype=float)
+        target[[1, 5, 4, 6]] += [shoulder, roll, pitch, yaw]
+        yield target
+
+
+def survey(task, center, report):
+    import numpy as np
+
+    def stationary(i):
+        task.player.wait(1.65)
+        task.vision.refresh()
+        if not task.vision.fresh_pair(synchronized=True):
+            raise RuntimeError("Survey lost synchronized RGB")
+        report("survey_stationary", index=i, pickup=False)
+
+    stationary(0)
+    for i, target in enumerate(survey_goals(center), 1):
+        if not task.aim(i, target):
+            continue
+        stationary(i)
+        if not task.aim(0, np.asarray(center)):
+            raise RuntimeError("No checked direct survey return")
+
+
+def observe_and_return(task, view, report, *, survey_rgb=False):
     """Use the live checked lift, wait for an explicit return, revalidate reverse."""
     player = task.player
     if task.node.mock or player.grip is not None or task.loaded:
@@ -107,6 +140,8 @@ def observe_and_return(task, view, report):
     task.vision.refresh()
     if not task.vision.fresh_pair(synchronized=True):
         raise RuntimeError("Raised RGB missing or covered. Holding position")
+    if survey_rgb:
+        survey(task, path[-1], report)
     code = "RESUME-" + secrets.token_hex(2).upper()
     player.lease.resume = None
     report("observer_raised", return_code=code, pickup=False, dual_rgb=True)

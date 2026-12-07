@@ -93,8 +93,13 @@ class Guard:
         self.pose = None
         self.checked = None
         self.observing = False
+        self.polling_transit = False
+        self.paused = False
+        self.present = False
+        self.sam_stamp = 0
 
     def assess(self, boxes, wrist=()):
+        self.present = bool(boxes or wrist)
         if not boxes and not wrist:
             return
         if self.observing:
@@ -105,12 +110,22 @@ class Guard:
         if self.checked == key:
             return
         for _, sample, regions in wrist:
-            if self.route.wrist_intersection(regions, self.pose, sample[1]) is not None:
-                raise HandStop("Wrist hand enters route or view unresolved")
+            hit = self.route.wrist_intersection(regions, self.pose, sample[1])
+            if hit is not None:
+                self.interrupt(hit, "Wrist hand enters route or view unresolved")
         overlap = self.route.hand_intersection(boxes, self.pose) if boxes else None
         if overlap is not None:
-            raise HandStop(f"Hand enters route: {overlap}")
-        self.checked = key
+            self.interrupt(overlap, f"Hand enters route: {overlap}")
+        if not self.paused:
+            self.checked = key
+
+    def interrupt(self, hit, reason):
+        # Only an upcoming span can be rebuilt. Current contact, missing
+        # projection, actuation races and faults remain terminal.
+        if self.polling_transit and isinstance(hit, tuple) and hit[0] == "planned":
+            self.paused = True
+            return
+        raise HandStop(reason)
 
     def check(self):
         if self.failed:
@@ -124,6 +139,11 @@ class Guard:
             if time.time_ns() - min(stamps) > FRESH_NS:
                 raise HandStop("Hand observation expired during route check")
             self.last = stamps
+            self.sam_stamp = row.get("sam_stamp", 0)
+            if type(self.sam_stamp) is not int or not 0 <= self.sam_stamp <= stamps[0]:
+                raise HandStop("Invalid semantic exposure")
+            if self.paused and not self.polling_transit:
+                raise HandStop("Unresolved transit hold")
         except (OSError, ValueError, HandStop) as exc:
             self.failed = f"hand_stop {time.time_ns()} {exc}"
             raise HandStop(self.failed) from exc
@@ -135,6 +155,8 @@ class GuardedPublisher:
 
     def publish(self, message):
         self.guard.check()
+        if self.guard.paused:
+            raise HandStop("Publication during hand hold")
         self.publisher.publish(message)
 
 

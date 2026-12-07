@@ -264,10 +264,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("captures", type=Path, nargs="*")
     parser.add_argument("--collect", action="store_true")
+    parser.add_argument("--finish", type=Path, help="Validate a completed survey-lift capture set")
     parser.add_argument("--inspect", action="store_true")
     parser.add_argument("--live", action="store_true")
     parser.add_argument("--seek", type=int, metavar="SECONDS")
     args = parser.parse_args()
+    if args.finish is not None:
+        if args.live or args.collect or args.inspect or args.captures or args.seek is not None:
+            parser.error("Use --finish alone")
+        args.captures = sorted(args.finish.glob("pose-*"))
+        if len(args.captures) < 6:
+            raise ValueError(f"可用視角 {len(args.captures)}/6，未建立外參。保留已擷取的樣本。")
     if args.seek is not None:
         if args.live or args.inspect or args.captures or not 1 <= args.seek <= 600:
             parser.error("--seek 1..600 may only be combined with --collect")
@@ -345,9 +352,17 @@ def main():
     path.write_text(json.dumps(candidate, indent=2, allow_nan=False))
     print("初步外參候選，不能用於實機。", path)
     verified = verify_metric(rows, candidate)
+    verified["anchor_sha256"] = station.digest(rows[0]["folder"] / "data.npz")
     mount = out / "mount.json"
     mount.write_text(json.dumps(verified, indent=2, allow_nan=False))
-    print("已經跨視角和留出檢查。檔案不會自動安裝或使能。", mount)
+    if args.finish:
+        pointer = root / "survey-mount.json"
+        link = out / "verified-link"
+        link.symlink_to(mount)
+        link.replace(pointer)
+        print("已通過跨視角與留出檢查。下次 active 會讀取", pointer)
+    else:
+        print("已經跨視角和留出檢查。檔案不會自動安裝或使能。", mount)
     return 0
 
 
