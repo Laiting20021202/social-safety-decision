@@ -1,9 +1,11 @@
 {
-  "cells": 158,
-  "text_labels": 108,
+  "cells": 113,
+  "text_labels": 41,
+  "label_words": 78,
   "embedded_images": 2,
-  "paths": 22,
+  "paths": 32,
   "text_overlap_pairs": [],
+  "edge_text_crossings": [],
   "xml_well_formed": true,
   "drawio_cli_export": false,
   "renderer": "Shared native geometry rendered with Pillow and SVG"

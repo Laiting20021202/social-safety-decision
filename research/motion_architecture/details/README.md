@@ -1,12 +1,13 @@
 # 運動與 Temporal 模組的詳細架構
 
-本目錄將[共用運動總圖](../../../results/motion_architecture/README.md)展開成兩個模組，解釋各層輸入輸出、激活函數、可訓練部分與保存的訓練紀錄。範圍是既有程式及模型的查核，沒有執行新訓練、GPU 推論、ROS 控制或實機回合。
+本目錄將[共用運動總圖](../../../results/motion_architecture/README.md)展開成兩個模組，解釋各層輸入輸出、激活函數、可訓練部分與保存的訓練紀錄。論文圖面以模組、張量與箭頭呈現結構，參數移至雙語圖說。本輪只改呈現方式，沿用原查核來源，沒有執行新訓練、GPU 推論、ROS 控制或實機回合。
 
 | 閱讀入口 | 回答的問題 |
 |---|---|
 | [示教 Gaussian RBF、IK 與 MoveIt](motion.md) | 示教如何切段與相位對齊？Gaussian basis 如何擬合？IK、幾何走廊、時間化及 MoveIt 如何配合？哪些部分沒有訓練？ |
 | [Temporal 點雲與體素模型](temporal.md) | MASt3R encoder／decoder、幾何 heads 與 projector 如何分工？記憶在哪裡？3D CNN 如何分類？實際訓練資料、loss、optimizer、epochs 與 checkpoint 是什麼？ |
-| [兩張詳細圖與下載](../../../results/motion_architecture/details/README.md) | 查看 PNG，取得可編輯 draw.io、SVG 與各圖驗證紀錄。 |
+| [兩張論文模型圖與下載](../../../results/motion_architecture/details/README.md) | 查看 PNG，取得可編輯 draw.io、SVG 與各圖驗證紀錄。 |
+| [英文／繁中圖說與參數表](../../../results/motion_architecture/details/captions.md) | 可貼論文的主圖說，以及層數、維度、激活函數、訓練設定與部署假設。 |
 
 RBF 使用 17 個固定 Gaussian basis，carry／return 的 ridge 權重共 272 個學習係數；IK 與 MoveIt 依目標及場景求解，沒有訓練 epochs。這份 RBF 屬於模擬 indexed 路線，原生路線仍採示教路點。
 
@@ -22,7 +23,7 @@ Temporal 的 pointmap 幾何與 learned voxel classification 是並行支路。�
 
 ## 離線重生圖稿
 
-[build_details.py](build_details.py)負責兩張圖的內容與連線，[drawing.py](drawing.py)從同一份原生幾何產生 draw.io、SVG、PNG 與 verification JSON。RBF 曲線使用已發布的衍生取樣；重生不需要載入原始模型權重或訓練資料。
+[build_details.py](build_details.py)提供命令列入口；[paper_models.py](paper_models.py)定義兩張圖的模組、張量與連線；[drawing.py](drawing.py)從同一份原生幾何產生 draw.io、SVG、PNG 與 verification JSON，立方體使用 draw.io 原生 cube 圖元。RBF 曲線使用已發布的衍生取樣；重生不需要載入原始模型權重或訓練資料。
 
 從版本庫根目錄執行，沿用[圖稿依賴版本](../requirements.txt)：
 
