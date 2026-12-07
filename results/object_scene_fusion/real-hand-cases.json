@@ -1,0 +1,163 @@
+{
+  "schema": 1,
+  "source": "/home/david/openarm-demos/20261201-201708-tubt5d21",
+  "annotation_scope": "Sampled left RGB image-level visible-hand labels, not full masks or whole-workspace clearance.",
+  "user_confirmation": "Human manually moved the gripper in the provided contact sheet; frames406 and813 are real contact interventions.",
+  "camera_mount": "fixed_left",
+  "base_from_camera": null,
+  "synthetic": false,
+  "frames": [
+    {
+      "frame": 145,
+      "label": "no_visible_hand",
+      "left_rgb": "left/rgb/000145.jpg",
+      "left_stamp_ns": 1796127448382532471,
+      "chest_stamp_ns": 1796127448413365479,
+      "left_rgb_sha256": "83eb5e606c600b4d196c821143ed0c2a8a7d0c0c7c917a452f6ccc1eb148d4a7"
+    },
+    {
+      "frame": 150,
+      "label": "no_visible_hand",
+      "left_rgb": "left/rgb/000150.jpg",
+      "left_stamp_ns": 1796127448718491699,
+      "chest_stamp_ns": 1796127448749341064,
+      "left_rgb_sha256": "25a758de5770bcf99d35a26eea9931740fb22ca028fbc187843c3671c95f7c27"
+    },
+    {
+      "frame": 340,
+      "label": "visible_hand",
+      "left_rgb": "left/rgb/000340.jpg",
+      "left_stamp_ns": 1796127461485644287,
+      "chest_stamp_ns": 1796127461516402344,
+      "left_rgb_sha256": "180a52f53873143997afcf2bbe90dc3c0dd0e6a04190da74d33efc284c98e95b"
+    },
+    {
+      "frame": 380,
+      "label": "visible_hand",
+      "left_rgb": "left/rgb/000380.jpg",
+      "left_stamp_ns": 1796127464173403320,
+      "chest_stamp_ns": 1796127464204207275,
+      "left_rgb_sha256": "6bfd0aa8db45f0739eebd942c32c2c53633abcdc3b3e3d473537a05193588c9f"
+    },
+    {
+      "frame": 406,
+      "label": "user_confirmed_gripper_contact",
+      "left_rgb": "left/rgb/000406.jpg",
+      "left_stamp_ns": 1796127465920484863,
+      "chest_stamp_ns": 1796127465951244873,
+      "left_rgb_sha256": "8a060c601cc8d81a25a24e14832b7eb7420fe8a2ad921815493a452ff31a0c17"
+    },
+    {
+      "frame": 430,
+      "label": "visible_hand",
+      "left_rgb": "left/rgb/000430.jpg",
+      "left_stamp_ns": 1796127467533128174,
+      "chest_stamp_ns": 1796127467563892578,
+      "left_rgb_sha256": "25ef22f0e76efded3fc5d7c7e7966f489e5529d938c50118e58eab7de1ae6431"
+    },
+    {
+      "frame": 460,
+      "label": "visible_hand",
+      "left_rgb": "left/rgb/000460.jpg",
+      "left_stamp_ns": 1796127469548946289,
+      "chest_stamp_ns": 1796127469579703369,
+      "left_rgb_sha256": "7b1ddab40ec52225810cd8b9af8985988dfbee484b303b2ea6b67f86ee478b34"
+    },
+    {
+      "frame": 500,
+      "label": "visible_hand",
+      "left_rgb": "left/rgb/000500.jpg",
+      "left_stamp_ns": 1796127472236802734,
+      "chest_stamp_ns": 1796127472268542480,
+      "left_rgb_sha256": "d6d6a3b2e354374541f2517cf7a1cf5e0b674ec43de050bc334e66123116d60b"
+    },
+    {
+      "frame": 740,
+      "label": "visible_hand",
+      "left_rgb": "left/rgb/000740.jpg",
+      "left_stamp_ns": 1796127488363758057,
+      "chest_stamp_ns": 1796127488392633789,
+      "left_rgb_sha256": "f4d4daba2d26055ca6e373c4eae8eeb9189dd42956bc096ef31c22973a9e90e9"
+    },
+    {
+      "frame": 780,
+      "label": "visible_hand",
+      "left_rgb": "left/rgb/000780.jpg",
+      "left_stamp_ns": 1796127491051583984,
+      "chest_stamp_ns": 1796127491081761719,
+      "left_rgb_sha256": "7ee07154c69968d5aa2b50608c03e4e2e75e521f56a4a57cbc273295b1958e1d"
+    },
+    {
+      "frame": 813,
+      "label": "user_confirmed_gripper_contact",
+      "left_rgb": "left/rgb/000813.jpg",
+      "left_stamp_ns": 1796127493268933350,
+      "chest_stamp_ns": 1796127493299532227,
+      "left_rgb_sha256": "ab456c353ec5bf8ba460a8a7b9a784627b5f997806c8efd9a3e91b837c207cc9"
+    },
+    {
+      "frame": 840,
+      "label": "visible_hand",
+      "left_rgb": "left/rgb/000840.jpg",
+      "left_stamp_ns": 1796127495083247559,
+      "chest_stamp_ns": 1796127495113812256,
+      "left_rgb_sha256": "8c5985ac5b463a9f1110c64eca83ad2ba3bbafb528f0d10b67959a9dab15d184"
+    },
+    {
+      "frame": 880,
+      "label": "visible_hand",
+      "left_rgb": "left/rgb/000880.jpg",
+      "left_stamp_ns": 1796127497771105225,
+      "chest_stamp_ns": 1796127497801619629,
+      "left_rgb_sha256": "e8a669c8d0cf0c4bb4d54249f4e3bdf3922bbc8ca4bac3d177334da876387b77"
+    },
+    {
+      "frame": 920,
+      "label": "visible_hand",
+      "left_rgb": "left/rgb/000920.jpg",
+      "left_stamp_ns": 1796127500459379150,
+      "chest_stamp_ns": 1796127500489468506,
+      "left_rgb_sha256": "4abb6b5c94b54948471547486441ee102a9f17173a10b013c759eff36f48747a"
+    },
+    {
+      "frame": 990,
+      "label": "no_visible_hand",
+      "left_rgb": "left/rgb/000990.jpg",
+      "left_stamp_ns": 1796127505162853760,
+      "chest_stamp_ns": 1796127505193089844,
+      "left_rgb_sha256": "696f035b40886b370597f19aed6c89990d5a0ab6c93374a7f3d9a7d34a90d4fa"
+    },
+    {
+      "frame": 995,
+      "label": "no_visible_hand",
+      "left_rgb": "left/rgb/000995.jpg",
+      "left_stamp_ns": 1796127505498806396,
+      "chest_stamp_ns": 1796127505529052490,
+      "left_rgb_sha256": "d2ea03d7dbbcbac813ddd07261c57152534af5abe59b1ba861ed720967bafa81"
+    },
+    {
+      "frame": 1000,
+      "label": "no_visible_hand",
+      "left_rgb": "left/rgb/001000.jpg",
+      "left_stamp_ns": 1796127505834758301,
+      "chest_stamp_ns": 1796127505865027832,
+      "left_rgb_sha256": "f90a175284c47693abb99d918edf43690a09f3146233e131ceb3de6422b1ebe9"
+    },
+    {
+      "frame": 1005,
+      "label": "no_visible_hand",
+      "left_rgb": "left/rgb/001005.jpg",
+      "left_stamp_ns": 1796127506170708740,
+      "chest_stamp_ns": 1796127506201011963,
+      "left_rgb_sha256": "0bce7dd827e66988f619e65bc081321c5f0ede8c25786fc47d2a20de27408bd3"
+    },
+    {
+      "frame": 1010,
+      "label": "no_visible_hand",
+      "left_rgb": "left/rgb/001010.jpg",
+      "left_stamp_ns": 1796127506506665283,
+      "chest_stamp_ns": 1796127506536996582,
+      "left_rgb_sha256": "3b06723f2e5f3e55fedb6b4814521ae8ddcc07ce0518e6021839a8592ab636b7"
+    }
+  ]
+}

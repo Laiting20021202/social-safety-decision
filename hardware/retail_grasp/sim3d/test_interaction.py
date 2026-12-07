@@ -1,13 +1,37 @@
 """Fresh HOI records and projection checks used by the hands benchmark."""
 
 import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import numpy as np
-
-from sim3d.interaction import hand_evidence, hoi_detr_frame
+from sim3d.interaction import HandDetector, hand_evidence, hoi_detr_frame
 
 
 class InteractionTests(unittest.TestCase):
+    def test_second_contacting_hand_is_searched_after_first_detection(self):
+        detector = HandDetector.__new__(HandDetector)
+        detector.crop, detector.search_all = True, True
+        first = SimpleNamespace(bbox_xyxy=np.array([480, 80, 560, 185]))
+        # Crop origin is (213, 0), and the second hand overlaps the first box.
+        second = SimpleNamespace(bbox_xyxy=np.array([287, 100, 367, 205]))
+        detector.detector = SimpleNamespace(
+            infer_rgb=Mock(side_effect=[[first], [second], [], []])
+        )
+        boxes, elapsed = detector.detect(np.zeros((360, 640, 3), np.uint8))
+        self.assertEqual(boxes, [[480, 80, 560, 185], [500, 100, 580, 205]])
+        self.assertEqual(detector.detector.infer_rgb.call_count, 4)
+        self.assertGreaterEqual(elapsed, 0)
+
+    def test_legacy_search_does_not_change_other_callers(self):
+        detector = HandDetector.__new__(HandDetector)
+        detector.crop, detector.search_all = True, False
+        first = SimpleNamespace(bbox_xyxy=np.array([480, 80, 560, 185]))
+        detector.detector = SimpleNamespace(infer_rgb=Mock(return_value=[first]))
+        boxes, _ = detector.detect(np.zeros((360, 640, 3), np.uint8))
+        self.assertEqual(boxes, [[480, 80, 560, 185]])
+        self.assertEqual(detector.detector.infer_rgb.call_count, 1)
+
     def test_skipped_video_frame_never_becomes_a_fresh_observation(self):
         self.assertIsNone(hoi_detr_frame({"processed": False}, width=640, height=360))
 

@@ -129,7 +129,7 @@ flowchart LR
     VIEW["rviz.sh + rviz_view.py / ROS 2 Humble / loopback domain 198-203 / flock"]
     RVIZ["decision.rviz / RViz runtime / file-follow or replay"]
     CONTROL["active.temporal_control.evaluate / proceed, hold, reroute"]
-    HAND["interaction.py / existing MediaPipe on host CPU / optional"]
+    HAND["interaction.HandDetector / host CPU / search_all=True / full image + 3 crops"]
     HOI["Archived HOI-DETR JSON / input SHA / processed frames only"]
     VETO["hand_evidence / hand vs projected gripper and pouch route / HOLD veto"]
     OUT["summary.json / seed report / bridge.log / world and sample records"]
@@ -167,8 +167,8 @@ flowchart LR
     HOST -->|"Default local backend / t0 anchor then stamped chest JPEGs"| NET
     NET -->|"TEMPORAL_REFERENCE / TEMPORAL_LIVE / optical Z + temporal labels"| HOST
     HOST -->|"Exposure-aligned joints / base-frame pointmap"| WORLD
-    HOST -->|"Same RGB + sequence / hand mode only"| HAND
-    HAND -->|"2D hand boxes / no depth"| VETO
+    HOST -->|"Same chest RGB + sequence / --hand only / no side-camera input"| HAND
+    HAND -->|"Union of overlapping 2D boxes / no cross-crop NMS / no depth"| VETO
     HOI -->|"Optional same-image hand boxes and relations"| VETO
     WORLD -->|"Registered metric boxes"| VETO
     HOST -->|"Camera calibration + q + remaining route projections"| VETO
@@ -220,7 +220,9 @@ SIM_HAND_RIG="$SIM_HAND_RIG" SIM_HAND_SEMANTICS=1 ACCEPT_EULA=Y ./hardware/retai
 
 動畫使用 Marin Šarić 的 LibHand 0.9，CC-BY-3.0，保留既有素材授權及來源紀錄。壓縮檔 SHA-256 固定為 `dad21d2cf170652368bacd584422fe5b4d52f349c6f411d2b546904bfd25d671`，由原始骨架的 15 個指關節與 skin 生成九組姿態並插值。碰撞採逐指膠囊代理，沒有真實手部力學或受傷風險模型。手的真值姿態及伸入時程只供動畫與獨立計分。
 
-`SIM_HAND_SEMANTICS=1` 在模擬 bridge 共用既有 CPU MediaPipe，與 Temporal 推論處理同一張 RGB。若手框與剩餘夾爪／持袋路線的投影重疊，結果改為 HOLD。2D 框只提供保守判停證據，不轉成碰撞深度，3D 禁區仍由點圖建立。這個語意閘尚未接入原生 `ControlFeed`。
+`SIM_HAND_SEMANTICS=1` 在模擬 bridge 共用既有 CPU MediaPipe，`--hand` 明確使用 `HandDetector(search_all=True)`，與 Temporal 處理同一張胸鏡 RGB。整張找到手後仍搜尋原有三個裁切區，保留框聯集而不新增跨裁切 box NMS，原有旋轉內 mask 去重維持。重疊框可能來自接觸第二手，也可能是局部或重複框，不能以框數當手數。若任一框與剩餘夾爪／持袋路線投影重疊，結果改為 HOLD。2D 框不轉成碰撞深度，3D 禁區仍由點圖建立。側鏡尚未接入這條輸入，語意閘也未接入原生 `ControlFeed`，`--hoi` 行為不變。
+
+[固定真人影像比較](../../../research/object_scene_fusion/README.md#真人介入資料)已完成三個 profile 的 63 次離線推論。完整裁切搜尋找回第 813 幀右下方接觸手框，但任一手命中仍為 10／12，第 340／380 幀仍漏，兩張胸鏡盲區仍無偵測。新增回歸後 sim3d 共 10 項測試通過。這是局部搜尋修正，沒有完整真人手 mask 或雙鏡三維避障驗收，CPU 推論時間也不是控制停止時間。
 
 HOI-DETR 即時 checkpoint 未執行。`SIM_HOI_RESULTS` 可指定官方格式 JSON，另需同名 `.rgb-sha256.json` 核對輸入 JPEG。adapter 保留 hand／firstobject／secondobject 及關聯，`processed=false` 跳幀不算新的 HOI 觀測，原本的新鮮 Temporal RGB 與它分開處理。
 

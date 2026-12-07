@@ -3,7 +3,6 @@
 import time
 
 import numpy as np
-
 from active.metric import bounds
 
 
@@ -66,9 +65,9 @@ def hoi_detr_frame(record, *, width, height, minimum=0.4):
 
 
 class HandDetector:
-    """Reuse the project's local MediaPipe detector on the original chest RGB."""
+    """Run the local MediaPipe detector on one RGB view, without inventing depth."""
 
-    def __init__(self, crop=True):
+    def __init__(self, crop=True, *, search_all=False):
         from realtime_safety.edgetam_tracker.hand_semantic_gate import (
             MediaPipeHandDetector,
             MediaPipeHandDetectorConfig,
@@ -85,11 +84,14 @@ class HandDetector:
         self.detector = MediaPipeHandDetector(cfg)
         self.detector.load()
         self.crop = crop
+        self.search_all = search_all
 
     def detect(self, rgb):
         start = time.perf_counter()
         boxes = [v.bbox_xyxy.tolist() for v in self.detector.infer_rgb(rgb)]
-        if not boxes and self.crop:
+        # A full-image detection may cover only one of two contacting hands.
+        # In complete-search mode every existing crop still gets examined.
+        if self.crop and (self.search_all or not boxes):
             h, w = rgb.shape[:2]
             crops = [(w // 3, 0), (w // 3, h // 5), (0, h // 5)]
             for x, y in crops:
@@ -98,8 +100,10 @@ class HandDetector:
                     (v.bbox_xyxy + [x, y, x, y]).tolist()
                     for v in self.detector.infer_rgb(roi)
                 )
-                if boxes:
+                if boxes and not self.search_all:
                     break
+        # Keep overlapping boxes: box NMS can suppress a second touching hand.
+        # Consumers must use their union, never interpret box count as hand count.
         return boxes, round(1000.0 * (time.perf_counter() - start), 1)
 
     def close(self):

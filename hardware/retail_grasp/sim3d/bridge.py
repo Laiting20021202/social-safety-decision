@@ -439,7 +439,7 @@ def main():
                 digests = json.loads(
                     args.hoi.with_suffix(".rgb-sha256.json").read_text()
                 )
-            detector = HandDetector() if reports is None else None
+            detector = HandDetector(search_all=True) if reports is None else None
 
             def detect(rgb, seq):
                 if reports is None:
