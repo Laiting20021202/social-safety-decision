@@ -1,4 +1,4 @@
-"""Render two sparse model diagrams; full settings are in the accompanying captions."""
+"""Render the two OpenArm model diagrams with color-coded panels."""
 from pathlib import Path
 import argparse
 from paper_models import ROOT, temporal, motion

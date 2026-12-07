@@ -1,9 +1,9 @@
 {
-  "cells": 113,
-  "text_labels": 41,
-  "label_words": 78,
+  "cells": 128,
+  "text_labels": 56,
+  "label_words": 158,
   "embedded_images": 2,
-  "paths": 32,
+  "paths": 31,
   "text_overlap_pairs": [],
   "edge_text_crossings": [],
   "xml_well_formed": true,
