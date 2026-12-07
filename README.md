@@ -8,7 +8,7 @@
 |---|---|
 | 選研究基準、重跑實驗、查驗收證據 | [研究索引與資料位置](research/README.md) |
 | 查看示教、IK、Temporal MASt3R 與 MoveIt 的共用運動架構 | [架構圖、可編輯檔與素材來源](results/motion_architecture/README.md) · [圖稿重生與研究版依據](research/motion_architecture/README.md) |
-| 了解動作模型與 Temporal 模型的層級、激活函數及實際訓練 | [RBF、IK 與 MoveIt 詳解](research/motion_architecture/details/motion.md) · [Temporal 點雲與體素模型詳解](research/motion_architecture/details/temporal.md) · [兩張詳細架構圖](results/motion_architecture/details/README.md) |
+| 查看論文模型圖、雙語圖說與完整訓練設定 | [兩張模型架構圖](results/motion_architecture/details/README.md) · [英文／繁中圖說與參數表](results/motion_architecture/details/captions.md) · [RBF、IK 與 MoveIt 詳解](research/motion_architecture/details/motion.md) · [Temporal 詳解](research/motion_architecture/details/temporal.md) |
 | 規劃初始化一次深度、工作期間只用 RGB 的三包上架與障礙重規劃 | [接續順序、文獻取捨、資料流與驗收條件](research/rgb_only_restock/README.md)（研究計畫，尚未實作或部署） |
 | 讀取 Molmo3、BAVO-Bench、抓取與 diffusion 原文 | [10 份 PDF 的版本、校驗碼與 BibTeX](參考資料/README.md)（PDF 為本機忽略副本，乾淨 checkout 可依索引重取） |
 | 規劃胸口與左夾爪後方相機外參、免現場校正的主動觀測 | [相機配置與啟動感知設計](research/camera_extrinsics/README.md)（提案，實機驗證待完成） |
@@ -27,7 +27,7 @@
 
 示教動作與 IK 提供候選軌跡，Temporal MASt3R 在 t0 一次 RGB-D 初始化後用胸鏡 RGB 更新場景；MoveIt 檢查剩餘路線，受阻時嘗試改道並重新驗碰，最後送往模擬或實機執行端。這張圖整理開發中研究版本的共用邏輯；素材來自不同時間的紀錄，並非同一個同步成功回合，原生 Temporal 端到端取放仍待實機驗收。[完整圖說、draw.io／SVG 下載與適用範圍](results/motion_architecture/README.md) · [固定版本的程式依據與重生方式](research/motion_architecture/README.md)
 
-總圖的兩個模組另有[詳細架構與訓練說明](research/motion_architecture/details/README.md)：RBF 使用 17 個固定 Gaussian basis，以 ridge regression 擬合 272 個係數，IK 與 MoveIt 不做模型訓練；Temporal 包含並行的 pointmap 幾何與體素分類支路，該輪 thin adaptation 訓練 105,348 個參數、共 22 epochs，選用第 16 epoch。保存指標來自 RGB-D 訓練與評估，不能直接當成 t0 後 RGB-only 部署精度。[詳細圖與可編輯檔](results/motion_architecture/details/README.md)
+總圖的兩個模組另有[論文模型架構圖與可編輯檔](results/motion_architecture/details/README.md)：圖面以模組、張量與箭頭呈現 RBF 訓練／動作推論，以及 Temporal 的並行幾何、體素記憶與 3D encoder–decoder；層數、維度、激活函數、訓練設定與部署假設移至[英文／繁中圖說與參數表](results/motion_architecture/details/captions.md)。兩張 PNG 已目視檢查，XML 與文字重疊檢查通過，draw.io 應用程式原生渲染仍未驗證。本輪只改圖稿呈現，沿用既有來源與訓練紀錄；RGB-D 訓練指標不能直接當成 t0 後 RGB-only 部署精度。[詳細方法與離線重生](research/motion_architecture/details/README.md)
 
 ### 貨架取放的感知與回授
 

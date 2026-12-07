@@ -16,8 +16,8 @@ class Figure:
         self.name=name; self.w=2400; self.h=height; self.s=1.5
         self.shapes=[]; self.texts=[]; self.edges=[]; self.pictures=[]
         self.nodes={}; self.parents={}; self.groups={}
-        self.text('title',40,26,2320,title,38,INK,True)
-        self.text('subtitle',40,84,2320,subtitle,22,MUTED)
+        self.text('title',40,26,2320,title,32,INK,True)
+        if subtitle:self.text('subtitle',40,84,2320,subtitle,22,MUTED)
 
     def font(self, size, bold=False):
         return ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans'+('-Bold' if bold else '')+'.ttf',round(size*self.s))
@@ -28,6 +28,30 @@ class Figure:
 
     def text(self,key,x,y,w,label,size=20,color=INK,bold=False,parent='1'):
         self.texts.append(dict(id=key,x=x,y=y,w=w,h=size*1.4,label=label,size=size,color=color,bold=bold,parent=parent))
+
+    def label(self,key,x,y,w,label,size=22,color=INK,bold=False,parent='1'):
+        length=self.font(size,bold).getlength(label)/self.s
+        assert length<=w,(key,label,length,w)
+        self.text(key,x+(w-length)/2,y,length+1,label,size,color,bold,parent)
+
+    def module(self,key,x,y,w,h,label,color=INK,fill='white',size=22):
+        self.rect(key,x,y,w,h,fill,color)
+        while self.font(size,True).getlength(label)/self.s>w-16:size-=1
+        assert size>=18,(key,label)
+        self.label(key+'-label',x+8,y+(h-size)/2-2,w-16,label,size,color,True)
+
+    def cube(self,key,x,y,w,h,fill,color=INK,depth=14):
+        self.rect(key,x,y,w,h,fill,color)
+        self.shapes[-1].update(kind='cube',depth=depth)
+
+    def stack(self,key,x,y,w,h,fill,color=INK):
+        for i in (2,1):self.rect(key+'-layer-'+str(i),x+8*i,y-8*i,w,h,fill,color)
+        self.rect(key,x,y,w,h,fill,color)
+
+    def merge(self,key,x,y,size=34,label='+',color=TEAL):
+        self.rect(key,x,y,size,size,'white',color)
+        self.shapes[-1]['kind']='ellipse'
+        self.label(key+'-label',x,y+3,size,label,size-8,color,True)
 
     def group(self,key,x,y,w,h,title,subtitle,color=TEAL,fill='#F0F8F6'):
         self.rect(key,x,y,w,h,fill,color,width=1.2)
@@ -75,6 +99,22 @@ class Figure:
                 if min(a[2],b[2])-max(a[0],b[0])>1 and min(a[3],b[3])-max(a[1],b[1])>1:
                     overlaps.append([aid,bid])
         assert not overlaps,overlaps
+        def crosses(a,b,box):
+            x0,y0,x1,y1=(v/scale for v in box)
+            low,high=0.,1.;dx,dy=b[0]-a[0],b[1]-a[1]
+            for p,q in ((-dx,a[0]-x0),(dx,x1-a[0]),(-dy,a[1]-y0),(dy,y1-a[1])):
+                if p==0:
+                    if q<0:return False
+                elif p<0:low=max(low,q/p)
+                else:high=min(high,q/p)
+                if low>high:return False
+            return True
+        edge_text_crossings=[]
+        for e in self.edges:
+            for key,box in textboxes:
+                if any(crosses(a,b,box) for a,b in zip(e['pts'],e['pts'][1:])):
+                    edge_text_crossings.append([e['id'],key])
+        assert not edge_text_crossings,edge_text_crossings
 
         mx=ET.Element('mxfile',host='app.diagrams.net',version='26.0.0')
         diagram=ET.SubElement(mx,'diagram',id=self.name,name=self.name)
@@ -86,10 +126,27 @@ class Figure:
         svg=[f'<svg xmlns="http://www.w3.org/2000/svg" width="{self.w}" height="{self.h}" viewBox="0 0 {self.w} {self.h}">','<rect width="100%" height="100%" fill="white"/>']
         for obj in self.shapes:
             style=f"rounded=1;arcSize=8;fillColor={obj['fill']};strokeColor={obj['color']};strokeWidth={obj['width']};"
+            kind=obj.get('kind','rect')
+            if kind=='cube':style+=f"shape=cube;size={obj['depth']};"
+            if kind=='ellipse':style+='shape=ellipse;'
             if obj['id'] in self.groups:style+='container=1;collapsible=0;recursiveResize=0;'
             cell=ET.SubElement(root,'mxCell',id=obj['id'],parent=obj['parent'],vertex='1',style=style);geometry(cell,obj)
-            svg.append(f'<rect x="{obj["x"]}" y="{obj["y"]}" width="{obj["w"]}" height="{obj["h"]}" rx="10" fill="{obj["fill"]}" stroke="{obj["color"]}" stroke-width="{obj["width"]}"/>')
-            draw.rounded_rectangle(tuple(v*scale for v in (obj['x'],obj['y'],obj['x']+obj['w'],obj['y']+obj['h'])),radius=10*scale,fill=obj['fill'],outline=obj['color'],width=max(1,round(obj['width']*scale)))
+            bounds=tuple(v*scale for v in (obj['x'],obj['y'],obj['x']+obj['w'],obj['y']+obj['h']))
+            if kind=='cube':
+                x,y,w,h,d=obj['x'],obj['y'],obj['w'],obj['h'],obj['depth']
+                faces=[([(x,y+d),(x+w-d,y+d),(x+w-d,y+h),(x,y+h)],obj['fill']),
+                       ([(x,y+d),(x+d,y),(x+w,y),(x+w-d,y+d)],'#F4F8FA'),
+                       ([(x+w-d,y+d),(x+w,y),(x+w,y+h-d),(x+w-d,y+h)],obj['fill'])]
+                for points,fill in faces:
+                    svg.append('<polygon points="'+' '.join(f'{a},{b}' for a,b in points)+f'" fill="{fill}" stroke="{obj["color"]}" stroke-width="{obj["width"]}"/>')
+                    draw.polygon([(a*scale,b*scale) for a,b in points],fill=fill)
+                    draw.line([(a*scale,b*scale) for a,b in points+[points[0]]],fill=obj['color'],width=max(1,round(obj['width']*scale)))
+            elif kind=='ellipse':
+                svg.append(f'<ellipse cx="{obj["x"]+obj["w"]/2}" cy="{obj["y"]+obj["h"]/2}" rx="{obj["w"]/2}" ry="{obj["h"]/2}" fill="{obj["fill"]}" stroke="{obj["color"]}" stroke-width="{obj["width"]}"/>')
+                draw.ellipse(bounds,fill=obj['fill'],outline=obj['color'],width=max(1,round(obj['width']*scale)))
+            else:
+                svg.append(f'<rect x="{obj["x"]}" y="{obj["y"]}" width="{obj["w"]}" height="{obj["h"]}" rx="10" fill="{obj["fill"]}" stroke="{obj["color"]}" stroke-width="{obj["width"]}"/>')
+                draw.rounded_rectangle(bounds,radius=10*scale,fill=obj['fill'],outline=obj['color'],width=max(1,round(obj['width']*scale)))
         for obj in self.pictures:
             raw=Image.open(obj['path']).convert('RGB');raw.thumbnail((1000,750),Image.Resampling.LANCZOS)
             buffer=io.BytesIO();raw.save(buffer,format='JPEG',quality=94)
@@ -142,6 +199,6 @@ class Figure:
         svg.append('</svg>');(out/(self.name+'.svg')).write_text('\n'.join(svg))
         preview.save(out/(self.name+'.png'),optimize=True)
         ET.parse(out/(self.name+'.drawio'));ET.parse(out/(self.name+'.svg'))
-        report=dict(cells=len(ids),text_labels=len(self.texts),embedded_images=len(self.pictures),paths=len(self.edges),text_overlap_pairs=overlaps,xml_well_formed=True,drawio_cli_export=False,renderer='Shared native geometry rendered with Pillow and SVG')
+        report=dict(cells=len(ids),text_labels=len(self.texts),label_words=sum(len(t['label'].split()) for t in self.texts),embedded_images=len(self.pictures),paths=len(self.edges),text_overlap_pairs=overlaps,edge_text_crossings=edge_text_crossings,xml_well_formed=True,drawio_cli_export=False,renderer='Shared native geometry rendered with Pillow and SVG')
         (out/(self.name+'-verification.json')).write_text(json.dumps(report,indent=2)+'\n')
         print(self.name,json.dumps(report))

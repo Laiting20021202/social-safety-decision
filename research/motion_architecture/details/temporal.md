@@ -2,6 +2,8 @@
 
 ![MASt3R pointmap 與 Temporal voxel occupancy 的詳細架構](../../../results/motion_architecture/details/temporal-pointcloud-detail.png)
 
+[論文英文／繁中圖說與補充參數](../../../results/motion_architecture/details/captions.md#temporal--english-caption) · [圖稿下載與驗證](../../../results/motion_architecture/details/README.md)
+
 本文件對應 2026-12-07 查核的專案 runtime 與實際載入 checkpoint。圖中的 Temporal 系統包含兩條相互配合的支路：**MASt3R 幾何支路估計每像素的三維位置；Temporal 支路把影像特徵、幾何證據與歷史記憶組成三維體素，再預測 free／fixture／pouch。** 場景建模器結合幾何支持與分類結果，產生供 MoveIt 使用的碰撞盒。
 
 這裡的 activation function 是「激活函數」。ViT／decoder 的 GELU、projector／3D CNN 的 SiLU、特徵與記憶的 Sigmoid，以及輸出 head 的幾何後處理，作用位置各不相同。Temporal memory 位於三維體素空間，不回饋到 ViT encoder 或雙影格 cross-attention。

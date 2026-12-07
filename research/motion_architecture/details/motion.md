@@ -2,6 +2,8 @@
 
 ![Demonstration-trained Gaussian RBF, constrained IK and MoveIt planning](../../../results/motion_architecture/details/rbf-ik-moveit-detail.png)
 
+[論文英文／繁中圖說與補充參數](../../../results/motion_architecture/details/captions.md#motion--english-caption) · [圖稿下載與驗證](../../../results/motion_architecture/details/README.md)
+
 本文件對應 2026-12-07 查核的研究版本。這套方法把「學習示教路線形狀」、「求解目標關節姿態」與「檢查／改寫路徑」交給不同模組：RBF 從示教資料擬合相位到關節參考的函數；IK 依機器人幾何求解取放姿態；MoveIt 依當前關節與場景驗碰，在必要時呼叫 RRTConnect。最後由專案的時間化與執行層提供模擬或實機命令。
 
 目前 RBF 路線屬於單包 Isaac 的 indexed 示教策略；原生 `active` 使用示教路點、IK、MoveIt 與 JointTrajectoryController。兩者共用相同的邏輯分工，但尚不能宣稱原生控制器已直接執行這份 RBF 模型。下文將共同機制與實作參數分開說明。
@@ -134,7 +136,7 @@ $$
 $$
 p(s)=p_{\rm chord}(s)
 +0.45\,[p(FK(q_{\rm warp}(s)))-p_{\rm chord}(s)]
-+\begin{bmatrix}0.018\\-0.055\\0.10\end{bmatrix}\sin(\pi s)\ {m m}.
++\begin{bmatrix}0.018\\-0.055\\0.10\end{bmatrix}\sin(\pi s)\ \mathrm{m}.
 $$
 
 其中 0.45 保留部分示教偏離直線的形狀，sin 項在起終點為零。姿態以起終點 rotation 做 SLERP；每個中間點再解 IK，並使用前一解作 seed。這組偏移與混合權重是程式設定的幾何策略，沒有由 ridge regression 學出。
