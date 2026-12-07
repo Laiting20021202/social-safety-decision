@@ -6,9 +6,22 @@ import time
 from pathlib import Path
 
 import numpy as np
-
 from kinematics import Model
 from route import JOINTS, LEFT_FINGER
+
+
+def transit_samples(curve, grip):
+    """Sample the executed curve within the planner's 15,000-state limit."""
+    count = 401
+    while True:
+        points = np.array([np.r_[curve(u), grip] for u in np.linspace(0.0, 1.0, count)])
+        if points.shape != (count, 8) or not np.isfinite(points).all():
+            raise ValueError("Invalid observer transit curve")
+        if np.max(abs(np.diff(points[:, :7], axis=0))) <= 0.010:
+            return points
+        if count == 15000:
+            raise ValueError("Observer transit exceeds planner sampling limit")
+        count = min(2 * count - 1, 15000)
 
 
 class Stock:
@@ -21,6 +34,9 @@ class Stock:
         self.previous_probe = 0
         self.proposal = None
         self.plan = None
+        self.last_score = None
+        self.score_tick = -120
+        self.selected_score = 0
         self.model = Model(Path("/recorded.urdf").read_text())
         # The calibration file belongs to this simulator, in the native tool
         # frame. It describes a camera bracket rigidly attached to the wrist.
@@ -98,6 +114,10 @@ class Stock:
             )
             temp.rename(self.folder / name)
             row["image"] = name
+            if self.mount is not None and t.tick - self.score_tick >= 120:
+                self.last_score = self.score()
+                self.score_tick = t.tick
+            row["wrist_print_matches"] = self.last_score
             # At most one request is outstanding. RGB and the independent
             # assessment depth come from this render and are saved separately.
             if t.tick - self.last_probe >= 120:
@@ -107,7 +127,7 @@ class Stock:
                     self.submit(q, eye, path, loaded)
         self.telemetry.write(json.dumps(row) + "\n")
 
-    def submit(self, q, rgb, path, loaded):
+    def submit(self, q, rgb, path, loaded, *, observer=False):
         self.previous_probe += 1
         self.last_probe = self.t.tick
         self.gate.seq = self.previous_probe
@@ -129,6 +149,13 @@ class Stock:
             rgb=rgb,
             tick=self.last_probe,
             seq=self.previous_probe,
+            observer_request=observer,
+            observer_scan=observer
+            and (
+                self.last_score is None
+                or self.last_score < max(8, self.selected_score * 0.5)
+            ),
+            observer_nominal=np.asarray(self.plan["nominal"]) if observer else [],
         )
         temp.rename(self.folder / (stem + ".npz"))
 
@@ -180,13 +207,14 @@ class Stock:
         self.camera_mount(np.asarray(self.plan["nominal"]))
         self.t.world.render = self.wrist_render
 
-    def observe(self):
+    def observe(self, plan=None):
         t = self.t
+        plan = self.plan if plan is None else plan
         results = []
-        observer_phase = "left_view_search"
-        t.phase = observer_phase
+        before_phase = t.phase
+        t.phase = "left_view_search"
         origin = self.joints()[:7]
-        for path in self.plan["paths"]:
+        for path in plan["paths"]:
             path = np.asarray(path)
             if np.max(abs(path[0] - self.joints()[:7])) > 0.025:
                 raise ValueError("Left encoder has left the planned start")
@@ -200,8 +228,7 @@ class Stock:
         self.move(path)
         used = self.joints()
         lift = float(self.hand(used)[2, 3] - self.hand(np.r_[origin, used[7:]])[2, 3])
-        # The known right-hand qualification uses the demonstrated left park.
-        # Keep that posture for the right-hand sequence after active inspection.
+        self.selected_score = score
         self.views.append(
             {
                 "tick": t.tick,
@@ -211,11 +238,58 @@ class Stock:
                 "lift_m": lift,
                 "q": used[:7].tolist(),
                 "optical_pose": self.avatar_pose.tolist(),
+                "next_phase": before_phase,
+                "right_path_checks": plan.get("right_path_checks"),
             }
         )
-        t.phase = "left_return_to_park"
-        self.move(path[::-1])
-        t.phase = "wait_for_pickup"
+        t.phase = before_phase
+
+    def prepare_phase(self, phase, path, grip):
+        """Recheck an upcoming transit while the right hand holds measured joints."""
+        t = self.t
+        t.phase = phase
+        t.q[t.ri] = t.robot.get_joint_positions()[t.ri]
+        t.hold(0.30)
+        pending = self.folder / f"sample-{self.previous_probe:03d}.json"
+        deadline = time.monotonic() + 120
+        while self.previous_probe and not pending.is_file():
+            if time.monotonic() > deadline or (self.folder / "error.txt").exists():
+                raise RuntimeError(
+                    "Observer could not finish the preceding model probe"
+                )
+            time.sleep(0.04)
+        q = self.joints()
+        curve = self.lab.reference(path)
+        points = transit_samples(curve, grip)
+        loaded = phase == "carry"
+        self.last_score = self.score()
+        self.submit(q, t.chest.get_rgba()[:, :, :3], points, loaded, observer=True)
+        answer = self.folder / f"left-views-{self.previous_probe:03d}.json"
+        deadline = time.monotonic() + 120
+        while not answer.is_file():
+            if time.monotonic() > deadline or (self.folder / "error.txt").exists():
+                raise RuntimeError("No checked observer posture for the next transit")
+            time.sleep(0.04)
+        plan = json.loads(answer.read_text())
+        if not plan["paths"]:
+            raise RuntimeError(
+                "No raised observer view clears the next right-arm route"
+            )
+        if plan.get("keep_current"):
+            self.views.append(
+                {
+                    "tick": t.tick,
+                    "bag": t.bag + 1,
+                    "retained": True,
+                    "next_phase": phase,
+                    "score": self.last_score,
+                    "q": q[:7].tolist(),
+                    "lift_m": 0.0,
+                    "right_path_checks": plan["right_path_checks"],
+                }
+            )
+        else:
+            self.observe(plan)
 
     def install(self):
         self.t.step = self.stepped
@@ -225,6 +299,8 @@ class Stock:
         def monitored(*args, **kwargs):
             for phase, path, grip, seconds in saved(*args, **kwargs):
                 self.proposal = None
+                if phase in ("approach", "carry", "return_wrist"):
+                    self.prepare_phase(phase, path, grip)
                 if phase == "carry":
                     curve = reference(path)
                     self.proposal = (

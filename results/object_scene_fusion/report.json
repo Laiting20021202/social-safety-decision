@@ -1,0 +1,80 @@
+{
+  "source_commit": "7711e012a30a2402c4eaab637bdb00a521302c91",
+  "checkpoint_sha256": "ed2d4850b8792c239689b043c47046ec239b6e808a3d9b6ae676c803fd8780df",
+  "torch": "2.8.0a0+34c6371d24.nv25.08",
+  "device": "NVIDIA Thor",
+  "precision": "bf16",
+  "load_ms": 6010.651850999693,
+  "peak_mib": 337.8671875,
+  "model_params": 13895794,
+  "prompt": {
+    "box": [
+      475,
+      0,
+      639,
+      188
+    ],
+    "positive_points": [
+      [
+        516,
+        48
+      ],
+      [
+        505,
+        143
+      ]
+    ],
+    "source": "manual experiment seed based on visible held-pouch projection; no semantic classifier"
+  },
+  "results": [
+    {
+      "name": "sample28",
+      "set_image_ms": 432.539700000234,
+      "decode_ms": 185.88362599984976,
+      "total_ms": 618.4233260000838,
+      "mask_pixels": 25485,
+      "predicted_iou": 0.95703125,
+      "candidate_scores": [
+        0.9296875,
+        0.95703125,
+        0.265625
+      ]
+    },
+    {
+      "name": "sample29",
+      "set_image_ms": 39.92073099971094,
+      "decode_ms": 7.49600700009978,
+      "total_ms": 47.41673799981072,
+      "mask_pixels": 25204,
+      "predicted_iou": 0.94921875,
+      "candidate_scores": [
+        0.93359375,
+        0.94921875,
+        0.3359375
+      ]
+    },
+    {
+      "name": "sample29_synthetic_hand",
+      "set_image_ms": 24.891124999612657,
+      "decode_ms": 7.08499100028348,
+      "total_ms": 31.976115999896138,
+      "mask_pixels": 20136,
+      "predicted_iou": 0.890625,
+      "candidate_scores": [
+        0.83203125,
+        0.890625,
+        0.400390625
+      ],
+      "injected_occluder_pixels": 6740,
+      "occluder_pixels_in_payload_mask": 453,
+      "occluder_leak_fraction": 0.06721068249258161
+    }
+  ],
+  "limitations": [
+    "No ground-truth bag segmentation; predicted_iou is a model confidence, not measured accuracy.",
+    "Synthetic flat-color hand is only an occlusion stress test, not proof of real hand separation.",
+    "No ROS control integration or motion/relationship classification.",
+    "Single-image predictions, not video propagation or end-to-end control latency.",
+    "CUDA mask-hole postprocessing disabled (optional extension unavailable)."
+  ]
+}

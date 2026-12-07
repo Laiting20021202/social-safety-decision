@@ -1,0 +1,427 @@
+{
+  "seed": 24,
+  "scene": "integrated",
+  "speed": 1,
+  "physics_passed": true,
+  "placement_completed": true,
+  "bag_results": [
+    {
+      "bag": 1,
+      "center_m": [
+        0.34391310811042786,
+        -0.14492054283618927,
+        0.2064695805311203
+      ],
+      "lift_m": 0.11529999375343322,
+      "bottom_m": 0.12666213334664655,
+      "rest_drift_m": 0.0,
+      "bilateral_ticks": 2438,
+      "support_ticks": {
+        "deck": 120,
+        "rear": 120
+      },
+      "support_windows": {
+        "deck": 10,
+        "rear": 10
+      },
+      "reported_support_impulse_ns": {
+        "deck": 0.06828490402767784,
+        "rear": 0.02692581647715997
+      },
+      "face_yaw_deg": -0.5696150790930502,
+      "backward_lean_deg": 17.06517791748047,
+      "side_tilt_deg": -0.19229690730571747,
+      "grip_contact": {
+        "left": {
+          "height_from_upright_bottom_m": 0.07248421692039257,
+          "nearest_side_edge_m": 0.04625122623658237
+        },
+        "right": {
+          "height_from_upright_bottom_m": 0.06799951349679409,
+          "nearest_side_edge_m": 0.05595001688835806
+        }
+      },
+      "observed_fold_max_deg": 25.274105185013127,
+      "checks": {
+        "lift": true,
+        "pinch": true,
+        "facing": true,
+        "row_y": true,
+        "lean": true,
+        "side_tilt": true,
+        "bottom": true,
+        "deck_load": true,
+        "rear_load": true,
+        "stable": true,
+        "filled_lower_grip": true
+      },
+      "passed": true
+    },
+    {
+      "bag": 2,
+      "center_m": [
+        0.3296688497066498,
+        -0.1413978636264801,
+        0.20679092407226562
+      ],
+      "lift_m": 0.1160000056028366,
+      "bottom_m": 0.12666478499006922,
+      "rest_drift_m": 0.0,
+      "bilateral_ticks": 2138,
+      "support_ticks": {
+        "deck": 120,
+        "rear": 120
+      },
+      "support_windows": {
+        "deck": 10,
+        "rear": 10
+      },
+      "reported_support_impulse_ns": {
+        "deck": 0.05133047704293858,
+        "rear": 0.02891106357856188
+      },
+      "face_yaw_deg": -2.8905942042094996,
+      "backward_lean_deg": 17.695865631103516,
+      "side_tilt_deg": -1.069748878479004,
+      "grip_contact": {
+        "left": {
+          "height_from_upright_bottom_m": 0.07352804278309698,
+          "nearest_side_edge_m": 0.04647799647483042
+        },
+        "right": {
+          "height_from_upright_bottom_m": 0.06744697661223645,
+          "nearest_side_edge_m": 0.05584864646332709
+        }
+      },
+      "observed_fold_max_deg": 8.195617159818616,
+      "checks": {
+        "lift": true,
+        "pinch": true,
+        "facing": true,
+        "row_y": true,
+        "lean": true,
+        "side_tilt": true,
+        "bottom": true,
+        "deck_load": true,
+        "rear_load": true,
+        "stable": true,
+        "filled_lower_grip": true
+      },
+      "passed": true
+    },
+    {
+      "bag": 3,
+      "center_m": [
+        0.3142577111721039,
+        -0.13518717885017395,
+        0.2066129893064499
+      ],
+      "lift_m": 0.1168000042438507,
+      "bottom_m": 0.12666193871093204,
+      "rest_drift_m": 0.0,
+      "bilateral_ticks": 2343,
+      "support_ticks": {
+        "deck": 120,
+        "rear": 120
+      },
+      "support_windows": {
+        "deck": 10,
+        "rear": 10
+      },
+      "reported_support_impulse_ns": {
+        "deck": 0.057545300347555894,
+        "rear": 0.017657083430094644
+      },
+      "face_yaw_deg": -3.453741868669485,
+      "backward_lean_deg": 17.923362731933594,
+      "side_tilt_deg": -1.1147899627685547,
+      "grip_contact": {
+        "left": {
+          "height_from_upright_bottom_m": 0.07372744958818847,
+          "nearest_side_edge_m": 0.04935080112583261
+        },
+        "right": {
+          "height_from_upright_bottom_m": 0.0677963494273085,
+          "nearest_side_edge_m": 0.05468453033452112
+        }
+      },
+      "observed_fold_max_deg": 12.083429610697346,
+      "checks": {
+        "lift": true,
+        "pinch": true,
+        "facing": true,
+        "row_y": true,
+        "lean": true,
+        "side_tilt": true,
+        "bottom": true,
+        "deck_load": true,
+        "rear_load": true,
+        "stable": true,
+        "filled_lower_grip": true
+      },
+      "passed": true
+    }
+  ],
+  "materials": [
+    {
+      "bag": 1,
+      "seed": 240,
+      "mass_kg": 0.05488671302989348,
+      "fill_modulus_pa": 23324.0142843033,
+      "insert_rigidity_Nm": 0.01876475319824232,
+      "insert_width_m": 0.088,
+      "insert_length_m": 0.132,
+      "friction": 0.4738292482865251,
+      "fill_poisson": 0.32,
+      "filled_thickness_m": 0.014081077384169383,
+      "seal_width_m": 0.004195587047002522,
+      "sealed_thickness_m": 0.0005457868841555193
+    },
+    {
+      "bag": 2,
+      "seed": 241,
+      "mass_kg": 0.04830820592626327,
+      "fill_modulus_pa": 30812.6120630054,
+      "insert_rigidity_Nm": 0.03328353222774723,
+      "insert_width_m": 0.088,
+      "insert_length_m": 0.132,
+      "friction": 0.47619892747987475,
+      "fill_poisson": 0.32,
+      "filled_thickness_m": 0.012892722462151382,
+      "seal_width_m": 0.005556528967051679,
+      "sealed_thickness_m": 0.0004788564158192422
+    },
+    {
+      "bag": 3,
+      "seed": 242,
+      "mass_kg": 0.04629615721434312,
+      "fill_modulus_pa": 42176.933778372564,
+      "insert_rigidity_Nm": 0.023980236019324266,
+      "insert_width_m": 0.088,
+      "insert_length_m": 0.132,
+      "friction": 0.3799437859606641,
+      "fill_poisson": 0.32,
+      "filled_thickness_m": 0.01481212282507008,
+      "seal_width_m": 0.004941016575337304,
+      "sealed_thickness_m": 0.0005975873584167518
+    }
+  ],
+  "row_y_spread_m": 0.00973336398601532,
+  "failure": null,
+  "left_views": [
+    {
+      "tick": 3325,
+      "bag": 1,
+      "score": 18,
+      "scores": [
+        18,
+        10,
+        17
+      ],
+      "lift_m": 0.2081655052106952,
+      "q": [
+        0.28359830379486084,
+        -0.7568909525871277,
+        0.3997064232826233,
+        1.5027780532836914,
+        -0.04681774228811264,
+        -0.6945875883102417,
+        -0.36609241366386414
+      ],
+      "optical_pose": [
+        [
+          -0.9801019649936236,
+          -0.10477250332093335,
+          0.16859080865665174,
+          0.12472357894299609
+        ],
+        [
+          -0.1984946791119979,
+          0.5172293925227529,
+          -0.8325104310906676,
+          0.13568417410201628
+        ],
+        [
+          2.4080359759065528e-05,
+          -0.8494094878551857,
+          -0.5277343283904575,
+          0.4057008998341577
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "next_phase": "settle",
+      "right_path_checks": 0
+    },
+    {
+      "tick": 3361,
+      "bag": 1,
+      "retained": true,
+      "next_phase": "approach",
+      "score": 20,
+      "q": [
+        0.28359830379486084,
+        -0.7568909525871277,
+        0.39970579743385315,
+        1.5027780532836914,
+        -0.04680006578564644,
+        -0.6945888996124268,
+        -0.3660939931869507
+      ],
+      "lift_m": 0.0,
+      "right_path_checks": 801
+    },
+    {
+      "tick": 4163,
+      "bag": 1,
+      "retained": true,
+      "next_phase": "carry",
+      "score": 15,
+      "q": [
+        0.28359830379486084,
+        -0.7568909525871277,
+        0.39970579743385315,
+        1.5027780532836914,
+        -0.04680001363158226,
+        -0.6945888996124268,
+        -0.3660939931869507
+      ],
+      "lift_m": 0.0,
+      "right_path_checks": 801
+    },
+    {
+      "tick": 9535,
+      "bag": 1,
+      "retained": true,
+      "next_phase": "return_wrist",
+      "score": 109,
+      "q": [
+        0.28359830379486084,
+        -0.7568909525871277,
+        0.39970579743385315,
+        1.5027780532836914,
+        -0.04680001363158226,
+        -0.6945888996124268,
+        -0.3660939931869507
+      ],
+      "lift_m": 0.0,
+      "right_path_checks": 1601
+    },
+    {
+      "tick": 9961,
+      "bag": 2,
+      "retained": true,
+      "next_phase": "approach",
+      "score": 122,
+      "q": [
+        0.28359830379486084,
+        -0.7568909525871277,
+        0.39970579743385315,
+        1.5027780532836914,
+        -0.04680001363158226,
+        -0.6945888996124268,
+        -0.3660939931869507
+      ],
+      "lift_m": 0.0,
+      "right_path_checks": 801
+    },
+    {
+      "tick": 10763,
+      "bag": 2,
+      "retained": true,
+      "next_phase": "carry",
+      "score": 121,
+      "q": [
+        0.28359830379486084,
+        -0.7568909525871277,
+        0.39970579743385315,
+        1.5027780532836914,
+        -0.04680001363158226,
+        -0.6945888996124268,
+        -0.3660939931869507
+      ],
+      "lift_m": 0.0,
+      "right_path_checks": 801
+    },
+    {
+      "tick": 16123,
+      "bag": 2,
+      "retained": true,
+      "next_phase": "return_wrist",
+      "score": 94,
+      "q": [
+        0.28359830379486084,
+        -0.7568909525871277,
+        0.39970579743385315,
+        1.5027780532836914,
+        -0.04680001363158226,
+        -0.6945888996124268,
+        -0.3660939931869507
+      ],
+      "lift_m": 0.0,
+      "right_path_checks": 1601
+    },
+    {
+      "tick": 16549,
+      "bag": 3,
+      "retained": true,
+      "next_phase": "approach",
+      "score": 109,
+      "q": [
+        0.28359830379486084,
+        -0.7568909525871277,
+        0.39970579743385315,
+        1.5027780532836914,
+        -0.04680001363158226,
+        -0.6945888996124268,
+        -0.3660939931869507
+      ],
+      "lift_m": 0.0,
+      "right_path_checks": 801
+    },
+    {
+      "tick": 17350,
+      "bag": 3,
+      "retained": true,
+      "next_phase": "carry",
+      "score": 118,
+      "q": [
+        0.28359830379486084,
+        -0.7568909525871277,
+        0.39970579743385315,
+        1.5027780532836914,
+        -0.04680001363158226,
+        -0.6945888996124268,
+        -0.3660939931869507
+      ],
+      "lift_m": 0.0,
+      "right_path_checks": 401
+    },
+    {
+      "tick": 22684,
+      "bag": 3,
+      "retained": true,
+      "next_phase": "return_wrist",
+      "score": 112,
+      "q": [
+        0.28359830379486084,
+        -0.7568909525871277,
+        0.39970579743385315,
+        1.5027780532836914,
+        -0.04680001363158226,
+        -0.6945888996124268,
+        -0.3660939931869507
+      ],
+      "lift_m": 0.0,
+      "right_path_checks": 1601
+    }
+  ],
+  "vision_authority": "monitor only",
+  "scoring": "original three-pouch PhysX study",
+  "image_frames": 993,
+  "probes": 170
+}

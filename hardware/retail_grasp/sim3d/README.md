@@ -1,6 +1,6 @@
 # Temporal MASt3R 模擬觀察與取放
 
-此入口在 Isaac Sim 4.5 中測試單包取放，將 t0 後的胸鏡 RGB 點圖接到既有 `active.worker` 做障礙檢查。[active 入口](../active/README.md)另有可選的原生 `--temporal-3d` 接線，維持正常速度，實體端到端驗收尚未完成。既有單包場景一開始已擺好左臂，新增 `integrated` 則先移動腕鏡選景再回停泊位。兩者都沒有實體手臂或 sim2real 驗收。
+此入口在 Isaac Sim 4.5 中測試單包取放，將 t0 後的胸鏡 RGB 點圖接到既有 `active.worker` 做障礙檢查。[active 入口](../active/README.md)另有可選的原生 `--temporal-3d` 接線，維持正常速度，實體端到端驗收尚未完成。既有單包場景一開始已擺好左臂，`integrated` 新版保留選中的抬腕視角，在右臂各段移動前複驗或重選。兩者都沒有實體手臂或 sim2real 驗收。
 
 ## 重跑
 
@@ -49,32 +49,37 @@ SIM_RVIZ=1 ACCEPT_EULA=Y ./hardware/retail_grasp/sim3d/run.sh 1 24 integrated
 ./hardware/retail_grasp/sim3d/rviz.sh "$HOME/.local/state/openarm-readiness/integrated-stock-20261207-1110/seed24-rviz-replay"
 ```
 
-同一個 Isaac process 先抬左腕觀察，再執行繼承的三包研究流程。`active.worker` 檢查最多三條左腕候選，至少兩條可行才執行，本次有三條。逐一走候選及返回，用印花配對分數選視角，確認後返回原停泊位，再跑三包。這項版本沒有讓左手全程維持抬起，也沒有每包重新選視角。
+同一個 Isaac process 先抬左腕觀察，再執行繼承的三包研究流程。`active.worker` 初始化最多三條左腕候選，至少兩條可行才執行。逐一走候選及返回，以印花配對分數選視角，最後留在選中的抬腕位。每 120 個模擬 tick 重算印花分數。各包的 `approach`、`carry`、`return_wrist` 前先停穩右臂，以其實測起姿複驗整條即將執行的右臂曲線。當前視角可用就保留，幾何不通或印花分數低於 `max(8, selected_score×0.5)` 時重找左腕候選，無候選即停止。
+
+觀察臂使用另一個 `--network none` Humble／MoveIt 容器，只載入機體、貨架等既有幾何與持袋模型，與累積 Temporal 占用的監看規劃器分開。每個候選都固定左臂驗即將執行的完整右臂樣本，再驗左臂到該候選的連接。右臂曲線由 401 個樣本起逐次加密，限制相鄰樣本每軸不超過 0.010 rad，最多 15,000 個，超限拒絕。這項檢查可排除取樣曲線中的兩臂幾何衝突，沒有賦予三包流程 Temporal 障礙控制權限。
 
 `wrist-mount.json` 保存模擬名義姿勢建立的剛性相機安裝變換，之後以 `T_BC(q)=T_BH(q)T_HC` 隨左腕更新相機。鏡頭不會獨立飛到另一處，這個模擬 mount 並非本次實體標定結果。
 
 每 24 個 120 Hz 模擬 tick 保存一次胸鏡／腕鏡 JPEG、`wrist_pose` 與同 tick 關節回授至 `frames/` 和 `telemetry.jsonl`，相當於每 0.2 模擬秒。RViz 發布最新可用影像與機器人姿態，牆鐘頻率受渲染及負載影響。這條影像流與較稀疏的 `sample-NNN` 模型探測分開，探測最多一筆待處理。
 
-**`integrated` 的 Temporal 決策僅為 MONITOR。** 模型判定 HOLD 不會停止三包研究流程，三包放置部分仍使用模擬袋姿，尚未完成 RGB-only 或避障控制整合。執行三包時不等待每筆監看回覆，初始化視角仍需規劃通過，不能以此宣稱實機三包或即時避障成功。
+**`integrated` 的 Temporal 決策僅為 MONITOR。** 模型判定 HOLD 不會停止三包研究流程，三包放置部分仍使用模擬袋姿，尚未完成 RGB-only 或避障控制整合。一般監看非同步進行，各段觀察臂預檢則等待前筆推論完成及新規劃回覆，模擬物理步進會暫停，沒有牆鐘即時控制結論。印花分數只評估模板特徵可見性，尚未識別物件類別、完整三維速度或物件關係。認知融合的實測與提案見[物件場景融合稽核](../../../research/object_scene_fusion/README.md)。
 
 ```mermaid
 flowchart LR
   subgraph ISAAC["Local Isaac Sim 4.5 process / network none"]
     WRIST["stock_scene.Stock / rigid hand camera mount / print-score view selection"]
-    TRIAL["Inherited three-pouch study / park left arm / simulation-pose placement inputs"]
+    TRIAL["Inherited three-pouch study / retain raised wrist / simulation-pose placement inputs"]
     STREAM["frames/*.npz + telemetry.jsonl / chest and wrist JPEG + same-tick joints"]
-    WRIST -->|"Checked inspection motion / then return to park"| TRIAL
+    WRIST -->|"Print-score selection / retain selected raised view"| TRIAL
     TRIAL -->|"Every 24 simulation ticks"| STREAM
   end
   subgraph WS["Local workstation"]
     BRIDGE["sim3d/bridge.py / local scene processing / MONITOR only"]
     PLAN["Humble container / active.worker + MoveIt / domain 191 / execution disabled"]
+    OBS["Independent Humble container / active.worker + MoveIt / loopback domain 191 / fixture-only observer geometry"]
     LOCAL["Default local Temporal GPU container"]
     VIEW["rviz_view.py / locked loopback domain 198-203"]
     RV["Local RViz / chest + wrist + cloud + routes + boxes + telemetry / URDF + TF"]
     BRIDGE <-->|"JSON request_id / view, connect, validate, refine"| PLAN
+    BRIDGE <-->|"Observer JSON request_id / sampled full right path / validate + left connect"| OBS
     BRIDGE -->|"left-views.json / collision-checked candidates"| WRIST
     TRIAL -->|"Sparse asynchronous sample probes / no actuation authority"| BRIDGE
+    TRIAL -->|"Before approach, carry, return_wrist / measured q + dense right path + observer_request"| BRIDGE
     BRIDGE <-->|"local backend / t0 then stamped chest JPEGs / pointmap + labels"| LOCAL
     BRIDGE -->|"Archived pointmap and MONITOR result"| VIEW
     STREAM -->|"Latest same-tick images and pose / separate from planning exposures"| VIEW
@@ -280,9 +285,19 @@ python3 hardware/retail_grasp/sim3d/hand_demo.py "$SIM_RUN_DIR" "$SIM_RUN_DIR/de
 
 需本機 OpenCV、SciPy、ffmpeg 與前述 V10 mesh。輸入唯讀，MP4 為另存的衍生檔，沒有 GPU 重推論或控制指令。RGB 放置成功回合的私有證據影片為 `~/.local/state/openarm-readiness/placement-recovery-20261206-2154/OpenArm-三維決策與RGB擺放.mp4`，逐一呈現當時的判定與袋面量測。
 
-## 已完成證據
+## 本批抬腕與物件融合
 
-本批索引為 `~/.local/state/openarm-readiness/integrated-stock-20261207-1110`。模擬輸出以 `integrated-first.log` 第一行為準，沒有最終摘要時不列為完整三包通過。
+私有索引為 `~/.local/state/openarm-readiness/self-filter-20261207`。`left-observer-geometry.log` 指向 `24-1x-LKYTfjPe`，同目錄保存 `left-raised-summary.json`。新版 seed 24 的三筆供料及三包獨立 PhysX 計分通過，`physics_passed=true`、`placement_completed=true`，排位展差 9.73 mm。初始左腕上升 208.17 mm，三個候選印花配對數為 18／10／17，選中 18 後保持到結束。九次階段預檢全部保留當前腕姿，每次驗 401–1,601 個右臂狀態，沒有實際觸發重選。保存 993 組同步雙鏡影像及 170 筆監看探測，`vision_authority=monitor only`。
+
+印花分數是腕鏡的通用模板配對數，沒有目標物件 ID。分數持續記錄，重選只在階段邊界進行。此單設定成功沒有驗證運動中的視覺閉環或三包 Temporal 避障。上方 Thor 指令已完成這次模擬，本批沒有實體動作。
+
+`test_observer.py` 的三項測試通過，涵蓋保留腕姿、拒絕衝突後另找候選、曲線加密與非有限值拒絕。前期曲線取樣不足、模型請求未完成、磁碟空間及監看誤占用的失敗保留在同一私有索引。新版觀察臂使用獨立幾何規劃器。
+
+[EdgeTAM 融合稽核與反例](../../../research/object_scene_fusion/README.md)已保存同曝光結果。固定實例 ID 傳播仍吞入 96.57% 合成人手像素，單張遮罩關聯後仍有一個前景盒，不能用它解除停止或宣稱解決持袋誤占用。這項研究沒有接管三包控制。
+
+## 先前已完成證據
+
+前版索引為 `~/.local/state/openarm-readiness/integrated-stock-20261207-1110`。該版選景後返回停泊位，與本批保持抬腕的程式分開。模擬輸出以各 log 第一行為準，沒有最終摘要時不列為完整三包通過。
 
 | 紀錄 | 已觀察結果與範圍 |
 |---|---|
@@ -356,3 +371,5 @@ python3 hardware/retail_grasp/sim3d/hand_demo.py "$SIM_RUN_DIR" "$SIM_RUN_DIR/de
 </details>
 
 輸出存至 `$OPENARM_SIM_SITE/outputs/temporal-control/SEED-RATEx-*`。素材、影像與逐幀原始紀錄留在既有忽略目錄，不納入 Git。現有成功案例不構成實機取放、深度精度、動態人員防護或 sim2real 認證。
+
+本批抬腕的精選計分與實測姿勢見 [left-observer.json](../../../results/object_scene_fusion/left-observer.json)。同曝光融合及負例見[物件融合研究](../../../research/object_scene_fusion/README.md)。

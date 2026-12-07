@@ -1,0 +1,43 @@
+{
+  "mode": "offline counterfactual only",
+  "control_changed": false,
+  "source": "/run/user/1004/openarm-integrated/83911-3x-DYWKyxUu",
+  "rows": [
+    {
+      "seq": 28,
+      "stamp_ns": 25466666667,
+      "rgb_sha256": "7e3ca13364d48630aace2ef87170d6c5181c9ceca5c3ff4cdb73400043c8f0a6",
+      "model_mask_pixels": 831,
+      "foreground_before": 0,
+      "candidate_payload_points": 0,
+      "foreground_after": 0,
+      "new_boxes_after": [],
+      "retained_boxes_before": 0,
+      "scale": 0.96615,
+      "residual_mm": 15.1
+    },
+    {
+      "seq": 29,
+      "stamp_ns": 25833333333,
+      "rgb_sha256": "8e375c3c0b40d3b8450afe3ae971cc2934507e1ba6a85e4f38a690a38e1bbc70",
+      "model_mask_pixels": 931,
+      "foreground_before": 706,
+      "candidate_payload_points": 663,
+      "foreground_after": 43,
+      "new_boxes_after": [
+        [
+          230,
+          -130,
+          318,
+          303,
+          -57,
+          429
+        ]
+      ],
+      "retained_boxes_before": 0,
+      "scale": 1.10526,
+      "residual_mm": 16.84
+    }
+  ],
+  "limitation": "No automatic semantics, no obstacle-clearing authority, no full-sequence success; 65 mm association envelope is a hypothesis, not a validated safety bound."
+}

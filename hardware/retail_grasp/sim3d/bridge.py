@@ -21,7 +21,6 @@ from contextlib import contextmanager, nullcontext
 from types import SimpleNamespace
 
 import station
-
 from active.metric import SelfFilter, World
 from active.sweep import RouteSweep
 from active.temporal_control import evaluate
@@ -99,9 +98,15 @@ def control(folder, stream):
     )
     world = None
     camera = None
-    with planner(model) as request:
-        if os.environ.get("SIM_SCENE") == "integrated":
-            observer_paths(folder, request)
+    integrated = os.environ.get("SIM_SCENE") == "integrated"
+    # The inherited three-pouch study monitors Temporal; its observer validates
+    # the measured dual-arm geometry in an independent, fixture-only planner.
+    with (
+        planner(model) as request,
+        planner(model) if integrated else nullcontext(None) as observer_request,
+    ):
+        if integrated:
+            observer_paths(folder, observer_request)
         for ref, sample, item, latency in stream:
             begin = time.monotonic()
             if world is None:
@@ -123,6 +128,8 @@ def control(folder, stream):
             hand, hand_ms = sample.get("hand", ([], None))
             relations = sample.get("hoi")
             witnesses = []
+            if bool(sample.get("observer_request", False)):
+                observer_paths(folder, observer_request, sample)
             try:
                 bag = grasp_transform(load_route()["packets"][0])
                 scene = dict(
@@ -154,7 +161,6 @@ def control(folder, stream):
                 )
                 if hand:
                     from interaction import hand_evidence
-
                     from route import JOINTS, LEFT_FINGER, SHELF
 
                     xyz = []
@@ -230,29 +236,75 @@ def control(folder, stream):
             tmp.rename(tmp.with_suffix(".json"))
 
 
-def observer_paths(folder, request):
+def observer_paths(folder, request, sample=None):
     from active.vision import candidate_views
 
-    with np.load(folder / "anchor.npz") as data:
-        q = data["q"][:15].tolist()
-    first = request({"op": "view", "q": q})
-    if "path" not in first:
-        raise ValueError(f"Left observer blocked {first.get('hold')}")
-    paths = [first["path"]]
-    nominal = paths[0][-1]
-    for goal in list(candidate_views(nominal))[1:]:
+    if sample is None:
+        with np.load(folder / "anchor.npz") as data:
+            q = data["q"][:15].tolist()
+        first = request({"op": "view", "q": q})
+        if "path" not in first:
+            raise ValueError(f"Left observer blocked {first.get('hold')}")
+        paths = [first["path"]]
+        nominal = paths[0][-1]
+        candidates = list(candidate_views(nominal))[1:]
+        output = folder / "left-views.json"
+    else:
+        q = sample["q"][:15].tolist()
+        nominal = sample["observer_nominal"].tolist()
+        paths = []
+        candidates = [np.asarray(q[:7]), *candidate_views(nominal)]
+        output = folder / f"left-views-{int(sample['seq']):03d}.json"
+    checks = 0
+    rejected = []
+    keep_current = False
+    for goal in candidates:
         try:
+            if sample is not None:
+                points = np.c_[np.tile(goal, (len(sample["path"]), 1)), sample["path"]]
+                state = [*goal, *q[7:]]
+                checked = request(
+                    {
+                        "op": "validate",
+                        "q": state,
+                        "points": points.tolist(),
+                        "loaded": bool(sample["loaded"]),
+                        "raised": False,
+                        "phase": "raised_observer_transit",
+                    }
+                )
+                checks += checked["checked"]
+                if np.max(abs(goal - q[:7])) < 0.010:
+                    paths.append([q[:7], q[:7]])
+                    if not bool(sample["observer_scan"]):
+                        keep_current = True
+                        break
+                    continue
             result = request(
-                {"op": "connect", "side": "left", "q": q, "goal": goal.tolist()}
+                {
+                    "op": "connect",
+                    "side": "left",
+                    "q": q,
+                    "goal": goal.tolist(),
+                    "loaded": bool(sample["loaded"]) if sample is not None else False,
+                }
             )
-        except ValueError:
+        except ValueError as exc:
+            rejected.append(str(exc))
             continue
         paths.append(result["path"])
         if len(paths) == 3:
             break
-    temp = folder / "left-views.tmp"
-    temp.write_text(json.dumps({"nominal": nominal, "paths": paths}))
-    temp.rename(temp.with_suffix(".json"))
+    result = {
+        "nominal": nominal,
+        "paths": paths,
+        "right_path_checks": checks,
+        "keep_current": keep_current,
+        "rejected": rejected,
+    }
+    temp = output.with_suffix(".tmp")
+    temp.write_text(json.dumps(result))
+    temp.rename(output)
 
 
 def jpeg(rgb):
@@ -304,10 +356,13 @@ def maps(folder, semantics=None, backend="local"):
 
         launch = thor.command(folder)
     else:
-        launch = nullcontext([*station.gpu_command(folder), "-i", station.IMAGE, "--stream"])
-    with launch as cmd, subprocess.Popen(
-        cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE
-    ) as gpu:
+        launch = nullcontext(
+            [*station.gpu_command(folder), "-i", station.IMAGE, "--stream"]
+        )
+    with (
+        launch as cmd,
+        subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as gpu,
+    ):
         try:
             ref = None
             for line in gpu.stdout:
