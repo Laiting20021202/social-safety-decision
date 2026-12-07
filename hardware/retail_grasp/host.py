@@ -247,7 +247,9 @@ def run(mode):
     container_id = select_container()
     active = mode == 'run' and os.getenv('OPENARM_ROUTE') == 'active'
     hand = os.getenv('OPENARM_REQUIRE_HAND') == '1'
-    if hand != (HERE / 'active-data/hand-session').exists() or (hand and not active):
+    fixed_hand = (mode == 'run' and os.getenv('OPENARM_ROUTE') == 'legacy' and hand
+                  and os.getenv('OPENARM_VERIFY_LED') == '1' and not repair)
+    if hand != (HERE / 'active-data/hand-session').exists() or (hand and not (active or fixed_hand)):
         raise RuntimeError('Hand-stop launch/session mismatch')
     if active and os.environ.get("OPENARM_PAYLOAD") == "empty":
         from active.observer_trial import verify_mode
@@ -262,7 +264,7 @@ def run(mode):
     if check_snapshot(initial, 'initial', allow_repair=repair):
         recover_idle_links(container_id)
     current = owners()
-    if active and current:
+    if (active or fixed_hand) and current:
         raise RuntimeError('another controller acquired CAN since t0')
     print('CAN host', os.uname().nodename, 'control owners', current, flush=True)
     if mode == 'check':
@@ -298,7 +300,8 @@ def run(mode):
     verify_startup_feedback(container_id, path)
     require_heartbeat()
     if hand:
-        inside(container_id, path, 'OPENARM_HAND_STOP=$(cat active-data/hand-session) python3 active/hand_stop.py check', check=True)
+        check = 'check-any' if fixed_hand else 'check'
+        inside(container_id, path, 'OPENARM_HAND_STOP=$(cat active-data/hand-session) python3 active/hand_stop.py ' + check, check=True)
     # Separate the process lifetime from SSH. Only shut down a process we started,
     # after the cycle records and verifies release at the measured support.
     inside(container_id, path, """source overlay/install/local_setup.bash

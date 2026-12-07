@@ -47,7 +47,7 @@ def main():
             raise RuntimeError('Missing hand-stop launch/session binding')
         if session.exists():
             from active.hand_stop import Guard
-            node.hand_guard = Guard(session.read_text())
+            node.hand_guard = Guard(session.read_text(), any_hand=os.getenv('OPENARM_ROUTE') == 'legacy')
             node.hand_guard.check()
             report('hand_stop_attached', session=node.hand_guard.run)
         if os.environ.get('OPENARM_ROUTE') == 'active':

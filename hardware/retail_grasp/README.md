@@ -4,6 +4,39 @@
 
 [single-pouch](single/README.md) 維持觀測與候選預覽功能。下列既有座標、路徑與 domain 4／Thor RViz 說明適用於 legacy。執行主動路線時請明確指定 `--route active`，其本機 t0 RViz 使用獨立 domain 188，資料流見其說明。
 
+## 免外參的 legacy 固定取放
+
+新用法沿用舊收貨盤與貨架固定路徑，雙鏡純 RGB 只提供偵手中止，不需要相機外參或相對建圖。收貨盤、架位、腕鏡和線材須依[既有固定路線](#既有固定路線與顯示)全程淨空，包裝放在舊收貨盤登錄位置，不能使用 active 的白桌取料位。
+
+```bash
+./hardware/retail_grasp/openarm-cod-test run --route legacy --payload package --verify-led --hand-stop
+```
+
+`--hand-stop` 支援明確指定的 `active` 或 `legacy`，須互動終端、`--verify-led`，不能加 `--site-ready` 或 `--temporal-3d`。legacy 會先等雙鏡偵測就緒，再沿用原生雙臂接管、固定取放及回程。`hand_watch --any-hand` 使用 SAM3／MediaPipe，NUC `relay-any` 在任一鏡偵手時鎖定後續雙臂與夾爪指令，影像過期、斷流或錯誤也拒絕。此模式不啟動 RViz，停止後也不切換唯讀預覽，沒有三維避障或自動恢復。
+
+已送出的短段仍可能運動，沒有即時煞停或停距保證。雙臂支撐、READY／GREEN、工作區禁人與實體急停條件持續適用，不可真人伸手測停，免外參不免除固定場景對位。
+
+```mermaid
+flowchart LR
+    subgraph NUC["NUC openarm-dev · ROS domain 4"]
+        RGB["camera1 + fixed_left · existing RGB / CameraInfo"]
+        Relay["active.hand_stop relay-any · session / serials / fresh pair / any hand veto"]
+        Guard["Guarded legacy Player · shelf-route fixed tray and shelf"]
+        JTC["Existing dual-arm JTC and right gripper"]
+        Relay -->|"latched hand-state.json / no automatic resume"| Guard
+        Guard -->|"/left_joint_trajectory_controller/joint_trajectory"| JTC
+        Guard -->|"/right_joint_trajectory_controller/joint_trajectory"| JTC
+        Guard -->|"/right_gripper_controller/commands"| JTC
+    end
+    subgraph WS["Workstation · owned SAM3 worker · no RViz"]
+        Watch["hand_watch --any-hand · SAM3 / MediaPipe · RGB only"]
+    end
+    RGB -->|"SSH paired RGB / K / exposure stamps"| Watch
+    Watch -->|"SSH stdin · relay-any evidence / no geometry or actuation authority"| Relay
+```
+
+本批 273 項 unittest 與 20 項 pytest 通過，empty／package 的 CLI 與模擬 SSH 接線測試均通過。這些只驗證軟體入口、政策綁定和拒絕續送，尚未執行實機固定取放或量測停止距離。
+
 ## 雙鏡 RGB 安裝標定入口
 
 `mount-rgb` 檢查或採集胸鏡與左腕鏡，既有 `fixed_left` 名稱保留。下列 `CAPTURE_DIRECTORY...` 請換成已有實機 RGB 採集目錄，每組含 `data.npz` 與 `native.urdf`。
@@ -158,9 +191,9 @@ flowchart LR
 ./hardware/retail_grasp/openarm-cod-test check-hand-stop --pairs 100
 ```
 
-實物取放的 `--hand-stop` 使用互動式 `run --route active --payload package --verify-led --hand-stop`，空手觀察另用上節 `observe-lift`。不能與 `--temporal-3d` 混用。既有 READY、GREEN、PLACE 與現場支撐／淨空條件持續適用。執行期間工作區及手臂可達範圍禁人，不可伸手測停，實體急停仍由現場人員掌握。
+實物取放的 `--hand-stop` 可用互動式 `run --route active` 或 `run --route legacy`，兩者都須明確指定路線、`--payload package --verify-led --hand-stop`，空手觀察另用 `observe-lift`。不能與 `--temporal-3d` 混用。各路線原有 READY／GREEN、active 的 PLACE 與現場支撐／淨空條件持續適用。執行期間工作區及手臂可達範圍禁人，不可伸手測停，實體急停仍由現場人員掌握。
 
-[single/hand_watch.py](single/hand_watch.py) 以 MediaPipe 處理每組新 RGB，SAM3 背景補查雙鏡。這是 `HandPipeline` 的語義旁路，沒有與 MASt3R encoder 融合。只有掛上 `--hand-stop` guard 才跳過一般 RGB 差分告警，相機健康／覆蓋、關節與已知碰撞檢查保留。其他移動物體可能漏掉。NUC `openarm-dev`／domain 4 提供胸鏡 `camera1` 與左夾爪鏡 `fixed_left`，經 SSH 別名 `tidybot_openarm` 配對。SAM3 陰性不更新曝光 freshness，背景工作超過兩秒亦鎖定。
+[single/hand_watch.py](single/hand_watch.py) 以 MediaPipe 處理每組新 RGB，SAM3 背景補查雙鏡。這是 `HandPipeline` 的語義旁路，沒有與 MASt3R encoder 融合。active 分支只有掛上 `--hand-stop` guard 才跳過一般 RGB 差分告警，相機健康／覆蓋、關節與已知碰撞檢查保留。其他移動物體可能漏掉。NUC `openarm-dev`／domain 4 提供胸鏡 `camera1` 與左夾爪鏡 `fixed_left`，經 SSH 別名 `tidybot_openarm` 配對。SAM3 陰性不更新曝光 freshness，背景工作超過兩秒亦鎖定。
 
 胸鏡手框依影像中心位移估速度，快路徑外推 1.15 秒，慢模型再加上本次處理耗時，形成保守視線範圍。[Guard](active/hand_stop.py) 用本段已驗證取樣路線的 `RouteSweep` 及實測關節姿勢檢查可能交會。只有上節列出的未來路段交會可暫停後重新驗路，實測姿勢交會仍鎖定。看見手卻沒有路線／實測姿勢時即鎖定。腕鏡手框以曝光時關節姿勢和已驗證的腕鏡外參投影到同一段路線。外參未驗證時無法啟動，執行時缺少對應姿勢則鎖定。這是二維視線的保守交會判定，未量測手部三維距離，沒有新增自動繞人或三維放行權限。
 
@@ -172,7 +205,7 @@ flowchart LR
 
 預熱修復針對先前第六筆檢查時 `previous` 已過期的中止。現在只在尚未 ready、當前 pair 仍通過身分／曝光／veto 檢查時，重算連續五組，且須有這段曝光範圍內完成的 SAM3 結果才宣告 `HAND_WATCH_READY`。ready 前不建立可供控制讀取的陰性狀態，最多預取一對 RGB。ready 後 previous 過期仍按 450 ms 鎖定，沒有重試恢復。
 
-[active/hand_stop.py](active/hand_stop.py) 把本輪 session、相機序號、曝光及 veto 綁到 NUC 的 `hand-state.json`。影像差超過 45 ms、曝光超過 450 ms、資料中斷／亂序／重複或偵測失敗都會鎖定。`motion.Player` 在雙臂與右夾爪每次 publish 前再檢查，終止型錯誤停止續送並記錄 `hand_stop_latched`，不自動恢復、回位或開爪。GREEN、RESUME 及後來的無手畫面不能解除終止型鎖定；只有上節限定的未來 transit 衝突可等待清場後重新驗路。
+[active/hand_stop.py](active/hand_stop.py) 把本輪 session、相機序號、曝光及 veto 綁到 NUC 的 `hand-state.json`。影像差超過 45 ms、曝光超過 450 ms、資料中斷／亂序／重複或偵測失敗都會鎖定。`motion.Player` 在雙臂與右夾爪每次 publish 前再檢查，終止型錯誤停止續送並記錄 `hand_stop_latched`，不自動恢復、回位或開爪。GREEN、RESUME 及後來的無手畫面不能解除終止型鎖定；只有 active 上節限定的未來 transit 衝突可等待清場後重新驗路，legacy 任一偵手仍為終止型鎖定。
 
 **這不是立停。** 已送到控制器的軌跡仍可能繼續執行，實際停臂時間、距離及帶載行為尚未量測。快路徑與背景 SAM3 的處理時間也不同，不能把單組影像 age 當作完整偵測或煞停時間。鎖定後須依[現場急停及支撐程序](NOTES.md)處理，不能由偵測陰性推定三維淨空。
 
@@ -321,7 +354,7 @@ test_arm=./hardware/retail_grasp/openarm-cod-test
 
 `check` 在 NUC 被動讀取 CAN 和控制器狀態，並開啟 RViz。新上電、控制器閒置時，馬達可能尚無自發封包。`feedback` 可單獨測試通訊。先確認馬達已通電、急停釋放、雙臂垂下有支撐、路線淨空並有人在急停旁，再輸入 `READY`。程式會在 `openarm-dev` 內查詢兩臂各 8 顆馬達，記錄每路 TX/RX 增量、CAN 狀態與缺少的回覆 ID。成功時右臂 `can0 8/8`、左臂 `can1 8/8`，16 顆皆回報未使能，實測起點也在支撐位置的容許範圍。
 
-`run` 本身會再檢查編碼器。預設為有包裝模式，取放實品請用 `--payload package`。依終端提示確認貨架、收貨盤位置後輸入 `READY`。使用 `--verify-led` 時，等 `awaiting_lamp`，目視雙臂的關節燈號後輸入 `GREEN` 或 `RED`。互動式 `feedback` 與 `run` 僅於兩路閒置且無控制者時，依當次授權復原受影響的 PCAN 介面一次。`--site-ready` 延用原有的動作授權，若需復原 CAN，請使用互動入口。
+`run` 本身會再檢查編碼器。預設為有包裝模式，取放實品請用 `--payload package`。依終端提示確認貨架、收貨盤位置後輸入 `READY`。使用 `--verify-led` 時，等 `awaiting_lamp`，目視雙臂的關節燈號後輸入 `GREEN` 或 `RED`。一般互動式 `feedback` 與未加偵手的 legacy `run` 僅於兩路閒置且無控制者時，依當次授權復原受影響的 PCAN 介面一次。`--hand-stop` 不會自動復原 CAN。`--site-ready` 延用原有的動作授權，若需復原 CAN，請使用互動入口。
 
 實機核對現場版本的 180 個來源檔、63 個已安裝設定與模型、硬體外掛及 FIFO 排程優先權 50。原生雙臂驅動為 ROS 2 Humble domain 4、100 Hz、兩組七軸軌跡控制器與兩組夾爪控制器，右臂 `can0`、左臂 `can1`，CAN-FD 仲裁 1 Mbit/s、資料 5 Mbit/s。啟動腳本只在該次私有暫存目錄套用從實測姿勢接手的修改。[實驗室的實機啟動說明](https://github.com/hrc-pme/openarm_dev/blob/5e5de2251f9817b1ea783296e65a52b2ced3dc99/README.md#4-啟動-openarm-實體手臂)
 

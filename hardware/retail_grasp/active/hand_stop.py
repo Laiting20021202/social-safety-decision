@@ -84,7 +84,8 @@ def wrist_regions(row):
 
 
 class Guard:
-    def __init__(self, run):
+    def __init__(self, run, *, any_hand=False):
+        self.any_hand = any_hand
         self.run = run
         self.path = state_path(run)
         self.failed = None
@@ -102,6 +103,8 @@ class Guard:
         self.present = bool(boxes or wrist)
         if not boxes and not wrist:
             return
+        if self.any_hand:
+            raise HandStop("Hand seen on fixed route")
         if self.observing:
             raise HandStop("Hand seen during left observation")
         if self.route is None or self.pose is None:
@@ -133,6 +136,8 @@ class Guard:
         try:
             row = json.loads(self.path.read_bytes())
             stamps = validate(row, self.run, time.time_ns())
+            if row.get("any_hand", False) is not self.any_hand:
+                raise HandStop("Hand policy mismatch")
             if stamps != self.last and any(a <= b for a, b in zip(stamps, self.last)):
                 raise HandStop("Reordered RGB evidence")
             self.assess(rectangles(row), wrist_regions(row))
@@ -160,7 +165,7 @@ class GuardedPublisher:
         self.publisher.publish(message)
 
 
-def relay(run, stream):
+def relay(run, stream, *, any_hand=False):
     path = state_path(run)
     tmp = path.with_suffix(".tmp")
     previous = None
@@ -179,6 +184,8 @@ def relay(run, stream):
         for line in stream:
             row = json.loads(line)
             now = time.time_ns()
+            if any_hand and (rectangles(row) or wrist_regions(row)):
+                raise HandStop("Hand seen on fixed route")
             # A slower SAM3 detection adds a veto candidate without ever
             # extending the fast exposure lease or acknowledging a new frame.
             if row.get("semantic_only") is True:
@@ -238,6 +245,7 @@ def relay(run, stream):
                     side.append((now, regions))
                 current = {
                     **row,
+                    "any_hand": any_hand,
                     "hands": [b for _, seq in recent for b in seq],
                     "wrist": [b for _, seq in side for b in seq],
                 }
@@ -261,9 +269,9 @@ def relay(run, stream):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["relay"]:
-        relay(os.getcwd(), sys.stdin)
-    elif sys.argv[1:] == ["check"]:
-        Guard(os.environ["OPENARM_HAND_STOP"]).check()
+    if sys.argv[1:] in (["relay"], ["relay-any"]):
+        relay(os.getcwd(), sys.stdin, any_hand=sys.argv[1] == "relay-any")
+    elif sys.argv[1:] in (["check"], ["check-any"]):
+        Guard(os.environ["OPENARM_HAND_STOP"], any_hand=sys.argv[1] == "check-any").check()
     else:
         raise SystemExit(2)

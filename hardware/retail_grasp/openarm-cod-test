@@ -74,14 +74,14 @@ main() {
         *) usage >&2; exit 2 ;;
     esac
     backend=; payload=package; route=legacy; ready=0; verify=0
-    metric=0; hand=0; hand_pid=
+    metric=0; hand=0; hand_pid=; explicit_route=0
     while (( $# )); do
         case "$1" in
             --backend) [[ ${2:-} == project || ${2:-} == lab || ${2:-} == openarm-dev ]] || exit 2; backend=$2; shift 2 ;;
             --payload) [[ $mode == run || $mode == rehearse ]] && [[ ${2:-} == package || ${2:-} == empty ]] || exit 2
                        payload=$2; shift 2 ;;
             --route) [[ $mode == run || $mode == rehearse ]] && [[ ${2:-} == active || ${2:-} == legacy ]] || exit 2
-                     route=$2; shift 2 ;;
+                     route=$2; explicit_route=1; shift 2 ;;
             --site-ready) [[ $mode == run ]] || exit 2; ready=1; shift ;;
             --verify-led) [[ $mode == run ]] || exit 2; verify=1; shift ;;
             --hand-stop) hand=1; shift ;;
@@ -89,8 +89,8 @@ main() {
             *) usage >&2; exit 2 ;;
         esac
     done
-    if (( hand )) && [[ $mode != run || $route != active || $verify != 1 || $metric != 0 ]]; then
-        echo '--hand-stop 僅支援 run --route active --verify-led，不能混用 --temporal-3d。' >&2
+    if (( hand )) && [[ $mode != run || $explicit_route != 1 || $verify != 1 || $metric != 0 || $ready != 0 ]]; then
+        echo '--hand-stop 需要互動式 run --route active 或 legacy 與 --verify-led，不能混用 --temporal-3d。' >&2
         exit 2
     fi
     if [[ $route == active ]]; then
@@ -172,7 +172,13 @@ main() {
                 echo '放袋前需目視核對與本輪 PLACE 確認碼。輸入 RED 停止後續指令，危急時使用實體急停。'
                 echo '確認取料位與貨架、支架及線材淨空。輸入 READY 授權本輪查詢編碼器（起姿疑慮時自動重測一次）、使能及實機單包取放。'
             else
-                echo '確認取物盤與貨架已對齊。輸入 READY 授權必要時復原閒置 CAN、查詢雙臂編碼器並執行一次。'
+                if (( hand )); then
+                    echo '固定雙臂路線，無外參、無空間避障。任一鏡偵手即鎖定後續指令，已送短段仍可能運動。'
+                    echo '確認使用舊收貨盤與架位、腕鏡及線材整段淨空。人員退出雙臂範圍，急停可及，禁止伸手測停。'
+                    echo '確認取物盤與貨架已對齊。輸入 READY 授權查詢編碼器、使能雙臂與執行一次。看到 awaiting_lamp 並核對綠燈後才輸入 GREEN。'
+                else
+                    echo '確認取物盤與貨架已對齊。輸入 READY 授權必要時復原閒置 CAN、查詢雙臂編碼器並執行一次。'
+                fi
             fi
         else
             echo '輸入 READY 授權必要時復原閒置 CAN，並查詢兩臂各 8 顆馬達。馬達維持目前狀態。'
@@ -183,24 +189,24 @@ main() {
         done
         still_requested || { echo '這輪已由 stop-all 取消。'; exit 1; }
         [[ ${answer:-} == READY ]] || exit 2
-        if [[ $route != active ]]; then repair=1; fi
+        if [[ $route != active && $hand == 0 ]]; then repair=1; fi
     fi
     mkdir -p "$data"
     run=$(mktemp -d "$data/$(date +%Y%m%d-%H%M%S)-XXXXXXXX")
     echo "本次紀錄 $run"
-    if [[ $mode == run && $route != active ]]; then "$here/rviz.sh" 2>&1 | tee -a "$run/events.log"; fi
+    if [[ $mode == run && $route != active && $hand == 0 ]]; then "$here/rviz.sh" 2>&1 | tee -a "$run/events.log"; fi
     still_requested || { echo '這輪已由 stop-all 取消。'; exit 1; }
     files=(ros-domain-id host.py native.py wire.py startup_feedback.py route.py shelf-route.json kinematics.py grip.py grip_response.py grip-response.json tracking.py trajectory_profile.py
            motion.py cycle.py gateway_idle.py measured-start.patch build-native.sh native.launch.py
            image/verify_runtime.py image/native-lock.json run-recorded.sh)
     visual_files=()
-    if [[ $mode == run && $route == active ]]; then
+    if [[ $mode == run && ( $route == active || $hand == 1 ) ]]; then
         stop_watch() {
             if [[ -n $hand_pid ]]; then
                 kill "$hand_pid" 2>/dev/null || true
                 wait "$hand_pid" 2>/dev/null || true
                 hand_pid=
-                if still_requested && [[ -s $run/active-data/hand-session ]]; then
+                if still_requested && [[ $route == active && -s $run/active-data/hand-session ]]; then
                     if bash "$here/active/display.sh" "$run/active-data" --labels </dev/null; then
                         echo 'RViz 切回唯讀辨識，沒有恢復動作或偵手停機通道。'
                     else
@@ -209,6 +215,9 @@ main() {
                 fi
             fi
         }
+        trap stop_watch EXIT
+    fi
+    if [[ $mode == run && $route == active ]]; then
         trap 'stop_watch; python3 "$here/active/review.py" "$run" || echo "本輪摘要寫入失敗，請保留原始紀錄。" >&2' EXIT
         if ! (cd "$here" && sha256sum openarm-cod-test active/*.py single/{planner,capture}.py \
             motion.py tracking.py trajectory_profile.py grip.py native.py route.py taught-route.json) > "$run/active-source.sha256"; then
@@ -253,28 +262,37 @@ main() {
         if (( survey )); then touch "$run/active-data/survey-rgb"; fi
         if (( hand )); then touch "$run/active-data/hand-display"; fi
         bash "$here/active/display.sh" "$run/active-data" </dev/null || echo 'RViz 未啟動，請核對工作站圖形環境。' >&2
-        if (( hand )); then
-            echo '啟動胸鏡與腕鏡偵手。等待 NUC 確認，尚未啟動驅動。'
-            python3 -u "$here/single/hand_watch.py" --ready "$run/active-data/hand-session" </dev/null >"$run/hand-watch.log" 2>&1 &
-            hand_pid=$!
-            deadline=$((SECONDS + 150))
-            while [[ ! -s $run/active-data/hand-session ]]; do
-                still_requested && kill -0 "$hand_pid" 2>/dev/null && (( SECONDS < deadline )) || {
-                    tail -15 "$run/hand-watch.log" >&2
-                    exit 1
-                }
-                if IFS= read -r -t .15 answer; then exit 2; fi
-            done
-            echo 'HAND_WATCH_READY 雙鏡偵手已連到 NUC。'
+    fi
+    if (( hand )); then
+        watch_opts=()
+        if [[ $route == legacy ]]; then
+            mkdir "$run/active-data"
+            bash "$here/active/display.sh" "$run/active-data" --retire
+            watch_opts=(--any-hand)
+            files+=(active/hand_stop.py)
         fi
+        echo '啟動胸鏡與腕鏡偵手。等待 NUC 確認，尚未啟動驅動。'
+        python3 -u "$here/single/hand_watch.py" "${watch_opts[@]}" --ready "$run/active-data/hand-session" </dev/null >"$run/hand-watch.log" 2>&1 &
+        hand_pid=$!
+        deadline=$((SECONDS + 150))
+        while [[ ! -s $run/active-data/hand-session ]]; do
+            still_requested && kill -0 "$hand_pid" 2>/dev/null && (( SECONDS < deadline )) || {
+                tail -15 "$run/hand-watch.log" >&2
+                exit 1
+            }
+            if IFS= read -r -t .15 answer; then exit 2; fi
+        done
+        echo 'HAND_WATCH_READY 雙鏡偵手已連到 NUC。'
+    fi
+    if [[ $mode == run && $route == active ]]; then
         for source in "$here"/active/*.py; do files+=("active/${source##*/}"); done
         visual_files=(-C "$here" taught.py taught-route.json single/geometry.py single/capture.py single/scene.py
             single/station.py single/rgb_check.py single/planning.launch.py single/planner.py
             -C "$root/hardware/hand_guided" chest_depth.py camera_domains.py
             -C "$run" active-data/request.json active-data/plan.json active-data/robot.srdf active-data/native.urdf
             active-data/reference.jpg active-data/initial.jpg)
-        if (( hand )); then visual_files+=(active-data/hand-session); fi
     fi
+    if (( hand )); then visual_files+=(-C "$run" active-data/hand-session); fi
     dir=$(tar cz -C "$here" "${files[@]}" -C "$root/.agents/skills/openarm-can-diagnostics/scripts" can_preflight.py "${visual_files[@]}" |
         "${remote[@]}" 'set -eu; d=$(mktemp -d /tmp/cod-trial-XXXXXXXX); tar xz --no-same-owner -C "$d"; echo "$d"')
     [[ $dir =~ ^/tmp/cod-trial-[[:alnum:]]{8}$ ]] || exit 1

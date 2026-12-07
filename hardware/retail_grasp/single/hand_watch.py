@@ -318,7 +318,10 @@ def main():
     group.add_argument("--pairs", type=int, choices=range(5, 301), metavar="5..300")
     group.add_argument("--ready", type=Path)
     group.add_argument("--preview", type=Path)
+    parser.add_argument("--any-hand", action="store_true")
     args = parser.parse_args()
+    if args.any_hand and not args.ready:
+        parser.error("--any-hand requires --ready")
     import mediapipe as mp
 
     def stop(*_):
@@ -342,7 +345,8 @@ def main():
             with ThreadPoolExecutor(max_workers=2) as pool:
                 watch(feed, pipeline, detector, pool, None, args)
             return
-        cmd = f"docker exec -i -w {feed.staged} openarm-dev python3 -u active/hand_stop.py relay"
+        mode = "relay-any" if args.any_hand else "relay"
+        cmd = f"docker exec -i -w {feed.staged} openarm-dev python3 -u active/hand_stop.py {mode}"
         with (
             subprocess.Popen(
                 [*station.SSH, cmd], stdin=subprocess.PIPE, stdout=subprocess.PIPE

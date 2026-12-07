@@ -122,3 +122,42 @@ class PickChecks(unittest.TestCase):
         taught = task.pickup["right_approach"].targets
         self.assertEqual(task.move.call_args.args[2], [q[7:14] for q in taught])
         task.player.close_at_pickup.assert_not_called()
+
+
+class FixtureConsensus(unittest.TestCase):
+    def setUp(self):
+        from active.observer_trial import fixture_prints
+
+        self.choose = fixture_prints
+        self.old = np.float32([[301, 59], [515, 60], [445, 233], [340, 224]])
+        # Rounded homographies from the 21:06 single-pouch capture.
+        self.views = [
+            (np.float32([[272, 75], [457, 73], [453, 251], [305, 243]]), 92),
+            (np.float32([[265, 60], [478, 57], [414, 228], [313, 222]]), 87),
+            (np.float32([[259, 53], [479, 55], [409, 223], [315, 220]]), 96),
+        ]
+
+    def test_exclude_entire_projection_union_in_any_order(self):
+        from itertools import permutations
+
+        for views in permutations(self.views):
+            np.testing.assert_array_equal(
+                self.choose(self.old, views), np.vstack([p for p, _ in views])
+            )
+
+    def test_no_vote_with_two_scales_weak_support_or_another_print(self):
+        a, b, c = self.views
+        for views in ([a, b], [(a[0], 15), b, c], [(a[0] + 150, 95), b, c]):
+            with self.assertRaises(ValueError):
+                self.choose(self.old, views)
+
+    def test_shifted_consensus_cannot_override_keep_out(self):
+        with self.assertRaisesRegex(ValueError, "keep-out"):
+            self.choose(self.old, [(p - 80, n) for p, n in self.views])
+
+    def test_pickup_still_rejects_disagreement(self):
+        import scene
+
+        with patch.object(scene, "print_candidates", return_value=self.views):
+            with self.assertRaisesRegex(ValueError, "inconsistent"):
+                scene.printed_face(None)

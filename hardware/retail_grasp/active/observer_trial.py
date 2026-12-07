@@ -13,17 +13,44 @@ FILES = {
 }
 
 
+def fixture_prints(first, candidates):
+    """Empty survey only. Keep the full union out of background matching."""
+    import cv2
+    import numpy as np
+    from itertools import combinations
+
+    polys = [p for p, _ in candidates]
+    if not polys or any(not np.isfinite(p).all() for p in polys):
+        raise ValueError("Missing fixture print")
+    supported = polys
+    pairs = list(combinations(polys, 2))
+    gaps = [np.linalg.norm(a.mean(0) - b.mean(0)) for a, b in pairs]
+    if gaps and max(gaps) > 16:
+        # A flexible bag can distort the homography at one template size.
+        # Require a tight pair plus strong support and overlap at all scales.
+        if len(polys) != 3 or min(gaps) > 8 or min(n for _, n in candidates) < 40:
+            raise ValueError("inconsistent pouch candidates")
+        supported = pairs[int(np.argmin(gaps))]
+        for a, b in pairs:
+            area, _ = cv2.intersectConvexConvex(a, b)
+            union = cv2.contourArea(a) + cv2.contourArea(b) - area
+            if not (union > 0 and 0.60 * union <= area <= union):
+                raise ValueError("distinct fixture pouch projections")
+    if any(np.max(np.linalg.norm(first - p, axis=1)) > 55 for p in supported):
+        raise ValueError("Pouch outside the fixed observer keep-out")
+    return np.vstack(polys)
+
+
 def check_fixture(rgb, k, reference, chest):
     import numpy as np
     from rgb_start import correspondences
-    from scene import printed_face
+    from scene import print_candidates, printed_face
 
     if list(rgb.shape[:2]) != chest["size"] or not np.allclose(k, chest["K"], atol=0.1):
         raise ValueError("Chest resolution or lens calibration changed")
     a, b = correspondences(reference, rgb)
-    first, current = (printed_face(image)[0] for image in (reference, rgb))
-    if np.max(np.linalg.norm(first - current, axis=1)) > 55:
-        raise ValueError("Pouch outside the fixed observer keep-out")
+    first = printed_face(reference)[0]
+    current = fixture_prints(first, print_candidates(rgb))
 
     def background(points, poly):
         lo, hi = poly.min(axis=0) - 25, poly.max(axis=0) + 45

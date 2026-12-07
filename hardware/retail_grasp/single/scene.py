@@ -10,7 +10,7 @@ from station import ROOT
 from rgb_check import change
 
 
-def printed_face(image, photo=None):
+def print_candidates(image, photo=None):
     path = photo or os.environ.get(
         "POUCH_REFERENCE", ROOT / "research/three_bag_imitation/cod_snack_reference.jpg"
     )
@@ -28,6 +28,11 @@ def printed_face(image, photo=None):
             continue
     if not accepted:
         raise ValueError("ambiguous or occluded pouch print")
+    return accepted
+
+
+def printed_face(image, photo=None):
+    accepted = print_candidates(image, photo)
     if max(np.linalg.norm(p.mean(0) - accepted[0][0].mean(0)) for p, _ in accepted) > 16:
         raise ValueError("inconsistent pouch candidates")
     return max(accepted, key=lambda row: row[1])

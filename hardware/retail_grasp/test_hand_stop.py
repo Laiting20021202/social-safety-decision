@@ -40,6 +40,41 @@ class HandStopTests(unittest.TestCase):
     def put(self, **updates):
         self.path.write_text(json.dumps({**self.row, **updates}))
 
+    def test_fixed_route_requires_bound_policy_and_latches_on_either_camera(self):
+        t = self.row["stamps"][1]
+        box = [[10, 10, 12, 25]]
+        for event in (dict(hands=box), dict(wrist=[[t, [t, [0.] * 16], box]])):
+            guard = Guard(self.run, any_hand=True)
+            self.put(any_hand=True)
+            guard.check()
+            with self.assertRaisesRegex(HandStop, "policy mismatch"):
+                Guard(self.run).check()
+            self.put(any_hand=True, **event)
+            for pub in (*self.player.arm.values(), self.player.finger):
+                pub.guard = guard
+                with self.assertRaisesRegex(HandStop, "fixed route"):
+                    pub.publish("blocked")
+                self.put(any_hand=True)
+                pub.publisher.publish.assert_not_called()
+        self.put()
+        with self.assertRaisesRegex(HandStop, "policy mismatch"):
+            Guard(self.run, any_hand=True).check()
+
+    def test_fixed_relay_cannot_drop_a_hand_between_polls(self):
+        t = self.row["stamps"][0]
+        for semantic in (True, False):
+            def packets():
+                for i in range(5):
+                    yield json.dumps({**self.row, "stamps": [t+i, t+i], "sam_stamp": t})
+                Guard(self.run, any_hand=True).check()
+                yield json.dumps({**self.row, "hands": [[1, 2, 3, 4]], "semantic_only": semantic})
+                self.fail("hand latch must end the relay")
+
+            with self.assertRaisesRegex(HandStop, "fixed route"):
+                relay(self.run, packets(), any_hand=True)
+            with self.assertRaisesRegex(HandStop, "fixed route"):
+                Guard(self.run, any_hand=True).check()
+
     def test_wrist_region_uses_exposure_pose_and_blocks_publication(self):
         t = self.row["stamps"][1]
         self.guard.route = Mock()

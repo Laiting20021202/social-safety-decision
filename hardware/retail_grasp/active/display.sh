@@ -27,6 +27,8 @@ if systemctl --user is-active --quiet "$unit"; then
         sleep 0.1
     done
 fi
+# The RGB-only fixed route needs the GPU for its own veto worker.
+if [[ ${2:-} == --retire ]]; then exit 0; fi
 systemd-run --user --quiet --collect --unit="$unit" --working-directory="$here" \
     /bin/bash -c 'source /opt/ros/humble/setup.bash; exec "$@"' active-view \
     "$here/single-pouch" rviz "$folder" --live-rgb --active-run
