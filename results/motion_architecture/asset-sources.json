@@ -1,0 +1,88 @@
+{
+  "scope": "Selected illustrative project recordings; local-archives locators are not repository paths. No original videos or model weights are published here.",
+  "assets": [
+    {
+      "asset": "demonstration.jpg",
+      "source": "local-archives/openarm-demos/20261201-201708-tubt5d21/left/rgb/000406.jpg",
+      "source_sha256": "8a060c601cc8d81a25a24e14832b7eb7420fe8a2ad921815493a452ff31a0c17",
+      "crop_xyxy": null,
+      "note": "Physical hand-guided demonstration, 2026-12-01, review video 27.3 s",
+      "published_asset_sha256": "8a060c601cc8d81a25a24e14832b7eb7420fe8a2ad921815493a452ff31a0c17"
+    },
+    {
+      "asset": "chest-rgb.jpg",
+      "source": "local-archives/openarm-cod-grasp/20261206-185316-ky6OQHgG/active-data/initial.jpg",
+      "source_sha256": "d7258b97127522999146d11ee5d90b187b38bd7f03b90e99d0af4cd28072204c",
+      "crop_xyxy": null,
+      "note": "Physical chest RGB, 2026-12-06 18:53",
+      "published_asset_sha256": "d7258b97127522999146d11ee5d90b187b38bd7f03b90e99d0af4cd28072204c"
+    },
+    {
+      "asset": "physical-openarm.jpg",
+      "source": "local-archives/openarm-cod-grasp/soft-bag-observation-wkcfw7Ed/left.jpg",
+      "source_sha256": "efbdf708de0231119a0efdeded080d544ea47c14338da867a0adc03b5e893d63",
+      "crop_xyxy": null,
+      "note": "Physical hardware observation, 2026-12-01 21:54:41 +08; not autonomous success evidence",
+      "published_asset_sha256": "efbdf708de0231119a0efdeded080d544ea47c14338da867a0adc03b5e893d63"
+    },
+    {
+      "asset": "moveit-rviz.png",
+      "source": "local-archives/openarm-readiness/integrated-stock-20261207-1110/RViz-花瓶去重影-新版.png",
+      "source_sha256": "77d8e8e0de26a14aaf8bf0bb028b2f677f45e06bfb510d86c20e2d925c1c6d38",
+      "crop_xyxy": [
+        378,
+        72,
+        1475,
+        910
+      ],
+      "note": "Actual RViz capture of simulated archive, exposure 1, 15.05 s, 10614 points",
+      "published_asset_sha256": "0aa4079f20e80b8e5399c18d09075d035b7a2f2834e40bd6c2a248881d781d18"
+    },
+    {
+      "asset": "isaac-execution.png",
+      "source": "figure-working-copy/assets/isaac-recording-5s.png",
+      "source_sha256": "b4aed3b1754d93f0ce20040ce816626be88fed9d5fed6d6653100a502742f63b",
+      "crop_xyxy": [
+        0,
+        36,
+        800,
+        512
+      ],
+      "note": "Isaac Sim 4.5 video at 5.0 s; left viewport, 2026-12-07",
+      "original_video": "local-archives/openarm-readiness/integrated-stock-20261207-1110/OpenArm-左腕主動選位.mp4",
+      "original_video_sha256": "9116aaaec8d32ca94fa36a75dbd5f3a2f3c31388ffa915e23e17753fd642e5cb",
+      "video_timestamp_seconds": 5.0,
+      "published_asset_sha256": "4fccf333bd7b0ea0e164749239e4bb40e6d90b74a73a885a53384ca54ae37de4"
+    },
+    {
+      "asset": "temporal-scene.npz",
+      "source": "local-archives/openarm-readiness/rviz-stock-20261206-2247/vase-replay",
+      "files": {
+        "anchor.npz": "e0bb411f409472237ed0ecec8b19101f9769687f295c805a0a8cf7253db155ce",
+        "reference.json": "e4eeb82537ee275ebb9b4197b6ee91cd9772281ac8086c2e74572dcc1c5c5a05",
+        "sample-001.npz": "40fcf363de9450550f065a52d8412bc4c60234af367026ad4e9d1b5858d007ff",
+        "sample-001-map.json": "c886e176b5d23644e3629720356b033e98aaa492e7f02038aaa7287a5e3fa87f",
+        "world-001.json": "a24063e3f4f2be9dec914831e484d62d743d04e5fd3c77956af434f7301a58d4"
+      },
+      "method": "map_audit.Audit.estimate + raster, scale from same world, workspace filter",
+      "points": 10614,
+      "note": "Same t0-anchored estimated display as RViz, not ground truth",
+      "published_asset_sha256": "b7013c4c123718c4af40219f9e4a54d5790136d7b89cc15ff2efa1a9d026783b"
+    },
+    {
+      "asset": "rbf-reference-samples.json",
+      "source": "repository/results/three_bag_imitation/three-bag-bc.npz",
+      "source_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+      "selection": "carry, weights[0, :, :7]",
+      "method": "101 phases in [0,1]; normalized Gaussian basis of width 1.15/(17-1); q = basis @ weights",
+      "note": "Published derived drawing samples only; model weights remain in the local archive.",
+      "published_asset_sha256": "6469c88bd600efa12322b0b1c27a3f70bed7fd7de2f2c9a09d865d0538b32548"
+    },
+    {
+      "asset": "temporal-scene.png",
+      "source": "temporal-scene.npz",
+      "method": "Matplotlib 3D scatter and the two archived collision boxes; visualization only",
+      "published_asset_sha256": "2cfd3176e77e2d6d9fcd9c0d4e11a18ee33c2d2cb82cfe5e36f325be4e768e53"
+    }
+  ]
+}

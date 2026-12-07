@@ -7,6 +7,7 @@
 | 要找的工作 | 從這裡開始 |
 |---|---|
 | 選研究基準、重跑實驗、查驗收證據 | [研究索引與資料位置](research/README.md) |
+| 查看示教、IK、Temporal MASt3R 與 MoveIt 的共用運動架構 | [架構圖、可編輯檔與素材來源](results/motion_architecture/README.md) · [圖稿重生與研究版依據](research/motion_architecture/README.md) |
 | 規劃初始化一次深度、工作期間只用 RGB 的三包上架與障礙重規劃 | [接續順序、文獻取捨、資料流與驗收條件](research/rgb_only_restock/README.md)（研究計畫，尚未實作或部署） |
 | 讀取 Molmo3、BAVO-Bench、抓取與 diffusion 原文 | [10 份 PDF 的版本、校驗碼與 BibTeX](參考資料/README.md)（PDF 為本機忽略副本，乾淨 checkout 可依索引重取） |
 | 規劃胸口與左夾爪後方相機外參、免現場校正的主動觀測 | [相機配置與啟動感知設計](research/camera_extrinsics/README.md)（提案，實機驗證待完成） |
@@ -18,6 +19,12 @@
 新工作由 `research_scout` 查核既有實驗、可重用基線及當期一手來源；編輯後由 `project_steward` 整理檔案、更新 README 與流程圖。兩個角色隨此專案提供。新 checkout 可執行 `python3 scripts/install_research_skills.py --install` 補齊固定版本的 19 個研究與 Isaac Sim 技能，再用同一指令省略 `--install` 核對。提交前用 `python3 scripts/check_delivery.py --staged` 檢查文件是否與更新同一個提交。[代理設定](.codex/agents/) · [技能版本](.agents/skills/skill-sources.lock.json)
 
 [技能停用清單](.codex/config.toml)記錄本專案盤點的項目。這版 Codex 桌面程式從使用者設定 `~/.codex/config.toml` 的 `skills.config` 讀取外掛技能開關，會套用到該使用者在本機開啟的專案。
+
+### 示教與場景更新的運動架構 · 2026-12-07
+
+![OpenArm 共用感知、動作參考與 MoveIt 規劃流程，最後分為 Isaac／PhysX 與實機 JointTrajectoryController 執行端](results/motion_architecture/openarm-unified-motion.png)
+
+示教動作與 IK 提供候選軌跡，Temporal MASt3R 在 t0 一次 RGB-D 初始化後用胸鏡 RGB 更新場景；MoveIt 檢查剩餘路線，受阻時嘗試改道並重新驗碰，最後送往模擬或實機執行端。這張圖整理開發中研究版本的共用邏輯；素材來自不同時間的紀錄，並非同一個同步成功回合，原生 Temporal 端到端取放仍待實機驗收。[完整圖說、draw.io／SVG 下載與適用範圍](results/motion_architecture/README.md) · [固定版本的程式依據與重生方式](research/motion_architecture/README.md)
 
 ### 貨架取放的感知與回授
 
