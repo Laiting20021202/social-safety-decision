@@ -1,12 +1,12 @@
 # 運動與 Temporal 模組的詳細架構
 
-本目錄將[共用運動總圖](../../../results/motion_architecture/README.md)展開成兩個模組，解釋各層輸入輸出、激活函數、可訓練部分與保存的訓練紀錄。論文圖面以模組、張量與箭頭呈現結構，參數移至雙語圖說。本輪只改呈現方式，沿用原查核來源，沒有執行新訓練、GPU 推論、ROS 控制或實機回合。
+本目錄將[共用運動總圖](../../../results/motion_architecture/README.md)展開成兩個模組，解釋各層輸入輸出、激活函數、可訓練部分與保存的訓練紀錄。論文圖面沿用總圖的底色分區、標題與實錄圖片；Motion A–D 為訓練、動作推論、MoveIt 與執行，Temporal A–F 為相機、雙影格 backbone、幾何與特徵、記憶、3D 網路與碰撞場景。參數保留在雙語圖說。本輪只改呈現方式，沿用原查核來源，沒有執行新訓練、GPU 推論、ROS 控制或實機回合。
 
 | 閱讀入口 | 回答的問題 |
 |---|---|
 | [示教 Gaussian RBF、IK 與 MoveIt](motion.md) | 示教如何切段與相位對齊？Gaussian basis 如何擬合？IK、幾何走廊、時間化及 MoveIt 如何配合？哪些部分沒有訓練？ |
 | [Temporal 點雲與體素模型](temporal.md) | MASt3R encoder／decoder、幾何 heads 與 projector 如何分工？記憶在哪裡？3D CNN 如何分類？實際訓練資料、loss、optimizer、epochs 與 checkpoint 是什麼？ |
-| [兩張論文模型圖與下載](../../../results/motion_architecture/details/README.md) | 查看 PNG，取得可編輯 draw.io、SVG 與各圖驗證紀錄。 |
+| [Motion A–D／Temporal A–F 模型圖](../../../results/motion_architecture/details/README.md) | 查看分區 PNG，取得可編輯 draw.io、SVG 與各圖驗證紀錄。 |
 | [英文／繁中圖說與參數表](../../../results/motion_architecture/details/captions.md) | 可貼論文的主圖說，以及層數、維度、激活函數、訓練設定與部署假設。 |
 
 RBF 使用 17 個固定 Gaussian basis，carry／return 的 ridge 權重共 272 個學習係數；IK 與 MoveIt 依目標及場景求解，沒有訓練 epochs。這份 RBF 屬於模擬 indexed 路線，原生路線仍採示教路點。
@@ -37,6 +37,6 @@ uv run --python 3.10 --with-requirements research/motion_architecture/requiremen
 
 ## 驗證與限制
 
-產生器檢查文字寬度、畫布邊界、文字重疊、唯一 cell ID、連線引用與 XML 解析。已檢視兩張 PNG 的分支、層級、標籤與圖片；數量及自動檢查結果見[圖稿驗證紀錄](../../../results/motion_architecture/details/README.md#驗證範圍)。
+產生器檢查文字寬度、畫布邊界、文字重疊、線穿文字、唯一 cell ID、連線引用與 XML 解析。已檢視兩張 PNG 的分區、分支、層級、標籤與圖片；數量及自動檢查結果見[圖稿驗證紀錄](../../../results/motion_architecture/details/README.md#驗證範圍)。
 
 環境未安裝 draw.io CLI。PNG 與 SVG 由共用幾何直接產生，不是 draw.io CLI 匯出；尚未驗證 draw.io 應用程式的原生路由與字型渲染。這批文件只說明保存的實作與紀錄，不增加模型精度、泛化、閉環速度或實機安全性的實驗證據。

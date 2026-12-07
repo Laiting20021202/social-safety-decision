@@ -16,7 +16,7 @@ class Figure:
         self.name=name; self.w=2400; self.h=height; self.s=1.5
         self.shapes=[]; self.texts=[]; self.edges=[]; self.pictures=[]
         self.nodes={}; self.parents={}; self.groups={}
-        self.text('title',40,26,2320,title,32,INK,True)
+        self.text('title',40,26,2320,title,38,INK,True)
         if subtitle:self.text('subtitle',40,84,2320,subtitle,22,MUTED)
 
     def font(self, size, bold=False):
