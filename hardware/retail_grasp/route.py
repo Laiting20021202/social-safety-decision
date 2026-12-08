@@ -122,8 +122,17 @@ def active_rest_target(pose, limits, previous=None):
     return tuple(result)
 
 
+def require_shelf_elbow(pose, limits, request):
+    """A shelf-auto elbow below its limit needs a new supported scan."""
+    i = JOINTS.index('openarm_right_joint4')
+    if request.get('shelf_auto') is True and pose[i] < limits[i][0]:
+        raise RuntimeError(f'右肘 J4 實測 {pose[i]:.6f} rad 低於下限 {limits[i][0]:.6f} rad，未送出校正。'
+                           '維持支撐，確認雙臂停用後再檢查支架和線材。')
+
+
 def require_recovery_evidence(pose, limits, request):
     """Beyond the legacy band require the same overrun in BOTH t0 observations."""
+    require_shelf_elbow(pose, limits, request)
     for name, q, (lo, hi) in zip(JOINTS[:-1], pose, limits):
         if lo - REST_LIMIT_MARGIN <= q <= hi + REST_LIMIT_MARGIN:
             continue

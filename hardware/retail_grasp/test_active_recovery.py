@@ -8,7 +8,7 @@ from xml.etree import ElementTree
 
 import numpy as np
 
-from active.prepare import supported_observation
+from active.prepare import SupportRecheck, supported_observation
 from active.recovery import align, check_sweep
 from route import (
     ACTIVE_CORRECTION_TRAVEL,
@@ -145,6 +145,54 @@ class ActiveRecoveryTests(unittest.TestCase):
         f.player.arm["right"].publish.assert_called_once()
         self.assertAlmostEqual(f.player.command[11], HI - 0.005)
         self.assertEqual(f.player.command[-1], f.raw[-1])
+
+    def test_shelf_auto_requires_two_in_range_elbow_samples_before_planning(self):
+        model = ElementTree.fromstring(XML)
+        model.find(f"./joint[@name='{J4}']/limit").set("lower", "0")
+        xml = ElementTree.tostring(model, encoding="unicode")
+        data = scan(1.55, 1.55)
+        i = list(data["names"]).index(J4)
+        for a, b in ((ELBOW_SCAN, ELBOW_SCAN), (-.0002, .0006), (.0006, -.0002)):
+            data["before"][i, 1], data["after"][i, 1] = a, b
+            with self.assertRaisesRegex(SupportRecheck, f"右肘 J4.*{a:.6f} / {b:.6f}"):
+                supported_observation(data, STAMP, xml, shelf_auto=True)
+            self.assertIn(J4, supported_observation(data, STAMP, xml)["support_recovery"]["joints"])
+        for q in (0., .010109102006561344):
+            data["before"][i, 1] = data["after"][i, 1] = q
+            start = supported_observation(data, STAMP, xml, shelf_auto=True)
+            self.assertEqual(start["joints"][J4], q)
+            self.assertNotIn("support_recovery", start)
+
+    def test_shelf_auto_elbow_drift_blocks_driver_and_green_correction(self):
+        from startup_feedback import check_startup
+
+        f = SupportedFixture(1.55, 1.56)
+        f.req["shelf_auto"] = True
+        samples = {n: (time.time(), v, 0, None) for n, v in f.req["joints"].items()}
+        check_startup(samples, f.node.limits, f.req)
+        samples[J4] = (time.time(), ELBOW_SCAN, 0, None)
+        with self.assertRaisesRegex(RuntimeError, "右肘 J4"):
+            check_startup(samples, f.node.limits, f.req)
+        i = JOINTS.index(J4)
+        f.positions = (*f.raw[:i], ELBOW_LIVE, *f.raw[i+1:])
+        with self.assertRaisesRegex(RuntimeError, "右肘 J4"):
+            f.run()
+        f.planner.request.assert_not_called()
+        f.no_commands()
+
+    def test_shelf_auto_elbow_dips_one_tick_during_other_joint_sweep(self):
+        f = SupportedFixture(1.55)
+        f.req["shelf_auto"] = True
+        i = JOINTS.index(J4)
+
+        def drift(*args):
+            f.positions = (*f.raw[:i], -ENCODER_TICK, *f.raw[i+1:])
+            return {"motion_authority": False, "checked": 20}
+
+        f.planner.request.side_effect = drift
+        with self.assertRaisesRegex(RuntimeError, "右肘 J4"):
+            f.run()
+        f.no_commands()
 
     def test_right_elbow_goal_is_recomputed_at_handover_with_one_tick_reserved(self):
         f = SupportedFixture(1.55, 1.56, ELBOW_SCAN)

@@ -191,6 +191,7 @@ main() {
                 if (( shelf )); then
                     echo '固定工位上架。確認與 12/07 18:54 同一胸鏡、底座與貨架。啟動時以胸鏡深度量測架位，沿第一包示教路線微調。'
                     if (( auto )); then
+                        echo '停用支撐時右肘請保持自然微彎。右肘低於下限會先等你確認支撐並重測。'
                         echo '自動上架。手在路線外可繼續。預測有衝突時暫停，停穩、雙鏡淨空複核及驗路通過即續走，不繞手。抬袋停穩後連桿投影重疊須雙鏡無手 5 秒。'
                         echo '袋底接近原架位層板且影像、支撐區和夾持複核通過時會自動張爪，無放袋確認碼。'
                     else
@@ -204,7 +205,7 @@ main() {
                 fi
                 if (( ! auto )); then echo '放袋前需目視核對與本輪 PLACE 確認碼。'; fi
                 echo '輸入 RED 停止後續指令，危急時使用實體急停。'
-                echo '確認取料位與貨架、支架及線材淨空。輸入 READY 授權本輪查詢編碼器（起姿疑慮時自動重測一次）、使能及實機單包取放。'
+                echo '確認取料位與貨架、支架及線材淨空。輸入 READY 授權本輪查詢編碼器（左腕起姿疑慮時自動重測一次）、使能及實機單包取放。'
             else
                 if (( hand )); then
                     echo '固定雙臂路線，無外參、無空間避障。任一鏡偵手即鎖定後續指令，已送短段仍可能運動。'
@@ -267,7 +268,8 @@ main() {
             else
                 rc=$?
             fi
-            # Only a pre-drive, isolated wrist/body start conflict is retryable.
+            # Only a pre-drive support recheck may retry. The wrist check
+            # can request one stationary retake. Elbow adjustment is manual.
             (( rc == 75 )) || exit "$rc"
             if [[ -f $run/active-data/retry-stationary && ! -e $run/blocked-start-auto ]]; then
                 still_requested || { echo '這輪已由 stop-all 取消。'; exit 1; }

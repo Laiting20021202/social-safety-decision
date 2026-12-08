@@ -15,6 +15,7 @@ from route import (
     REST_LIMIT_MARGIN,
     active_rest_target,
     require_recovery_evidence,
+    require_shelf_elbow,
 )
 
 
@@ -142,6 +143,7 @@ def align(player, planner, req, axes):
             raise RuntimeError("missing correction collision checks")
         node.pump(0.025)
         live, speed = _sample(player)
+        require_shelf_elbow(live, limits, req)
         updated = _stamps(player)
         if (
             epoch == player.scene_resumes

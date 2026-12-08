@@ -62,9 +62,11 @@ active 在雙臂已停用、有獨立支撐且停穩的垂姿下，容許旋轉�
 
 工作站先檢查校正路徑，GREEN 後再以當前雙臂角度呼叫 `support_sweep`。用 [MoveIt Humble 的狀態檢查服務](https://github.com/moveit/moveit2/blob/humble/moveit_ros/move_group/src/default_capabilities/state_validation_service_capability.cpp) 檢查實測幾何、界內目標和雙臂不同步時的碰撞。程式另驗證指令目標嚴格在界內，保留 0.015 rad 回授保護。控制器只收到一次 2 秒校正，夾爪不動。必須確認 ROS 和 16 路 CAN 持續更新、全部轉軸入界且穩定 0.30 秒，才會出現 `supported_rest_recovered`。5 秒內仍未到位會停止，維持支撐並依[啟動筆記](../NOTES.md)交接。
 
-**右肘支撐起姿。** 僅當右 J4（`openarm_right_joint4`）的 URDF 下限為 0、實測角度 `−0.0025 ≤ q < 0` rad 時，[active_rest_target](../route.py) 將單次向內目標設為 `min(0.01235, q + ACTIVE_CORRECTION_TRAVEL)` rad。行程上限仍為 0.015 rad 減一格編碼器讀值。交接時依最新回授重新計算，逾時不重試。若右肘仍低於下限，維持支撐，確認兩臂停用後再檢查支架與線材。
+**`shelf-auto` 右肘支撐起姿**要求取像前後兩筆右 J4（`openarm_right_joint4`）原始讀值皆不低於 URDF 下限。任一筆偏低即阻擋啟動，不採用曝光時的插值放行。若終端提示 `RECHECK`，先確認雙臂紅燈停用、獨立支撐完全承重，再檢查支架及線材，讓右肘自然微彎，勿強推。撤手並確認淨空後才輸入 `RECHECK` 重測，無法安全調整請輸入 `RED`。右肘不自動重測或送出校正。若驅動交接、`GREEN` 後或其他關節校正掃掠檢查後右肘降到下限以下，程式中止並禁止送出校正，須維持支撐並確認停用。其他模式沿用原有起姿規則。
 
-12/08 20:09 回合 `20261208-200917-c1FYq7kI` 的舊目標為 0.005 rad，右肘從 −0.002480 只移動一格至 −0.002098 rad，未抬臂。離線重播的預檢目標為 0.01235 rad，交接目標受行程限制為 0.012139 rad。隔離 MoveIt 預檢 8,589 個狀態，保留 22／22 個示教搬運點，交接校正掃掠檢查 9 點。兩組合成入界回授均通過重新規劃，31 項針對性測試與完整 408 項隔離測試均通過。新目標能否克服現場阻力並使右肘入界，仍待實機驗證。
+12/08 20:09 回合 `20261208-200917-c1FYq7kI` 的右肘目標為 0.005 rad，實測從 −0.002480 到 −0.002098 rad。20:18 回合 `20261208-201810-MwhmdDCp` 改用 0.012139 rad 目標，實測從 −0.002480 到 −0.001335 rad。20:21 回合 `20261208-202146-TMlF65Aw` 的目標為 0.012350 rad，校正前後均為 −0.001335 rad。三輪均未入界、未抬臂。
+
+新版離線重播三筆資料均在驅動啟動前要求人工重測。終端另以 20:09 和 20:18 的資料連續觸發兩次 `RECHECK`，同輪第三筆改用 19:46 回合 `20261208-194609-zIPfsuZB` 的封存資料（右肘 0.010109 rad），確認可沿用原 `READY` 進入規劃。該筆隔離 MoveIt 預檢 8,493 個狀態，保留 22／22 個示教點、4 mm 模型間隙及雙臂回程。隔離測試 411 項通過，新流程尚未實機重測。
 
 若起姿只出現機身與左腕鏡包絡交疊，且找到可行的支撐位置建議，程式會保持 HOLD 並自動重測一次，舊資料保存為 `blocked-start-auto`，期間保持淨空且勿碰手臂。持續失敗才依條件顯示 `support_hint`。僅在驅動尚未啟動、雙臂紅燈停用、有獨立支撐且確認無實體卡碰時，依現場手動示教方式調整左腕支撐，使其維持垂姿並朝機器人自己的左側遠離機身。終端位移量是建議，沒有可執行軌跡，不會自動移臂。支架、線材、架緣須淨空，有卡碰或無法調整時輸入 `RED`。
 
@@ -175,8 +177,11 @@ flowchart LR
     RV["Active RViz / domain 188"]
     CLI -->|"request.json / measured_joints + preview joints + support_recovery / t0 print_scale_m"| PRE
     PRE -->|"Accepted plan.json / lift + pickup + descent + withdrawal + both returns"| CLI
+    ELBOW["shelf-auto / either raw right J4 sample below URDF limit / no drive"]
+    CLI -->|"Before MoveIt / supported_observation"| ELBOW
+    ELBOW -->|"Manual support check / RECHECK / new t0 only"| CLI
     PRE -->|"Isolated wrist-body start conflict"| BLOCK
-    BLOCK -->|"One automatic retake / blocked-start-auto / new t0"| CLI
+    BLOCK -->|"Wrist only / one automatic retake / blocked-start-auto / new t0"| CLI
     BLOCK -->|"Persistent conflict / supported adjustment / RECHECK / new t0"| CLI
     CLI -->|"active-data / events.log"| DISP
     DISP -->|"single-pouch rviz DIR --live-rgb --active-run"| MAP

@@ -47,7 +47,7 @@ def semantic(folder):
     (folder / "robot.srdf").write_bytes(model)
 
 
-def supported_observation(data, stamp, xml):
+def supported_observation(data, stamp, xml, *, shelf_auto=False):
     """Keep raw exposure geometry separate from the non-executable MoveIt preview."""
     names, before, after = data["names"], data["before"], data["after"]
     measured = at_exposure(names, before, after, stamp)
@@ -62,6 +62,18 @@ def supported_observation(data, stamp, xml):
         projected = active_rest_target([measured[n] for n in axes], limits)
     except RuntimeError as exc:
         raise ValueError(str(exc)) from exc
+    # An interpolated exposure can hide a below-limit sample. The supported
+    # elbow remained below zero even at the maximum checked correction.
+    if shelf_auto:
+        elbow = "openarm_right_joint4"
+        lo = limits[axes.index(elbow)][0]
+        if min(first[elbow], last[elbow]) < lo:
+            raise SupportRecheck(
+                f"驅動未啟動。右肘 J4 兩筆實測 {first[elbow]:.6f} / {last[elbow]:.6f} rad，"
+                f"至少一筆低於下限 {lo:.6f} rad。"
+                "確認雙臂紅燈停用且獨立支撐完全承重後，檢查支架和線材，"
+                "讓右肘自然微彎，勿強推。無法安全調整請輸入 RED。"
+            )
     changed = [
         n
         for i, n in enumerate(axes)
@@ -92,7 +104,9 @@ def observation(folder, *, observer=False, shelf_stop=False, shelf_auto=False):
     source = folder / "data.npz"
     with np.load(source, allow_pickle=False) as data:
         stamp = int(data["camera1_stamps"][0])
-        start = supported_observation(data, stamp, (folder / "native.urdf").read_text())
+        start = supported_observation(
+            data, stamp, (folder / "native.urdf").read_text(), shelf_auto=shelf_auto
+        )
         if rgb_guard(data, "camera1")["hold"]:
             raise ValueError("chest changed or stalled during initialization")
         (folder / "initial.jpg").write_bytes(data["camera1_jpeg"].tobytes())
