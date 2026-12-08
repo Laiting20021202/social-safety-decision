@@ -11,7 +11,7 @@ from unittest.mock import Mock
 
 import numpy as np
 
-from active.prepare import SupportRecheck, check_plan
+from active.prepare import SupportRecheck, check_plan, check_repeated_stall
 from single.planner import ARM, NAMES, Planning, pose, sequence
 
 
@@ -201,6 +201,41 @@ sys.exit(75 if n < int(os.environ["BLOCKED"]) else 43)
         finally:
             os.close(slave)
             os.close(master)
+
+    def test_repeated_j4_stall_remeasures_once_before_drive_and_accepts_fresh_start(self):
+        import json
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            old = root / "20261208-204246-previous"
+            folder = root / "20261208-205000-current" / "active-data"
+            folder.mkdir(parents=True)
+            old.mkdir()
+            (old / "native_started.json").touch()
+            (old / "nuc-events.log").write_text(
+                '{"event":"interrupted","stage":"supported_rest_recovery"}\n'
+            )
+            (old / "tracking.jsonl").write_text("".join(
+                json.dumps(dict(stage="supported_rest_recovery", side="right", t=t,
+                                names=["openarm_right_joint4"], q=[-.001335], q_ref=[ref])) + "\n"
+                for t, ref in [(0, -.001335), (2, .01235), (4.98, .01235)]))
+            # A camera-only failure does not replace the last driven trial.
+            (root / "20261208-204900-camera").mkdir()
+            pair = dict(before_rad=-.001335, after_rad=-.001335)
+            req = dict(shelf_auto=True, support_recovery=dict(joints={"openarm_right_joint4": pair}))
+            check_repeated_stall(folder, dict(req, shelf_auto=False))
+            with self.assertRaises(SystemExit) as result:
+                check_repeated_stall(folder, req)
+            self.assertEqual(result.exception.code, os.EX_TEMPFAIL)
+            self.assertTrue((folder / "retry-stationary").is_file())
+            folder.rename(folder.parent / "blocked-start-auto")
+            folder.mkdir()
+            with self.assertRaisesRegex(SupportRecheck, "不重送"):
+                check_repeated_stall(folder, req)
+            self.assertFalse((folder / "retry-stationary").exists())
+            check_repeated_stall(folder, dict(shelf_auto=True, joints={"openarm_right_joint4": .01}))
+            pair.update(before_rad=-.0021, after_rad=-.0021)
+            check_repeated_stall(folder, req)
 
     def test_recheck_archives_every_blocked_scan_and_rescans(self):
         proc, markers = self.invoke("RECHECK\nRECHECK\n")

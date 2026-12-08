@@ -20,7 +20,7 @@ from rgb_start import registered
 from scene import stationary_print, rgb_guard, shelf, support_map
 
 from active.pouch import print_scale
-from route import JOINTS, active_rest_target, joint_limits, small_elbow_offset
+from route import ENCODER_TICK, JOINTS, active_rest_target, joint_limits, small_elbow_offset
 
 SRDF = "dba73d593eb3e8fd0f2a6eb3ffac360000e61fa38a8b6edb63fffef9e6755816"
 
@@ -211,6 +211,37 @@ def check_plan(result):
         raise ValueError("缺少已驗證的退爪或雙臂回程")
 
 
+def retry_stationary(folder, reason, message):
+    if (folder.parent / "blocked-start-auto").exists():
+        raise SupportRecheck(message)
+    (folder / "retry-stationary").touch(exist_ok=False)
+    print(f"驅動未啟動。{reason}，將自動重測一次。請保持淨空，勿碰手臂。", flush=True)
+    sys.exit(os.EX_TEMPFAIL)
+
+
+def check_repeated_stall(folder, req):
+    """An archived stall can request a fresh scan, never authorize motion."""
+    from active.review import summarize
+
+    elbow = req.get("support_recovery", {}).get("joints", {}).get("openarm_right_joint4")
+    if not elbow or req.get("shelf_auto") is not True:
+        return
+    run = folder.parent
+    previous = max((p.parent for p in run.parent.glob("????????-??????-*/native_started.json")
+                    if p.parent.name < run.name), default=None)
+    if previous is None:
+        return
+    stall = summarize(previous)["stalled_elbow"]
+    if stall and all(abs(elbow[k] - stall["measured_rad"]) <= ENCODER_TICK + 1e-12
+                     for k in ("before_rad", "after_rad")):
+        retry_stationary(
+            folder, f"右肘 J4 與上次校正未動的位置相同（{stall['measured_rad']:.6f} rad）",
+            "驅動未啟動。重測右肘 J4 仍在上次無位移的位置，不重送同一校正。"
+            "確認雙臂紅燈停用且獨立支撐完全承重，再檢查右肘支架、線材及活動空間。"
+            "勿強推，無法安全調整請輸入 RED。",
+        )
+
+
 def main():
     os.umask(0o077)
     folder = Path(sys.argv[1])
@@ -234,6 +265,7 @@ def main():
     req = observation(folder, observer=observer, shelf_stop=shelf_stop, shelf_auto=shelf_auto)
     if shelf_auto:
         req["shelf_auto"] = True
+        check_repeated_stall(folder, req)
     if survey:
         req["survey_rgb"] = True
     for name, record in req.get("support_recovery", {}).get("joints", {}).items():
@@ -268,17 +300,8 @@ def main():
         return
     try:
         check_plan(result)
-    except SupportRecheck:
-        # A single stationary retake distinguishes an isolated measurement
-        # from a persistent conflict. Do not invite manual adjustment yet.
-        if (folder.parent / "blocked-start-auto").exists():
-            raise
-        (folder / "retry-stationary").touch(exist_ok=False)
-        print(
-            "驅動未啟動。左腕起姿需複核，將自動重測一次。請保持淨空，勿碰手臂。",
-            flush=True,
-        )
-        sys.exit(os.EX_TEMPFAIL)
+    except SupportRecheck as exc:
+        retry_stationary(folder, "左腕起姿需複核", str(exc))
     if not 0 < time.time_ns() - req["stamp_ns"] < 100e9:
         raise ValueError("station capture expired")
     transfer = result["right_transfer"]

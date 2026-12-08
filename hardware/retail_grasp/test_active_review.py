@@ -16,6 +16,26 @@ class ReviewTests(unittest.TestCase):
         self.folder = self.run / "active-data"
         self.folder.mkdir()
 
+    def test_stall_requires_a_changed_reference_and_unchanged_named_elbow(self):
+        (self.run / "nuc-events.log").write_text(
+            '{"event":"interrupted","stage":"supported_rest_recovery"}\n'
+        )
+        def replay(last, *, target=.01235, end=4.98):
+            rows = [dict(stage="supported_rest_recovery", side="right", t=t,
+                         names=["openarm_right_joint4", "openarm_right_joint1"],
+                         q=[q, t], q_ref=[ref, 0.])
+                    for t, q, ref in [(0., -.001335, -.001335), (2., -.001335, target),
+                                      (end, last, target)]]
+            (self.run / "tracking.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+            return summarize(self.run)["stalled_elbow"]
+
+        self.assertEqual(replay(-.001335), dict(samples=3, measured_rad=-.001335, reference_rad=.01235))
+        self.assertIsNone(replay(-.000954))
+        self.assertIsNone(replay(-.001335, target=-.001335))
+        self.assertIsNone(replay(-.001335, end=1.))
+        (self.run / "tracking.jsonl").write_text("not json")
+        self.assertIsNone(summarize(self.run)["stalled_elbow"])
+
     def test_image_hold_recheck_does_not_imply_motion_or_completion(self):
         events = ["hand_route_hold", "hand_image_gap_hold", "hand_route_recheck",
                   "hand_route_hold", "hand_image_gap_hold", "interrupted"]

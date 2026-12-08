@@ -1,6 +1,7 @@
 """Summarize one archived active trial without importing ROS or commanding hardware."""
 
 import json
+import math
 import os
 import sys
 import tempfile
@@ -11,6 +12,31 @@ def lines(path):
     if path.is_file():
         with path.open(errors="replace") as stream:
             yield from (line.rstrip() for line in stream)
+
+
+def stalled_elbow(run):
+    """Look for a full inward reference change with no measured J4 displacement."""
+    samples = []
+    try:
+        for line in lines(run / "tracking.jsonl"):
+            row = json.loads(line)
+            if row.get("side") != "right" or row.get("stage") != "supported_rest_recovery":
+                continue
+            i = row["names"].index("openarm_right_joint4")
+            sample = row["t"], row["q"][i], row["q_ref"][i]
+            if not all(map(math.isfinite, sample)) or (samples and sample[0] <= samples[-1][0]):
+                return None
+            samples.append(sample)
+    except (OSError, ValueError, TypeError, AttributeError, IndexError, KeyError):
+        return None
+    if not samples:
+        return None
+    start, angle, initial = samples[0]
+    end, _, target = samples[-1]
+    if (end - start >= 2.0 and initial < 0 < target and angle < 0
+            and all(q == angle for _, q, _ in samples)):
+        return dict(samples=len(samples), measured_rad=angle, reference_rad=target)
+    return None
 
 
 def preflight_reason(run):
@@ -208,6 +234,7 @@ def summarize(run):
             and not (stop or interrupted or malformed)
         ),
         "interrupted_at": interrupted,
+        "stalled_elbow": stalled_elbow(run) if interrupted == "supported_rest_recovery" else None,
         "reason": stop,
         "package_contact": contact,
         "lift_reached": lifted,
@@ -228,6 +255,10 @@ def save(run):
     with tempfile.NamedTemporaryFile(dir=run, mode="w", delete=False) as tmp:
         tmp.write(body + "\n")
     os.replace(tmp.name, path)
+    if stall := data["stalled_elbow"]:
+        print(f"右肘 J4 控制器目標已到 {stall['reference_rad']:.6f} rad，"
+              f"{stall['samples']} 筆實測均為 {stall['measured_rad']:.6f} rad，未量到位移。"
+              "驅動可能仍在出力，維持支撐，請勿直接重跑。")
     label = "控制流程完成" if data["cycle_complete"] else "未確認完成"
     if data["observer_returned"]:
         label = "空手抬臂觀察完成，已回支撐位置"

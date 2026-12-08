@@ -64,13 +64,17 @@ active 在雙臂已停用、有獨立支撐且停穩的垂姿下，容許旋轉�
 
 **`shelf-auto` 右肘支撐起姿**僅在右 J4（`openarm_right_joint4`）的 URDF 下限為 0，且取像前後兩筆原始讀值與校正前實測皆在 [−0.0025, 0) rad 時，允許免 `RECHECK` 自動微彎。`GREEN` 後通過掃掠檢查，目標取 0.01235 rad 與當前角度加原行程上限的較小值。只校正一次，全部關節入界停穩且重新驗路通過才可抬臂。掃掠後才跌出下限則中止。
 
+啟動前會查上一次有 `native_started.json` 的回合。若該輪在 `supported_rest_recovery` 中斷，右肘目標由負轉正，且至少 2 秒的實測全為同一負值，回顧會記錄 `stalled_elbow`。本輪兩筆偏低讀值若都與該位置相差不超過一格編碼器，先保持停用並重測。右肘和左腕每輪共用一次自動重測，重測仍相同或已用完機會就等待 `RECHECK`，不使能或重送校正。若前一輪驅動可能仍在出力，維持支撐，勿直接重跑。
+
 若起始偏差過大或兩筆跨越下限，依 `RECHECK` 提示確認雙臂紅燈停用、獨立支撐完全承重，再檢查支架及線材，讓右肘自然微彎，勿強推。撤手並確認淨空後才輸入 `RECHECK` 重測，無法安全調整請輸入 `RED`。其他模式沿用原有起姿規則。
 
 12/08 20:09 回合 `20261208-200917-c1FYq7kI` 的右肘目標為 0.005 rad，實測從 −0.002480 到 −0.002098 rad。20:18 回合 `20261208-201810-MwhmdDCp` 改用 0.012139 rad 目標，實測從 −0.002480 到 −0.001335 rad。20:21 回合 `20261208-202146-TMlF65Aw` 的目標為 0.012350 rad，校正前後均為 −0.001335 rad。三輪均未入界、未抬臂。
 
-離線重播 20:21 的起姿，輸入 `READY` 後直接進入規劃，未要求 `RECHECK`。上述三輪及 19:46 回合 `20261208-194609-zIPfsuZB` 的隔離 MoveIt 預檢均保留 22／22 個示教點、4 mm 模型間隙及雙臂回程。20:21 校正掃掠檢查 8 點，兩組通過重新規劃的入界回授均為合成資料。重播三輪實測位置時，缺失的速度以零模擬，均只送一次校正且未誤判成功。隔離測試 413 項通過。新流程尚未實機重測，無法保證克服現場阻力。
+先前離線重播 20:21 的起姿，輸入 `READY` 後直接進入規劃，未要求 `RECHECK`。上述三輪及 19:46 回合 `20261208-194609-zIPfsuZB` 的隔離 MoveIt 預檢均保留 22／22 個示教點、4 mm 模型間隙及雙臂回程。20:21 校正掃掠檢查 8 點，兩組通過重新規劃的入界回授均為合成資料。重播三輪實測位置時，缺失的速度以零模擬，均只送一次校正且未誤判成功。
 
-若起姿只出現機身與左腕鏡包絡交疊，且找到可行的支撐位置建議，程式會保持 HOLD 並自動重測一次，舊資料保存為 `blocked-start-auto`，期間保持淨空且勿碰手臂。持續失敗才依條件顯示 `support_hint`。僅在驅動尚未啟動、雙臂紅燈停用、有獨立支撐且確認無實體卡碰時，依現場手動示教方式調整左腕支撐，使其維持垂姿並朝機器人自己的左側遠離機身。終端位移量是建議，沒有可執行軌跡，不會自動移臂。支架、線材、架緣須淨空，有卡碰或無法調整時輸入 `RED`。
+20:42 回合 `20261208-204246-iBEfKsjK` 的右肘目標達 0.012350 rad，97 筆實測均為 −0.001335 rad，後續被動觀察仍未量到位移。離線回顧判定 20:21、20:42 無位移，20:09、20:18 有位移。終端重播以 20:42 起姿觸發一次自動重測，換用 19:46 封存資料後沿用 `READY` 進入規劃。隔離測試 420 項通過，新增重測流程尚未實機驗證。
+
+若起姿只出現機身與左腕鏡包絡交疊，且找到可行的支撐位置建議，程式會保持 HOLD，若尚有自動重測機會就重測一次，舊資料保存為 `blocked-start-auto`，期間保持淨空且勿碰手臂。持續失敗才依條件顯示 `support_hint`。僅在驅動尚未啟動、雙臂紅燈停用、有獨立支撐且確認無實體卡碰時，依現場手動示教方式調整左腕支撐，使其維持垂姿並朝機器人自己的左側遠離機身。終端位移量是建議，沒有可執行軌跡，不會自動移臂。支架、線材、架緣須淨空，有卡碰或無法調整時輸入 `RED`。
 
 調整後撤手，依提示輸入 `RECHECK`。舊資料保存為 `blocked-start-N`，程式重新取得一組 t0 與關節，由實測起姿重算觀察、取料、下降及回程，通過後沿用本輪 `READY` 繼續。其他碰撞或一般取像失敗仍結束本輪。支撐建議的靜態檢查將腕鏡包絡各面額外留 10 mm，碰撞模型與檢查持續保留。
 
@@ -182,7 +186,7 @@ flowchart LR
     CLI -->|"Local source hashes before capture"| LOG
     REVIEW -->|"Trial result / holds / repairs / planning times"| LOG
     PRE["laiting-isaac-verified-control:humble / MoveIt / network none / domain 189"]
-    BLOCK["Pre-drive HOLD / support_hint / no trajectory"]
+    BLOCK["Pre-drive HOLD / no trajectory"]
     DISP["display.sh / user systemd service"]
     GPU["openarm-single-temporal:local / thin chest rgbd decoder / temporal_stream.py / network none / RTX 4060 Ti"]
     MAP["map_viewer.py + live_view.py + route_view.py / localhost domain 188"]
@@ -194,9 +198,11 @@ flowchart LR
     ELBOW["shelf-auto / verify both raw right J4 samples"]
     CLI -->|"Before MoveIt / supported_observation"| ELBOW
     ELBOW -->|"Larger offset or samples across zero / manual RECHECK"| CLI
-    ELBOW -->|"Both below zero by at most 0.0025 rad / preview only"| PRE
+    REVIEW -->|"Latest native_started.json run / tracking.jsonl / stalled_elbow"| ELBOW
+    ELBOW -->|"Both low samples within one encoder tick of stalled position"| BLOCK
+    ELBOW -->|"Small offset up to 0.0025 rad / no stall match / preview only"| PRE
     PRE -->|"Isolated wrist-body start conflict"| BLOCK
-    BLOCK -->|"Wrist only / one automatic retake / blocked-start-auto / new t0"| CLI
+    BLOCK -->|"One shared automatic retake / blocked-start-auto / new t0"| CLI
     BLOCK -->|"Persistent conflict / supported adjustment / RECHECK / new t0"| CLI
     CLI -->|"active-data / events.log"| DISP
     DISP -->|"single-pouch rviz DIR --live-rgb --active-run"| MAP
