@@ -1,9 +1,10 @@
-"""Reproduce the supported J3 and J5 starts without ROS publishers or hardware."""
+"""Reproduce supported shoulder, elbow and wrist starts without hardware."""
 
 import time
 import unittest
 from types import SimpleNamespace as NS
 from unittest.mock import Mock, patch
+from xml.etree import ElementTree
 
 import numpy as np
 
@@ -25,15 +26,22 @@ from test_active_encoder import HI, J3, STAMP, XML, scan
 LEFT = 1.5833142595559622
 RIGHT = 1.571107042038605
 J5 = "openarm_right_joint5"
+J4 = "openarm_right_joint4"
+ELBOW_SCAN = -0.0020981155107957505
+ELBOW_LIVE = -0.0024795910582131597
 
 
 class SupportedFixture:
-    def __init__(self, left=LEFT, right=RIGHT):
+    def __init__(self, left=LEFT, right=RIGHT, elbow=0.):
+        model = ElementTree.fromstring(XML)
+        model.find(f"./joint[@name='{J4}']/limit").set("lower", "0")
+        xml = ElementTree.tostring(model, encoding="unicode")
         data = scan(left, left)
         for name in ("before", "after"):
             data[name][list(data["names"]).index(J5), 1] = right
+            data[name][list(data["names"]).index(J4), 1] = elbow
         self.req = dict(
-            supported_observation(data, STAMP, XML),
+            supported_observation(data, STAMP, xml),
             active=True,
             stamp_ns=time.time_ns(),
             scene={},
@@ -49,7 +57,7 @@ class SupportedFixture:
         self.respond = True
         self.speed = 0.0
         self.node = NS(
-            limits=joint_limits(XML),
+            limits=joint_limits(xml),
             startup_pose=self.raw,
             start_wire_stamps=(1.0,) * 16,
             pump=self.pump,
@@ -137,6 +145,50 @@ class ActiveRecoveryTests(unittest.TestCase):
         f.player.arm["right"].publish.assert_called_once()
         self.assertAlmostEqual(f.player.command[11], HI - 0.005)
         self.assertEqual(f.player.command[-1], f.raw[-1])
+
+    def test_right_elbow_goal_is_recomputed_at_handover_with_one_tick_reserved(self):
+        f = SupportedFixture(1.55, 1.56, ELBOW_SCAN)
+        i = JOINTS.index(J4)
+        self.assertEqual(f.raw[i], ELBOW_SCAN)
+        self.assertAlmostEqual(f.goal[i], .01235)
+        f.raw = f.positions = f.node.startup_pose = (*f.raw[:i], ELBOW_LIVE, *f.raw[i+1:])
+        # Simulate an in-range measurement with residual following error.
+        f.goal = (*f.goal[:i], .0036240177004653873, *f.goal[i+1:])
+        self.assertEqual(f.run(), {J4})
+        checked = f.planner.request.call_args.args[0]
+        self.assertEqual(checked["q"], f.raw)
+        target = ELBOW_LIVE + ACTIVE_CORRECTION_TRAVEL
+        self.assertAlmostEqual(checked["goal"][i], target)
+        f.player.arm["right"].publish.assert_called_once()
+        msg = f.player.arm["right"].publish.call_args.args[0]
+        point, = msg.points
+        self.assertEqual(point.time_from_start.sec, 2)
+        self.assertAlmostEqual(point.positions[3], target)
+        self.assertEqual(tuple(point.positions), checked["goal"][7:14])
+        f.player.arm["left"].publish.assert_not_called()
+        f.player.finger.publish.assert_not_called()
+        self.assertGreaterEqual(f.t - f.start, 2.3)
+
+    def test_right_elbow_one_count_response_still_stops_without_retry(self):
+        f = SupportedFixture(1.55, 1.56, ELBOW_LIVE)
+        i = JOINTS.index(J4)
+        f.goal = (*f.goal[:i], ELBOW_SCAN, *f.goal[i+1:])
+        with self.assertRaisesRegex(RuntimeError, "右肘仍低於下限"):
+            f.run()
+        self.assertNotIn("supported_rest_recovered", f.events)
+        f.player.arm["right"].publish.assert_called_once()
+        f.player.arm["left"].publish.assert_not_called()
+        f.player.finger.publish.assert_not_called()
+
+    def test_elbow_change_only_applies_to_small_negative_active_starts(self):
+        i = JOINTS.index(J4)
+        f = SupportedFixture(1.55, 1.56, ELBOW_SCAN)
+        limits = f.node.limits[:-1]
+        self.assertEqual(supported_arm_command(f.raw[:-1], limits)[i], 0.)
+        for raw, expected in ((0., 0.), (.009, .009), (-.003, .005)):
+            pose = list(f.raw[:-1])
+            pose[i] = raw
+            self.assertAlmostEqual(active_rest_target(pose, limits)[i], expected)
 
     def test_right_motor_frozen_at_logged_value_never_reports_recovered(self):
         f = SupportedFixture(left=1.5562294956893261)

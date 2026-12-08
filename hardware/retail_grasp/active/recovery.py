@@ -212,9 +212,11 @@ def _settle(player, raw, target, changed, prior):
                 f"{JOINTS[i]} 實測 {q[i]:.6f}，目標 {target[i]:.6f} rad"
                 for i in changed
             )
-            raise RuntimeError(
-                f"支撐起姿未在期限內回到範圍並停穩。{detail}。尚未抬臂。"
-            )
+            message = f"支撐起姿未在期限內回到範圍並停穩。{detail}。尚未抬臂。"
+            elbow = JOINTS.index("openarm_right_joint4")
+            if elbow in changed and q[elbow] < node.limits[elbow][0]:
+                message += "右肘仍低於下限，不再送出校正。維持支撐，確認雙臂停用後再檢查右肘支架與線材。"
+            raise RuntimeError(message)
         if not _advanced(prior, stamps):
             continue
         prior = stamps

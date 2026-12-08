@@ -108,7 +108,13 @@ def active_rest_target(pose, limits, previous=None):
             continue
         # The observed right J5 can stay one encoder count outside a goal
         # exactly on the limit. Reserve at least four counts inside it.
-        inset = min(2 * REST_ENCODER_BAND, ACTIVE_CORRECTION_TRAVEL - abs(edge - q))
+        inset = 2 * REST_ENCODER_BAND
+        if name == "openarm_right_joint4" and lo == 0 and -REST_ENCODER_BAND <= q < 0:
+            # The supported right elbow stayed below zero at +0.005 rad.
+            # A previous trace first crossed zero near a +0.01234 reference.
+            # Keep the one-tick reserve even when that reference is unreachable.
+            inset = 0.01235
+        inset = min(inset, ACTIVE_CORRECTION_TRAVEL - abs(edge - q))
         goal = edge + math.copysign(inset, edge - q)
         if not lo < goal < hi or abs(goal - q) > ACTIVE_CORRECTION_TRAVEL + 1e-12:
             raise RuntimeError(f'{name} 無法產生範圍內的支撐校正目標。')
