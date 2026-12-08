@@ -63,6 +63,19 @@ def draw(markers, objects):
             markers.markers.append(mark)
 
 
+def preview_objects(latest, annotation, now):
+    """Keep matched RViz boxes between GPU results, never extend control freshness."""
+    if latest is None or annotation is None:
+        return []
+    arrival, stamp, state, _ = latest
+    # The overlay must still match a current detection in the same camera.
+    # Measure both deadlines from the original samples, never from a redraw.
+    if not (0 <= now - arrival < 2.4 and 0 <= now - float(annotation["arrival"]) <= .48
+            and 0 <= int(annotation["stamps"][0]) - stamp < 2_400_000_000):
+        return []
+    return visible_objects(state, annotation)
+
+
 def visible_objects(state, annotation):
     """2D detections stay in their image panes. Only matched surfaces enter RViz."""
     if state is None or annotation is None:

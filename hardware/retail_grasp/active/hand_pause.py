@@ -10,6 +10,15 @@ from active.hand_stop import HandStop
 HAND_TRANSITS = ("taught_start", "right_approach", "carry_to_shelf", "return_wrist")
 
 
+def hand_transit(task, guard):
+    return task.phase in HAND_TRANSITS or (
+        task.phase in ("left_observe", "left_aim")
+        and guard.stop_only is True and guard.auto_resume is True
+        and guard.observing is True and task.lift_guard is not None
+        and not task.loaded
+    )
+
+
 class Clearance:
     def __init__(self):
         self.reset()
@@ -43,10 +52,16 @@ class Clearance:
 def wait_clear(task, player, guard, report):
     gap = getattr(guard, "gap_hold", False) is True
     if gap:
-        if task.phase not in HAND_TRANSITS or not guard.auto_resume:
+        if not guard.auto_resume or not hand_transit(task, guard):
             raise HandStop("Image hold outside transit")
     elif not guard.polling_transit or task.sweep is None or guard.route is not task.sweep:
         raise HandStop("Hand hold outside validated transit")
+    lift = None
+    if task.phase in ("left_observe", "left_aim"):
+        if (not hand_transit(task, guard) or not guard.polling_transit
+                or task.sweep is None or guard.route is not task.sweep or player.grip is not None):
+            raise HandStop("No validated empty observer route")
+        lift = task.lift_guard
     report("hand_route_hold", phase=task.phase, observer_overlap=guard.observer_pause is not None)
     if gap:
         report("hand_image_gap_hold", phase=task.phase, gaps=guard.gaps)
@@ -69,7 +84,9 @@ def wait_clear(task, player, guard, report):
         if not np.isfinite(velocity).all() or not np.isfinite(actual).all():
             raise HandStop("Invalid hold feedback")
         camera = task.vision
-        if (
+        if lift is not None:
+            lift.check_scene(task, player, actual)
+        elif (
             not camera.enabled
             or camera.blocked(actual)
             or not camera.fresh_pair(synchronized=True)
@@ -124,8 +141,11 @@ def wait_clear(task, player, guard, report):
         guard.checked = task.sweep = None
         task.coverage_hint = None
         player.lease.resume = None
-        player.command = (*actual[:-1], player.command[-1])
-        player.brake_pose = actual[:-1]
+        # An empty lift never owns the right arm or finger. Encoder drift
+        # there must not become a new command after a hand interruption.
+        player.command = ((*actual[:7], *lift.fixed) if lift is not None
+                          else (*actual[:-1], player.command[-1]))
+        player.brake_pose = player.command[:-1]
         player.scene_resumes += 1
         report(
             "hand_route_recheck",

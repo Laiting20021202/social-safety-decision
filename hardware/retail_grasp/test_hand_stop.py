@@ -67,6 +67,77 @@ class HandStopTests(unittest.TestCase):
         self.assertFalse(g.paused or g.detour_ready())
         self.player.finger.publisher.publish.assert_not_called()
 
+    @patch("active.session.report")
+    def test_shelf_auto_wrist_at_left_publish_stops_then_revalidates(self, report):
+        from active.lift import Lift
+        from active.session import Active
+
+        p, g = self.player, self.guard
+        node = p.node
+        task = p.active = Active(node, p.command, [])
+        task.player, task.transit, task.lift_guard = p, True, Lift(p.command)
+        g.stop_only = g.auto_resume = True
+        task.stage("left_observe")
+        task.request = Mock()
+        task.vision = Mock(enabled=True)
+        task.vision.blocked.return_value = False
+        task.vision.fresh_pair.return_value = (100, 101)
+        sweep = task.vision.prepare_sweep.return_value.result.return_value
+        sweep.wrist_intersection.return_value = "unknown wrist"
+        node.limits = [(-3., 3.)] * 15
+        p.next_check = float("inf")
+        clock = SimpleNamespace(nanoseconds=10_000_000_000)
+        node.get_clock = lambda: SimpleNamespace(now=lambda: clock)
+        # Slight right-side encoder offset must not enter the new profile.
+        measured = (.002,) + (0.,) * 6 + (.003,) + (0.,) * 7
+        node.state = lambda: (clock.nanoseconds, measured, (0.,) * 15)
+        def frame(wrist=False):
+            t = clock.nanoseconds
+            self.put(stamps=[t - 10_000_000, t], sam_stamp=t - 100_000_000,
+                     wrist=[[t, [t, [0.] * 16], [[4, 148, 26, 19]]]] if wrist else [])
+        def pump(dt):
+            clock.nanoseconds += round(dt * 1e9)
+            frame()
+        node.pump = pump
+        left = p.arm["left"]
+        publish = left.publish
+        def inject(msg):
+            left.publish = publish
+            frame(wrist=True)
+            publish(msg)
+        left.publish = inject
+        frame()
+        with patch("active.hand_stop.time.time_ns", side_effect=lambda: clock.nanoseconds):
+            p.follow([(.008,) + (0.,) * 14, (.014,) + (0.,) * 14])
+        self.assertEqual(p.scene_resumes, 1)
+        self.assertEqual(task.request.call_count, 2)
+        self.assertEqual([c.args[0] for c in task.request.call_args_list], ["validate"] * 2)
+        points = task.request.call_args.kwargs["points"]
+        self.assertAlmostEqual(points[0][0], .002)
+        self.assertAlmostEqual(points[-1][0], .014)
+        self.assertTrue(all(not any(q[7:]) for q in points))
+        self.assertTrue(left.publisher.publish.called)
+        self.assertGreaterEqual(left.publisher.publish.call_args_list[0].args[0].header.stamp.sec, 11)
+        p.arm["right"].publisher.publish.assert_not_called()
+        p.finger.publisher.publish.assert_not_called()
+        self.assertFalse(g.paused or g.failed)
+
+    def test_auto_observer_keeps_measured_contact_latched(self):
+        g = self.guard
+        g.stop_only = g.auto_resume = g.observing = g.polling_transit = True
+        g.route, g.pose = Mock(), (0.,) * 15
+        g.route.hand_intersection.return_value = None
+        self.put(hands=[[10, 15, 8, 12]])
+        g.check()
+        self.assertFalse(g.paused)
+        g.route.hand_intersection.return_value = ("measured", "openarm_left_hand")
+        self.put(hands=[[10, 15, 9, 12]])
+        with self.assertRaisesRegex(HandStop, "measured"):
+            g.check()
+        self.put()
+        with self.assertRaises(HandStop):
+            g.check()
+
     def test_464ms_gap_never_publishes_and_requires_new_clearance(self):
         g = self.guard
         g.stop_only = g.auto_resume = g.in_transit = True

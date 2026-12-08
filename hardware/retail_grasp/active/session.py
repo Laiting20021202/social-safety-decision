@@ -12,7 +12,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE / "single"))
 from active.client import curve_samples, planning
-from active.hand_pause import HAND_TRANSITS
+from active.hand_pause import HAND_TRANSITS, hand_transit
 from active.lift import ObserverPathRejected
 from active.obstacle import ObservationWindow, Region
 from active.recovery import align
@@ -699,7 +699,7 @@ class Active:
             # A new hand may enter while initial or replacement waypoints
             # are being validated. Treat a future collision as a pause here
             # too, before the first window, while preserving current vetoes.
-            recoverable = self.transit and self.phase in HAND_TRANSITS and self.sweep is not None
+            recoverable = self.transit and hand_transit(self, guard) and self.sweep is not None
             if recoverable:
                 guard.polling_transit = True
             try:
@@ -845,6 +845,10 @@ class Active:
             path, self.hand_detour = self.hand_detour, None
             return path
         if not remaining:
+            return remaining
+        if self.lift_guard is not None and self.phase in ("left_observe", "left_aim"):
+            # Rebuild from the stopped left encoders, keeping every unissued
+            # waypoint and the pinned right side. follow() validates it anew.
             return remaining
         # A hand hold does not invalidate the demonstrated order. Player has
         # already removed issued knots and will validate the new command curve.

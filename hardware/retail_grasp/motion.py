@@ -14,7 +14,8 @@ from native import TOPICS, report
 from route import FEEDBACK_GUARD, REST_ENCODER_BAND, REST_LIMIT_MARGIN, supported_arm_command
 from trajectory_profile import Profile, ARM_SPEED, FINGER_SPEED, BRAKE, HORIZON, taught_arm_rate
 from tracking import ToolProgress, tool_tolerance, TrackingProgress, ARM_TOL, MAX_LEAD, PAUSE_LEAD, TRIM_STEP, EndpointCorrection
-from active.hand_pause import HAND_TRANSITS
+from active.hand_pause import hand_transit
+from active.hand_stop import LiftHold
 from active.lift import ObserverPathRejected
 from grip import Grip, GripContactLost, LOAD_BAND, MAX_WIDTH, TAKEUP_BUDGET, PRELOAD, FIRM_LEAD, MAX_CLOSING_SHAFT, CLOSE_SPEED
 from kinematics import ToolCorrection
@@ -452,7 +453,7 @@ class Player:
             while True:
                 guard = getattr(self.node, 'hand_guard', None)
                 recoverable = (guard is not None and active is not None and not correcting
-                               and active.phase in HAND_TRANSITS
+                               and hand_transit(active, guard)
                                and active.transit and active.sweep is not None)
                 if recoverable:
                     if detour_phase:
@@ -557,7 +558,21 @@ class Player:
                         overlap = covered - elapsed
                         missed_windows = 0
                         smallest_overlap = overlap if smallest_overlap is None else min(smallest_overlap, overlap)
-                    covered = self.send_window(path, t, origin)
+                    # Only the empty lift has a single publisher. A hand
+                    # arriving after monitor() can veto it without a partial
+                    # two-arm send. Leave covered unchanged and enter the hold.
+                    lifting = recoverable and getattr(active, 'lift_guard', None) is not None
+                    if lifting:
+                        guard.polling_transit = True
+                    try:
+                        covered = self.send_window(path, t, origin)
+                    except LiftHold:
+                        if not lifting:
+                            raise
+                        continue
+                    finally:
+                        if lifting:
+                            guard.polling_transit = False
                     next_send = elapsed + PERIOD / path.window_scale
                 if getattr(active, 'lift_guard', None) is None and (
                         self.finger_command is None or abs(reference[-1] - self.finger_command) > .000008):

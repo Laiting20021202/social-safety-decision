@@ -292,7 +292,7 @@ def run(folder, live, plan, active=False):
             from semantic_display import Display
 
             semantic = Display(folder)
-            from relative_boxes import draw, visible_objects
+            from relative_boxes import draw, preview_objects
         scene.attach(folder.parent / "events.log")
         robot = Robot(node, folder, req)
         sweep_pub = node.create_publisher(MarkerArray, TOPIC + "/swept", 1)
@@ -419,7 +419,9 @@ def run(folder, live, plan, active=False):
                 title = f"Temporal MASt3R   |   {status}\nOpenArm   |   {source}   |   {label}"
                 marker = labels(title, path)
                 if semantic is not None and annotation is not None:
-                    draw(marker, visible_objects(state[2] if state else None, annotation))
+                    draw(marker, preview_objects(
+                        online.latest if online else None, annotation, time.monotonic()
+                    ))
                 sweep = MarkerArray()
                 if semantic is None:
                     scene.draw(

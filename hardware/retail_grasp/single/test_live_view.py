@@ -30,6 +30,19 @@ def encode(a):
 
 
 class Stream(unittest.TestCase):
+    def test_preview_bridges_gpu_interval_only_for_current_matching_track(self):
+        from relative_boxes import preview_objects
+        obj = (0, 1, [0, 0, 0], [.2, .1, .1])
+        ids = [[0, 1, 370, 152]]
+        latest = (10., 1_000_000_000, dict(objects=[obj], centers=ids), 651.)
+        labels = dict(arrival=11.5, stamps=[2_500_000_000], ids=ids)
+        self.assertEqual(preview_objects(latest, labels, 11.6), [obj])
+        for change in (dict(ids=[]), dict(ids=[[0, 2, 370, 152]]),
+                       dict(ids=[[0, 1, 390, 152]]), dict(arrival=11.),
+                       dict(stamps=[999_999_999])):
+            self.assertFalse(preview_objects(latest, {**labels, **change}, 11.6))
+        self.assertFalse(preview_objects(latest, {**labels, "arrival": 12.5}, 12.5))
+
     def test_control_feed_binds_payload_to_capture_and_exposure(self):
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory) / "active-data"

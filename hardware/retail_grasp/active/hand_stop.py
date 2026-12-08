@@ -17,6 +17,10 @@ class HandStop(RuntimeError):
     pass
 
 
+class LiftHold(HandStop):
+    """The sole left-arm publication was vetoed before reaching the controller."""
+
+
 def state_path(run):
     if not re.fullmatch(r"/tmp/openarm-hand-rgb-[A-Za-z0-9]{8}", run):
         raise HandStop("Invalid hand-stop session")
@@ -157,7 +161,7 @@ class Guard:
         if self.observing and self.waiting_return:
             self.return_hit = True
             return
-        if self.observing:
+        if self.observing and not (self.stop_only and self.auto_resume and self.polling_transit):
             raise HandStop("Hand seen during left observation")
         if self.route is None or self.pose is None:
             raise HandStop("Hand observed without a checked route")
@@ -231,7 +235,9 @@ class Guard:
         try:
             row = json.loads(self.path.read_bytes())
             now = time.time_ns()
-            recover = self.auto_resume and self.in_transit
+            recover = self.auto_resume and (
+                self.in_transit or (self.observing and self.stop_only and self.polling_transit)
+            )
             # A delayed pair can only request a hold. The original age
             # limit remains mandatory for every arm and gripper publication.
             stamps = validate(row, self.run, now, max_age=MAX_GAP_NS if recover else FRESH_NS)
@@ -296,6 +302,9 @@ class GuardedPublisher:
 
     def publish(self, message):
         self.guard.check()
+        if (self.guard.paused and self.guard.observing and self.guard.polling_transit
+                and self.guard.stop_only and self.guard.auto_resume and not self.guard.waiting_return):
+            raise LiftHold("Observer publication withheld")
         if self.guard.paused or self.guard.waiting_return:
             raise HandStop("Publication during hand hold")
         self.publisher.publish(message)
