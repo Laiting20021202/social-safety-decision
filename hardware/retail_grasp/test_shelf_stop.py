@@ -53,6 +53,86 @@ class ShelfStop(unittest.TestCase):
                 current, pairs, _ = sample(angle, **change)
                 chest_rotation(reference, current, pairs, chest)
 
+    def test_shared_shift_requires_both_regions_and_auto(self):
+        import numpy as np
+        from active.shelf_stop import fixture_gate
+
+        camera = dict(size=[360, 640])
+        a = np.array([(x, y) for x in range(20, 630, 30) for y in range(20, 340, 30)], float)
+        bg = (a[:, 0] < 200) | (a[:, 0] > 440)
+
+        def gate(dbg, dshelf, auto=True):
+            b = a.copy()
+            b[bg] += dbg
+            b[~bg] += dshelf
+            return fixture_gate((a, b, bg, ~bg), camera, auto=auto)
+
+        self.assertEqual(gate([1, -5.5], [.9, -5.1]), (None, True))
+        self.assertEqual(gate([1, -5.5], [0, 0]), (None, False))
+        self.assertEqual(gate([0, 0], [0, 0]), (len(a), False))
+        for args in (([0, 0], [0, -6]), ([1, -5.5], [1, 6]),
+                     ([0, -8], [0, -8]), ([0, -6], [0, -6], False)):
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                gate(*args)
+
+    def test_tracks_cannot_supply_shelf_matches_or_duplicate_fit_points(self):
+        import cv2
+        import numpy as np
+        from active.shelf_stop import background_tracks
+        from active.observer_trial import image_hull, observer_keepout
+
+        k = np.array([[260., 0, 160], [0, 260., 120], [0, 0, 1]])
+        camera = dict(base_from_chest=np.eye(4))
+        scene = dict(occupied_center_m=[0, 0, 1], deck_z_m=1, occupied_front_m=-.1, board_x_m=.1)
+        hull = image_hull(observer_keepout(scene), k, np.eye(4))
+        old = np.random.default_rng(1).integers(0, 256, (240, 320, 3), dtype=np.uint8)
+        new = np.roll(old, -5, axis=0)
+        a = np.array([[25., 35.], [160., 120.]])
+        bg = np.array([True, False])
+        u, v, background, shelf = background_tracks(
+            (old, None, k), (new, None, k), (a, a - [0, 5], bg, ~bg), camera, scene)
+        self.assertGreater(len(u), 60)
+        self.assertEqual(shelf.sum(), 1)
+        self.assertTrue(background[2:].all())
+        self.assertGreater(np.linalg.norm(u[2:, None] - a, axis=2).min(), 6)
+        for xy in np.vstack((u[2:], v[2:])):
+            self.assertLess(cv2.pointPolygonTest(hull, tuple(xy), True), -12)
+        np.testing.assert_allclose(np.median(v[2:] - u[2:], axis=0), [0, -5], atol=.1)
+
+    def test_camera_shift_still_requires_held_depth_and_stationary_shelf(self):
+        import cv2
+        import numpy as np
+        from active.shelf_stop import chest_rotation, fixture_gate
+
+        k = np.array([[455., 0, 320], [0, 455., 180], [0, 0, 1]])
+        a = np.array([(x, y) for x in range(30, 620, 20) for y in range(30, 340, 20)], float)
+        bg = (a[:, 0] < 200) | (a[:, 0] > 440)
+        old = np.c_[a, np.ones(len(a))] @ np.linalg.inv(k).T * .55
+        camera = dict(size=[360, 640])
+        ref = (None, np.full((360, 640), .55), k)
+        for angle, drift, missing in ((.70, 0, False), (.80, 0, False),
+                                      (.70, .012, False), (.70, 0, True)):
+            r = cv2.Rodrigues(np.array([np.deg2rad(angle), 0., 0.]))[0]
+            xyz = old @ r
+            uv = xyz @ k.T
+            b = uv[:, :2] / uv[:, 2:]
+            depth = np.zeros((360, 640))
+            x, y = np.rint(b).astype(int).T
+            depth[y, x] = xyz[:, 2] + (~bg) * drift
+            if missing:
+                depth[y[bg], x[bg]] = 0.
+            pairs = (a, b, bg, ~bg)
+            self.assertEqual(fixture_gate(pairs, camera, auto=True), (None, True))
+            args = ref, (None, depth, k), pairs, camera
+            if angle > .75 or drift or missing:
+                with self.subTest(angle=angle, drift=drift, missing=missing), self.assertRaises(ValueError):
+                    chest_rotation(*args, shared=True)
+            else:
+                correction, count, info = chest_rotation(*args, shared=True)
+                np.testing.assert_allclose(correction[:3, :3], r, atol=1e-8)
+                self.assertEqual(info["shelf"]["inliers"], int((~bg).sum()))
+                self.assertEqual(count, len(a) - info["fit_points"])
+
     def test_requires_a_bound_current_depth_scan_and_packet_one(self):
         req = dict(active=True, shelf_stop=TRIAL, fixed_reference_matches=201,
                    slots=[[.30, -.08, .21]], deck_cells=[[30, -8]],

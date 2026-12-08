@@ -6,7 +6,53 @@ from pathlib import Path
 from active.observer_trial import FILES, TRIAL, fixture_pairs, zone_count
 
 
-def chest_rotation(reference, current, pairs, chest):
+def shared_shift(pairs, camera):
+    """A shelf-only displacement must never trigger camera realignment."""
+    import numpy as np
+
+    a, b, background, shelf = pairs
+    if background.sum() < 60 or shelf.sum() < 30:
+        return False
+    shift = np.median((b - a)[background], axis=0)
+    rim = np.median((b - a)[shelf], axis=0)
+    if not (5 < np.linalg.norm(shift) <= 7 and np.linalg.norm(shift - rim) <= 2):
+        return False
+    # The median is only a consistency test, never a calibration or a pose.
+    zone_count(a, b - shift, shelf, camera, shelf=True)
+    return True
+
+
+def background_tracks(reference, current, pairs, camera, scene):
+    """Add independent, bidirectionally tracked corners only outside the fixture."""
+    import cv2
+    import numpy as np
+    from active.observer_trial import image_hull, observer_keepout
+
+    a, b, background, shelf = pairs
+    old, new = (cv2.cvtColor(view[0], cv2.COLOR_BGR2GRAY) for view in (reference, current))
+    corners = cv2.goodFeaturesToTrack(old, 1200, .01, 7)
+    if corners is None:
+        raise ValueError("胸鏡背景缺少可追蹤角點")
+    hull = image_hull(observer_keepout(scene), current[2], np.linalg.inv(camera["base_from_chest"]))
+
+    def outside(uv):
+        return np.array([cv2.pointPolygonTest(hull, tuple(p), True) < -12 for p in uv])
+
+    u = corners.reshape(-1, 2)
+    u = u[outside(u) & (np.linalg.norm(u[:, None] - a, axis=2).min(axis=1) > 6)]
+    if not len(u):
+        raise ValueError("胸鏡缺少獨立背景角點")
+    v, forward, _ = cv2.calcOpticalFlowPyrLK(old, new, u, None, winSize=(15, 15), maxLevel=2)
+    back, reverse, _ = cv2.calcOpticalFlowPyrLK(new, old, v, None, winSize=(15, 15), maxLevel=2)
+    keep = ((forward.ravel() == 1) & (reverse.ravel() == 1) & outside(v)
+            & (np.linalg.norm(u - back, axis=1) < .5)
+            & np.all((v >= 0) & (v <= np.array(new.shape[::-1]) - 1), axis=1))
+    n = int(keep.sum())
+    return (np.vstack((a, u[keep])), np.vstack((b, v[keep])),
+            np.r_[background, np.ones(n, bool)], np.r_[shelf, np.zeros(n, bool)])
+
+
+def chest_rotation(reference, current, pairs, chest, *, shared=False):
     """Fit only ray rotation on depth-backed background. Never move the camera origin."""
     import cv2
     import numpy as np
@@ -26,7 +72,10 @@ def chest_rotation(reference, current, pairs, chest):
 
     fit = distinct(background & (np.linalg.norm(a - b, axis=1) <= 7))
     # Reserve independent background features even when depth is dense.
-    if len(fit) > 24:
+    if shared:
+        # Reserve one in four spatially distinct samples and their neighbourhoods.
+        fit = fit[np.arange(len(fit)) % 4 != 0]
+    elif len(fit) > 24:
         fit = fit[np.linspace(0, len(fit) - 1, 24, dtype=int)]
     if len(fit) < 18 or np.any(np.ptp(a[fit], axis=0) < np.array(chest["size"][::-1]) * .15):
         raise ValueError("胸鏡背景缺少分散的深度配對，無法複核小角度偏移")
@@ -45,8 +94,8 @@ def chest_rotation(reference, current, pairs, chest):
         raise ValueError(f"胸鏡偏轉 {angle:.3f}° 超過 0.75°，請保持停用")
     projected = rays(b) @ rotation.T @ k.T
     aligned = projected[:, :2] / projected[:, 2:]
-    # No training pixels count toward the original background gate. The
-    # shelf must pass in both its original and corrected coordinates.
+    # No fitting pixels count toward the background gate. Shelf matches
+    # never participate in the estimate, including during shared shifts.
     separation = np.linalg.norm(a[:, None] - a[fit], axis=2).min(axis=1)
     held = background & (separation > 6)
     count = zone_count(a, aligned, held, chest)
@@ -54,17 +103,41 @@ def chest_rotation(reference, current, pairs, chest):
     evidence = dict(angle_deg=round(angle, 4), fit_points=len(fit),
                     reference_from_current=correction.tolist())
     for key, zone, check in (("background", background, held), ("shelf", shelf, shelf)):
-        ids = distinct(zone)
+        ids = distinct(check if shared else zone)
         name = "胸鏡背景" if key == "background" else "固定貨架"
         if len(ids) < 18:
             raise ValueError(f"{name}深度配對不足，無法複核胸鏡偏轉")
-        px = np.percentile(np.linalg.norm(aligned[check] - a[check], axis=1), 80)
+        residual = np.linalg.norm(aligned[check] - a[check], axis=1)
+        px = np.percentile(residual, 80)
         mm = 1000 * np.percentile(np.linalg.norm(new[ids] @ rotation.T - old[ids], axis=1), 80)
         if not (px <= 2 and mm <= 4):
             raise ValueError(f"{name}偏轉複核不符，P80 {px:.2f} px、{mm:.2f} mm，請保持停用")
         evidence[key] = dict(p80_px=round(float(px), 3), p80_mm=round(float(mm), 3),
                              depth_points=len(ids))
+        if shared:
+            evidence[key]["inliers"] = int((residual <= 5).sum())
+            evidence[key]["points"] = int(check.sum())
     return correction, count, evidence
+
+
+def fixture_gate(pairs, camera, *, auto):
+    """Return raw matches, or request a depth check for a camera shift."""
+    a, b, background, shelf = pairs
+    try:
+        rim = zone_count(a, b, shelf, camera, shelf=True)
+    except ValueError:
+        if not auto or not shared_shift(pairs, camera):
+            raise
+        rim = None
+    try:
+        bg = zone_count(a, b, background, camera)
+    except ValueError:
+        if not auto:
+            raise
+        return None, rim is None
+    if rim is None:
+        raise ValueError("背景穩定但貨架位置不符，請保持停用")
+    return bg + rim, False
 
 
 def measure_shelf(folder, data, *, auto=False):
@@ -86,14 +159,9 @@ def measure_shelf(folder, data, *, auto=False):
     base = rigid(camera["base_from_chest"])
     pairs = fixture_pairs(chest[0], chest[2], cv2.imread(str(old / "initial.jpg")),
                           camera, prior["scene"])
-    a, b, background, shelf = pairs
-    rim = zone_count(a, b, shelf, camera, shelf=True)
+    matches, shared = fixture_gate(pairs, camera, auto=auto)
     extra = {}
-    try:
-        matches = zone_count(a, b, background, camera) + rim
-    except ValueError:
-        if not auto:
-            raise
+    if matches is None:
         import numpy as np
 
         archive = old / "data.npz"
@@ -101,7 +169,11 @@ def measure_shelf(folder, data, *, auto=False):
             raise ValueError("基準深度指紋不符，請保持停用")
         with np.load(archive, allow_pickle=False) as source:
             reference = decode(source, "camera1", paired=False)
-        correction, matches, evidence = chest_rotation(reference, chest, pairs, camera)
+        if shared:
+            pairs = background_tracks(reference, chest, pairs, camera, prior["scene"])
+        correction, matches, evidence = chest_rotation(reference, chest, pairs, camera, shared=shared)
+        if shared:
+            evidence["shared_shift"] = True
         base = rigid(base @ correction)
         extra["chest_rotation_check"] = evidence
         print(f"本輪胸鏡旋轉補償 {evidence['angle_deg']}°，固定區複核 {matches} 點，重新量架及驗路。", flush=True)
