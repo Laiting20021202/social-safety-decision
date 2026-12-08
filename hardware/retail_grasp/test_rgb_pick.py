@@ -21,6 +21,7 @@ class PickChecks(unittest.TestCase):
         survey(task, np.zeros(7), Mock())
         self.assertEqual(task.aim.call_count, 16)
         self.assertEqual(task.player.wait.call_count, 9)
+        self.assertTrue(all(call.args[1][5] == 0. for call in task.aim.call_args_list))
         for call in task.aim.call_args_list[1::2]:
             np.testing.assert_array_equal(call.args[1], np.zeros(7))
         task.aim.reset_mock()
@@ -168,6 +169,51 @@ class PickChecks(unittest.TestCase):
         self.assertTrue(guard.paused)
         self.assertIs(guard.route, sweep)
         self.assertEqual(player.scene_resumes, 0)
+
+    def test_held_observer_does_not_search_for_pickup_or_chase_load(self):
+        from active.session import Active
+
+        rest = (0.0,) * 15
+        task = Active(NS(mock=False, hand_guard=Mock()), rest, [])
+        task.anchor = rest
+        task.vision = Mock(project=NS(wrist_rgb={"K": np.eye(3)}))
+        task.pick_and_place = Mock()
+        task.aim = Mock(side_effect=AssertionError("unexpected wrist motion"))
+        task.observe_then_pick(rest[:7])
+        task.pick_and_place.assert_called_once_with(rest[:7])
+        self.assertTrue(task.vision.require_wrist and task.vision.watch_wrist)
+        task.loaded = True
+        task.player = Mock(grip=NS(hold=.01, lost=None))
+        task.player.monitor.return_value = (rest, rest)
+        task.vision.quality.return_value = 0.
+        task.vision.carry_coverage.return_value = .4
+        task.vision.fresh_pair.return_value = (123, 124)
+        self.assertEqual(task.watch_after_lift(rest[:7], "checked"), "checked")
+        task.vision.fresh_pair.return_value = None
+        with self.assertRaisesRegex(ValueError, "lost coverage"):
+            task.watch_after_lift(rest[:7], "checked")
+
+    def test_held_observer_waits_out_interference_without_detouring(self):
+        task = Mock(phase="carry_to_shelf", hold_observer=True)
+        task.vision.blocked.return_value = False
+        guard = Mock(polling_transit=True, route=task.sweep, paused=True,
+                     present=True, conflict=True, last=(0, 0), sam_stamp=0)
+        player = Mock(grip=None, scene_resumes=0, command=(0.,) * 15)
+        player.feedback.return_value = ((0.,) * 15, (0.,) * 15)
+
+        def sample(t):
+            guard.last = [t, t]
+            guard.sam_stamp = t - 1
+            guard.present = guard.conflict = t <= 3_000_000_000
+            return t
+
+        ticks = iter(range(1, 100))
+        with patch("active.hand_pause.time.monotonic", side_effect=lambda: next(ticks) * .1), \
+             patch("active.hand_pause.time.time_ns", side_effect=lambda: sample(next(ticks)*500_000_000)):
+            wait_clear(task, player, guard, Mock())
+        task.plan_hand_detour.assert_not_called()
+        player.send_window.assert_not_called()
+        self.assertEqual(player.scene_resumes, 1)
 
     def test_stereo_gate_preserves_taught_approach_and_holds_on_failure(self):
         from active.session import Active

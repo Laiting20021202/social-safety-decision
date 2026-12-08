@@ -139,3 +139,52 @@ def test_duplicate_wrist_pose_needs_both_translation_and_rotation_close():
     assert same_wrist_pose(h, other)
     other[:3, :3] = Rotation.from_euler("x", .15).as_matrix()
     assert not same_wrist_pose(h, other)
+
+
+def bundle_rows():
+    import numpy as np
+    from fk_bundle import transform
+    rng = np.random.default_rng(570)
+    k = np.array([[450., 0, 320], [0, 450, 180], [0, 0, 1]])
+    world = rng.uniform([-.105, -.11, .52], [.105, .11, .81], (120, 3))
+    chest = transform(np.array([.03, -.01, .01, .01, 0., .015]))
+    wrist = transform(np.array([-.04, .02, .02, .03, -.02, 0.]))
+
+    def pixels(t):
+        p = (world - t[:3, 3]) @ t[:3, :3] @ k.T
+        return p[:, :2] / p[:, 2:]
+
+    rows = []
+    for i in range(8):
+        h = transform(np.r_[rng.uniform(-.18, .18, 3), [.09, .02, .01] + rng.uniform(-.025, .025, 3)])
+        rel = np.linalg.inv(chest) @ h @ wrist
+        rows.append(dict(h=h, a=pixels(chest), b=pixels(h @ wrist), k=k, ks=k,
+                         r=rel[:3, :3], d=rel[:3, 3] / np.linalg.norm(rel[:3, 3]),
+                         hw=(360, 640), stamp=i, folder=str(i), digest='test'))
+    return rows, chest, wrist
+
+
+def test_fk_bundle_recovers_both_mounts_and_checks_unseen_pose():
+    import numpy as np
+    from fk_bundle import fit, transform
+    from rgb_mount import verify_metric
+    rows, chest, wrist = bundle_rows()
+    delta = transform(np.array([.01, -.01, .005, .003, -.002, .002]))
+    b, w, stats = fit(rows[:-2], chest @ delta, wrist @ delta)
+    np.testing.assert_allclose(b, chest, atol=1e-6)
+    np.testing.assert_allclose(w, wrist, atol=1e-6)
+    assert stats["observations"] == 720
+    candidate = estimate(rows)
+    assert max(verify_metric(rows, candidate)["errors_mm"]) < .01
+    rows[-1]["b"][:, 1] += 24
+    with pytest.raises(ValueError, match="reprojections"):
+        estimate(rows)
+
+
+def test_fk_bundle_rejects_missing_cross_view_tracks():
+    from fk_bundle import fit
+    rows, chest, wrist = bundle_rows()
+    for i, row in enumerate(rows):
+        row["a"] += i * 1000
+    with pytest.raises(ValueError, match="shared RGB"):
+        fit(rows[:-2], chest, wrist)

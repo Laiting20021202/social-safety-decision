@@ -130,13 +130,14 @@ def survey_goals(center):
     import numpy as np
 
     # Wrist-only turns around a common pivot leave scale poorly constrained.
-    for shoulder, roll, pitch, yaw in (
-        (-0.09, 0, 0, -0.18), (0, 0.14, 0.14, 0), (0, 0.14, -0.14, 0),
-        (0.09, 0, 0, -0.18), (0.09, 0, 0, 0.18), (0, 0.18, 0, 0),
-        (0, 0, 0.20, 0), (0, 0, -0.20, 0),
+    # Keep joint 6 at center. The isolated roll repeatedly broke RGB/FK agreement.
+    for shoulder, pitch, yaw in (
+        (-0.09, 0, -0.18), (-0.06, 0.16, 0), (-0.06, -0.16, 0),
+        (0.09, 0, -0.18), (0.09, 0, 0.18), (0.07, 0.16, 0),
+        (0, 0.20, 0), (0, -0.20, 0),
     ):
         target = np.array(center, dtype=float)
-        target[[1, 5, 4, 6]] += [shoulder, roll, pitch, yaw]
+        target[[1, 4, 6]] += [shoulder, pitch, yaw]
         yield target
 
 

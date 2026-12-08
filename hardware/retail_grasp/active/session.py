@@ -154,6 +154,7 @@ class Active:
         self.metric = None
         self.lift_guard = None
         self.observer_trial = False
+        self.hold_observer = False
         self.hand_goal = None
         self.hand_detour = None
 
@@ -1253,6 +1254,17 @@ class Active:
         return observer
 
     def observe_then_pick(self, observer):
+        # The taught pickup does not require a second search for the print.
+        # Keep the raised view if both feeds and the carry forecast are usable.
+        if (not self.node.mock and getattr(self.node, "hand_guard", None) is not None
+                and self.vision is not None and isinstance(self.vision.project.wrist_rgb, dict)):
+            observer = self.observation_center(observer)
+            self.hold_observer = True
+            self.vision.watch_wrist = self.vision.require_wrist = True
+            self.selected = None
+            report("hold_observer_for_taught_pickup", left=list(self.anchor[:7]))
+            self.pick_and_place(observer)
+            return
         center = self.observation_center(observer)
         if not self.seek(center):
             # The operator stocks the taught feed before READY. A missing
@@ -1309,6 +1321,8 @@ class Active:
             actual, _ = self.player.monitor()
             if coverage(actual[:7]) <= 0.68:
                 return pickup, plan
+        if self.hold_observer:
+            raise ValueError("Raised observation obstructs carry coverage")
         for index, offset in enumerate(SHOULDER_OFFSETS, start=7):
             goal = np.array(self.anchor[:7])
             goal[1] = observer[1] - offset
@@ -1387,6 +1401,10 @@ class Active:
             masked=round(masked, 4),
             mock=self.node.mock,
         )
+        if self.hold_observer:
+            if not masked <= 0.68 or not vision.fresh_pair(synchronized=True):
+                raise ValueError("Held observation lost coverage after lift")
+            return plan
         if masked <= 0.68 and score >= 0.36:
             return plan
 

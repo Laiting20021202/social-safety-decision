@@ -112,12 +112,6 @@ def estimate(rows):
         .mean()
         .as_matrix()
     )
-    # Translation cannot repair a failed rotation. Report it before triangulation.
-    residuals = np.degrees(Rotation.from_matrix(
-        hands @ hand[:3, :3] @ cameras.transpose(0, 2, 1) @ base[:3, :3].T
-    ).magnitude())
-    if not np.isfinite(residuals).all() or max(residuals) > 2:
-        raise ValueError(f"FK/RGB 旋轉不一致，各訓練姿勢誤差 {residuals.round(2).tolist()} 度，上限 2 度")
     a = np.zeros((3 * len(train), 6 + len(train)))
     for i, row in enumerate(train):
         block = a[i * 3 : i * 3 + 3]
@@ -128,6 +122,18 @@ def estimate(rows):
     if rank < a.shape[1] or sv[0] / sv[-1] > 150 or np.any(solution[6:] < 0.03):
         raise ValueError("Ill-conditioned baseline or camera scale")
     hand[:3, 3], base[:3, 3] = solution[:3], solution[3:6]
+    from fk_bundle import fit
+
+    base, hand, stats = fit(train, base, hand)
+    print("FK_RGB_FIT", json.dumps(stats, allow_nan=False), flush=True)
+    if max(stats["p90_px"]) > 2:
+        raise ValueError("固定腕鏡外參無法重現各姿勢的 RGB 特徵，P90 超過 2 px")
+    # Translation cannot repair a failed rotation. Report it before triangulation.
+    residuals = np.degrees(Rotation.from_matrix(
+        hands @ hand[:3, :3] @ cameras.transpose(0, 2, 1) @ base[:3, :3].T
+    ).magnitude())
+    if not np.isfinite(residuals).all() or max(residuals) > 2:
+        raise ValueError(f"FK/RGB 旋轉不一致，各訓練姿勢誤差 {residuals.round(2).tolist()} 度，上限 2 度")
     mm, deg, counts = [], [], []
     for row in rows:
         target = rigid(row["h"] @ hand)
@@ -163,6 +169,7 @@ def estimate(rows):
         "robot_sha256": rows[0]["digest"],
         "base_from_chest": base.tolist(),
         "hand_from_wrist": hand.tolist(),
+        "fk_bundle": stats,
         "ray_residual_mm": mm,
         "rotation_error_deg": deg,
         "stereo_inliers": counts,
