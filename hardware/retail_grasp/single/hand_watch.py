@@ -368,9 +368,12 @@ def main():
     group.add_argument("--pairs", type=int, choices=range(5, 301), metavar="5..300")
     group.add_argument("--ready", type=Path)
     group.add_argument("--preview", type=Path)
+    parser.add_argument("--shelf-auto", action="store_true")
     parser.add_argument("--any-hand", action="store_true")
     parser.add_argument("--mount", type=Path)
     args = parser.parse_args()
+    if args.shelf_auto and (not args.ready or args.mount or args.any_hand):
+        parser.error("--shelf-auto requires a shelf hand watch")
     if args.mount and (not args.ready or args.any_hand):
         parser.error("--mount requires the active --ready session")
     if args.any_hand and not args.ready:
@@ -395,7 +398,8 @@ def main():
         mp.solutions.hands.Hands(
             static_image_mode=True, model_complexity=0, max_num_hands=3
         ) as wrist_lite,
-        HandPipeline(hand_only=True) as pipeline,
+        HandPipeline(hand_only=not (args.preview or args.shelf_auto or
+                                    (args.ready and (args.ready.parent / "hand-display").exists()))) as pipeline,
         source() as feed,
     ):
         detectors = ((chest, chest_lite), (wrist, wrist_lite))
@@ -403,7 +407,7 @@ def main():
             with ThreadPoolExecutor(max_workers=6) as pool:
                 watch(feed, pipeline, detectors, pool, None, args)
             return
-        mode = "relay-any" if args.any_hand else "relay"
+        mode = "relay-auto" if args.shelf_auto else "relay-any" if args.any_hand else "relay"
         cmd = f"docker exec -i -w {feed.staged} openarm-dev python3 -u active/hand_stop.py {mode}"
         with (
             subprocess.Popen(

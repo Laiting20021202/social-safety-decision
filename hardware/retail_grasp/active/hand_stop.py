@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 FRESH_NS = 450_000_000
+MAX_GAP_NS = 1_000_000_000
 SERIALS = ["319522065801", "241222061342"]
 
 
@@ -22,7 +23,7 @@ def state_path(run):
     return Path(run) / "hand-state.json"
 
 
-def validate(row, run, now):
+def validate(row, run, now, *, max_age=FRESH_NS):
     if not isinstance(row, dict) or row.get("run") != run:
         raise HandStop("Wrong hand-stop session")
     if row.get("veto") is not False:
@@ -36,7 +37,7 @@ def validate(row, run, now):
     ):
         raise HandStop("Missing RGB pair or wrong camera identities")
     skew = max(stamps) - min(stamps)
-    if skew > 45_000_000 or not all(0 <= now - s <= FRESH_NS for s in stamps):
+    if skew > 45_000_000 or not all(0 <= now - s <= max_age for s in stamps):
         raise HandStop(
             f"Invalid current RGB pair: age_ms={(now - min(stamps)) / 1e6:.1f} skew_ms={skew / 1e6:.1f}"
         )
@@ -87,6 +88,9 @@ class Guard:
     def __init__(self, run, *, any_hand=False):
         self.any_hand = any_hand
         self.stop_only = False
+        self.auto_resume = False
+        self.in_transit = self.gap_hold = self.stale = False
+        self.gaps = 0
         self.stationary_left = None
         self.run = run
         self.path = state_path(run)
@@ -200,6 +204,12 @@ class Guard:
     def interrupt(self, hit, reason):
         self.conflict = True
         if self.stop_only:
+            # A valid wrist box without a mount must also clear before rejoining.
+            # Invalid evidence, present contact and non-transit hits still latch.
+            if (self.auto_resume and self.polling_transit and
+                    (hit == "unknown wrist" or isinstance(hit, tuple) and hit[0] == "planned")):
+                self.paused = True
+                return
             raise HandStop(reason)
         # The observer cone can contain the optical origin. Keep it stopped,
         # require disappearance in both views and reject any observer drift.
@@ -220,7 +230,20 @@ class Guard:
             raise HandStop(self.failed)
         try:
             row = json.loads(self.path.read_bytes())
-            stamps = validate(row, self.run, time.time_ns())
+            now = time.time_ns()
+            recover = self.auto_resume and self.in_transit
+            # A delayed pair can only request a hold. The original age
+            # limit remains mandatory for every arm and gripper publication.
+            stamps = validate(row, self.run, now, max_age=MAX_GAP_NS if recover else FRESH_NS)
+            gaps = row.get("gaps", 0)
+            if type(gaps) is not int or gaps < self.gaps:
+                raise HandStop("Invalid hand gap counter")
+            self.stale = now - min(stamps) > FRESH_NS
+            if self.stale or gaps != self.gaps:
+                if not recover:
+                    raise HandStop("Hand update gap outside transit")
+                self.gaps = gaps
+                self.gap_hold = self.paused = True
             if row.get("any_hand", False) is not self.any_hand:
                 raise HandStop("Hand policy mismatch")
             if stamps != self.last and any(a <= b for a, b in zip(stamps, self.last)):
@@ -254,13 +277,13 @@ class Guard:
                 verified(packet, stamps, time.time_ns())
                 self.track_conflict(packet, hands, times)
                 self.last_3d = times
-            if time.time_ns() - min(stamps) > FRESH_NS:
+            if not self.stale and time.time_ns() - min(stamps) > FRESH_NS:
                 raise HandStop("Hand observation expired during route check")
             self.last = stamps
             self.sam_stamp = row.get("sam_stamp", 0)
             if type(self.sam_stamp) is not int or not 0 <= self.sam_stamp <= stamps[0]:
                 raise HandStop("Invalid semantic exposure")
-            if self.paused and not self.polling_transit:
+            if self.paused and not (self.polling_transit or self.gap_hold):
                 raise HandStop("Unresolved transit hold")
         except (OSError, ValueError, TypeError, HandStop) as exc:
             self.failed = f"hand_stop {time.time_ns()} {exc}"
@@ -278,7 +301,8 @@ class GuardedPublisher:
         self.publisher.publish(message)
 
 
-def relay(run, stream, *, any_hand=False):
+def relay(run, stream, *, any_hand=False, auto=False):
+    gaps = 0
     path = state_path(run)
     tmp = path.with_suffix(".tmp")
     previous = None
@@ -335,11 +359,14 @@ def relay(run, stream, *, any_hand=False):
                     raise HandStop("Repeated hand input")
                 prior_age = now - min(previous)
                 if prior_age > FRESH_NS:
-                    if ready:
+                    if ready and (not auto or prior_age > MAX_GAP_NS):
                         raise HandStop(
                             f"Hand update gap after readiness: previous_age_ms={prior_age / 1e6:.1f}"
                         )
-                    # No command state exists yet. Start over with this fresh pair.
+                    if ready:
+                        # Persist the missed deadline even if the controller
+                        # first polls after several fresh frames have arrived.
+                        gaps += 1
                     streak = 0
             if not streak:
                 first = stamps[0]
@@ -359,6 +386,7 @@ def relay(run, stream, *, any_hand=False):
                 current = {
                     **row,
                     "any_hand": any_hand,
+                    "gaps": gaps,
                     "hands": [b for _, seq in recent for b in seq],
                     "wrist": [b for _, seq in side for b in seq],
                 }
@@ -382,8 +410,8 @@ def relay(run, stream, *, any_hand=False):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] in (["relay"], ["relay-any"]):
-        relay(os.getcwd(), sys.stdin, any_hand=sys.argv[1] == "relay-any")
+    if sys.argv[1:] in (["relay"], ["relay-any"], ["relay-auto"]):
+        relay(os.getcwd(), sys.stdin, any_hand=sys.argv[1] == "relay-any", auto=sys.argv[1] == "relay-auto")
     elif sys.argv[1:] in (["check"], ["check-any"]):
         Guard(os.environ["OPENARM_HAND_STOP"], any_hand=sys.argv[1] == "check-any").check()
     else:

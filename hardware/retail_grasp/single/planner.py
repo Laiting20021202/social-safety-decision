@@ -27,6 +27,17 @@ D415_OBSERVER = np.array([0.2836, -0.7569, 0.3997, 1.5028, -0.0468, -0.6946, -0.
 LIFT_SPACING = 0.005
 
 
+def supported_seam(frame, cells, occupied_front):
+    # Check both the proposal and the FK result. A missing cell is unknown space.
+    half = np.array([0.020, 0.075, 0.100])
+    if frame[0, 3] + np.abs(frame[0, :3]) @ half > occupied_front - 0.010:
+        return False
+    seam = np.array([
+        frame[:3, 3] + frame[:3, :3] @ np.array([0.020, v, -0.100])
+        for v in np.linspace(-0.075, 0.075, 31)
+    ])
+    return all(tuple(pair) in cells for pair in np.floor(seam[:, :2] / 0.01).astype(int))
+
 class IKResidual(ValueError):
     """A bounded miss may initiate a new solve. It never supplies a command."""
 
@@ -668,15 +679,7 @@ class Planning:
         )
 
     def supported_pose(self, frame, cells):
-        # Check both the proposal and the FK result. A missing cell is unknown space.
-        half = np.array([0.020, 0.075, 0.100])
-        if frame[0, 3] + np.abs(frame[0, :3]) @ half > self.req["scene"]["occupied_front_m"] - 0.010:
-            return False
-        seam = np.array([
-            frame[:3, 3] + frame[:3, :3] @ np.array([0.020, v, -0.100])
-            for v in np.linspace(-0.075, 0.075, 31)
-        ])
-        return all(tuple(pair) in cells for pair in np.floor(seam[:, :2] / 0.01).astype(int))
+        return supported_seam(frame, cells, self.req["scene"]["occupied_front_m"])
 
     def seat_pose(self, target):
         bottom = np.abs(target[2, :3]) @ np.array([0.020, 0.075, 0.100])

@@ -155,6 +155,7 @@ class Active:
         self.lift_guard = None
         self.observer_trial = False
         self.shelf_stop = False
+        self.auto_shelf = None
         self.hold_observer = False
         self.hand_goal = self.hand_remaining = None
         self.hand_detour = None
@@ -1033,6 +1034,7 @@ class Active:
         guard = getattr(self.node, "hand_guard", None)
         if guard is not None:
             guard.route = None
+            guard.in_transit = phase in HAND_TRANSITS
             guard.observing = phase in ("left_observe", "left_aim") and not self.loaded
         self.sweep = None
         self.phase = phase
@@ -1220,11 +1222,15 @@ class Active:
                 if self.shelf_stop:
                     from active.shelf_stop import verify
 
-                    verify(req, json.loads((self.folder / "plan.json").read_text()))
+                    auto = os.getenv("OPENARM_SHELF_AUTO") == "1"
+                    verify(req, json.loads((self.folder / "plan.json").read_text()), auto=auto)
+                    if auto:
+                        self.auto_shelf = req
                     guard = getattr(self.node, "hand_guard", None)
                     if guard is None or guard.any_hand or guard.require_3d:
                         raise ValueError("Shelf stop requires the route hand guard")
                     guard.stop_only = True
+                    guard.auto_resume = auto
                     report("shelf_stop_attached", matches=req["fixed_reference_matches"])
                 refresh_start = require_start(
                     req, self.node.startup_pose, time.time_ns()
@@ -1702,8 +1708,18 @@ class Active:
     def release(self, plan):
         p = self.player
         self.stage("confirm_placement")
-        # A nominal 4 mm gap to the envelope is not proof of seam support.
-        # The operator must verify the actual placement before the first physical release.
+        if self.auto_shelf is not None:
+            from active.shelf_stop import confirm_release
+
+            actual = confirm_release(self, plan, report)
+        else:
+            actual = self.operator_release(p)
+        p.check_seat(actual)
+        if p.grip is None or p.grip.hold is None or p.grip.lost is not None:
+            raise RuntimeError("no verified grip at release")
+        self.open_at_shelf(p, plan, actual)
+
+    def operator_release(self, p):
         while not self.node.mock:
             token = "PLACE-" + secrets.token_hex(2).upper()
             p.lease.place = None
@@ -1724,9 +1740,9 @@ class Active:
             report("placement_confirmation_revoked", phase=self.phase)
         else:
             actual, _ = p.monitor()
-        p.check_seat(actual)
-        if p.grip is None or p.grip.hold is None or p.grip.lost is not None:
-            raise RuntimeError("no verified grip at release")
+        return actual
+
+    def open_at_shelf(self, p, plan, actual):
         if self.vision:
             self.vision.released = np.array(plan["placed"])
             self.vision.carrying = False

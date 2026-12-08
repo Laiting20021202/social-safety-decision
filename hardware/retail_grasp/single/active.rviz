@@ -33,9 +33,8 @@ Visualization Manager:
         Reliability Policy: Best Effort
         Durability Policy: Volatile
         Depth: 1
-      Color Transformer: FlatColor
-      Color: 150; 166; 181
-      Alpha: 0.20
+      Color Transformer: RGB8
+      Alpha: 0.48
       Position Transformer: XYZ
       Style: Flat Squares
       Size (m): 0.006
@@ -123,5 +122,12 @@ Visualization Manager:
       Pitch: 0.58
       Yaw: 4.73
 Window Geometry:
+  Hide Left Dock: false
+  Hide Right Dock: false
+  Chest RGB:
+    collapsed: false
+  Left wrist RGB:
+    collapsed: false
+  QMainWindow State: 000000ff00000000fd0000000200000000000000eb0000038efc0200000001fb000000100044006900730070006c00610079007301000000000000038e0000001700ffffff00000001000001e00000038efc0200000002fb000000120043006800650073007400200052004700420100000000000001c40000001700fffffffb0000001c004c006500660074002000770072006900730074002000520047004201000001ca000001c40000001700ffffff000002c90000038e00000004000000040000000800000008fc00000000
   Width: 1440
   Height: 910

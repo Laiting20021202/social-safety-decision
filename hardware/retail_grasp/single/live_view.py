@@ -83,8 +83,9 @@ class OnlineMap:
             world = None
             with np.load(folder / "data.npz", allow_pickle=False) as capture:
                 relative = "camera1_depth" not in capture
-            if (folder / "hand-display").exists() and not relative:
-                raise ValueError("Hand preview requires an RGB-only capture")
+            labelled = (folder / "hand-display").exists()
+            if labelled and control is not None:
+                raise ValueError("Hand preview must be display-only")
             if relative and control is not None:
                 raise ValueError("Relative pointmaps cannot certify metric clearance")
             mode = "--rgb-stream" if relative else "--stream"
@@ -108,7 +109,7 @@ class OnlineMap:
                 stamp = 0
                 last_inference = 0.0
                 display = None
-                if relative and (folder / "hand-display").exists():
+                if labelled:
                     from semantic_display import Display
 
                     display = Display(folder)
@@ -127,7 +128,7 @@ class OnlineMap:
                             )
                     if (
                         frame is None
-                        or (relative and time.monotonic() - last_inference < 0.36)
+                        or ((relative or labelled) and time.monotonic() - last_inference < 0.36)
                         or frame[1] <= stamp
                         or time.monotonic() - frame[0] > 0.35
                     ):

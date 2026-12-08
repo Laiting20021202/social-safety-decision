@@ -297,7 +297,7 @@ def run(folder, live, plan, active=False):
         robot = Robot(node, folder, req)
         sweep_pub = node.create_publisher(MarkerArray, TOPIC + "/swept", 1)
         background = reference_pub = None
-        if not relative and semantic is None:
+        if not relative:
             try:
                 background = cloud(
                     *capture_surface(folder, req["chest"]["base_from_chest"])
@@ -486,6 +486,7 @@ def run(folder, live, plan, active=False):
                         status += "  |  NO FRESH LABELS"
                     bgr = cv2.copyMakeBorder(bgr, 32, 0, 0, 0, cv2.BORDER_CONSTANT)
                 msg = image_msg(bgr, eye + "    " + status)
+                msg.header.frame_id = BASE
                 msg.header.stamp = now
                 pub.publish(msg)
             if tick % 150 == 25:

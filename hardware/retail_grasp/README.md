@@ -1,8 +1,22 @@
 # OpenArm 鱈魚香絲取放測試
 
-固定工位單包上架請見 [shelf-stop](#shelf-stop-固定工位上架)。雙鏡 RGB 取放使用 `auto-pick --verify-led --hand-stop`，只有已核實的 `survey-mount.json` 快取才能轉入 active 取放預檢。沒有快取或證據不合格即退出，不自動抬臂、標定或回退 legacy。需要新標定時，另明確啟動 `survey-lift`。系統仍需現場支撐、工作區與盲區淨空及實體急停，不提供即時煞停或人員防護保證。
+固定工位單包上架可選 [shelf-auto 自動續走與放袋](#shelf-auto-固定工位自動上架) 或 [shelf-stop 鎖定停送與人工確認放袋](#shelf-stop-固定工位上架)。雙鏡 RGB 取放使用 `auto-pick --verify-led --hand-stop`，只有已核實的 `survey-mount.json` 快取才能轉入 active 取放預檢。沒有快取或證據不合格即退出，不自動抬臂、標定或回退 legacy。需要新標定時，另明確啟動 `survey-lift`。系統仍需現場支撐、工作區與盲區淨空及實體急停，不提供即時煞停或人員防護保證。
 
 [single-pouch](single/README.md) 維持觀測與候選預覽功能。下列既有座標、路徑與 domain 4／Thor RViz 說明適用於 legacy。執行主動路線時請明確指定 `--route active`，其本機 t0 RViz 使用獨立 domain 188，資料流見其說明。
+
+## shelf-auto 固定工位自動上架
+
+```bash
+./hardware/retail_grasp/openarm-cod-test shelf-auto --verify-led --hand-stop
+```
+
+沿用下節的固定工位、白桌取料、單次胸鏡 RGB-D 量架及 `READY`、`GREEN` 現場確認。**此模式會自行續走和張爪，不等待放袋碼。** 全程清空可達範圍並守實體急停。禁止伸手測試，`RED` 只能中止後續指令。
+
+- **續走**僅限右臂到示教起點、接近、搬運和右腕回程。前方預測衝突、無法定位的有效腕鏡手框或短暫影像延遲先停送，不繞手。每次送出仍要求雙鏡曝光在 450 ms 內。延遲最長 1 秒只容許等待，須雙鏡持續無手、手臂停穩及從實測位置重新驗路才可續走。當前動臂或持袋重疊、影像超時或無效資料會鎖定。
+- **放袋**前用三張新的靜止胸鏡影像重估袋姿，核對雙鏡無手、夾持、落點和層板支撐區。僅在袋底包絡估算高於層板 2–6 mm 且各項檢查通過時自動張爪。這項估算無法證明袋底接觸層板。
+- **驗證範圍**涵蓋 306 項原生及 46 項單包測試。四筆封存規劃均保留 22 點，模型間隙均為 4 mm。工作站 RViz domain 188 已收到兩路辨識影像、起始與即時點雲。畫面可標示 `STALE`，只供顯示。尚未實機驗收自動續走、放袋或煞停距離。
+
+12/08 17:49 的 `shelf-stop` 回合 `20261208-174958-nSXWMslm` 在 `right_approach` 因影像已達 464.2 ms 鎖定，下一次更新時前一組曝光已達 507.9 ms，當時尚未夾取。若舊控制器仍出力，先讓獨立支撐完全承接雙臂和物品，確認現場狀態後才可使用 `stop-supported RUN_DIRECTORY` 關閉原回合驅動。
 
 ## shelf-stop 固定工位上架
 
@@ -17,15 +31,19 @@
 ```mermaid
 flowchart TB
     subgraph WS["Workstation"]
-        CLI["openarm-cod-test shelf-stop"]
+        CLI["openarm-cod-test shelf-stop or shelf-auto"]
         Plan["active.prepare / fixed chest pose / offline MoveIt"]
         Watch["single.hand_watch / predicted hand boxes"]
+        Viewer["single.map_viewer / ROS domain 188"]
+        RViz["RViz / display only"]
     end
     subgraph NUC["OpenArm NUC / openarm-dev / ROS domain 4"]
         Cams["D415 camera1 + fixed_left"]
         Scan["single.capture --supported-start --shelf-depth"]
         Relay["active.hand_stop relay"]
         Guard["Active / RouteSweep / Guard.stop_only"]
+        Auto["shelf-auto / wait_clear + revalidate / confirm_release"]
+        Manual["shelf-stop / latched stop / PLACE code"]
         JTC["Arm and gripper controllers"]
     end
     CLI -->|"SSH / nuc.py shelf-depth"| Scan
@@ -35,6 +53,14 @@ flowchart TB
     Cams -->|"/camera/{camera1,fixed_left}/color/image_raw/compressed via SSH"| Watch
     Watch -->|"SSH / session + stamps + boxes"| Relay
     Relay -->|"hand-state.json"| Guard
+    Guard -->|"OPENARM_SHELF_AUTO=1"| Auto
+    Guard -->|"OPENARM_SHELF_AUTO=0"| Manual
+    Auto -->|"checked route and release decision"| Guard
+    Manual -->|"operator confirmation"| Guard
+    Scan -->|"data.npz via SSH"| Viewer
+    Watch -->|"RGB overlays"| Viewer
+    Viewer -->|"/single_pouch/rgb/{camera1,fixed_left}"| RViz
+    Viewer -->|"/single_pouch/{t0,live}/surface + /single_pouch/preview"| RViz
     Guard -->|"/{left,right}_joint_trajectory_controller/joint_trajectory"| JTC
     Guard -->|"/right_gripper_controller/commands"| JTC
 ```

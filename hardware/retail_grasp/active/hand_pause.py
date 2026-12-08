@@ -41,17 +41,26 @@ class Clearance:
 
 
 def wait_clear(task, player, guard, report):
-    if not guard.polling_transit or task.sweep is None or guard.route is not task.sweep:
+    gap = getattr(guard, "gap_hold", False) is True
+    if gap:
+        if task.phase not in HAND_TRANSITS or not guard.auto_resume:
+            raise HandStop("Image hold outside transit")
+    elif not guard.polling_transit or task.sweep is None or guard.route is not task.sweep:
         raise HandStop("Hand hold outside validated transit")
     report("hand_route_hold", phase=task.phase, observer_overlap=guard.observer_pause is not None)
-    if guard.observer_pause is not None:
+    if gap:
+        report("hand_image_gap_hold", phase=task.phase, gaps=guard.gaps)
+        print("偵手影像延遲，停止送出。等待雙鏡恢復、清場、停穩後重新驗路。", flush=True)
+    elif guard.observer_pause is not None:
         print("人手投影與固定觀察臂重疊，距離未明。暫停送出，等待雙鏡清場後重新驗路。", flush=True)
     else:
         print("人手可能進入後續路段。暫停送出，等待雙鏡重新確認後驗路。", flush=True)
+    require_empty = getattr(guard, "auto_resume", False) is True or guard.observer_pause is not None
     window = Clearance()
     deadline = time.monotonic() + 30
     stopped_since = None
     attempted = False
+    gaps = getattr(guard, "gaps", 0)
     while time.monotonic() < deadline:
         task.node.pump(0.02)
         actual, velocity = player.feedback(observe=False)
@@ -73,7 +82,8 @@ def wait_clear(task, player, guard, report):
         elif stopped_since is None:
             stopped_since = now
         detour = None
-        if (guard.conflict is True and stopped_since is not None
+        if (getattr(guard, "stop_only", False) is not True
+                and guard.conflict is True and stopped_since is not None
                 and now - stopped_since >= 0.45 and not attempted
                 and guard.detour_ready() is True
                 and task.phase in ("right_approach", "carry_to_shelf")
@@ -91,13 +101,17 @@ def wait_clear(task, player, guard, report):
                         or camera.blocked(actual)
                         or guard.blocks_candidate(sweep, actual)):
                     detour = None
-        blocked = (guard.conflict is True or not stopped
-                   or (guard.observer_pause is not None and guard.present))
+        if getattr(guard, "gaps", 0) != gaps:
+            gaps = guard.gaps
+            window.reset()
+        blocked = (guard.conflict is True or not stopped or getattr(guard, "stale", False) is True
+                   or (require_empty and guard.present))
         if detour is None:
             if not window.update(time.time_ns(), guard.last, guard.sam_stamp, blocked):
                 continue
             guard.check()
-            if guard.conflict is True or (guard.observer_pause is not None and guard.present):
+            if (guard.conflict is True or (require_empty and guard.present)
+                    or getattr(guard, "stale", False) is True or getattr(guard, "gaps", 0) != gaps):
                 window.reset()
                 continue
             if not guard.present:
@@ -106,7 +120,7 @@ def wait_clear(task, player, guard, report):
             task.hand_detour = targets
             guard.route = sweep
         guard.observer_pause = None
-        guard.paused = False
+        guard.gap_hold = guard.paused = False
         guard.checked = task.sweep = None
         task.coverage_hint = None
         player.lease.resume = None

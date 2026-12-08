@@ -67,6 +67,42 @@ class HandStopTests(unittest.TestCase):
         self.assertFalse(g.paused or g.detour_ready())
         self.player.finger.publisher.publish.assert_not_called()
 
+    def test_464ms_gap_never_publishes_and_requires_new_clearance(self):
+        g = self.guard
+        g.stop_only = g.auto_resume = g.in_transit = True
+        now = self.row["stamps"][1]
+        self.put(stamps=[now - 464200000, now - 426800000])
+        with patch("active.hand_stop.time.time_ns", return_value=now):
+            g.check()
+            self.assertTrue(g.stale and g.paused and g.gap_hold)
+            with self.assertRaises(HandStop):
+                self.player.finger.publish("stale")
+            self.put(gaps=1)
+            g.check()
+            self.assertFalse(g.stale)
+            self.assertTrue(g.paused and g.gap_hold)
+            with self.assertRaises(HandStop):
+                self.player.finger.publish("still waiting")
+            self.player.finger.publisher.publish.assert_not_called()
+            g.in_transit = False
+            self.put(gaps=2)
+            with self.assertRaisesRegex(HandStop, "outside transit"):
+                g.check()
+
+    def test_relay_reports_missed_deadline_even_between_controller_polls(self):
+        t = [10**12]
+        def packets():
+            for i in range(5):
+                t[0] += 10**7
+                yield json.dumps(dict(self.row, stamps=t*2, sam_stamp=t[0]))
+            t[0] += 507900000
+            yield json.dumps(dict(self.row, stamps=t*2, sam_stamp=t[0]))
+            self.assertEqual(json.loads(self.path.read_text())["gaps"], 1)
+            t[0] += 1100000000
+            yield json.dumps(dict(self.row, stamps=t*2, sam_stamp=t[0]))
+        with patch("active.hand_stop.time.time_ns", side_effect=lambda:t[0]), self.assertRaisesRegex(HandStop, "gap after readiness"):
+            relay(self.run, packets(), auto=True)
+
     def test_only_persistent_stereo_conflict_permits_detour(self):
         import numpy as np
         from active.sweep import RouteSweep

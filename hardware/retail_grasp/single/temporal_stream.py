@@ -168,10 +168,10 @@ def stream(model, current, previous, depth, pose, args, shape, *, init_only=Fals
             "labels": encode(labels),
             "ms": round((time.perf_counter() - start) * 1000, 1),
         }
-        if depth is None:
-            mx, my = maps(tuple(np.ravel(args[0])), tuple(args[1]), args[2])
-            coords = np.column_stack(
-                [grid[2 * v[keep], 2 * u[keep]] for grid in (mx, my)]
-            )
-            result["source_uv"] = encode(np.rint(coords).astype("<i2"))
+        # Both anchored and relative streams label the original JPEG pixels.
+        mx, my = maps(tuple(np.ravel(args[0])), tuple(args[1]), args[2])
+        coords = np.column_stack(
+            [grid[2 * v[keep], 2 * u[keep]] for grid in (mx, my)]
+        )
+        result["source_uv"] = encode(np.rint(coords).astype("<i2"))
         print("TEMPORAL_LIVE " + json.dumps(result), flush=True)
