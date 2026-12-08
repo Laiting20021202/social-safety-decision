@@ -46,21 +46,28 @@ def archive(folder, calibration):
     return views, exposure_pose(views, joints, calibration)
 
 
-def qualify(pipeline, mount, folder):
+def qualify(pipeline, mount, folder, *, detect_pair=None):
     """Time a cold start and three distinct archived exposures before driver startup."""
     calibration = calibrated(mount, folder / "native.urdf")
     meta = json.loads(mount.read_text())
     if meta.get("method") != "rgb_fk_multiview_pnp" or len(set(meta["captures"])) < 6:
         raise ValueError("Missing verified survey for Temporal preflight")
+    if detect_pair is not None:
+        from hand_relation import Relations
+        relations = Relations()
     for i, path in enumerate(meta["captures"][:4]):
         views, q = archive(Path(path), calibration)
         start = time.monotonic_ns()
-        geometry, _, masks, _ = pipeline.infer(views, q)
-        packet = evidence(pipeline.policy, views, geometry, masks)
+        if detect_pair is None:
+            geometry, _, masks, _ = pipeline.infer(views, q)
+            packet = evidence(pipeline.policy, views, geometry, masks)
+        else:
+            packet = relations.update(views, detect_pair(views))
         duration = time.monotonic_ns() - start
-        print("TEMPORAL_BENCH", i, duration / 1e6, packet["processed"], flush=True)
+        print("RELATION_BENCH" if detect_pair else "TEMPORAL_BENCH", i, duration / 1e6, packet["processed"], flush=True)
         if not packet["processed"] or (i and duration > MAX_AGE_NS):
             raise RuntimeError("Dual RGB geometry unavailable or over 450 ms before drive startup")
-    pipeline.temporal.reset("archive_to_live")
+    if detect_pair is None:
+        pipeline.temporal.reset("archive_to_live")
     pipeline.policy.hands, pipeline.policy.stamp = [], None
     return calibration

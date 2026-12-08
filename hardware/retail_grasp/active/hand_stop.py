@@ -180,7 +180,15 @@ class Guard:
                 packet = row.get("hand3d")
                 hands, age = verified(packet, stamps, time.time_ns())
                 times = tuple(packet["stamps"])
-                if times[0] != row.get("sam_stamp"):
+                if packet.get("source") == "stereo_landmarks":
+                    if times != tuple(stamps):
+                        raise HandStop("Landmarks and fast RGB exposures disagree")
+                    if any(missing and not regions for missing, regions in
+                           zip(packet["unresolved"], self.evidence, strict=True)):
+                        raise HandStop("Missing single-view hand projection")
+                    if hands and not all(self.evidence):
+                        raise HandStop("Missing paired hand projections")
+                elif "source" in packet or times[0] != row.get("sam_stamp"):
                     raise HandStop("Temporal and SAM exposures disagree")
                 if any(packet["unresolved"]) and not self.present:
                     raise HandStop("Unlocalized hand lost its image evidence")

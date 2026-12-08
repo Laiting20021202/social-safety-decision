@@ -273,7 +273,14 @@ def watch(feed, pipeline, detector, pool, sink, args):
     calibration = None
     if getattr(args, "mount", None):
         from hand_geometry import qualify
-        calibration = qualify(pipeline, args.mount, folder)
+        from hand_relation import Relations
+        def detect_pair(pair):
+            found = {}
+            dual_detect(detector, pair, found, pool)
+            return found
+
+        calibration = qualify(pipeline, args.mount, folder, detect_pair=detect_pair)
+        relations = Relations()
     _, views, last, _, received, _ = next_rgb(feed, (0, 0))
     views[0]["arrival"] = received / 1e9
     # Warm both models before opening a session. An old negative never renews it.
@@ -329,17 +336,23 @@ def watch(feed, pipeline, detector, pool, sink, args):
         if pending is not None:
             finished = time.monotonic()
             if pending.done():
-                sam_stamp, finished, link.geometry = pending.result()
+                sam_stamp, finished, _ = pending.result()
                 pending = None
             if finished - submitted > 2:
                 print("SAM3_TIMEOUT_MS", round((finished - submitted) * 1000, 1), flush=True)
                 hit = hit or "SAM3 worker timeout"
+        if calibration is not None:
+            from hand_observe import exposure_pose
+            # A background result cannot replace this pair or renew its time.
+            link.geometry = None
+            if raw.get("joints") is not None:
+                exposure_pose(views, raw["joints"], calibration)
+                link.geometry = relations.update(views, boxes)
+            else:
+                relations = Relations()
         keyframe = pending is None and (not hit or args.preview)
         if keyframe:
             submitted = time.monotonic()
-            if calibration is not None and raw.get("joints") is not None:
-                from hand_observe import exposure_pose
-                views[0]["temporal_q"] = exposure_pose(views, raw["joints"], calibration)
             pending = pool.submit(link.semantic, pipeline, views)
         ready = link.send(
             last,

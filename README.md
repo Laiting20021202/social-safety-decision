@@ -12,7 +12,7 @@
 | 規劃胸口與左夾爪後方相機外參、免現場校正的主動觀測 | [相機配置與啟動感知設計](research/camera_extrinsics/README.md)（提案，實機驗證待完成） |
 | 錄製雙 RGB-D 與關節示範、檢查同步、取回回合 | [示教採集與回看](hardware/hand_guided/README.md) |
 | 下載 OpenArm 三包取放權重、原生控制參考、新版軟袋 USD 與示範影片 | [OpenArm 夾取模型](results/three_bag_imitation/README.md) |
-| 查實體貨架取放、隔離演練與現場條件 | [auto-pick 取放預檢](hardware/retail_grasp/README.md#auto-pick-取放預檢) · [實機偵手資格前測](hardware/retail_grasp/README.md#實驗性雙鏡偵手鎖定)（腕鏡離線重定位後跨輪投影 12／12 通過，定位點深度分布仍不足。雙鏡 CPU 偵手回放中位 48 ms，現場 SAM3 約 1,361 ms，超過 450 ms。實機夾取、停臂及續行尚未驗收） |
+| 查實體貨架取放、隔離演練與現場條件 | [auto-pick 取放預檢](hardware/retail_grasp/README.md#auto-pick-取放預檢) · [實機偵手資格前測](hardware/retail_grasp/README.md#實驗性雙鏡偵手鎖定)（腕鏡跨輪離線重定位正向 12／12、反向 0／11，未取得有效外參。雙鏡手部關鍵點回放中位 43 ms，三組離線規劃均找到路線，但固定架面檢查預測其中一組交疊 19.2 mm，整體未通過。實機夾取、停臂及續行尚未驗收） |
 | 單包胸鏡抬手預覽、Temporal RViz 與左臂 mock 演練 | [終端入口、Isaac 觀察位與驗證證據](hardware/retail_grasp/single/README.md)（無實機使能或移動、不放袋） |
 | 單包路線、抬腕三包模擬與物件融合 | [active](hardware/retail_grasp/active/README.md) · [本機 Isaac／Thor／RViz](hardware/retail_grasp/sim3d/README.md) · [融合、真人第二手框與雙目探測](research/object_scene_fusion/README.md)（seed 24 抬腕三包 PhysX 通過，Temporal 為 MONITOR，真人手框局部修正僅離線驗證） |
 | 雙鏡人類語意、三維候選與路徑可觀測性 | [Temporal joint head、有界背靠修正與診斷](research/object_scene_fusion/README.md#雙鏡感知診斷批次)（第五輪 PhysX／MONITOR，雙鏡 head 已接回，三包閉環與實機未驗收，持袋盒的尺寸與真值比較已記錄） |

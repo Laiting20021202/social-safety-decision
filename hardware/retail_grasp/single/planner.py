@@ -430,9 +430,50 @@ class Planning:
             proxy_bottom_above_buffer_mm=round(min(clearance) * 1000, 2),
         )
 
+    def placement_view(self):
+        """Rank nearby observation poses before lift; never authorize a path here."""
+        camera = self.req["wrist_rgb"]
+        k = np.asarray(camera["K"])
+        size = np.asarray(camera["size"])[::-1]
+        points = np.array([*self.req["slots"], self.req["scene"]["occupied_center_m"]])
+        ranked = []
+        for shoulder in (0., .12, .16):
+            for outward in (0., -.10, -.16):
+                goal = D415_OBSERVER.copy()
+                goal[:2] += [shoulder, outward]
+                lo, hi = self.limits[7:14].T
+                if np.any(goal < lo) or np.any(goal > hi):
+                    continue
+                hand = self.fk("left", goal, HAND)
+                optical = hand @ camera["hand_from_wrist"]
+                uvz = (points - optical[:3, 3]) @ optical[:3, :3] @ k.T
+                if np.any(uvz[:, 2] <= 0):
+                    continue
+                uv = uvz[:, :2] / uvz[:, 2:]
+                margin = np.minimum(uv, size - uv).min()
+                if not margin > 0:
+                    continue
+                center = (hand @ [0., 0., .035, 1.])[:3]
+                separation = np.linalg.norm(points - center, axis=1).min()
+                ranked.append((separation, margin, goal))
+        for separation, margin, goal in sorted(ranked, key=lambda row: row[:2], reverse=True):
+            if self.valid("left", goal):
+                return goal, dict(center_distance_m=float(separation), edge_px=float(margin))
+        return None
+
     def view(self):
         self.update(self.req["scene"], lift_buffer=0.02)
         try:
+            if (self.req.get("active") and self.req.get("wrist_rgb") and self.req.get("slots")
+                    and not self.req.get("attended_observer") and not self.req.get("lift_only")):
+                selected = self.placement_view()
+                if selected is not None:
+                    goal, score = selected
+                    attempt = self.lift(goal)
+                    if "path" in attempt:
+                        return dict(attempt, target="D415 placement observer", projection=score)
+                    if any(r.startswith("start collision") for r in attempt.get("hold", [])):
+                        return attempt
             primary = self.lift()
             if (not self.req.get("active") or "path" in primary or
                     any(reason.startswith("start collision") for reason in primary.get("hold", []))):

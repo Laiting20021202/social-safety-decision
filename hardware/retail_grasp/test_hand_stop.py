@@ -319,3 +319,51 @@ class TemporalGuardTests(unittest.TestCase):
             self.assertTrue(guard.paused)
             with self.assertRaisesRegex(HandStop, "measured"):
                 sample(0., 0.)
+
+    def test_stereo_requires_current_pair_and_per_view_projections(self):
+        run = "/tmp/openarm-hand-rgb-12345678"
+        with TemporaryDirectory() as temp:
+            for skew, missing, valid in [(0, False, True), (1, False, False), (0, True, False)]:
+                guard = Guard(run)
+                guard.path = Path(temp) / "state"
+                guard.require_3d = True
+                now = time.time_ns()
+                pair = [now - 20_000_000, now - 10_000_000]
+                packet = dict(source="stereo_landmarks", processed=True,
+                              stamps=[pair[0] - skew, pair[1]], hands=[], unresolved=[False, missing])
+                guard.path.write_text(json.dumps(dict(run=run, stamps=pair, serials=SERIALS,
+                    veto=False, sam_stamp=now - 1_000_000_000, hand3d=packet)))
+                if valid:
+                    guard.check()
+                else:
+                    with self.assertRaises(HandStop):
+                        guard.check()
+
+    def test_fast_pair_can_pause_transit_with_slow_sam_and_clear_2d_projections(self):
+        import numpy as np
+        from test_active_sweep import SweptVolume, at
+
+        fixture = SweptVolume()
+        fixture.setUp()
+        run = "/tmp/openarm-hand-rgb-12345678"
+        guard = Guard(run)
+        guard.route, guard.pose = fixture.still, tuple(at(0))
+        guard.route.times = np.array([0.0])
+        guard.require_3d = guard.polling_transit = True
+        with TemporaryDirectory() as temp, patch.object(guard.route, "hand_intersection", return_value=None), \
+                patch.object(guard.route, "wrist_intersection", return_value=None):
+            guard.path = Path(temp) / "state"
+            for velocity, paused in ((.8, False), (-.8, True)):
+                now = time.time_ns()
+                pair = [now - 10_000_000] * 2
+                hand = dict(box=[[-.02, .50, .98], [.02, .54, 1.02]], support=21,
+                            velocity=[0., velocity, 0.])
+                packet = dict(source="stereo_landmarks", processed=True, stamps=pair,
+                              hands=[hand], unresolved=[False, False])
+                box = [[12, 14, 20, 30]]
+                row = dict(run=run, stamps=pair, serials=SERIALS, veto=False,
+                           sam_stamp=now - 1_361_000_000, hand3d=packet,
+                           hands=box, wrist=[[pair[1], [pair[1], [0.] * 16], box]])
+                guard.path.write_text(json.dumps(row))
+                guard.check()
+                self.assertEqual(guard.paused, paused)

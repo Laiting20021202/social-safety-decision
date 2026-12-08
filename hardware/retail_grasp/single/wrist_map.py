@@ -6,7 +6,7 @@ from scipy.spatial.transform import Rotation
 
 from geometry import features, matches
 from rgb_start import color
-from sim3d.stereo import triangulate
+from itertools import combinations
 
 
 def measured_seed():
@@ -30,30 +30,47 @@ def mutual(a, b):
     return [(i, j) for i, j in matches(a, b).items() if reverse.get(j) == i]
 
 
+def landmark(p, pixels):
+    """Homogeneous multi-view triangulation with a check on every observation."""
+    eq = (pixels[:, :, None] * p[:, 2:3] - p[:, :2]).reshape(-1, 4)
+    point = np.linalg.svd(eq, full_matrices=False)[2][-1]
+    if abs(point[3]) < 1e-10:
+        return None
+    point /= point[3]
+    projected = p @ point
+    if not np.isfinite(projected).all() or not ((projected[:, 2] >= .12)
+                                                 & (projected[:, 2] <= 1.5)).all():
+        return None
+    error = np.linalg.norm(projected[:, :2] / projected[:, 2:] - pixels, axis=1)
+    return point[:3] if error.max() <= 1.75 else None
+
+
 def reference_map(train, hand):
-    """Only training wrists build the map. Query chest pixels never enter PnP."""
+    """Fit one point to four or more independent wrist views, excluding query frames."""
     views = list(map(image_features, train))
-    poses = [row["h"] @ hand for row in train]
+    poses = np.stack([row["h"] @ hand for row in train])
+    projections = np.stack([r["ks"] for r in train]) @ np.linalg.inv(poses)[:, :3]
+    links = {}
+    for i, j in combinations(range(len(train)), 2):
+        pairs = mutual(views[i][1], views[j][1])
+        links[i, j] = dict(pairs)
+        links[j, i] = {b: a for a, b in pairs}
     refs = []
     for i, (x, a) in enumerate(views):
-        points = {}
-        for j, (y, b) in enumerate(views):
-            if np.linalg.norm(poses[i][:3, 3] - poses[j][:3, 3]) < .03:
-                continue
-            links = mutual(a, b)
-            if not links:
-                continue
-            ii, jj = np.array(links).T
-            tri = triangulate(x[ii], y[jj], train[i]["ks"], train[j]["ks"],
-                              poses[i], poses[j], image_hw=train[i]["hw"])
-            for index, point in zip(ii[tri["keep"]], tri["xyz_base"], strict=True):
-                points.setdefault(index, []).append(point)
         ids, xyz = [], []
-        for index, samples in points.items():
-            center = np.median(samples, axis=0)
-            if (np.linalg.norm(samples - center, axis=1) < .008).sum() >= 2:
+        for index, pixel in enumerate(x):
+            obs = {j: y[links[i, j][index]] for j, (y, _) in enumerate(views)
+                   if i != j and index in links[i, j]}
+            obs[i] = pixel
+            if len(obs) < 4:
+                continue
+            centers = poses[list(obs), :3, 3]
+            if np.linalg.norm(centers[:, None] - centers, axis=2).max() < .03:
+                continue
+            point = landmark(projections[list(obs)], np.array(list(obs.values())))
+            if point is not None:
                 ids.append(index)
-                xyz.append(center)
+                xyz.append(point)
         if len(ids) >= 2:
             refs.append((a[ids], np.array(xyz)))
     return refs

@@ -183,3 +183,31 @@ class Viewer(unittest.TestCase):
                 (folder / "gpu.log").write_text(f"TEMPORAL_LABELS {labels}\nTEMPORAL_RESULT {info}\n")
                 with self.assertRaises(ValueError):
                     read_map(folder)
+
+
+class PlacementView(unittest.TestCase):
+    def test_prefers_valid_visible_endpoint_and_checks_lift(self):
+        task = Mock()
+        task.req = dict(active=True, slots=[[0, 0, .5]], scene={"occupied_center_m": [.02, 0, .5]},
+                        wrist_rgb=dict(K=[[80, 0, 320], [0, 80, 180], [0, 0, 1]],
+                                       size=[360, 640], hand_from_wrist=np.eye(4)))
+        task.limits = np.tile([-3., 3.], (14, 1))
+        task.fk.side_effect = lambda side, q, link: pose(np.eye(3), [q[0], q[1], 0.])
+        task.valid.side_effect = lambda side, q: q[0] <= .41
+        task.placement_view.side_effect = lambda: Planning.placement_view(task)
+        task.lift.return_value = {"path": [[0] * 7]}
+        view = Planning.view(task)
+        goal, = task.lift.call_args.args
+        self.assertAlmostEqual(goal[0], D415_OBSERVER[0] + .12)
+        self.assertGreater(view["projection"]["edge_px"], 0)
+        task.req["slots"] = [[0, 0, -.5]]
+        self.assertIsNone(Planning.placement_view(task))
+
+    def test_shifted_scene_cannot_certify_fixed_shelf(self):
+        from placement_replay import compare_deck
+
+        for bottom, overlap in ((.204, False), (.181, True)):
+            trial = {}
+            compare_deck(trial, {"right_transfer": {"placed": [[0., 0., bottom]]}}, .2)
+            self.assertEqual(trial["fixed_deck_overlap"], overlap)
+            self.assertAlmostEqual(trial["fixed_deck_gap_mm"], (bottom - .2) * 1000)
