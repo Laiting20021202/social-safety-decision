@@ -12,7 +12,7 @@ import cv2
 import numpy as np
 import station
 from capture import CAMERAS, PAIR_NS
-from geometry import at_exposure, rigid, wrist_pose
+from geometry import at_exposure, rigid, same_wrist_pose, wrist_pose
 from mount_search import novel, seek
 from rgb_start import color, correspondences
 from scene import rgb_guard
@@ -77,6 +77,21 @@ def record(folder):
     }
 
 
+def rotation_basis(hands, cameras):
+    """Choose a common reference within the training set, never the holdouts."""
+    choices = []
+    for i in range(len(hands)):
+        axes = [Rotation.from_matrix(m @ m[i].T).as_rotvec() for m in (hands, cameras)]
+        scores = [np.linalg.svd(a, compute_uv=False)[1] for a in axes]
+        choices.append((min(scores), i, scores, axes))
+    score, i, scores, axes = max(choices, key=lambda item: item[0])
+    detail = f"reference={i + 1} FK={scores[0]:.4f} RGB={scores[1]:.4f}"
+    if score < 0.18:
+        raise ValueError(f"Need independent rotations about two axes ({detail}, min=0.18)")
+    print("雙軸核對", detail, flush=True)
+    return Rotation.align_vectors(*axes)[0].as_matrix()
+
+
 def estimate(rows):
     """Solve H_i X = Y [R_i, s_i d_i] with a separate unknown baseline per view."""
     if len(rows) < 6:
@@ -85,24 +100,24 @@ def estimate(rows):
         raise ValueError("Inconsistent URDF")
     for i, row in enumerate(rows):
         for other in rows[:i]:
-            if row["stamp"] == other["stamp"] or (
-                np.linalg.norm(row["h"][:3, 3] - other["h"][:3, 3]) < 0.012
-                and np.linalg.norm(row["h"][:3, :3] - other["h"][:3, :3]) < 0.09
-            ):
+            if row["stamp"] == other["stamp"] or same_wrist_pose(row["h"], other["h"]):
                 raise ValueError("Repeated exposure or wrist pose")
     train = rows[:-2]
     hands = np.stack([v["h"][:3, :3] for v in train])
     cameras = np.stack([v["r"] for v in train])
-    axes = [Rotation.from_matrix(m[1:] @ m[0].T).as_rotvec() for m in (hands, cameras)]
-    if any(np.linalg.svd(a, compute_uv=False)[1] < 0.18 for a in axes):
-        raise ValueError("Need independent rotations about two axes")
     base, hand = np.eye(4), np.eye(4)
-    base[:3, :3] = Rotation.align_vectors(*axes)[0].as_matrix()
+    base[:3, :3] = rotation_basis(hands, cameras)
     hand[:3, :3] = (
         Rotation.from_matrix(hands.transpose(0, 2, 1) @ base[:3, :3] @ cameras)
         .mean()
         .as_matrix()
     )
+    # Translation cannot repair a failed rotation. Report it before triangulation.
+    residuals = np.degrees(Rotation.from_matrix(
+        hands @ hand[:3, :3] @ cameras.transpose(0, 2, 1) @ base[:3, :3].T
+    ).magnitude())
+    if not np.isfinite(residuals).all() or max(residuals) > 2:
+        raise ValueError(f"FK/RGB 旋轉不一致，各訓練姿勢誤差 {residuals.round(2).tolist()} 度，上限 2 度")
     a = np.zeros((3 * len(train), 6 + len(train)))
     for i, row in enumerate(train):
         block = a[i * 3 : i * 3 + 3]
@@ -332,11 +347,7 @@ def main():
             row = record(folder)
             if auto and not novel(row["r"], [v["r"] for v in rows]):
                 raise ValueError("採集時角度重複或旋轉軸不足")
-            if any(
-                np.linalg.norm(row["h"][:3, 3] - v["h"][:3, 3]) < 0.012
-                and np.linalg.norm(row["h"][:3, :3] - v["h"][:3, :3]) < 0.09
-                for v in rows
-            ):
+            if any(same_wrist_pose(row["h"], v["h"]) for v in rows):
                 raise ValueError("Repeated wrist pose")
         except (ValueError, cv2.error) as exc:
             print(folder, "無法用於標定", exc, flush=True)

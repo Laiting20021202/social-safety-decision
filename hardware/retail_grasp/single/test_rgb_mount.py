@@ -114,3 +114,28 @@ def test_incomplete_survey_never_installs_mount(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="0/6"):
         rgb_mount.main()
     assert not list(tmp_path.rglob("survey-mount.json"))
+
+
+def test_rotation_basis_uses_a_common_training_reference():
+    import numpy as np
+    from scipy.spatial.transform import Rotation
+    from rgb_mount import rotation_basis
+    hands = Rotation.from_rotvec([[0, 0, 0], [.25, 0, 0], [-.25, 0, 0],
+                                  [0, .14, 0]]).as_matrix()
+    base = Rotation.from_euler("z", .8).as_matrix()
+    cameras = base.T @ hands
+    np.testing.assert_allclose(rotation_basis(hands, cameras), base, atol=1e-8)
+    with pytest.raises(ValueError, match="two axes"):
+        rotation_basis(hands[:3], cameras[:3])
+
+
+def test_duplicate_wrist_pose_needs_both_translation_and_rotation_close():
+    import numpy as np
+    from geometry import same_wrist_pose
+    from scipy.spatial.transform import Rotation
+    h = np.eye(4)
+    other = h.copy()
+    other[0, 3] = .01
+    assert same_wrist_pose(h, other)
+    other[:3, :3] = Rotation.from_euler("x", .15).as_matrix()
+    assert not same_wrist_pose(h, other)

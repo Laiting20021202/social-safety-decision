@@ -9,7 +9,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 from capture import CAMERAS, PAIR_NS
-from geometry import at_exposure
+from geometry import at_exposure, same_wrist_pose
 
 from route import JOINTS, LEFT_FINGER
 
@@ -88,7 +88,7 @@ def capture(rows):
 def collect(root, xml, stream, record):
     """Save only views passing the same validation as mount-rgb --collect."""
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
-    window, found = deque(maxlen=5), []
+    window, found, seen = deque(maxlen=5), [], []
     last_error = ""
     for row in stream:
         window.append(row)
@@ -104,6 +104,9 @@ def collect(root, xml, stream, record):
                 shutil.copyfile(xml, folder / "native.urdf")
                 np.savez(folder / "data.npz", **data)
                 result = record(folder)
+                if any(same_wrist_pose(result["h"], h) for h in seen):
+                    continue
+                seen.append(result["h"])
                 dest = root / f"pose-{result['stamp']}"
                 folder.rename(dest)
                 found.append(data["before"][:7, 1])

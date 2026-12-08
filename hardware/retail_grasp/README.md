@@ -62,6 +62,10 @@ flowchart TB
 
 [single/rgb_mount.py](single/rgb_mount.py) 將輸出放入新的 `~/.local/state/openarm-readiness/d415-mount-*`。一般採集的 `mount-candidate.json` 僅為候選，跨視角與留出檢查通過後才寫 `mount.json`。`survey-lift` 成功回程後會以 `--finish` 核對 `active-data/rgb-poses`，至少六組有效姿態通過才建立 `survey-mount.json` 連結供下次 active 自動選用，不會藉此使能。驗證過的多視角標定可在起始共視不足時，以 SHA 綁定的固定胸鏡標定點重新辨認尺度；抬起後仍須三次新雙鏡幾何複核，名義安裝與相對預覽都不能替代。
 
+標定採集與 `survey-lift` 的 RGB 姿態保存共用腕姿去重條件，平移與旋轉都接近的樣本不重複採用。求解保留最後兩組作留出檢查，僅在其餘訓練集內選共同參考，使 FK 與 RGB 旋轉軸矩陣第二奇異值的較小者最高，雙者仍須達到 0.18。進入平移與三角化前，先回報各訓練姿勢的旋轉殘差並套用既有 2° 上限，未放寬外參發布門檻。
+
+14:58 封存資料回放選中訓練集第五組參考，FK／RGB 第二奇異值各為 0.2143／0.2176，但最大旋轉殘差 7.14°，因此拒絕，沒有輸出通過驗證的外參。這是標定診斷結果，尚未完成標定或本批實機動作驗收。
+
 ```mermaid
 flowchart LR
     subgraph NUC["NUC openarm-dev · domain 4 · no enable or motion"]
@@ -73,14 +77,22 @@ flowchart LR
         Seek["--seek · wait for three stable novel views / timeout · no arm command"]
         Capture["--collect or recorded real capture directories"]
         Inspect["--inspect · input checks only"]
-        Fit["Six or more distinct poses · fit / two held-out views / metric cross-view check"]
+        Unique["Shared wrist-pose deduplication · six or more distinct poses"]
+        Basis["Training poses only · maximize min(FK, RGB) second singular value · ≥0.18"]
+        Rotation["Training rotation residuals · existing ≤2 degree gate"]
+        Reject["Rejected diagnostic · no validated extrinsic output"]
+        Fit["Translation / triangulation / two untouched holdouts / metric cross-view check"]
         Output["Candidate then checked mount.json · no actuation"]
         SurveyData["Completed survey-lift rgb-poses · after confirmed return"]
         Pointer["survey-mount.json · next-run selection only"]
         Capture --> Inspect
-        Capture -->|"solve mode only"| Fit
+        Capture -->|"solve mode only"| Unique
+        Unique --> Basis
+        Basis --> Rotation
+        Rotation -->|"all training poses pass"| Fit
+        Rotation -.->|"14:58 replay · max 7.14 degrees"| Reject
         Fit -->|"checks pass only"| Output
-        SurveyData -->|"--finish / at least six qualified views"| Fit
+        SurveyData -->|"--finish / qualified views"| Unique
         Output -->|"--finish passes only"| Pointer
     end
     RGB -->|"SSH tidybot_openarm · paired JPEG / K / stamps"| Live

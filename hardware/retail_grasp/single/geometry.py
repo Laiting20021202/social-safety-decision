@@ -51,6 +51,11 @@ def at_exposure(names, before, after, stamp):
     return dict(zip(names, before[:, 1] + delta * (stamp - before[:, 0]) / (dt * 1e9)))
 
 
+def same_wrist_pose(a, b):
+    return (np.linalg.norm(a[:3, 3] - b[:3, 3]) < 0.012
+            and np.linalg.norm(a[:3, :3] - b[:3, :3]) < 0.09)
+
+
 def wrist_pose(model, q, hand_from_camera):
     frames = model.frames(q)
     base_from_hand = np.linalg.solve(frames["openarm_body_link0"], frames["openarm_left_hand"])
