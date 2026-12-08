@@ -105,7 +105,7 @@ flowchart LR
 
 本輪會自動啟動 domain 188 的 RViz，顯示不提供動作授權。`survey-lift` 最多嘗試八個候選角度。若取景或端點補償 profile 在送出前碰撞，不送出該 profile，待實測姿態停穩且 MoveIt 確認當前姿態無碰撞，才略過該候選。下一段從實測姿勢檢查直線或限幅中繼，返回中心不可行時保留當前姿勢，返回支撐位可使用既有且重新驗碰的 shoulder bypass；起點有碰撞仍中止。停穩時由 [raised_rgb](single/raised_rgb.py) 以既有 JointState 夾住曝光，保存通過序號、內參、時間與靜止檢查的 RGB 姿態。背景採樣不延後偵手檢查。
 
-此模式不依賴 `OPENARM_RGB_MOUNT`，只採新雙鏡 RGB 與回授，不讀深度流。[observer_trial](active/observer_trial.py) 核對 `20261207-185415-y5tXk1mO` 原場景檔案 SHA，以新胸鏡 RGB 檢查固定貨架、印花與相機配置，再沿用該回合的固定幾何和加大的袋區禁入範圍。**舊場景當時使用過深度**，新 RGB 一致性不是重新量測三維淨空。一般實物取放仍保留 mount、共視與獨立尺度門檻。
+此模式不依賴 `OPENARM_RGB_MOUNT`，只採新雙鏡 RGB 與回授，不讀深度流。[observer_trial.check_fixture](active/observer_trial.py) 不呼叫印花模型，以既有胸鏡三維外參將保留袋區與包裝代理投影至影像，排除袋區後，分別要求保留區投影外固定背景、投影內但袋區外固定貨架皆有足量、分布足夠且位移穩定的 RGB 匹配。原始 RGB、相機 K／解析度及 `20261207-185415-y5tXk1mO` 參考檔案 SHA 檢查保留，沿用該回合的固定碰撞盒與加大的袋區禁入範圍。**舊場景當時使用過深度**，新 RGB 一致性不是重新量測三維淨空。一般實物取放仍保留印花嚴檢、mount、共視與獨立尺度門檻。
 
 操作者須確認仍是 12 月 7 日 18:54 的同一貨架、底座、支架及走線，並現場確認抬升盲區、整段去程及回程淨空。雙臂停用且有獨立支撐時，依 READY／GREEN 及既有預檢啟動。**雙臂皆會使能並接管**，只有空手 `left_observe`／`left_aim` 的後續短段發給左 JTC，右臂及夾爪不續送指令。沒有一般物體三維避障，不能從垂姿、可見畫面或離線成功推定本次可啟動。
 
@@ -119,12 +119,18 @@ flowchart LR
 flowchart LR
     subgraph WS["Workstation · attended observe-lift"]
         RGB["New dual RGB / CameraInfo / exposure joints · no depth stream"]
-        Old["SHA-pinned 18:54 workcell geometry · historical RGB-D source"]
-        Check["Fixed-scene RGB consistency / supported start / MoveIt outward and return checks"]
+        Old["SHA-pinned 18:54 reference RGB and geometry · historical RGB-D source"]
+        Exclude["Existing chest extrinsic + K · project occupied keepout and pouch proxy"]
+        Zones["Stable matches in BOTH fixed background and shelf outside pouch region"]
+        Check["observer_trial.check_fixture · raw RGB / K / size / SHA · no print model"]
         Viewer["Automatically launched RViz · domain 188 · display only"]
         Preview["Read-only hand_watch --preview · no state writer / no control channel"]
         RGB --> Check
         Old --> Check
+        Old --> Exclude
+        RGB --> Zones
+        Exclude -->|"exclude bag region from matching"| Zones
+        Zones --> Check
         Check -->|"active/display.sh"| Viewer
     end
     subgraph NUC["NUC openarm-dev · controllers domain 4 · both arms taken over"]
@@ -163,6 +169,8 @@ flowchart LR
     Preview -->|"PREVIEW labels only · latch remains"| Viewer
     Check -->|"operator confirms same layout and all blind paths clear / READY + GREEN"| Lift
 ```
+
+14:24 回合 `20261208-142417-xDlor9l7` 的 `inconsistent pouch candidates` 源於兩個高支持印花尺度中心相差約 17 px，舊空手流程只在三個尺度都提供足夠支持時容許這種分歧。新固定背景分區檢查在該筆原始資料得到 275 個穩定匹配，隔離無網 MoveIt 規劃共 3,573 次檢查，抬升量約 0.199843 m。另三筆封存資料各有 231／278／236 個固定匹配通過，同次 30 張胸鏡 burst 全通過，各有 244–276 個匹配。獨立注入 16 px 整體平移及固定貨架區平移，分別被背景與貨架檢查拒絕，取放印花單幀仍拒絕原歧義影像。13:52 成功資料與本次重播的 chest、scene、obstacles 及模式欄位一致，沒有縮小固定碰撞範圍。本批 282 項原生與 35 項單包測試通過，證據在 `~/.local/state/openarm-readiness/survey-fixture-20261208-wPFSsHeN/replay.log` 及同目錄紀錄。這是原始觀測與離線規劃重播，尚未重新實機動作。
 
 本批 258 項單元測試通過。19:41／19:45 兩筆純 RGB 資料在真正 MoveIt 中，各自去程及回程均檢查 460 點；NUC 雙鏡偵手另完成 30 對無馬達測試，這些是先前驗證。前批 18:54 真實紀錄的 591 筆左手投影均未落入胸鏡，135 段當次路徑另做離線核對，仍是觀察盲區證據，沒有因此取得停距或避人保證。
 

@@ -13,57 +13,70 @@ FILES = {
 }
 
 
-def fixture_prints(first, candidates):
-    """Empty survey only. Keep the full union out of background matching."""
+def observer_keepout(scene):
+    _, y, _ = scene["occupied_center_m"]
+    z = scene["deck_z_m"]
+    return [
+        [scene["occupied_front_m"] - 0.05, y - 0.18, z - 0.02],
+        [scene["board_x_m"] + 0.03, y + 0.18, z + 0.30],
+    ]
+
+
+def image_hull(bounds, intrinsics, optical_from_base):
     import cv2
     import numpy as np
-    from itertools import combinations
+    from itertools import product
 
-    polys = [p for p, _ in candidates]
-    if not polys or any(not np.isfinite(p).all() for p in polys):
-        raise ValueError("Missing fixture print")
-    supported = polys
-    pairs = list(combinations(polys, 2))
-    gaps = [np.linalg.norm(a.mean(0) - b.mean(0)) for a, b in pairs]
-    if gaps and max(gaps) > 16:
-        # A flexible bag can distort the homography at one template size.
-        # Require a tight pair plus strong support and overlap at all scales.
-        if len(polys) != 3 or min(gaps) > 8 or min(n for _, n in candidates) < 40:
-            raise ValueError("inconsistent pouch candidates")
-        supported = pairs[int(np.argmin(gaps))]
-        for a, b in pairs:
-            area, _ = cv2.intersectConvexConvex(a, b)
-            union = cv2.contourArea(a) + cv2.contourArea(b) - area
-            if not (union > 0 and 0.60 * union <= area <= union):
-                raise ValueError("distinct fixture pouch projections")
-    if any(np.max(np.linalg.norm(first - p, axis=1)) > 55 for p in supported):
-        raise ValueError("Pouch outside the fixed observer keep-out")
-    return np.vstack(polys)
+    lo, hi = np.asarray(bounds, dtype=float)
+    if not np.isfinite([lo, hi]).all() or np.any(hi <= lo):
+        raise ValueError("Invalid fixed observer bounds")
+    corners = np.array(list(product(*zip(lo, hi))))
+    local = corners @ optical_from_base[:3, :3].T + optical_from_base[:3, 3]
+    if not np.isfinite(local).all() or np.any(local[:, 2] <= 0.08):
+        raise ValueError("Fixed observer bounds outside chest projection")
+    projected = local @ intrinsics.T
+    return cv2.convexHull((projected[:, :2] / projected[:, 2:]).astype("f4"))
 
 
-def check_fixture(rgb, k, reference, chest):
+def check_fixture(rgb, k, reference, chest, scene):
+    """Check fixed camera and shelf texture while excluding the pouch region."""
+    import cv2
     import numpy as np
     from rgb_start import correspondences
-    from scene import print_candidates, printed_face
 
-    if list(rgb.shape[:2]) != chest["size"] or not np.allclose(k, chest["K"], atol=0.1):
+    if (reference is None or rgb.shape != reference.shape
+            or list(rgb.shape[:2]) != chest["size"] or not np.allclose(k, chest["K"], atol=0.1)):
         raise ValueError("Chest resolution or lens calibration changed")
+    optical = np.linalg.inv(chest["base_from_chest"])
+    scene_hull = image_hull(observer_keepout(scene), k, optical)
+    _, y, _ = scene["occupied_center_m"]
+    z = scene["deck_z_m"]
+    # The archived reference-pouch proxy is 164 mm wide and 250 mm tall.
+    # Use a wider image exclusion for bag deformation and matching margins.
+    pouch_hull = image_hull(
+        [[scene["occupied_front_m"] - 0.028, y - 0.110, z - 0.02],
+         [scene["board_x_m"] + 0.015, y + 0.110, z + 0.29]], k, optical,
+    )
     a, b = correspondences(reference, rgb)
-    first = printed_face(reference)[0]
-    current = fixture_prints(first, print_candidates(rgb))
 
-    def background(points, poly):
-        lo, hi = poly.min(axis=0) - 25, poly.max(axis=0) + 45
-        return np.any((points < lo) | (points > hi), axis=1)
+    def distance(hull, points):
+        return np.array([cv2.pointPolygonTest(hull, tuple(pt), True) for pt in points])
 
-    keep = background(a, first) & background(b, current)
-    a, b = a[keep], b[keep]
-    stable = a[np.linalg.norm(a - b, axis=1) <= 5.0]
-    if len(stable) < max(60, 0.6 * len(a)) or np.any(
-        np.ptp(stable, axis=0) < np.array(chest["size"][::-1]) * 0.45
+    da, db = distance(scene_hull, a), distance(scene_hull, b)
+    background = (da < -12) & (db < -12)
+    shelf = ((da >= 0) & (db >= 0)
+             & (distance(pouch_hull, a) < -6) & (distance(pouch_hull, b) < -6))
+    aligned = np.linalg.norm(a - b, axis=1) <= 5.0
+    image_size = np.array(chest["size"][::-1])
+    for name, zone, minimum, spread in (
+        ("胸鏡背景", background, 60, 0.45),
+        ("固定貨架", shelf, 30, 0.15),
     ):
-        raise ValueError("無法核對固定貨架與胸鏡位置。請保持停用。")
-    return len(stable)
+        stable = a[zone & aligned]
+        if (len(stable) < max(minimum, 0.6 * zone.sum())
+                or np.any(np.ptp(stable, axis=0) < image_size * spread)):
+            raise ValueError(f"無法核對{name}位置。請保持停用。")
+    return int(((background | shelf) & aligned).sum())
 
 
 def fixture(folder, data):
@@ -81,18 +94,10 @@ def fixture(folder, data):
     # depth frames, visibility or a claim about live free space.
     prior = json.loads((old / "request.json").read_text())
     rgb, k = color(data, "camera1")
-    matches = check_fixture(
-        rgb, k, cv2.imread(str(old / "initial.jpg")), prior["chest"]
-    )
-    # Treat the union of the old and shifted packet region as occupied.
-    # The RGB test establishes consistency only, never a free-space claim.
     scene = prior["scene"]
-    _, y, _ = scene["occupied_center_m"]
-    z = scene["deck_z_m"]
-    extra = [
-        [scene["occupied_front_m"] - 0.05, y - 0.18, z - 0.02],
-        [scene["board_x_m"] + 0.03, y + 0.18, z + 0.30],
-    ]
+    matches = check_fixture(rgb, k, cv2.imread(str(old / "initial.jpg")), prior["chest"], scene)
+    # Keep the full surveyed pouch region occupied in the collision model.
+    extra = observer_keepout(scene)
     return {
         "lift_only": True,
         "attended_observer": TRIAL,

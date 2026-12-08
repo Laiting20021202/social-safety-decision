@@ -194,34 +194,44 @@ class PickChecks(unittest.TestCase):
 
 class FixtureConsensus(unittest.TestCase):
     def setUp(self):
-        from active.observer_trial import fixture_prints
-
-        self.choose = fixture_prints
-        self.old = np.float32([[301, 59], [515, 60], [445, 233], [340, 224]])
-        # Rounded homographies from the 21:06 single-pouch capture.
         self.views = [
             (np.float32([[272, 75], [457, 73], [453, 251], [305, 243]]), 92),
             (np.float32([[265, 60], [478, 57], [414, 228], [313, 222]]), 87),
-            (np.float32([[259, 53], [479, 55], [409, 223], [315, 220]]), 96),
         ]
 
-    def test_exclude_entire_projection_union_in_any_order(self):
-        from itertools import permutations
+    def test_observer_requires_both_fixed_zones_and_skips_print_matching(self):
+        from active.observer_trial import check_fixture
+        import scene as prints
 
-        for views in permutations(self.views):
-            np.testing.assert_array_equal(
-                self.choose(self.old, views), np.vstack([p for p, _ in views])
-            )
-
-    def test_no_vote_with_two_scales_weak_support_or_another_print(self):
-        a, b, c = self.views
-        for views in ([a, b], [(a[0], 15), b, c], [(a[0] + 150, 95), b, c]):
-            with self.assertRaises(ValueError):
-                self.choose(self.old, views)
-
-    def test_shifted_consensus_cannot_override_keep_out(self):
-        with self.assertRaisesRegex(ValueError, "keep-out"):
-            self.choose(self.old, [(p - 80, n) for p, n in self.views])
+        image = np.zeros((360, 640, 3), dtype=np.uint8)
+        k = np.array([[360, 0, 320], [0, 360, 180], [0, 0, 1]], dtype=float)
+        # World x points into the image, y points right, z points up.
+        camera = [[0, 0, 1, 0], [1, 0, 0, 0], [0, -1, 0, 0], [0, 0, 0, 1]]
+        chest = dict(size=[360, 640], K=k, base_from_chest=camera)
+        scene = dict(occupied_center_m=[.50, 0., .10], deck_z_m=-.15,
+                     occupied_front_m=.42, board_x_m=.60)
+        rim = np.array([(x, y) for x in (*range(165, 216, 8), *range(426, 486, 8))
+                        for y in range(73, 316, 15)], dtype="f4")
+        background = np.array([(x, y) for x in (*range(15, 120, 10), *range(530, 610, 10))
+                               for y in range(20, 350, 25)], dtype="f4")
+        packet = np.array([(x, y) for x in range(290, 350, 5)
+                           for y in range(114, 235, 7)], dtype="f4")
+        base = np.vstack((rim, background, packet))
+        with patch.object(prints, "print_candidates", side_effect=AssertionError("print matching used")):
+            with patch("rgb_start.correspondences", return_value=(base, base)):
+                fixed = check_fixture(image, k, image, chest, scene)
+            moved = base.copy()
+            moved[-len(packet):, 0] += 25
+            with patch("rgb_start.correspondences", return_value=(base, moved)):
+                self.assertEqual(check_fixture(image, k, image, chest, scene), fixed)
+            moved = base.copy()
+            moved[:len(rim), 1] += 14
+            with patch("rgb_start.correspondences", return_value=(base, moved)):
+                with self.assertRaisesRegex(ValueError, "固定貨架"):
+                    check_fixture(image, k, image, chest, scene)
+            with patch("rgb_start.correspondences", return_value=(base, base + [14, 0])):
+                with self.assertRaisesRegex(ValueError, "胸鏡背景"):
+                    check_fixture(image, k, image, chest, scene)
 
     def test_pickup_still_rejects_disagreement(self):
         import scene
