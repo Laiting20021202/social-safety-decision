@@ -64,6 +64,38 @@ def planned_connection(task, side, start, goal, carried=None):
     raise ValueError("no checked connection: " + str(errors))
 
 
+def follow_knots(task, start, targets, bag, finger=None):
+    """Keep the supplied order. Only search around a blocked span."""
+    targets = np.asarray(targets, dtype=float)
+    if (targets.ndim != 2 or targets.shape[1:] != (7,) or not 1 <= len(targets) <= 250
+            or not np.isfinite(targets).all()):
+        raise ValueError("invalid carry knots")
+    path, repairs = [start], []
+    first_blocked = None
+    for i, goal in enumerate(targets):
+        # A blocked intermediate knot cannot be an IK/OMPL goal. Rejoin at
+        # the first clear successor, never discard the requested endpoint.
+        if i < len(targets) - 1 and not task.valid("right", goal, bag, finger):
+            if first_blocked is None:
+                first_blocked = i
+            continue
+        if first_blocked is None and all(
+            task.valid("right", p, bag, finger) for p in dense([path[-1], goal], .010)
+        ):
+            path.append(goal)
+            continue
+        span = planned_connection(task, "right", path[-1], goal, bag)
+        if not all(task.valid("right", p, bag, finger) for p in dense(span, .010)):
+            raise ValueError("carry reconnection collision " + task.failure)
+        repairs.append([i if first_blocked is None else first_blocked, i])
+        first_blocked = None
+        path.extend(span[1:])
+    path = np.asarray(path)
+    if np.linalg.norm(np.diff(path, axis=0), axis=1).sum() > 6.0:
+        raise ValueError("excessive carry repair")
+    return path, repairs
+
+
 def check_return(task, q, rest, placed):
     """Temporarily add the placed bag. Validate both returns before pickup and again before release."""
     from moveit_msgs.msg import CollisionObject
@@ -295,41 +327,13 @@ def solve(task, cmd):
             else None,
         )
     if op == "refine":
-        # Reuse the checked seat and re-evaluate the approach from the actual
-        # lift feedback. Keep the shortest collision-free measured connection.
-        seed = np.asarray(cmd["path"])
-        if (
-            seed.ndim != 2
-            or seed.shape[1] != 7
-            or len(seed) < 2
-            or not np.isfinite(seed).all()
-        ):
+        # First point is the old start, never a destination after a pause.
+        seed = np.asarray(cmd["path"], dtype=float)
+        if seed.ndim != 2 or seed.shape[1:] != (7,) or not np.isfinite(seed).all():
             raise ValueError("missing carry proposal")
-
-        def clear(a, b):
-            return all(
-                task.valid("right", p, bag, float(q[-1])) for p in dense([a, b], 0.012)
-            )
-
-        # The furthest reachable knot with a clear suffix is shortest by
-        # triangle inequality. Test each suffix span at most once.
-        for k in range(len(seed) - 1, 0, -1):
-            if k < len(seed) - 1 and not clear(seed[k], seed[k + 1]):
-                break
-            if clear(q[7:14], seed[k]):
-                choice = np.vstack([q[7:14], seed[k:]])
-                if np.linalg.norm(np.diff(choice, axis=0), axis=1).sum() > 6.0:
-                    break
-                return {
-                    "path": choice.tolist(),
-                    "strategy": "DIRECT" if len(choice) == 2 else "REFINED",
-                }
-        path = planned_connection(task, "right", q[7:14], seed[-1], bag)
-        if not all(
-            task.valid("right", p, bag, float(q[-1])) for p in dense(path, 0.010)
-        ):
-            raise ValueError("carry reconnection collision " + task.failure)
-        return {"path": path.tolist(), "strategy": "REPLAN"}
+        path, repairs = follow_knots(task, q[7:14], seed[1:], bag, float(q[-1]))
+        return dict(path=path.tolist(), repaired_spans=repairs,
+                    strategy="REPLAN" if repairs else "DIRECT" if len(path) == 2 else "REFINED")
     if op == "transfer":
         answer = checked_transfer(
             task, cmd["rest"], None if cmd.get("preview") else q[7:14], bag=bag

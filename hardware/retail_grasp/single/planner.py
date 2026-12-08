@@ -753,9 +753,14 @@ class Planning:
         if connect is None:
             connect = self.plan
         steps = {s["name"]: s for s in record["segments"]}
-        if start is None:
+        initial_lift = start is None
+        if initial_lift:
             start = np.array(steps["lift"]["q"][-1])
-        # Only the assisted pickup and lift endpoint are retained. No carry knots are read.
+        # Only the first lift forecast uses the demonstration. Subsequent solves
+        # start at measured feedback, including after arrival above the shelf.
+        reference = None
+        if self.req.get("active") and verify_exit is not None and initial_lift:
+            reference = np.asarray(steps["carry"]["q"], dtype=float)
         if tip_from_bag is None:
             tip_from_bag = np.linalg.solve(
                 np.array(record["precision"]["pickup"]),
@@ -765,6 +770,24 @@ class Planning:
         failures = []
         if not self.valid("right", start, tip_from_bag):
             return dict(hold=["post-lift collision " + self.failure])
+        if reference is not None:
+            from active.worker import follow_knots
+
+            if (reference.ndim != 2 or reference.shape[1:] != (7,) or len(reference) < 2
+                    or not np.isfinite(reference).all()
+                    or not np.allclose(reference[0], start, atol=1e-6, rtol=0)):
+                return dict(hold=["recorded carry does not start at lift"])
+            # A moved shelf or a previous pouch may occupy the old end of
+            # carry. Join the new standoff from the last usable taught knot.
+            keep = len(reference)
+            while keep > 1 and not self.valid("right", reference[keep - 1], tip_from_bag):
+                keep -= 1
+            if keep < 2:
+                return dict(hold=["no usable recorded carry"])
+            try:
+                prefix, repairs = follow_knots(self, start, reference[1:keep], tip_from_bag)
+            except ValueError as exc:
+                return dict(hold=["recorded carry: " + str(exc)])
         fallback = None
         angles = (
             (0.12, -0.18), (0.21, -0.18), (0.24, -0.10), (0.21, -0.10),
@@ -802,7 +825,13 @@ class Planning:
                         candidates.appendleft((slot, *fitted, 8, info))
                     raise ValueError("descent " + reason)
                 high = self.ik(end, pre @ np.linalg.inv(tip_from_bag))
-                path = connect("right", start, high, tip_from_bag)
+                if reference is None:
+                    path = connect("right", start, high, tip_from_bag)
+                else:
+                    tail = connect("right", prefix[-1], high, tip_from_bag)
+                    path = np.vstack((prefix, tail[1:]))
+                    if np.linalg.norm(np.diff(path, axis=0), axis=1).sum() > 6.0:
+                        raise ValueError("excessive recorded carry adjustment")
                 lowering = connect("right", high, end, tip_from_bag)
                 if np.sum(np.linalg.norm(np.diff(lowering, axis=0), axis=1)) > 1.1:
                     raise ValueError("excessive final alignment movement")
@@ -813,10 +842,14 @@ class Planning:
                     carry=path.tolist(),
                     approach=lowering.tolist(),
                     target_bag_pose=goal.tolist(),
-                    start="assisted pickup nominal lift endpoint",
+                    start="assisted pickup nominal lift endpoint" if initial_lift else "measured right arm",
                     ends_before_contact=True,
                     release=False,
                 )
+                if reference is not None:
+                    result["carry_reference"] = dict(packet=1, knots=len(reference),
+                                                     kept=keep - sum(b - a for a, b in repairs),
+                                                     repaired_spans=repairs, tail_segments=len(tail)-1)
                 result["final_descent"] = descent
                 if verify_exit is not None:
                     seat = np.array(descent["waypoints"][-1])

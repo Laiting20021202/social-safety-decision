@@ -688,8 +688,9 @@ class ActiveTests(unittest.TestCase):
         self.assertEqual(route(task, cmd)["strategy"], "REFINED")
         task.valid = lambda *args: True
         answer = route(task, cmd)
-        self.assertEqual(answer["strategy"], "DIRECT")
-        self.assertEqual(answer["path"][-1], goal.tolist())
+        self.assertEqual(answer["strategy"], "REFINED")
+        self.assertEqual(answer["path"], [start.tolist(), via.tolist(), goal.tolist()])
+        self.assertEqual(answer["repaired_spans"], [])
 
     def test_unsafe_spline_raises_and_restores_buffer(self):
         task = NS(

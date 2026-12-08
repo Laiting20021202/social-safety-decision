@@ -263,6 +263,8 @@ auto-pick 通過既有外參快取核對後，使用以下 active 命令。操�
 
 active `--hand-stop` 在有效標定後抬臂，由 `observation_center` 選擇觀察位，完成取放預檢及三組雙鏡複核後，於取料與搬運期間保持該左腕觀察位，不為再次搜尋取料印花調整左腕。人工預放的示教取料、夾取後袋姿修正、PLACE 及確認回程保留；視野或新鮮度不足仍拒絕。
 
+初次提袋搬運使用 [taught-route.json](taught-route.json) 第一包的 22 個 `carry` 節點作參考。前包或現場幾何擋住舊末段時，從最後可用節點接到本輪依槽位求出的架前姿勢，架高不寫死。人手暫停解除後，帶袋的 `carry_to_shelf` 從實測姿勢依序重驗未送出的節點，不重播已走過的路段。詳見[離線重播與限制](active/README.md#示教搬運與中斷重播)。
+
 [active/hand_pause.py](active/hand_pause.py) 在 `taught_start`、`right_approach`、`carry_to_shelf`、`return_wrist` 四段特定 transit，對未執行路段的人手交會停止續送，包含第一次送出或替換路點前的新交會。這個保持觀察位的流程不嘗試繞手，須停穩、至少六組新雙鏡、滿一秒及兩組新 SAM3 證據確認手已離開剩餘路線，才從實測姿勢重驗並續行，最多等待三十秒。
 
 僅在 `hold_observer` 左臂保持不動、右臂處於上述可恢復 transit 時，固定觀察臂的手框視線重疊可轉為暫停，不直接推定實體接觸。此時左臂各軸速度須 ≤0.045 rad/s，暫停姿勢漂移須 ≤0.005 rad，兩鏡都清空後仍須重新驗路。右臂當前重疊、觀察臂漂移、缺姿勢或健康故障仍鎖停，不套用這項暫停例外。
@@ -290,7 +292,10 @@ flowchart LR
         Fault["Current intersection / unknown projection / observer phase / stream or health fault"] --> Latch["Terminal stop · queued commands remain"]
         Client["active.client.Planner · local stdin/stdout"]
         subgraph Worker["Same openarm-dev container · active.worker / MoveIt · domain 191"]
-            Validate["Revalidate remaining profile · fixed scene + self + carried pouch"]
+            Reference["taught-route.json / packet 1 / 22 carry knots"] -->|"initial transfer / checked prefix"| Join["Connect to current slot standoff"]
+            Join --> Validate["Revalidate remaining profile · fixed scene + self + carried pouch"]
+            Client -->|"refine / measured q + unissued carry suffix"| Rejoin["follow_knots / rejoin clear successor"]
+            Rejoin --> Validate
         end
         Recheck <-->|"existing planner requests / no hand detour"| Client
         Client <-->|"stdin/stdout"| Validate

@@ -94,6 +94,21 @@ active 在雙臂已停用、有獨立支撐且停穩的垂姿下，容許旋轉�
 
 這是研究用 RGB 幾何條件，沒有認證人員偵測，也未驗收實機停止距離或動態避人。胸鏡外參、機器人遮罩及未觀察區仍有限制。桌架與後方參考包沿用 t0 場景，工作中只增刪一個 RGB 視線禁入體，沒有更新深度地圖。
 
+## 示教搬運與中斷重播
+
+[single/planner.py](../single/planner.py) 在 active 初次提袋預測時讀取 [taught-route.json](../taught-route.json) 第一包的 22 個搬運節點。舊末段若與前包等物件衝突，便從最後可用節點銜接本輪槽位上方的架前姿勢。後續求解沿用實測起點。帶袋搬運因人手暫停後，[session.py](session.py) 以 `REJOIN` 記錄恢復，[worker.follow_knots](worker.py) 依序核對尚未送出的節點。受阻區間才嘗試局部重接，最終目標必須保留，無解則停止續送。查 `active_plan` 的 `carry_reference`、`repaired_spans` 及 `active_resume` 可追溯實際採用的路段。
+
+從倉庫根目錄執行以下離線重播。工作站使用 `laiting-isaac-verified-control:humble`、domain 189、無網 Docker，封存輸入唯讀，無 CAN。
+
+```bash
+r="$HOME/.local/state/openarm-readiness/route-7Dn099mZ"
+for scene in final0 finalactive-data; do
+  bash hardware/retail_grasp/active/replay-obstacle "$r/$scene" --hand-clear
+done
+```
+
+`final.log` 的兩組資料分別保留 19、22 個示教節點。`hand.log` 使用合成三維手盒及合成清場時戳。手盒遠離時無交會，逼近時觸發暫停。清場後兩組均在第 26 個時間步通過續行條件，分別重驗剩餘 10、11 個節點。移除 `--hand-clear` 可重跑持續阻擋的 40 mm 方塊，兩組 `obstacle.log` 均未找到通過驗碰的繞路。`tests.log` 記錄 78 項 pytest 及 294、41 項 unittest 通過。這些結果未驗證真人辨識、實體制動、續行或移動底座上的取放。
+
 抬左臂、調整視角、右臂到起點、搬運、退爪與回程在轉折點採零速分段。右臂靠近取料位時保留未走完的必要路點，另外檢查平滑後的完整指令曲線。原第一包進料及新的夾持回授沿用現有套件，仍需真包裝驗收摩擦、重量、袋底接觸與放置穩定性。
 
 若先前看到 `no checked descent`，可在該輪的 `active-data/plan.json` 檢查 `right_transfer.final_descent.hold`。active 會搜尋偏航候選，必要時將下降從四步細分為八步一次。8 mm／5° 內的初始下降逆解殘差可觸發原槽位的傾角與偏航適配，再重新求解。最終逆運動學誤差上限維持 3 mm、2°，袋底包絡與架面的目標間隙為 4 mm，沿途至少留 2 mm。候選須通過支撐、下降、退爪及兩臂回程檢查，預檢失敗原因寫入 `plan.json`，找不到完整路徑仍停止。
@@ -184,6 +199,9 @@ flowchart LR
     PNG["Private rgb-holds.png / write on camera exit"]
     subgraph PLAN["Localhost domain 191 / planning only"]
       WK["active worker"]
+      Ref["taught-route.json / packet 1 / carry"] -->|"22 knots / initial transfer only"| WK
+      WK -->|"follow_knots / checked prefix + current shelf standoff"| RUN
+      RUN -->|"refine / measured q + unissued suffix after hand clearance"| WK
       MG["MoveIt move_group"]
       ROI["sync_obstacle / chest_rgb_obstacle / 0-2 m ray slabs"]
       TMPL["sync_scene / temporal_workspace / registered metric boxes"]

@@ -8,7 +8,7 @@ import numpy as np
 
 from active.session import Active, ReplanPlacement
 from active.vision import CHEST, WRIST, Cameras, small
-from active.worker import route
+from active.worker import follow_knots, route
 from kinematics import tip_error
 from motion import Player
 from single.planner import NAMES, Planning, pose
@@ -51,6 +51,47 @@ class CarryRecoveryTests(unittest.TestCase):
         )
         self.target = (*self.q[:8], 1.2, *self.q[9:])
         self.tool = ToolProgress(t.phase)
+
+    def test_after_hand_hold_rejoin_only_unissued_right_knots(self):
+        from taught import load_route
+
+        record = load_route()["packets"][0]
+        knots = next(s["q"] for s in record["segments"] if s["name"] == "carry")
+        self.plant.hand_guard = Mock()
+        self.t.hold_observer = True
+        self.t.anchor = (*([.15] * 7), *self.q[7:])
+        remaining = self.t.targets("right", knots[12:], self.q[-1])
+        brake = np.mean(knots[11:13], axis=0)
+        self.p.command = (*self.t.anchor[:7], *brake, self.q[-1])
+        worker = NS(q={}, valid=lambda *a: True, record=lambda: record, plan=Mock())
+
+        def solve(op, **kw):
+            self.assertEqual(op, "refine")
+            return route(worker, dict(op=op, q=self.p.command, **kw))
+
+        self.t.request = solve
+        self.assertEqual(self.t.resume(remaining), remaining)
+        worker.plan.assert_not_called()
+
+    def test_only_blocked_span_is_replaced_and_goal_is_mandatory(self):
+        def point(x, y=0.):
+            return np.array([x, y, 0., 0., 0., 0., 0.])
+
+        bag = object()
+        def valid(side, p, carried, finger=None):
+            self.assertIs(carried, bag)
+            return not (.35 < p[0] < .65 and p[1] < .1)
+
+        worker = NS(valid=valid, plan=Mock(return_value=np.array(
+            [point(.2), point(.5, .3), point(.8)])))
+        path, fixes = follow_knots(worker, point(0), [point(.2), point(.4), point(.6),
+                                  point(.8), point(1)], bag, .012)
+        np.testing.assert_allclose(path, [point(0), point(.2), point(.5, .3), point(.8), point(1)])
+        self.assertEqual(fixes, [[1, 3]])
+        worker.plan.assert_called_once()
+        worker.plan.side_effect = ValueError("goal collision")
+        with self.assertRaisesRegex(ValueError, "goal collision"):
+            follow_knots(worker, point(0), [point(.2), point(.4)], bag, .012)
 
     def test_three_moving_offsets_repair_before_inspection_without_replacing_the_slot(
         self,

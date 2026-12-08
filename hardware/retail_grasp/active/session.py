@@ -631,6 +631,8 @@ class Active:
             checks=out["state_checks"],
             elapsed_ms=round(1000 * (time.monotonic() - started), 1),
             strategy=out.get("strategy"),
+            carry_reference=out.get("carry_reference"),
+            repaired_spans=out.get("repaired_spans"),
             slot=out.get("slot_m"),
         )
         return out
@@ -812,7 +814,16 @@ class Active:
             return path
         if not remaining:
             return remaining
-        # Unloaded transits and the carry can be reconnected to their goal.
+        # A hand hold does not invalidate the demonstrated order. Player has
+        # already removed issued knots and will validate the new command curve.
+        if (self.phase == "carry_to_shelf" and not correcting and self.loaded
+                and getattr(self.node, "hand_guard", None) is not None):
+            path = [self.player.command[7:14], *(q[7:14] for q in remaining)]
+            revised = self.refine_carry(path)
+            report("active_resume", phase=self.phase, strategy="REJOIN",
+                   unissued=len(remaining), remaining=len(revised) - 1)
+            return self.targets("right", revised[1:], remaining[-1][-1])
+        # Unloaded transits and non-hand scene changes may need a new connection.
         # Contact, lift, withdrawal and servo steps must retain all unissued
         # knots. Player rebuilds and collision-checks those from player.command.
         left = self.phase in ("left_observe", "left_aim", "natural_rest")
@@ -878,7 +889,7 @@ class Active:
         result = self.request("refine", path=path, trim=list(self.player.trim[:-1]))
         if not self.node.mock and "strategy" in result:
             print(
-                f"搬運路線已重算（{result['strategy']}），接著檢查補償後的實際指令。",
+                f"搬運路線已核對（{result['strategy']}），接著檢查補償後的實際指令。",
                 flush=True,
             )
         return result["path"]
