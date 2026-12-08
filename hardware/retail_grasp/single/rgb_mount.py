@@ -92,7 +92,7 @@ def rotation_basis(hands, cameras):
     return Rotation.align_vectors(*axes)[0].as_matrix()
 
 
-def estimate(rows):
+def seed(rows):
     """Solve H_i X = Y [R_i, s_i d_i] with a separate unknown baseline per view."""
     if len(rows) < 6:
         raise ValueError(f"可用實機視角 {len(rows)}/6，尚未標定。")
@@ -125,6 +125,14 @@ def estimate(rows):
     from fk_bundle import fit
 
     base, hand, stats = fit(train, base, hand)
+    return base, hand, stats
+
+
+def estimate(rows):
+    base, hand, stats = seed(rows)
+    train = rows[:-2]
+    hands = np.stack([v["h"][:3, :3] for v in train])
+    cameras = np.stack([v["r"] for v in train])
     print("FK_RGB_FIT", json.dumps(stats, allow_nan=False), flush=True)
     if max(stats["p90_px"]) > 2:
         raise ValueError("固定腕鏡外參無法重現各姿勢的 RGB 特徵，P90 超過 2 px")

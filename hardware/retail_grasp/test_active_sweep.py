@@ -207,3 +207,42 @@ class SweptVolume(unittest.TestCase):
         sweep = RouteSweep(self.project, self.chest, [at(0), at(0.4)], False)
         hit = sweep.hand_intersection([[245, 85, 10, 10], [155, 85, 10, 10]], at(0))
         self.assertEqual(hit[0], "measured")
+
+
+class ObserverProjection(unittest.TestCase):
+    def test_static_left_cannot_mask_current_or_future_working_arm(self):
+        from active.hand_stop import Guard, HandStop
+        scene = SweptVolume()
+        scene.setUp()
+        project = scene.project
+        project.links.insert(0, ("openarm_left_hand", CORNERS * .01))
+        def frames(q):
+            return {"openarm_body_link0": np.eye(4), "openarm_left_hand": pose(0),
+                    "openarm_right_hand": pose(q[JOINTS[7]])}
+        project.model = NS(frames=frames)
+        def point(x):
+            q = at(0)
+            q[7] = x
+            return q
+        box = [[155, 85, 10, 10]]
+        arm = point(.4)
+        sweep = RouteSweep(project, scene.chest, [arm, arm], False)
+        self.assertEqual(sweep.hand_intersection(box, arm)[0], "measured")
+        sweep.held_observer = True
+        self.assertEqual(sweep.hand_intersection(box, arm)[0], "observer")
+        self.assertEqual(sweep.hand_intersection(box, point(0))[:2], ("measured", "openarm_right_hand"))
+        guard = Guard("/tmp/openarm-hand-rgb-12345678")
+        guard.route, guard.pose, guard.polling_transit = sweep, tuple(arm), True
+        with self.assertRaises(HandStop):
+            guard.assess(box)
+        guard.observer_still = True
+        guard.assess(box)
+        self.assertTrue(guard.paused and guard.conflict)
+        guard.pose = tuple(arm + at(.01))
+        with self.assertRaisesRegex(HandStop, "Observer moved"):
+            guard.assess([])
+        moving = RouteSweep(project, scene.chest, [arm, point(0)], False)
+        moving.held_observer = True
+        self.assertEqual(moving.hand_intersection(box, arm)[:2], ("planned", "openarm_right_hand"))
+        moving.joints[1, 0] += .01
+        self.assertEqual(moving.hand_intersection(box, arm)[0], "measured")

@@ -4,7 +4,7 @@ import numpy as np
 
 from active.metric import BASE, bounds
 
-MAX_MAP_AGE_NS = 450_000_000
+from active.hand_forecast import MAX_AGE_NS as MAX_MAP_AGE_NS
 
 
 def scene_command(scene, capture, now_ns):

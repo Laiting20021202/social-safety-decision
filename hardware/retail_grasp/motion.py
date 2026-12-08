@@ -221,6 +221,8 @@ class Player:
         if g > .007:
             raise RuntimeError(f'tracking fault: arm={a:.4f}rad finger={g:.4f}m')
         if vars(self.node).get('hand_guard') is not None:
+            self.node.hand_guard.observer_still = (
+                len(velocity) >= 7 and all(abs(v) <= .045 for v in velocity[:7]))
             self.node.hand_guard.pose = tuple(actual)
             self.node.hand_guard.check()
         if observe and getattr(self, 'active', None) is not None:

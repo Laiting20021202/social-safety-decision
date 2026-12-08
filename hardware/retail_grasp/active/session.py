@@ -690,6 +690,8 @@ class Active:
             guard.route = self.sweep
             if self.sweep is not None:
                 self.sweep.times = np.asarray(times)
+                self.sweep.held_observer = (self.hold_observer and self.transit
+                                             and self.phase in HAND_TRANSITS)
             # A new hand may enter while initial or replacement waypoints
             # are being validated. Treat a future collision as a pause here
             # too, before the first window, while preserving current vetoes.
@@ -1260,6 +1262,7 @@ class Active:
                 and self.vision is not None and isinstance(self.vision.project.wrist_rgb, dict)):
             observer = self.observation_center(observer)
             self.hold_observer = True
+            self.node.hand_guard.require_3d = True
             self.vision.watch_wrist = self.vision.require_wrist = True
             self.selected = None
             report("hold_observer_for_taught_pickup", left=list(self.anchor[:7]))

@@ -27,7 +27,7 @@ from sim3d.shared_semantics import feature_pixels, pose_update
 from taught import load_route
 from trajectory_profile import Profile
 
-HORIZON = 0.48
+from active.hand_forecast import HORIZON
 
 
 def short_route(path, seconds):
@@ -267,7 +267,7 @@ def run(out):
                 live_action=qualified["action"],
                 clock_hold=qualified.get("clock_hold"),
             )
-            if os.environ.get("SIM_HAND_REQUIRE_LIVE_TIMING") == "1":
+            if os.environ.get("SIM_HAND_REQUIRE_LIVE_TIMING") != "0":
                 if qualified.get("clock_hold"):
                     pipeline.hold(qualified["clock_hold"])
                 result.update(

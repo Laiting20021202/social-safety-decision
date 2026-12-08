@@ -272,3 +272,50 @@ class HandStopTests(unittest.TestCase):
 
         with patch("active.hand_stop.time.time_ns", return_value=t + 50_000_000):
             relay(self.run, packets())
+
+
+class TemporalGuardTests(unittest.TestCase):
+    def test_expiry_and_unresolved_never_clear_with_new_fast_frame(self):
+        now = time.time_ns()
+        run = "/tmp/openarm-hand-rgb-12345678"
+        with TemporaryDirectory() as temp:
+            for lag, unresolved, shift in [(451000000, False, 0), (10000000, True, 0),
+                                           (10000000, False, 1)]:
+                guard = Guard(run)
+                guard.path = Path(temp) / "state"
+                guard.require_3d = True
+                pair = [now - lag] * 2
+                packet = dict(processed=True, stamps=pair, hands=[], unresolved=[unresolved, False])
+                guard.path.write_text(json.dumps(dict(run=run, stamps=[now] * 2, serials=SERIALS,
+                    veto=False, sam_stamp=pair[0] - shift, hand3d=packet)))
+                with self.assertRaises(HandStop):
+                    guard.check()
+                self.assertTrue(guard.failed)
+
+    def test_same_3d_packet_can_pause_future_but_not_override_current_contact(self):
+        import numpy as np
+        from test_active_sweep import SweptVolume, at
+        fixture = SweptVolume()
+        fixture.setUp()
+        run = "/tmp/openarm-hand-rgb-12345678"
+        with TemporaryDirectory() as temp:
+            guard = Guard(run)
+            guard.route, guard.pose = fixture.still, tuple(at(0))
+            guard.route.times = np.array([0.0])
+            guard.require_3d = guard.polling_transit = True
+            guard.path = Path(temp) / "state"
+            def sample(y, v):
+                now = time.time_ns()
+                pair = [now - 10000000] * 2
+                hand = dict(box=[[-.02, y-.02, .98], [.02, y+.02, 1.02]], support=10,
+                            velocity=[0., v, 0.])
+                packet = dict(processed=True, stamps=pair, hands=[hand], unresolved=[False, False])
+                guard.path.write_text(json.dumps(dict(run=run, stamps=[now]*2, serials=SERIALS,
+                    veto=False, sam_stamp=pair[0], hand3d=packet)))
+                guard.check()
+            sample(.52, .8)
+            self.assertFalse(guard.paused)
+            sample(.52, -.8)
+            self.assertTrue(guard.paused)
+            with self.assertRaisesRegex(HandStop, "measured"):
+                sample(0., 0.)

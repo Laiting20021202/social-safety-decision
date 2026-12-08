@@ -111,3 +111,17 @@ class AutoPick(unittest.TestCase):
              patch.object(scene, "printed_face", side_effect=[err, RuntimeError("multiple chest prints")]):
             with self.assertRaisesRegex(RuntimeError, "multiple"):
                 scene.stationary_print(image, data)
+
+
+class NoImplicitSurvey(unittest.TestCase):
+    def test_missing_cache_exits_before_hardware_or_survey(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as home:
+            command = Path(__file__).with_name("openarm-cod-test")
+            result = subprocess.run([command, "auto-pick", "--verify-led", "--hand-stop"],
+                                    env={"HOME": home, "PATH": "/usr/bin:/bin"},
+                                    capture_output=True, text=True, timeout=5)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("未自動抬臂", result.stderr)
+            self.assertNotIn("READY", result.stdout)
+            self.assertFalse(list(Path(home).iterdir()))

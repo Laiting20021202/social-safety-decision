@@ -70,9 +70,13 @@ def dual_detect(detectors, views, boxes, pool):
 
 
 def segment(pipeline, views, result=None):
-    _, response, masks, pouch = pipeline.infer(views)
+    q = views[0].get("temporal_q")
+    geometry, response, masks, pouch = pipeline.infer(views, q)
     if result is not None:
         result.update(hand=masks, pouch=pouch)
+        if q is not None:
+            from hand_geometry import evidence
+            result["geometry"] = evidence(pipeline.policy, views, geometry, masks)
     if masks is None or len(masks) != 2:
         reasons = [v.get("failure") for v in response["views"]]
         raise RuntimeError(f"Incomplete SAM3 hand masks: {reasons}")
@@ -86,6 +90,7 @@ class Link:
     def __init__(self, sink, run, folder=None):
         self.folder = folder
         self.latest = None
+        self.geometry = None
         self.visual = display.VisualTracks()
         self.visible_ids = [[Tracks(), Tracks()] for _ in range(2)]
         self.sink, self.run = sink, run
@@ -108,6 +113,7 @@ class Link:
                 "hands": hands or [],
                 "wrist": wrist or [],
                 "semantic_only": semantic_only,
+                "hand3d": self.geometry,
             }
             if veto:
                 self.reason = veto
@@ -154,6 +160,9 @@ class Link:
         try:
             veto = segment(pipeline, views, result)
             inferred = time.monotonic()
+            geometry = result.pop("geometry", None)
+            if geometry is not None:
+                print("TEMPORAL_HAND", json.dumps(geometry, allow_nan=False), flush=True)
             horizon = time.monotonic() - views[0]["arrival"] + 1.15
             tracks = [
                 [
@@ -220,7 +229,7 @@ class Link:
             "worker_ms", round(1000 * (time.monotonic() - started), 1),
             flush=True,
         )
-        return views[0]["stamp_ns"], time.monotonic()
+        return views[0]["stamp_ns"], time.monotonic(), geometry
 
 
 class Preview(Link):
@@ -236,6 +245,10 @@ def watch(feed, pipeline, detector, pool, sink, args):
     folder = args.ready.parent if args.ready else args.preview
     link = (Preview if args.preview else Link)(sink, feed.staged, folder)
     link.visual.matcher = getattr(args, "matcher", None)
+    calibration = None
+    if getattr(args, "mount", None):
+        from hand_geometry import qualify
+        calibration = qualify(pipeline, args.mount, folder)
     _, views, last, _, received, _ = next_rgb(feed, (0, 0))
     views[0]["arrival"] = received / 1e9
     # Warm both models before opening a session. An old negative never renews it.
@@ -291,7 +304,7 @@ def watch(feed, pipeline, detector, pool, sink, args):
         if pending is not None:
             finished = time.monotonic()
             if pending.done():
-                sam_stamp, finished = pending.result()
+                sam_stamp, finished, link.geometry = pending.result()
                 pending = None
             if finished - submitted > 2:
                 print("SAM3_TIMEOUT_MS", round((finished - submitted) * 1000, 1), flush=True)
@@ -299,6 +312,9 @@ def watch(feed, pipeline, detector, pool, sink, args):
         keyframe = pending is None and (not hit or args.preview)
         if keyframe:
             submitted = time.monotonic()
+            if calibration is not None and raw.get("joints") is not None:
+                from hand_observe import exposure_pose
+                views[0]["temporal_q"] = exposure_pose(views, raw["joints"], calibration)
             pending = pool.submit(link.semantic, pipeline, views)
         ready = link.send(
             last,
@@ -335,7 +351,10 @@ def main():
     group.add_argument("--ready", type=Path)
     group.add_argument("--preview", type=Path)
     parser.add_argument("--any-hand", action="store_true")
+    parser.add_argument("--mount", type=Path)
     args = parser.parse_args()
+    if args.mount and (not args.ready or args.any_hand):
+        parser.error("--mount requires the active --ready session")
     if args.any_hand and not args.ready:
         parser.error("--any-hand requires --ready")
     import mediapipe as mp

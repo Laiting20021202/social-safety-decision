@@ -4,6 +4,7 @@ import itertools
 
 import numpy as np
 from scipy.ndimage import label
+from active.hand_forecast import forecast
 from sim3d.dual_world import project
 
 CORNER = np.array(list(itertools.product((0, 1), repeat=3)), bool)
@@ -122,48 +123,6 @@ def track(previous, current, dt):
     return output
 
 
-def volume_overlap(robot, centers):
-    return (
-        (robot[:, :, 0] <= centers[:, None, 1])
-        & (robot[:, :, 1] >= centers[:, None, 0])
-    ).all(axis=-1)
-
-
-def forecast(robot, seconds, hands, *, observations_old_s=0.0):
-    """Test time-aligned hand and robot sweeps, including the interval between knots."""
-    if len(robot) != len(seconds) or len(robot) < 2:
-        raise ValueError("A timed robot sweep needs at least two poses")
-    stamps = np.asarray(seconds, float)
-    if stamps[0] != 0 or (np.diff(stamps) <= 0).any() or not np.isfinite(stamps).all():
-        raise ValueError("Invalid trajectory sample times")
-    lower = np.minimum(robot[:-1, :, 0], robot[1:, :, 0])
-    upper = np.maximum(robot[:-1, :, 1], robot[1:, :, 1])
-    swept = np.stack((lower, upper), axis=2)
-    t = stamps + observations_old_s
-    earliest = None
-    for hand in hands:
-        velocity = hand.get("velocity")
-        if velocity is None:
-            offset = np.zeros((len(t), 3))
-            margin = 0.035 + 0.55 * t
-        else:
-            offset = t[:, None] * velocity
-            margin = 0.035 + 0.25 * t + 0.5 * 1.5 * t * t
-        bounds = hand["box"][None, :, :] + offset[:, None, :]
-        hand_swept = np.stack(
-            (
-                np.minimum(bounds[:-1, 0], bounds[1:, 0]) - margin[1:, None],
-                np.maximum(bounds[:-1, 1], bounds[1:, 1]) + margin[1:, None],
-            ),
-            axis=1,
-        )
-        conflict = np.flatnonzero(volume_overlap(swept, hand_swept).any(axis=1))
-        if len(conflict):
-            hit = float(stamps[conflict[0]])
-            earliest = hit if earliest is None else min(earliest, hit)
-    return earliest
-
-
 def cone_hit(robot, masks, views):
     """Test sampled swept box projections against silhouettes with unknown range."""
     corner = np.where(
@@ -204,13 +163,17 @@ class HandPolicy:
         self.clear = 0
         self.held = False
 
-    def step(self, features, labels, stamp, route, seconds):
+    def update_tracks(self, features, labels, stamp):
         if self.stamp is not None and stamp <= self.stamp:
             raise ValueError("Repeated or backward hand observation")
         observed, unknown, silhouettes, views = observe(features, labels)
         dt = 0 if self.stamp is None else stamp - self.stamp
         self.hands = track(self.hands, observed, dt)
         self.stamp = stamp
+        return unknown, silhouettes, views
+
+    def step(self, features, labels, stamp, route, seconds):
+        unknown, silhouettes, views = self.update_tracks(features, labels, stamp)
         decision = decision_for(route, seconds, self.hands, unknown, views)
         blocked = decision["conflict_s"] is not None or decision["unknown_in_route"]
         resume = self.update_hold(blocked)

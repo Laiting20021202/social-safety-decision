@@ -1,10 +1,10 @@
 # OpenArm 鱈魚香絲取放測試
 
-目前主要入口是 `auto-pick --verify-led --hand-stop`。有可讀的 `survey-mount.json` 符號連結時，核實其原始空手成功回程、採集與釋放紀錄，通過才直接進入 active 取放預檢；沒有外參時先空手多角度採集，回程與標定通過才另啟取放。各動作階段仍有 READY／GREEN，失敗即結束，沒有 legacy 回退。系統仍需現場支撐、工作區與盲區淨空及實體急停，不提供即時煞停或人員防護保證。
+目前主要入口是 `auto-pick --verify-led --hand-stop`，只有已核實的 `survey-mount.json` 快取才能轉入 active 取放預檢。沒有快取或證據不合格即退出，不自動抬臂、標定或回退 legacy。需要新標定時，另明確啟動 `survey-lift`。系統仍需現場支撐、工作區與盲區淨空及實體急停，不提供即時煞停或人員防護保證。
 
 [single-pouch](single/README.md) 維持觀測與候選預覽功能。下列既有座標、路徑與 domain 4／Thor RViz 說明適用於 legacy。執行主動路線時請明確指定 `--route active`，其本機 t0 RViz 使用獨立 domain 188，資料流見其說明。
 
-## auto-pick 兩階段入口
+## auto-pick 取放預檢
 
 ```bash
 ./hardware/retail_grasp/openarm-cod-test auto-pick --verify-led --hand-stop
@@ -12,37 +12,35 @@
 
 程式先檢查 `~/.local/state/openarm-readiness/survey-mount.json`。有可讀符號連結時，由 [auto_pick.cached_mount](active/auto_pick.py) 解析其原始採集回合，重新核實唯一資料、anchor SHA、兩組留出、成功空手回程及釋放紀錄，再以該固定解析路徑進入 active 預檢；核對失敗即退出。安裝或場景改變須停止並重新 `survey-lift`。
 
-沒有可用外參時，第一個 READY 執行空手 `survey-lift`，依既有固定場景核對新 RGB，再採集左臂多視角。操作者以本輪 `RESUME-XXXX` 確認回程。回程後 `--finish` 與 `auto_pick.verified_mount` 只接受本輪至少六組不重複的合格資料及完整回程／釋放證據，通過才啟動取料。
+沒有可用外參時，`auto-pick` 直接退出並保留已有 RGB，不會替操作者啟動 survey。重新標定須另執行 `survey-lift --verify-led --hand-stop`，完成空手回程、釋放與 `--finish` 核對後，再自行呼叫 `auto-pick`。本批離線候選不是有效快取。
 
-新 survey 通過後關閉第一輪檢視工作，依提示確認雙臂紅燈停用且有獨立支撐，將第一包放在 **active 白桌示教位**，手撤離後才輸入第二個 READY。程式使用本輪 mount 再跑 `run --route active --payload package --verify-led --hand-stop`，重新預檢並抬起後複核雙鏡幾何，取料沿用人工預放示教位置，沒有預夾微調。純 RGB 的相對尺度預覽不提供運動授權，一般取放仍須標定及尺度檢查。
+active 預檢仍要求雙臂紅燈停用且有獨立支撐。依提示將第一包放在 **active 白桌示教位**，手撤離後才輸入該取放回合的 READY。程式重新預檢並抬起後複核雙鏡幾何，取料沿用人工預放示教位置，沒有預夾微調。相對尺度預覽不提供運動授權，取放仍須標定及尺度檢查。
 
 ```mermaid
 flowchart TB
-    subgraph WS["Workstation · auto-pick orchestrator"]
+    subgraph WS["Workstation · CLI preflight"]
         Entry["auto-pick --verify-led --hand-stop"]
-        Cached["Readable survey-mount.json symlink / cached_mount validates original completed empty survey"]
-        Verify["--finish + auto_pick.verified_mount · current run / unique captures / SHA / return and release records"]
-        Ready["Operator checks red LEDs and support / preplaces white-table pouch / second READY"]
-        Active["Active run · resolved verified OPENARM_RGB_MOUNT / fresh preflight"]
-        Stop["Any failure · stop / no legacy fallback"]
+        Cached["survey-mount.json symlink / cached_mount validates original empty return and release"]
+        Stop["Missing or invalid verified cache · exit / no arm command / no automatic survey"]
+        Active["Resolved OPENARM_RGB_MOUNT / fresh active preflight"]
+        Manual["Separate explicit survey-lift command / attended empty observation"]
+        Check["--finish / unique RGB poses / heldouts / original return and release evidence"]
         Entry --> Cached
-        Cached -->|"absent mount / first READY + GREEN"| Survey
-        Cached -->|"validated prior mount / active preflight"| Active
-        Cached -.->|"invalid original evidence"| Stop
-        Verify -->|"all checks pass"| Ready
-        Ready --> Active
-        Verify -.-> Stop
+        Cached -->|"verified cache only"| Active
+        Cached -.->|"missing or invalid"| Stop
+        Manual --> Survey
+        Check -->|"validated mount only / operator invokes auto-pick again"| Entry
     end
     subgraph NUC["NUC openarm-dev · domain 4 · native dual-arm takeover"]
-        Survey["Empty survey-lift · checked left JTC windows / moving-hand veto"]
-        Return["Operator RESUME-XXXX / checked return / release"]
-        Pickup["Active dual-arm and gripper topics / raised stereo verification / taught pickup"]
-        Survey --> Return
+        Survey["Empty survey / checked left JTC windows / operator-coded return and release"]
+        Pickup["READY + GREEN / raised stereo check / taught pouch pickup"]
+        JTC["Existing left and right JTC / right gripper controllers"]
+        Pickup -->|"guarded trajectory and gripper topics"| JTC
     end
-    Return -->|"same-run records and rgb-poses over SSH"| Verify
-    Active -->|"operator heartbeat / checked native trajectory topics"| Pickup
-    Survey -.-> Stop
+    Survey -->|"RGB and completion records over SSH"| Check
+    Active -->|"verified preflight / operator heartbeat"| Pickup
 ```
+
 
 21:15 的獨立 legacy 回合 `20261207-211513-HzBooXY7` 在 `fold_and_raise` 因左第七軸殘差約 0.0332 rad 停止，當時實測左腕未跟隨命令。新版會記錄未收斂軸與目標／實測／補償值，這是診斷補強，尚未驗證該硬體跟隨問題已解決，也尚未完成 auto-pick 實機兩階段取放或停距驗收。
 
@@ -117,6 +115,26 @@ flowchart LR
 證據在 `~/.local/state/openarm-readiness/rgb-route-20261207/mount-1955`。`live.log` 為即時 0／32 共同點，既有七組不重複影像亦未達共視門檻，尚未完成外參。`inspect.log` 保存拒絕原因，`checks.log` 的四項選定測試通過、三項未選入。這些驗證輸入與拒絕行為，沒有完成實機動作或尺度驗收。
 
 最新 `--seek` 實拍連續觀察約七秒、36 組，無共視時持續等到超時，未選中可採樣角度。紀錄在 `~/.local/state/openarm-readiness/rgb-route-20261207/split-1796645211548/seek.log`，本批十項測試通過。這項測試沒有抬臂、停臂或完成標定。
+
+[single/relative_rgb.py](single/relative_rgb.py) 是純離線相對幾何診斷，將前九組雙鏡約束與腕鏡跨視角約束依觀測數平衡，最後兩組只作留出，僅輸出候選 JSON，沒有寫入 mount 或動作授權。
+
+```bash
+python3 hardware/retail_grasp/single/relative_rgb.py SURVEY_POSE_DIRECTORY --external OTHER_SURVEY_POSE_DIRECTORY --out NEW_DIAGNOSTIC.json
+```
+
+`~/.local/state/openarm-readiness/dual1524/geometric.json` 的 15:24 留出兩組各有 64／71、135／136 立體內點，另輪 14:58 資料則 0／12 組一致。這是單回合內相對幾何支持，跨回合失敗，沒有合格外參。`static.log`、`replay.log` 是封存投影檢查，沒有新實體動作或安全證明。 `final-tests.log` 的 288 項原生與 37 項單包測試通過；`live-budget.log` 的舊 Isaac 105 筆觀測全部超過 450 ms，若套用 live 時限皆為 HOLD，不能將該暫停模擬的三維判定當成實機即時能力。
+
+```mermaid
+flowchart LR
+    subgraph WS["Workstation · offline relative_rgb audit"]
+        Saved["Archived paired RGB / K / measured FK / source SHA"]
+        Train["First nine paired views + wrist-to-wrist tracks / observation-count balancing"]
+        Candidate["Relative fixed-transform candidates"]
+        Held["Two untouched heldouts / separate recording counterexample"]
+        JSON["geometric.json / motion_authority=false / no mount output"]
+        Saved --> Train --> Candidate --> Held --> JSON
+    end
+```
 
 ## 原生左臂觀察階段覆核
 
@@ -211,7 +229,7 @@ flowchart LR
 
 ## 單包取料與手部暫停限制
 
-auto-pick 通過既有外參核對，或新 survey 標定及回程通過後，使用以下 active 命令。操作者依該取放回合的 READY 提示先放好第一包並撤手，獨立呼叫此命令同樣須有通過驗證的 mount。
+auto-pick 通過既有外參快取核對後，使用以下 active 命令。操作者依該取放回合的 READY 提示先放好第一包並撤手，獨立呼叫此命令同樣須有通過驗證的 mount。
 
 ```bash
 ./hardware/retail_grasp/openarm-cod-test run --route active --payload package --verify-led --hand-stop
@@ -223,7 +241,9 @@ active `--hand-stop` 在有效標定後抬臂，由 `observation_center` 選擇�
 
 [active/hand_pause.py](active/hand_pause.py) 在 `taught_start`、`right_approach`、`carry_to_shelf`、`return_wrist` 四段特定 transit，對未執行路段的人手交會停止續送，包含第一次送出或替換路點前的新交會。這個保持觀察位的流程不嘗試繞手，須停穩、至少六組新雙鏡、滿一秒及兩組新 SAM3 證據確認手已離開剩餘路線，才從實測姿勢重驗並續行，最多等待三十秒。
 
-動態判定僅使用 hand，沒有恢復一般 RGB 移動前景避障。當前交會、缺投影、觀察抬臂、接觸階段、斷流及健康故障仍鎖定，已鎖定錯誤不由無手畫面解除。已送出進度與實測姿勢共同排除確實走過的路段，保留未送出的路點、重複姿勢的後續回訪及插補重疊，不只依時間刪路線。手仍可見但與重驗後完整路線分離時可繼續覆核。這是受限的軟體等待與原路重驗，非安全級防護，不代表即時煞停或可真人伸手測試。
+僅在 `hold_observer` 左臂保持不動、右臂處於上述可恢復 transit 時，固定觀察臂的手框視線重疊可轉為暫停，不直接推定實體接觸。此時左臂各軸速度須 ≤0.045 rad/s，暫停姿勢漂移須 ≤0.005 rad，兩鏡都清空後仍須重新驗路。右臂當前重疊、觀察臂漂移、缺姿勢或健康故障仍鎖停，不套用這項暫停例外。
+
+動態判定僅使用 hand，沒有恢復一般 RGB 移動前景避障。右臂當前交會及不符固定觀察臂例外的重疊、缺投影、觀察抬臂、接觸階段、斷流及健康故障仍鎖定，已鎖定錯誤不由無手畫面解除。已送出進度與實測姿勢共同排除確實走過的路段，保留未送出的路點、重複姿勢的後續回訪及插補重疊，不只依時間刪路線。手仍可見但與重驗後完整路線分離時可繼續覆核。這是受限的二維投影等待與原路重驗，非安全級防護，不代表即時煞停或可真人伸手測試。
 
 ```mermaid
 flowchart LR
@@ -235,9 +255,13 @@ flowchart LR
     subgraph NUC["NUC openarm-dev · domain 4 · active session"]
         Future["HAND_TRANSITS · future hand conflict / including before first window"] --> Hold["Stop new windows / measured standstill / fresh paired evidence"]
         Hold -->|"original clearance conditions"| Recheck["Revalidate remaining phase from actual pose"]
-        Cones["Guard · current chest and wrist hand cones / exposure FK"]
+        Cones["SAM3 + MediaPipe projection veto / qualified hand3d timed sweep / exposure FK"]
+        ObserverOverlap["hold_observer only / left fixed / recoverable right transit / speed ≤0.045 rad/s / drift ≤0.005 rad"]
         Publish["Player · normal validate and live guard before JTC / gripper topics"]
         Cones -->|"no remaining-route conflict / six pairs + two SAM3 / ≥1 second"| Hold
+        Cones -->|"fixed observer-only overlap"| ObserverOverlap
+        ObserverOverlap -->|"pause / both views must clear / revalidate before send"| Hold
+        ObserverOverlap -.->|"observer drift or current right-arm overlap"| Latch
         Recheck --> Publish
         Fault["Current intersection / unknown projection / observer phase / stream or health fault"] --> Latch["Terminal stop · queued commands remain"]
         Client["active.client.Planner · local stdin/stdout"]
@@ -266,11 +290,17 @@ flowchart LR
 ./hardware/retail_grasp/openarm-cod-test check-hand-stop --pairs 100
 ```
 
+active `--hand-stop` 現在於驅動啟動前，由 [single/hand_geometry.qualify](single/hand_geometry.py) 讀取已核實外參所綁定的實錄，執行一組暖機與三組不同曝光前測。幾何未處理成功或任一前測超過 450 ms 即停止，不以較快的二維心跳替代。外參仍未合格，本次沒有取得實機啟動資格。
+
+有曝光對齊關節及已驗證外參時，工作站與 Isaac 共用 `HandPipeline.infer(views, q)`、`update_tracks` 與 [active.hand_forecast.forecast](active/hand_forecast.py)。同曝光 3D 手盒、支持點、速度或未知狀態以 `hand3d` 加入現有 relay，NUC 在右臂取料前設 `require_3d`，逐次核對時間、曝光及已驗路線的時間掃掠；原雙鏡投影 veto 仍保留。缺關節、缺 3D、過期或不一致均不能放行，未知手不當淨空。這是新增的停止條件，未驗證真實三維手速精度或實體停距。
+
+`~/.local/state/openarm-readiness/dual1524` 的 `live-can.json`／`live-ros.log` 保留唯讀狀態。`live-guard.log` 完成 80 對無手 RGB，屬二維 guard 測試；`live.jsonl` 的八組胸鏡全有袋遮罩、腕鏡朝桌且袋遮罩為零，兩鏡未檢出手，八組皆無關節資料。SAM 暖機後中位約 1,398 ms；A/B 測試暫停上一輪純顯示 GPU 後，`idle-map/live.jsonl` 另八組中位降至約 805 ms，仍超過 450 ms，之後已恢復顯示。兩組共十六次胸鏡皆見袋、未檢出人手且無關節資料。`gpu.log` 的十一組歷史實錄亦不合 450 ms 時限，均不能證明 3D 啟動條件通過。`physical-final.log` 的 75 項選定測試、290 項原生與 37 項單包測試通過。本次停止模擬，沒有新模擬成績或實機動作驗收。
+
 實物取放的 `--hand-stop` 可用互動式 `run --route active` 或 `run --route legacy`，兩者都須明確指定路線、`--payload package --verify-led --hand-stop`，空手觀察另用 `observe-lift`。不能與 `--temporal-3d` 混用。各路線原有 READY／GREEN、active 的 PLACE 與現場支撐／淨空條件持續適用。執行期間工作區及手臂可達範圍禁人，不可伸手測停，實體急停仍由現場人員掌握。
 
-[single/hand_watch.py](single/hand_watch.py) 對胸鏡與腕鏡各用獨立 MediaPipe static-image graph，並行處理同一組新 RGB，兩鏡都完成後才傳送該組判定並等待 NUC ACK，SAM3 仍在背景補查雙鏡。可選即時繪圖只有一項待完成工作，忙碌時略過顯示幀，不排隊累積舊畫面，也不在偵手主迴圈等待繪圖；繪圖錯誤仍會回報。這次調整不放寬 450 ms freshness，不將舊畫面當成新偵測，也未完成新版整體 live 或實機停臂驗收。這是 `HandPipeline` 的語義旁路，沒有與 MASt3R encoder 融合。active 分支只有掛上 `--hand-stop` guard 才跳過一般 RGB 差分告警，相機健康／覆蓋、關節與已知碰撞檢查保留。其他移動物體可能漏掉。NUC `openarm-dev`／domain 4 提供胸鏡 `camera1` 與左夾爪鏡 `fixed_left`，經 SSH 別名 `tidybot_openarm` 配對。SAM3 陰性不更新曝光 freshness，背景工作超過兩秒亦鎖定。
+[single/hand_watch.py](single/hand_watch.py) 對胸鏡與腕鏡各用獨立 MediaPipe static-image graph，並行處理同一組新 RGB，兩鏡都完成後才傳送該組判定並等待 NUC ACK，SAM3 仍在背景補查雙鏡。可選即時繪圖只有一項待完成工作，忙碌時略過顯示幀，不排隊累積舊畫面，也不在偵手主迴圈等待繪圖；繪圖錯誤仍會回報。這次調整不放寬 450 ms freshness，不將舊畫面當成新偵測，也未完成新版整體 live 或實機停臂驗收。SAM3 的語義遮罩維持獨立，沒有與 MASt3R encoder 融合；滿足外參與關節條件才另接共用 Temporal 3D 手部資料，並保留原二維閘門。active 分支只有掛上 `--hand-stop` guard 才跳過一般 RGB 差分告警，相機健康／覆蓋、關節與已知碰撞檢查保留。其他移動物體可能漏掉。NUC `openarm-dev`／domain 4 提供胸鏡 `camera1` 與左夾爪鏡 `fixed_left`，經 SSH 別名 `tidybot_openarm` 配對。SAM3 陰性不更新曝光 freshness，背景工作超過兩秒亦鎖定。
 
-胸鏡手框依影像中心位移估速度，快路徑外推 1.15 秒，慢模型再加上本次處理耗時，形成保守視線範圍。[Guard](active/hand_stop.py) 用本段已驗證取樣路線的 `RouteSweep` 及實測關節姿勢檢查可能交會。只有上節列出的未來路段交會可暫停後重新驗路，實測姿勢交會仍鎖定。看見手卻沒有路線／實測姿勢時即鎖定。腕鏡手框以曝光時關節姿勢和已驗證的腕鏡外參投影到同一段路線。外參未驗證時無法啟動，執行時缺少對應姿勢則鎖定。這是二維視線的保守交會判定，未量測手部三維距離。上節保持觀察位的流程只等待人手離開路線並重驗，尚無實機繞人或三維淨空驗收。
+胸鏡手框依影像中心位移估速度，快路徑外推 1.15 秒，慢模型再加上本次處理耗時，形成保守視線範圍。[Guard](active/hand_stop.py) 用本段已驗證取樣路線的 `RouteSweep` 及實測關節姿勢檢查可能交會。只有上節列出的未來路段交會及固定觀察臂例外可暫停後重驗，右臂當前交會仍鎖定。看見手卻沒有路線／實測姿勢時即鎖定。腕鏡手框以曝光時關節姿勢和已驗證的腕鏡外參投影到同一段路線。外參未驗證時無法啟動，執行時缺少對應姿勢則鎖定。這是二維視線的保守交會判定，未量測手部三維距離。上節保持觀察位的流程只等待人手離開路線並重驗，尚無實機繞人或三維淨空驗收。
 
 紅／藍二維框只留在胸鏡與腕鏡各自的 RGB 視窗，不投射成三維空間中的平面框。主三維視窗只顯示有同曝光 MASt3R 點圖支持、且仍與可見標籤對應的胸鏡目標，保留手臂姿態與已檢查路線。袋子 `P` 藍色、手 `H` 紅色。立體框由相鄰同鏡 RGB 估計，並非已校準的雙目公尺框。`active/prepare` 現也使用純 RGB。[rgb_start](single/rgb_start.py) 僅在 `OPENARM_RGB_MOUNT` 的驗證通過後，以雙鏡互配三角化校核尺度、保留獨立點檢查。預覽的固定相對尺度不進入控制，也不能由光流或有框畫面取得運動授權。
 
@@ -280,7 +310,7 @@ flowchart LR
 
 預熱修復針對先前第六筆檢查時 `previous` 已過期的中止。現在只在尚未 ready、當前 pair 仍通過身分／曝光／veto 檢查時，重算連續五組，且須有這段曝光範圍內完成的 SAM3 結果才宣告 `HAND_WATCH_READY`。ready 前不建立可供控制讀取的陰性狀態，最多預取一對 RGB。ready 後 previous 過期仍按 450 ms 鎖定，沒有重試恢復。
 
-[active/hand_stop.py](active/hand_stop.py) 把本輪 session、相機序號、曝光及 veto 綁到 NUC 的 `hand-state.json`。影像差超過 45 ms、曝光超過 450 ms、資料中斷／亂序／重複或偵測失敗都會鎖定。`motion.Player` 在雙臂與右夾爪每次 publish 前再檢查，終止型錯誤停止續送並記錄 `hand_stop_latched`，不自動恢復、回位或開爪。GREEN、RESUME 及後來的無手畫面不能解除終止型鎖定；只有 active 上節限定的未來 transit 衝突可等待手離開路線後重驗繼續，legacy 任一偵手仍為終止型鎖定。
+[active/hand_stop.py](active/hand_stop.py) 把本輪 session、相機序號、曝光及 veto 綁到 NUC 的 `hand-state.json`。影像差超過 45 ms、曝光超過 450 ms、資料中斷／亂序／重複或偵測失敗都會鎖定。`motion.Player` 在雙臂與右夾爪每次 publish 前再檢查，終止型錯誤停止續送並記錄 `hand_stop_latched`，不自動恢復、回位或開爪。GREEN、RESUME 及後來的無手畫面不能解除終止型鎖定；只有 active 上節限定的未來 transit 衝突或固定觀察臂重疊可依各自清場條件重驗繼續，legacy 任一偵手仍為終止型鎖定。
 
 **這不是立停。** 已送到控制器的軌跡仍可能繼續執行，實際停臂時間、距離及帶載行為尚未量測。快路徑與背景 SAM3 的處理時間也不同，不能把單組影像 age 當作完整偵測或煞停時間。鎖定後須依[現場急停及支撐程序](NOTES.md)處理，不能由偵測陰性推定三維淨空。
 
@@ -294,8 +324,9 @@ flowchart TB
         Relay["active.hand_stop relay · session / serial / stamp validation"]
         Warm["Before ready · five consecutive pairs + this-segment SAM3"]
         State["Private hand-state.json · latched veto"]
-        Guard["Guard + GuardedPublisher · projected hand / route intersection"]
-        Sweep["Active session · checked sampled path / RouteSweep"]
+        Guard["Guard + GuardedPublisher · projection veto + required hand3d timed sweep"]
+        Sweep["Active session · checked sampled path / RouteSweep / shared hand_forecast.forecast"]
+        Require3D["Before right pickup · require_3d / age ≤450 ms / matching SAM exposure"]
         Pose["motion.Player · measured joint pose"]
         JTC["Existing JTC and gripper controllers · queued motion remains"]
         RGB -->|"/camera/{camera1,fixed_left}/color/image_raw/compressed + /color/camera_info"| Source
@@ -309,6 +340,7 @@ flowchart TB
         Warm -->|"ready · atomic state write / retain 450 ms cutoff"| State
         Relay -.->|"veto or failure · latch"| State
         State --> Guard
+        Require3D --> Guard
         Guard -->|"/left_joint_trajectory_controller/joint_trajectory"| JTC
         Guard -->|"/right_joint_trajectory_controller/joint_trajectory"| JTC
         Guard -->|"/right_gripper_controller/commands"| JTC
@@ -319,12 +351,19 @@ flowchart TB
         Launch["openarm-cod-test · check-hand-stop or run --hand-stop"]
         Prepare["active/prepare · RGB only / verified mount and independent scale required"]
         Mount["OPENARM_RGB_MOUNT · camera serials / URDF SHA / calibrated transforms"]
-        Block["Missing or invalid mount / scale · no motion"]
+        Block["Missing mount / scale / failed 3D qualification · no motion"]
+        Qualify["hand_geometry.qualify · verified archive / one warmup + three tests ≤450 ms"]
+        Pipeline["HandPipeline.infer(views, q) / update_tracks · shared with Isaac"]
         Verify["VisualTracks inside hand_watch · RANSAC / current texture verification"]
         Labels["display.save · P blue / H red · print-confirmed shared pouch ID"]
         Launch -->|"warmup / bind this run"| Watch
         Watch -->|"HAND_WATCH_READY after NUC ready ACK"| Launch
         Mount --> Prepare
+        Mount --> Qualify
+        Launch -->|"active hand-stop / before driver"| Qualify
+        Qualify -->|"processed and timed tests pass / reset archive memory"| Watch
+        Qualify -.->|"unprocessed or over 450 ms"| Block
+        Watch -->|"verified exposure joints only"| Pipeline
         Prepare -->|"only after metric RGB registration passes"| Sweep
         Prepare -.->|"registration unavailable"| Block
     end
@@ -332,9 +371,15 @@ flowchart TB
         SAM["HandPipeline · dual-view hand / pouch masks · no MASt3R encoder fusion"]
     end
     Watch <-->|"background paired RGB / masks"| SAM
+    Pipeline <-->|"same-exposure semantic masks"| SAM
+    Pipeline -->|"hand3d packet / stamps / supported boxes / velocity or unknown"| Watch
     Source -->|"SSH tidybot_openarm · paired JPEG / K / source stamps / nearest joint feedback"| Watch
-    Watch -->|"SSH stdin · session / serials / stamps / predicted rectangles / wrist exposure and joint sample"| Relay
+    Watch -->|"existing SSH stdin · session / stamps / rectangles / wrist q / hand3d"| Relay
     Init -->|"SSH capture bundle / data.npz"| Prepare
+    subgraph TemporalGPU["Thor · existing Temporal Docker worker · verified geometry and q required"]
+        Temporal["TemporalPair RGBD pointmap · RGB input only"]
+    end
+    Pipeline <-->|"paired RGB / K / exposure q / pointmap receipt"| Temporal
     subgraph MatchGPU["Local openarm-single-temporal:local GPU containers · network none"]
         Match["rgb_matches · shared encoder + temporal embedding · DPT skipped"]
         Relative["--rgb-stream · same-camera consecutive RGB pointmaps / relative scale only"]

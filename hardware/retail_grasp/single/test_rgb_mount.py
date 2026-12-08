@@ -188,3 +188,47 @@ def test_fk_bundle_rejects_missing_cross_view_tracks():
         row["a"] += i * 1000
     with pytest.raises(ValueError, match="shared RGB"):
         fit(rows[:-2], chest, wrist)
+
+
+def test_balanced_relative_fit_excludes_holdouts_and_needs_wrist_coverage():
+    from itertools import combinations
+    import numpy as np
+    from relative_rgb import refine
+    from fk_bundle import transform
+    rows, chest, wrist = bundle_rows()
+    train = rows[:-2]
+    pairs = [(i, j, train[i]["b"], train[j]["b"])
+             for i, j in combinations(range(len(train)), 2)]
+    rows[-1]["b"] += 1000
+    delta = transform(np.array([.01, -.01, .005, .003, -.002, .002]))
+    b, w = refine(train, chest @ delta, wrist @ delta, pairs)
+    np.testing.assert_allclose(b, chest, atol=1e-6)
+    np.testing.assert_allclose(w, wrist, atol=1e-6)
+    with pytest.raises(ValueError, match="coverage"):
+        refine(train, chest, wrist, pairs[:1])
+
+
+def test_hardware_timing_gate_rejects_late_and_resets_warmup(tmp_path):
+    import json
+    from unittest.mock import Mock, patch
+    import hand_geometry
+    path = tmp_path / "mount.json"
+    path.write_text(json.dumps(dict(method="rgb_fk_multiview_pnp", captures=list("abcdef"))))
+    for late in (True, False):
+        pipeline = Mock()
+        pipeline.infer.return_value = (None, None, None, None)
+        times = [0, 700000000, 1000000000, 1450000000 + int(late), 2000000000,
+                 2200000000, 3000000000, 3300000000]
+        with patch.object(hand_geometry, "calibrated", return_value="checked"), \
+             patch.object(hand_geometry, "archive", return_value=([], [])), \
+             patch.object(hand_geometry, "evidence", return_value={"processed": True}), \
+             patch.object(hand_geometry.time, "monotonic_ns", side_effect=times):
+            if late:
+                with pytest.raises(RuntimeError, match="450 ms"):
+                    hand_geometry.qualify(pipeline, path, tmp_path)
+                assert pipeline.infer.call_count == 2
+            else:
+                assert hand_geometry.qualify(pipeline, path, tmp_path) == "checked"
+                assert pipeline.infer.call_count == 4
+                pipeline.temporal.reset.assert_called_once_with("archive_to_live")
+                assert pipeline.policy.hands == [] and pipeline.policy.stamp is None

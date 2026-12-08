@@ -97,12 +97,21 @@ class Guard:
         self.waiting_return = self.return_hit = False
         self.polling_transit = False
         self.paused = False
+        self.observer_pause = None
+        self.observer_still = False
+        self.require_3d = False
+        self.last_3d = (0, 0)
         self.present = False
         self.conflict = False
         self.sam_stamp = 0
         self.evidence = ((), ())
 
     def assess(self, boxes, wrist=()):
+        if self.observer_pause is not None and (
+            not self.observer_still or self.pose is None
+            or not all(abs(a - b) <= .005 for a, b in zip(self.pose[:7], self.observer_pause, strict=True))
+        ):
+            raise HandStop("Observer moved during hand hold")
         self.evidence = (boxes, wrist)
         self.present = bool(boxes or wrist)
         if not self.present:
@@ -141,8 +150,15 @@ class Guard:
 
     def interrupt(self, hit, reason):
         self.conflict = True
-        # Only an upcoming span can be rebuilt. Current contact, missing
-        # projection, actuation races and faults remain terminal.
+        # The observer cone can contain the optical origin. Keep it stopped,
+        # require disappearance in both views and reject any observer drift.
+        if (self.polling_transit and isinstance(hit, tuple) and hit[0] == "observer"
+                and self.route.held_observer is True and self.observer_still):
+            if self.observer_pause is None:
+                self.observer_pause = tuple(self.pose[:7])
+            self.paused = True
+            return
+        # Current working-arm overlap, missing projection and races latch.
         if self.polling_transit and isinstance(hit, tuple) and hit[0] == "planned":
             self.paused = True
             return
@@ -159,6 +175,25 @@ class Guard:
             if stamps != self.last and any(a <= b for a, b in zip(stamps, self.last)):
                 raise HandStop("Reordered RGB evidence")
             self.assess(rectangles(row), wrist_regions(row))
+            if self.require_3d:
+                from active.hand_forecast import verified
+                packet = row.get("hand3d")
+                hands, age = verified(packet, stamps, time.time_ns())
+                times = tuple(packet["stamps"])
+                if times[0] != row.get("sam_stamp"):
+                    raise HandStop("Temporal and SAM exposures disagree")
+                if any(packet["unresolved"]) and not self.present:
+                    raise HandStop("Unlocalized hand lost its image evidence")
+                if times != self.last_3d and any(a <= b for a, b in zip(times, self.last_3d)):
+                    raise HandStop("Reordered 3D hand observation")
+                self.last_3d = times
+                if hands:
+                    if self.route is None or self.pose is None:
+                        raise HandStop("3D hand without checked route")
+                    hit = self.route.temporal_intersection(hands, self.pose, age)
+                    if hit is not None:
+                        self.interrupt(hit, f"Temporal hand enters route: {hit}")
+                verified(packet, stamps, time.time_ns())
             if time.time_ns() - min(stamps) > FRESH_NS:
                 raise HandStop("Hand observation expired during route check")
             self.last = stamps
@@ -167,7 +202,7 @@ class Guard:
                 raise HandStop("Invalid semantic exposure")
             if self.paused and not self.polling_transit:
                 raise HandStop("Unresolved transit hold")
-        except (OSError, ValueError, HandStop) as exc:
+        except (OSError, ValueError, TypeError, HandStop) as exc:
             self.failed = f"hand_stop {time.time_ns()} {exc}"
             raise HandStop(self.failed) from exc
 

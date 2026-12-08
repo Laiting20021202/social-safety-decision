@@ -30,7 +30,6 @@ main() {
     if (( $# )); then shift; fi
     remote=(env LC_ALL=C.UTF-8 ssh -T -x -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=1 -o ServerAliveCountMax=3 tidybot_openarm)
     local observer=0 survey=0
-    auto_pick=0
     if [[ $mode == auto-pick ]]; then
         [[ $# == 2 && $1 == --verify-led && $2 == --hand-stop ]] || { usage >&2; exit 2; }
         local mount="$HOME/.local/state/openarm-readiness/survey-mount.json"
@@ -40,10 +39,8 @@ main() {
             export OPENARM_RGB_MOUNT
             exec "$here/openarm-cod-test" run --route active --payload package --verify-led --hand-stop
         fi
-        echo '尚無已驗證雙鏡外參。本輪先空手掃描並回程，核對通過才另行提示放入取料包。'
-        auto_pick=1
-        mode=survey-lift
-        unset OPENARM_RGB_MOUNT
+        echo '尚無可沿用的雙鏡外參。未自動抬臂或開始標定，保留已錄製的 RGB 資料。' >&2
+        return 1
     fi
     local -a prep_opts=()
     if [[ $mode == observe-lift || $mode == survey-lift ]]; then
@@ -222,7 +219,7 @@ main() {
                 kill "$hand_pid" 2>/dev/null || true
                 wait "$hand_pid" 2>/dev/null || true
                 hand_pid=
-                if still_requested && [[ $route == active && $auto_pick == 0 && -s $run/active-data/hand-session ]]; then
+                if still_requested && [[ $route == active && -s $run/active-data/hand-session ]]; then
                     if bash "$here/active/display.sh" "$run/active-data" --labels </dev/null; then
                         echo 'RViz 切回唯讀辨識，沒有恢復動作或偵手停機通道。'
                     else
@@ -281,6 +278,9 @@ main() {
     fi
     if (( hand )); then
         watch_opts=()
+        if [[ $route == active && $observer == 0 ]]; then
+            watch_opts+=(--mount "$OPENARM_RGB_MOUNT")
+        fi
         if [[ $route == legacy ]]; then
             mkdir "$run/active-data"
             bash "$here/active/display.sh" "$run/active-data" --retire
@@ -361,16 +361,6 @@ main() {
     if (( result[3] )); then return "${result[3]}"; fi
     if (( survey )); then
         python3 "$here/single/rgb_mount.py" --finish "$run/active-data/rgb-poses"
-        if (( auto_pick )); then
-            still_requested || exit 1
-            OPENARM_RGB_MOUNT=$(python3 "$here/active/auto_pick.py" "$run")
-            export OPENARM_RGB_MOUNT
-            bash "$here/active/display.sh" "$run/active-data" --retire
-            python3 "$here/active/review.py" "$run"
-            still_requested || exit 1
-            echo '空手回程與本輪雙鏡核對完成。確認雙臂紅燈停用且有獨立支撐，再把第一包放在白桌示教位，手撤離後才輸入下一輪 READY。'
-            exec "$here/openarm-cod-test" run --route active --payload package --verify-led --hand-stop
-        fi
     fi
     return "$viewer_status"
 }

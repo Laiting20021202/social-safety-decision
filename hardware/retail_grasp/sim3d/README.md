@@ -4,6 +4,8 @@
 
 新 `dual-audit` 是[雙鏡感知診斷](../../../research/object_scene_fusion/README.md#雙鏡感知診斷批次)，維持 MONITOR，三包與避障閉環尚未驗收。其失敗與進行中回合見下方[目前雙鏡診斷](#目前雙鏡診斷)。
 
+本批優先核對實機啟動條件，已停止模擬，沒有新模擬成績。active `--hand-stop` 新接線及實錄失敗見下方，先前 PhysX 成功不能代表目前時效門檻通過。
+
 ## 手部資料與時序路線
 
 `hand-capture` 產生固定雙鏡的 80 組訓練／留出資料。新版 `hand-route` 先由 `observer_paths` 產生 MoveIt 檢查過的左腕候選，再用 `Stock` 搜尋印花視角並抬左臂，才執行單包。腕鏡以剛性安裝及 FK 跟隨左手。SAM3 同曝光的 `human hand`／`snack bag` 提示與 Temporal 幾何接至手部速度、時間掃掠及三筆清場後恢復，作用於近端 carry 與袋姿檢查點。一般移動前景不會直接變成動態障礙。資料切分與 precision／recall 見[研究紀錄](../../../research/object_scene_fusion/README.md#手部角色與時序路線)，表內紅黑袋提示屬前版評分。以下沿用既有私有模型、素材及 Docker，只執行模擬。
@@ -46,9 +48,13 @@ PYTHONPATH=hardware/retail_grasp python3 research/object_scene_fusion/shared_fea
 
 [hand_camera_source](../single/hand_camera_source.py) 在 NUC 時鐘配對胸鏡 `camera1` 與左夾爪後方 D415，後者沿用 `fixed_left` topic 名。訂閱兩路 `/color/image_raw/compressed`、`/color/camera_info` 及 `/joint_states`，不取 RealSense depth。雙鏡允許差 45 ms，曝光與關節配對須差不超過 25 ms。相機序號／publisher 會核對，等待新影像而不累積推論佇列。
 
-[hand_observe](../single/hand_observe.py) 與 Isaac `hand_bridge` 共用 [HandPipeline](hand_pipeline.py)。SAM3 處理同組 RGB，Temporal 的 `features="rgbd"` 是 RGB 推論的點圖介面，需經驗證的光學外參及曝光對齊 q 才會啟動。`--mount FILE --urdf FILE` 須一併提供並通過相機序號、URDF SHA 及標定誤差查核。照片 `10ba233` 已確認實體 D415 固定於左夾爪後方，本次未找到數值 optical mount，`/tf_static` 只有相機內部變換。實機 phase、已檢查時間路線與 actuator adapter 尚未接入，不能由此入口取得動作權限。
+[hand_observe](../single/hand_observe.py) 與 Isaac `hand_bridge` 共用 [HandPipeline](hand_pipeline.py)。SAM3 處理同組 RGB，Temporal 的 `features="rgbd"` 是 RGB 推論的點圖介面，需經驗證的光學外參及曝光對齊 q 才會啟動。`--mount FILE --urdf FILE` 須一併提供並通過相機序號、URDF SHA 及標定誤差查核。照片 `10ba233` 已確認實體 D415 固定於左夾爪後方，本次未找到數值 optical mount，`/tf_static` 只有相機內部變換。`observe-hands` 本身仍是唯讀入口，不提供 phase 或 actuator adapter。另一路 active `--hand-stop` 已接下述資格前測及 NUC guard，未通過不能啟動。
 
-最新私有 `~/.local/state/openarm-readiness/hand-hardware-20261207/real-shared`／`observe-final.log` 已取得 8／8 組，雙鏡差 32.51–34.88 ms，暖機後 SAM3 中位 603.4 ms。改用共用的 `snack bag` 提示後，胸鏡 4／8 組有袋遮罩，像素數 28,454–28,502，其餘四組未檢出，沒有完整召回結論。腕鏡朝向空白板，袋遮罩皆零，兩鏡手遮罩皆零。八組無外參與合格的曝光對齊關節，Temporal 未執行，且 age upper bound 834.7–1,255.9 ms 超過 native 450 ms，因此全部 HOLD。前版 `real-shadow-v2` 雖兩種 mask 全零，胸鏡實際有可見袋子，不能解讀成沒有袋或證明淨空。原 JPEG、SHA、overlay 及 `pair-*/decision.json` 留在本機，未加入 Git。
+12 月 7 日的私有 `~/.local/state/openarm-readiness/hand-hardware-20261207/real-shared`／`observe-final.log` 已取得 8／8 組，雙鏡差 32.51–34.88 ms，暖機後 SAM3 中位 603.4 ms。改用共用的 `snack bag` 提示後，胸鏡 4／8 組有袋遮罩，像素數 28,454–28,502，其餘四組未檢出，沒有完整召回結論。腕鏡朝向空白板，袋遮罩皆零，兩鏡手遮罩皆零。八組無外參與合格的曝光對齊關節，Temporal 未執行，且 age upper bound 834.7–1,255.9 ms 超過 native 450 ms，因此全部 HOLD。前版 `real-shadow-v2` 雖兩種 mask 全零，胸鏡實際有可見袋子，不能解讀成沒有袋或證明淨空。原 JPEG、SHA、overlay 及 `pair-*/decision.json` 留在本機，未加入 Git。
+
+目前 active `--hand-stop` 先用已核實外參綁定的四組實錄做一組暖機、三組計時前測，未處理或任一前測 >450 ms 就在驅動啟動前退出。有合格 q 才共用 `HandPipeline.infer(views, q)`、`update_tracks` 與 `active.hand_forecast.forecast`，3D 手部資料由既有 relay 的 `hand3d` 傳入，右臂取料前開啟 `require_3d`，原投影 veto 持續有效。
+
+本批 `~/.local/state/openarm-readiness/dual1524` 的八組唯讀實拍胸鏡皆見袋、腕鏡朝桌，均無關節資料，SAM 暖機後中位約 1,398 ms。暫停純顯示 GPU 的 A/B 另八組降至約 805 ms，仍超時，隨後恢復顯示，合計十六次胸鏡見袋、未檢出人手且無關節資料；80 對二維 guard 無手，十一組歷史實錄的 GPU 回放亦不合時限。75／290／37 項對應套件測試通過，尚無 3D 實機啟動資格、動作或停距驗收。完整證據與操作限制見[實機偵手資格前測](../README.md#實驗性雙鏡偵手鎖定)。
 
 ```mermaid
 flowchart TB
@@ -57,16 +63,20 @@ flowchart TB
         Wrist["Left gripper D415 · legacy fixed_left namespace"]
         Joints["Existing joint publisher"]
         Source["hand_camera_source · NUC-clock pairing · read only"]
+        Native["Active Guard · require_3d before right pickup / original projection veto retained"]
         Chest -->|"/camera/camera1/color/image_raw/compressed + /camera/camera1/color/camera_info"| Source
         Wrist -->|"/camera/fixed_left/color/image_raw/compressed + /camera/fixed_left/color/camera_info"| Source
         Joints -->|"/joint_states"| Source
     end
     subgraph Workstation["Local workstation"]
         Observe["observe-hands / hand_observe · no phase or actuator adapter"]
-        Pipeline["HandPipeline · shared with Isaac hand_bridge"]
+        Pipeline["HandPipeline.infer(views, q) / update_tracks · shared with Isaac"]
+        Active["active hand_watch · verified mount archive / one warmup + three tests ≤450 ms"]
         Evidence["Private pair-*/decision.json · RGB SHA · labels"]
         Observe -->|"paired RGB / K / stamp · verified mount and q if available"| Pipeline
         Pipeline -->|"decision + native age gate ≤450 ms"| Evidence
+        Active -->|"processed and timed tests pass / verified live q required"| Pipeline
+        Pipeline -->|"hand3d / stamps / boxes / velocity or unknown"| Active
     end
     subgraph Isaac["Local Isaac Sim 4.5 container · no hardware IO"]
         View["Stock · checked wrist candidates / rigid mount / FK camera"]
@@ -92,12 +102,14 @@ flowchart TB
         Temporal["TemporalPair RGBD pointmap · verified geometry and q required"]
     end
     Source -->|"SSH tidybot_openarm · NEXT / JSON / JPEG"| Observe
+    Source -->|"same-exposure RGB / K / joint source"| Active
+    Active -->|"existing relay / hand3d JSON / no new controller interface"| Native
     Pipeline <-->|"same-exposure RGB / masks"| SAM
-    Pipeline -.->|"only with verified poses and matched q · not run in real eight-pair trial"| Temporal
+    Pipeline -.->|"verified poses and matched q only / unavailable in current live trial"| Temporal
     Temporal -.->|"pointmaps / memory receipt"| Pipeline
 ```
 
-Isaac 預設仍可依暫停物理步進的 `action` 完成示範，同時記錄套用真實曝光年齡限制的 `live_action`，兩者可能不同。加上 `SIM_HAND_REQUIRE_LIVE_TIMING=1` 才會用後者決定模擬動作，超過 450 ms 即 HOLD。此旗標不會切換實機控制。可動腕鏡及停臂量測回合尚待核對，先前單包成功不代表新版停止條件或壁鐘即時控制通過。
+Isaac `hand_bridge` 現預設以真實曝光年齡的 `live_action` 決定動作，超過 450 ms 即 HOLD，物理步進暫停不會更新曝光時間。只有明確設定 `SIM_HAND_REQUIRE_LIVE_TIMING=0` 才恢復舊離線比較行為，該模式不能當成即時驗收。這個旗標不切換實機控制，本批沒有重新模擬，先前單包成功不代表目前停止或壁鐘時效門檻已通過。
 
 ## 重跑
 

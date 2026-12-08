@@ -289,7 +289,7 @@ class _TemporalLease(_ThorLease):
     def __init__(self, head_checkpoint):
         super().__init__()
         self.name = f"openarm-temporal-pair-{uuid.uuid4().hex}"
-        self.head_checkpoint = Path(head_checkpoint)
+        self.head_checkpoint = Path(head_checkpoint).resolve()
 
     def prepare(self):
         from single import station
@@ -419,6 +419,9 @@ class TemporalPair(SemanticPair):
                 / "openarm-temporal-mast3r/weights/mast3r_joint_rgb.pt"
             )
         )
+        if (not head_checkpoint and not os.environ.get("OPENARM_TEMPORAL_RGB_HEAD")
+                and not Path(head).exists()):
+            head = Path.home() / ".cache/openarm-multimodal/head/mast3r_joint_rgb.pt"
         self._lease = None if worker_command else _TemporalLease(head)
         self._state = SequenceState(uuid.uuid4().hex)
         self._expected_model = provenance()

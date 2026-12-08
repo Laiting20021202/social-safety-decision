@@ -43,8 +43,11 @@ class Clearance:
 def wait_clear(task, player, guard, report):
     if not guard.polling_transit or task.sweep is None or guard.route is not task.sweep:
         raise HandStop("Hand hold outside validated transit")
-    report("hand_route_hold", phase=task.phase)
-    print("人手可能進入後續路段。暫停送出，等待雙鏡重新確認後驗路。", flush=True)
+    report("hand_route_hold", phase=task.phase, observer_overlap=guard.observer_pause is not None)
+    if guard.observer_pause is not None:
+        print("人手投影與固定觀察臂重疊，距離未明。暫停送出，等待雙鏡清場後重新驗路。", flush=True)
+    else:
+        print("人手可能進入後續路段。暫停送出，等待雙鏡重新確認後驗路。", flush=True)
     window = Clearance()
     deadline = time.monotonic() + 30
     stopped_since = None
@@ -88,12 +91,13 @@ def wait_clear(task, player, guard, report):
                         or camera.blocked(actual)
                         or guard.blocks_candidate(sweep, actual)):
                     detour = None
-        blocked = guard.conflict is True or not stopped
+        blocked = (guard.conflict is True or not stopped
+                   or (guard.observer_pause is not None and guard.present))
         if detour is None:
             if not window.update(time.time_ns(), guard.last, guard.sam_stamp, blocked):
                 continue
             guard.check()
-            if guard.conflict is True:
+            if guard.conflict is True or (guard.observer_pause is not None and guard.present):
                 window.reset()
                 continue
             if not guard.present:
@@ -101,6 +105,7 @@ def wait_clear(task, player, guard, report):
         else:
             task.hand_detour = targets
             guard.route = sweep
+        guard.observer_pause = None
         guard.paused = False
         guard.checked = task.sweep = None
         task.coverage_hint = None

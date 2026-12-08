@@ -106,6 +106,35 @@ class PickChecks(unittest.TestCase):
         self.assertEqual(player.command, (*actual[:-1], 0.0))
         player.send_window.assert_not_called()
 
+    def test_observer_hold_requires_both_views_clear_before_rebuild(self):
+        task = Mock(phase="right_approach", hold_observer=True)
+        task.vision.blocked.return_value = False
+        guard = Guard("/tmp/openarm-hand-rgb-12345678")
+        guard.route = task.sweep
+        guard.route.held_observer = True
+        guard.observer_still = True
+        guard.route.hand_intersection.return_value = ("observer", "wrist_camera", (1, 2, 3, 4))
+        guard.pose, guard.polling_transit = (0.,) * 15, True
+        guard.assess([[1, 2, 3, 4]])
+        player = Mock(grip=None, scene_resumes=0, command=guard.pose)
+        player.feedback.return_value = (guard.pose, guard.pose)
+        def update():
+            update.t += 200000000
+            guard.last = [update.t] * 2
+            guard.sam_stamp = update.t - 10000000
+            guard.assess([[1, 2, 3, 4]] if update.t <= 2000000000 else [])
+        update.t = 0
+        task.node.pump.side_effect = lambda _: update()
+        with patch.object(guard, "check", side_effect=update), patch(
+                "active.hand_pause.time.time_ns", side_effect=lambda: update.t):
+            wait_clear(task, player, guard, Mock())
+        self.assertGreaterEqual(update.t, 3200000000)
+        self.assertIsNone(guard.observer_pause)
+        self.assertIsNone(task.sweep)
+        self.assertEqual(player.scene_resumes, 1)
+        player.send_window.assert_not_called()
+        task.plan_hand_detour.assert_not_called()
+
     def test_physical_survey_discards_only_rejected_observer_profile(self):
         from active.session import Active
 

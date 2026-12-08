@@ -54,6 +54,7 @@ class RouteSweep:
             raise ValueError("missing validated arm profile")
         self.samples = len(poses)
         self.joints = poses[:, :14].copy()
+        self.held_observer = False
         self.times = None
         self.sent_time = 0.0
         # Group successive boxes for the same link. This can only enlarge
@@ -142,6 +143,46 @@ class RouteSweep:
         start = max(0, int(nearby[0]) - 1) if nearby.size else 0
         return tuple(component[start:] for component in self.parts)
 
+    def temporal_intersection(self, hands, q, age):
+        """Base-frame 3D veto in addition to both camera projections."""
+        from active.hand_forecast import HORIZON, forecast
+
+        if self.times is None or len(self.times) != self.samples:
+            raise ValueError("Untimed hand route")
+        keep = np.array([n.startswith("openarm_right_") or n == "carried_pouch"
+                         for n in self.components])
+        if not keep.any():
+            raise ValueError("Missing working arm")
+        base = np.linalg.inv(self.optical)
+
+        def boxes(center, rot):
+            mid = center[..., keep, :] @ base[:3, :3].T + base[:3, 3]
+            half = (abs(base[:3, :3] @ rot[..., keep, :, :]) @
+                    self.half[keep, :, None])[..., 0] + SAMPLE_MARGIN
+            return np.stack((mid - half, mid + half), axis=-2)
+
+        current = boxes(*self.optical_parts(q))
+        for hand in hands:
+            lo, hi = hand["box"]
+            if ((current[:, 0] <= hi) & (current[:, 1] >= lo)).all(axis=1).any():
+                return ("measured", "right_or_payload", 0.)
+        center, rot = self.remaining_parts(q)
+        times = self.times[-len(center):]
+        # Include all unconfirmed knots, even if the controller is lagging.
+        end = min(len(times), np.searchsorted(times, self.sent_time + HORIZON) + 1)
+        robot = boxes(center[:end], rot[:end])
+        elapsed = np.maximum(0., times[:end] - self.sent_time)
+        prior = elapsed <= 0
+        if prior.any():
+            current[:, 0] = np.minimum(current[:, 0], robot[prior, :, 0].min(0))
+            current[:, 1] = np.maximum(current[:, 1], robot[prior, :, 1].max(0))
+        path = np.concatenate((current[None], robot[~prior]))
+        seconds = np.r_[0., elapsed[~prior]]
+        if len(seconds) == 1:
+            path, seconds = np.repeat(path, 2, axis=0), [0., HORIZON]
+        conflict = forecast(path, seconds, hands, observations_old_s=age)
+        return None if conflict is None else ("planned", "right_or_payload", conflict)
+
     def wrist_intersection(self, rectangles, q, exposure):
         wrist = getattr(self.project, "wrist_rgb", None)
         if not wrist:
@@ -170,7 +211,13 @@ class RouteSweep:
             raise ValueError("Invalid projection")
         actual = self.optical_parts(q)
         remaining = self.remaining_parts(q)
-        planned = None
+        planned = observer = None
+        # Only a fixed observer can be separated from a moving right-hand route.
+        # Its cone is still a veto. Keep searching for current right-arm contact.
+        static = self.held_observer and np.ptp(self.joints[:, :7], axis=0).max() <= 1e-6
+        if static:
+            left = np.array([name.startswith("openarm_left_") or name == "wrist_camera"
+                             for name in self.components])
         for x, y, w, h in rectangles:
             normals = np.array(
                 [
@@ -195,6 +242,10 @@ class RouteSweep:
                 if not np.isfinite(support).all():
                     raise ValueError("Invalid hand sweep")
                 hit = np.all(support >= 0, axis=-1)
+                if static and hit[..., left].any():
+                    index = int(np.flatnonzero(left & hit.reshape(-1, len(left)).any(0))[0])
+                    observer = ("observer", self.components[index], (x, y, w, h))
+                    hit[..., left] = False
                 if hit.any():
                     match = (source, self.components[int(hit.argmax()) % len(self.components)],
                              (x, y, w, h))
@@ -202,7 +253,7 @@ class RouteSweep:
                         return match
                     planned = match
                     break
-        return planned
+        return planned or observer
 
     def intersects(self, rectangle, actual, details=None):
         # Compare in the optical coordinate system of the same twenty
