@@ -12,7 +12,7 @@
 | 規劃胸口與左夾爪後方相機外參、免現場校正的主動觀測 | [相機配置與啟動感知設計](research/camera_extrinsics/README.md)（提案，實機驗證待完成） |
 | 錄製雙 RGB-D 與關節示範、檢查同步、取回回合 | [示教採集與回看](hardware/hand_guided/README.md) |
 | 下載 OpenArm 三包取放權重、原生控制參考、新版軟袋 USD 與示範影片 | [OpenArm 夾取模型](results/three_bag_imitation/README.md) |
-| 白桌第一包自動續走與放袋 | [shelf-auto 固定工位自動上架](hardware/retail_grasp/README.md#shelf-auto-固定工位自動上架)可在確認手部投影已離開當前與剩餘路徑後，停穩重驗並自動續走。貨架核對通過而背景偏移時，可在本輪複核胸鏡小角度旋轉並重新量架驗路。實機續走與放袋待驗收。 |
+| 白桌第一包自動續走與放袋 | [shelf-auto 固定工位自動上架](hardware/retail_grasp/README.md#shelf-auto-固定工位自動上架)因手部風險或影像短暫延遲暫停後，須停穩、路線連續淨空 5 秒並重驗，才以半速續走剩餘路段。抬袋終點另須持續穩定夾持及雙鏡無手。新版待實機驗收。 |
 | 白桌第一包沿示教路線上架，遇手部風險鎖定停送 | [shelf-stop 固定工位上架](hardware/retail_grasp/README.md#shelf-stop-固定工位上架)使用啟動時的胸鏡深度量測。三筆封存資料都保留 22／22 個搬運點，尚未驗證實機取放或停距。 |
 | 查實體貨架取放、隔離演練與現場條件 | [auto-pick 取放預檢](hardware/retail_grasp/README.md#auto-pick-取放預檢) · [實機偵手資格前測](hardware/retail_grasp/README.md#實驗性雙鏡偵手鎖定) · [唯讀手部投影實驗](hardware/retail_grasp/README.md#唯讀手部投影實驗)（動態偵測只查人手，包裝對齊獨立處理。搬運起點有 113／115 個合成框樣本隨外參假設改判。腕鏡跨輪反向重定位 0／11，外參仍未合格。[示教搬運與中斷重播](hardware/retail_grasp/active/README.md#示教搬運與中斷重播)涵蓋取料保留節點與搬運延後重接。合成手盒近端保持暫停，另一位置能繞行重接。僅查首個預測窗與全段靜態掃掠，未驗證線上投影或實機繞手。固定架面另有 19.2 mm 預測交疊。實機夾取、停臂與續行尚未驗收） |
 | 單包胸鏡抬手預覽、Temporal RViz 與左臂 mock 演練 | [終端入口、Isaac 觀察位與驗證證據](hardware/retail_grasp/single/README.md)（無實機使能或移動、不放袋） |

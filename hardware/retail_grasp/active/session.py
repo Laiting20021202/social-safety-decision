@@ -285,6 +285,9 @@ class Active:
         if guard is not None and guard.paused is True:
             from active.hand_pause import wait_clear
 
+            if guard.lift_endpoint is not None and not guard.lift_endpoint.stable(player, actual, velocity):
+                from active.hand_stop import HandStop
+                raise HandStop("Lift not stationary at hand detection")
             return wait_clear(self, player, guard, report)
         if self.lift_guard is not None:
             if retry_print or wait_for_clear:
@@ -1093,7 +1096,12 @@ class Active:
             self.sweep = None
             self.hand_goal = self.hand_detour = self.hand_remaining = None
         if not guarded:
-            actual = player.settled(pts[-1], dwell=dwell, precision=precision)
+            options = {}
+            if (phase == "lift" and side == "right" and self.auto_shelf is not None
+                    and self.vision.carrying and guard is not None and guard.auto_resume
+                    and guard.stop_only and guard.route is not None and player.grip is not None):
+                options["lift_endpoint"] = True
+            actual = player.settled(pts[-1], dwell=dwell, precision=precision, **options)
         self.anchor = pts[-1]
         self.at_observer_stop = (
             phase in ("left_observe", "left_aim") and not self.loaded

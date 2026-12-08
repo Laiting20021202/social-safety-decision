@@ -14,11 +14,12 @@
 
 - **啟動量架**先核對固定貨架。只有貨架通過而背景未通過原有 5 px 檢查時，`shelf-auto` 才以 SHA-256 核實的 12/07 參考 RGB-D 和本輪 RGB-D 背景光線估算胸鏡旋轉。僅本輪補償，最多 0.75°，相機原點不變。另取未參與擬合的背景特徵，與貨架分區重驗原有條件。兩區各自的像素及三維殘差 P80 須分別 ≤2 px、≤4 mm，通過後才重新量架並由 MoveIt 驗路。`shelf-stop` 和純 RGB 模式的接受條件不變。
 - **偵手與續走**適用於空載左臂抬升、轉向，以及右臂到示教起點、接近、搬運和右腕回程。若手仍可見，但投影與當前姿勢及剩餘路徑均無衝突，可以繼續。前方預測衝突、腕鏡手框無法定位或影像短暫延遲時先停送，不繞手。空載左臂同段驗路、終點微調及停穩期間也適用。每次送出仍要求雙鏡曝光在 450 ms 內。單對影像晚到或投影計算中超過 450 ms 時只可暫停等待，超過 1 秒或資料無效仍鎖定。
-- **暫停後**，手移出路線或消失，且雙臂停穩、路線連續至少 1 秒無衝突，取得至少 6 對新影像及 2 次新語意辨識結果後，才從實測位置重驗剩餘路點並續走。空載左臂只續走未送路點，不發右臂或夾爪指令。無法定位的腕鏡手框不算淨空。當前動臂或持袋重疊、缺少有效路徑時偵手仍會鎖定。回合摘要 `active-review.json` 的 `hand_image_holds` 會記錄影像延遲暫停的階段、時間與後續重驗時間（若有）。
+- **手部或影像暫停後**，雙臂須停穩、路線連續至少 5 秒無衝突，並取得至少 6 對新影像及 2 次新 SAM 語意辨識結果。從實測位置重驗後，剩餘路段以半速續走，規劃時間延長為兩倍。修正段維持原有慢速。空載左臂只續走未送路點，不發右臂或夾爪指令。腕鏡手框無法定位時不算淨空。移動中與當前動臂或持袋投影重疊、缺少有效路徑時偵手仍會鎖定。
+- **抬袋終點**僅在最終停穩階段已有至少 0.2 秒連續穩定的姿勢及夾持回授，且新手框投影與右臂連桿重疊時，才可保持夾持並等待。此時須雙鏡連續 5 秒無手且夾持與姿勢持續穩定，重新完成終點停穩檢查並驗路，下一個搬運段才以半速開始。缺少穩定證據、姿勢漂移或掉夾都會鎖定。回合摘要 `active-review.json` 的 `hand_route_holds` 記錄暫停階段、所需淨空秒數及後續複核，`hand_image_holds` 另列影像延遲暫停。
 - **階段交接與放袋**會核對兩臂靜止時的實測及命令姿勢、夾爪全行程和持袋投影。放袋前用三張新的靜止胸鏡影像重估袋姿。只有手部無衝突、夾持穩定、落點與層板支撐區通過檢查，且袋底包絡估算高於層板 2–6 mm 時，才自動張爪。袋身納入檢查直到開爪回授通過。高度估算無法證明袋底接觸層板。
 - **RViz 顯示**保留兩路辨識、起始與即時點雲。跨推論顯示的三維框須符合相同鏡頭與追蹤 ID、中心相距小於 18 px 的新二維偵測（最多 480 ms），自原始結果起最多保留 2.4 秒。這只影響顯示，控制仍用 450 ms。工作站 domain 188 各 13 秒的唯讀觀測中，帶包裝框的更新從 66／227 增至 219／219。此比例衡量顯示連續性，未量測辨識準確率。
 
-本批在隔離 ROS 2 Humble 環境執行 `pytest test_*.py single/test_*.py`，394 項通過。本批未移動實機，續走、放袋及煞停距離待驗收。
+12/08 18:39 回合 `20261208-183922-LKgFBqlq` 在右臂接近取料位時兩次暫停後複核，隨後夾取並抬袋，因人手投影與右臂第 5 連桿重疊而鎖定。原始紀錄末尾只有兩對無手影像，無法驗證連續 5 秒淨空。用封存的手框、相機與末端姿勢重播，在假設已停穩的情況下，原始片段維持暫停。另補入合成無手影像與持續停穩條件後，40 對影像、5.066 秒才符合複核條件。隔離 ROS 2 Humble 環境執行 `pytest test_*.py single/test_*.py`，401 項通過。尚未實機重測續走、放袋或煞停距離。
 
 12/08 18:29 回合 `20261208-182915-d3ThsjDM` 的背景原有 17／136 點在 5 px 內。離線補償 0.6043° 後，獨立背景與貨架共 191 點通過複核，同輪 30／30 張 RGB 通過，另三筆原已通過的回合結果不變。隔離 MoveIt 檢查 7,901 個狀態，保留 22／22 個示教搬運點，模型間隙 4 mm，雙臂回程均有解。
 
@@ -54,6 +55,8 @@ flowchart TB
         Relay["active.hand_stop relay"]
         Guard["Active / RouteSweep / Guard.stop_only"]
         Auto["shelf-auto / wait_clear + revalidate / confirm_release"]
+        Endpoint["LiftEndpoint / stable final dwell and grip / right arm link projection"]
+        Rejoin["Half-speed remaining motion / original trim speed"]
         Check["visible_clear / current pose and remaining sweep"]
         Boundary["stationary_sweep / both arms, full gripper travel and pouch until verified open"]
         Lift["Empty left_observe or left_aim / validation, endpoint trim and dwell"]
@@ -73,7 +76,11 @@ flowchart TB
     Relay -->|"hand-state.json"| Guard
     Guard -->|"OPENARM_SHELF_AUTO=1"| Check
     Check -->|"clear route / hand absent or confirmed outside"| Auto
-    Auto -->|"after hold / at least 1 s, 6 pairs and 2 semantic updates"| Check
+    Auto -->|"after hold / at least 5 s clear, 6 pairs and 2 SAM updates"| Check
+    Guard -->|"shelf-auto / stationary lift only"| Endpoint
+    Endpoint -->|"both views hand-free for 5 s / repeat dwell"| Auto
+    Auto -->|"revalidated after hold"| Rejoin
+    Rejoin -->|"checked profile"| Guard
     Auto -->|"stage transitions and release"| Boundary
     Boundary -->|"stationary profile only"| Guard
     Guard -->|"OPENARM_SHELF_AUTO=0"| Manual

@@ -63,7 +63,7 @@ def summarize(run):
     if not source.is_file() or not source.stat().st_size:
         source = run / "events.log"
     stages, repairs, holds, plans = [], [], [], []
-    image_holds = []
+    image_holds, route_holds = [], []
     stop = interrupted = cycle = observer = None
     raised = False
     contact = lifted = opened = finished = False
@@ -107,11 +107,16 @@ def summarize(run):
             repairs.append(
                 {k: row.get(k) for k in ("phase", "trigger_mm", "brake_error_mm")}
             )
+        elif event == "hand_route_hold":
+            route_holds.append({k: row[k] for k in ("phase", "time", "required_clear_s", "lift_endpoint") if k in row})
         elif event == "hand_image_gap_hold":
             image_holds.append({"phase": row.get("phase"), "time": stamp})
-        elif (event == "hand_route_recheck" and image_holds
-              and image_holds[-1]["phase"] == row.get("phase")):
-            image_holds[-1].setdefault("recheck", stamp)
+        elif event == "hand_route_recheck":
+            for group in (image_holds, route_holds):
+                if group and group[-1].get("phase") == row.get("phase"):
+                    group[-1].setdefault("recheck", stamp)
+            if route_holds and route_holds[-1].get("recheck") == stamp and "clear_seconds" in row:
+                route_holds[-1]["clear_seconds"] = row["clear_seconds"]
         elif event == "active_obstruction_hold":
             holds.append(
                 {
@@ -210,6 +215,7 @@ def summarize(run):
         "stages": stages,
         "tracking_repairs": repairs,
         "observation_holds": holds,
+        "hand_route_holds": route_holds,
         "hand_image_holds": image_holds,
         "plans": plans,
     }
@@ -227,7 +233,8 @@ def save(run):
         label = "空手抬臂觀察完成，已回支撐位置"
     print(
         f"本輪{label}，追蹤修正 {len(data['tracking_repairs'])} 次，觀察暫停 {len(data['observation_holds'])} 次，"
-        f"偵手影像延遲暫停 {len(data['hand_image_holds'])} 次。摘要 {path}"
+        f"偵手暫停 {len(data['hand_route_holds'])} 次（含影像延遲 {len(data['hand_image_holds'])} 次），"
+        f"淨空複核通過 {sum('recheck' in h for h in data['hand_route_holds'])} 次。摘要 {path}"
     )
 
 

@@ -8,6 +8,7 @@ import sys
 import time
 from pathlib import Path
 
+LIFT_LINKS = frozenset(f"openarm_right_link{i}" for i in range(1, 8))
 FRESH_NS = 450_000_000
 MAX_GAP_NS = 1_000_000_000
 SERIALS = ["319522065801", "241222061342"]
@@ -96,6 +97,8 @@ class Guard:
         self.in_transit = self.gap_hold = self.stale = False
         self.gaps = 0
         self.stationary_left = None
+        self.lift_endpoint = None
+        self.exposure = 0
         self.run = run
         self.path = state_path(run)
         self.failed = None
@@ -218,6 +221,17 @@ class Guard:
     def interrupt(self, hit, reason):
         self.conflict = True
         if self.stop_only:
+            endpoint = self.lift_endpoint
+            if (endpoint is not None and self.auto_resume and self.route is endpoint.route
+                    and not self.require_3d and not self.polling_transit):
+                # After entry all projections keep the stationary hold blocked.
+                # The first hit must postdate proven rest and be an arm link.
+                if self.paused:
+                    return
+                if (endpoint.ready(self.exposure) and isinstance(hit, tuple)
+                        and hit[0] == "measured" and hit[1] in LIFT_LINKS):
+                    self.paused = True
+                    return
             # A valid wrist box without a mount must also clear before rejoining.
             # Invalid evidence, present contact and non-transit hits still latch.
             if (self.auto_resume and self.polling_transit and
@@ -264,6 +278,9 @@ class Guard:
                 raise HandStop("Hand policy mismatch")
             if stamps != self.last and any(a <= b for a, b in zip(stamps, self.last)):
                 raise HandStop("Reordered RGB evidence")
+            self.exposure = row.get("first_hand_ns", 0)
+            if type(self.exposure) is not int or not 0 <= self.exposure <= min(stamps):
+                raise HandStop("Invalid hand evidence time")
             self.assess(rectangles(row), wrist_regions(row))
             if self.require_3d:
                 from active.hand_forecast import verified
@@ -304,7 +321,7 @@ class Guard:
             self.sam_stamp = row.get("sam_stamp", 0)
             if type(self.sam_stamp) is not int or not 0 <= self.sam_stamp <= stamps[0]:
                 raise HandStop("Invalid semantic exposure")
-            if self.paused and not (self.polling_transit or self.gap_hold):
+            if self.paused and not (self.polling_transit or self.gap_hold or self.lift_endpoint):
                 raise HandStop("Unresolved transit hold")
         except (OSError, ValueError, TypeError, HandStop) as exc:
             self.failed = f"hand_stop {time.time_ns()} {exc}"
@@ -366,10 +383,12 @@ def relay(run, stream, *, any_hand=False, auto=False):
                     raise HandStop("Wrong wrist exposure")
                 if not rectangles(row) and not regions:
                     raise HandStop("Empty semantic hand event")
-                recent.append((now, rectangles(row)))
-                side.append((now, regions))
-                current["wrist"] = [b for _, seq in side for b in seq]
-                current["hands"] = [b for _, seq in recent for b in seq]
+                exposure = min(row["stamps"])
+                recent.append((now, rectangles(row), exposure))
+                side.append((now, regions, exposure))
+                current["first_hand_ns"] = min(current["first_hand_ns"], exposure)
+                current["wrist"] = [b for _, seq, _ in side for b in seq]
+                current["hands"] = [b for _, seq, _ in recent for b in seq]
                 write(current)
                 print(json.dumps({"ready": True, "semantic_only": True}), flush=True)
                 continue
@@ -404,18 +423,19 @@ def relay(run, stream, *, any_hand=False, auto=False):
             if not ready and streak >= 5 and sam_stamp >= first:
                 ready = True
             if ready:
-                recent = [(t, seq) for t, seq in recent if now - t <= FRESH_NS]
+                recent = [entry for entry in recent if now - entry[0] <= FRESH_NS]
                 if hands:
-                    recent.append((now, hands))
-                side = [(t, seq) for t, seq in side if now - t <= FRESH_NS]
+                    recent.append((now, hands, min(stamps)))
+                side = [entry for entry in side if now - entry[0] <= FRESH_NS]
                 if regions:
-                    side.append((now, regions))
+                    side.append((now, regions, min(stamps)))
                 current = {
                     **row,
                     "any_hand": any_hand,
                     "gaps": gaps,
-                    "hands": [b for _, seq in recent for b in seq],
-                    "wrist": [b for _, seq in side for b in seq],
+                    "first_hand_ns": min((t for _, _, t in recent + side), default=min(stamps)),
+                    "hands": [b for _, seq, _ in recent for b in seq],
+                    "wrist": [b for _, seq, _ in side for b in seq],
                 }
                 rectangles(current)
                 write(current)

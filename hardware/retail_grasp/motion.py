@@ -14,7 +14,7 @@ from native import TOPICS, report
 from route import FEEDBACK_GUARD, REST_ENCODER_BAND, REST_LIMIT_MARGIN, supported_arm_command
 from trajectory_profile import Profile, ARM_SPEED, FINGER_SPEED, BRAKE, HORIZON, taught_arm_rate
 from tracking import ToolProgress, tool_tolerance, TrackingProgress, ARM_TOL, MAX_LEAD, PAUSE_LEAD, TRIM_STEP, EndpointCorrection
-from active.hand_pause import hand_transit
+from active.hand_pause import LiftEndpoint, hand_transit
 from active.hand_stop import LiftHold
 from active.lift import ObserverPathRejected
 from grip import Grip, GripContactLost, LOAD_BAND, MAX_WIDTH, TAKEUP_BUDGET, PRELOAD, FIRM_LEAD, MAX_CLOSING_SHAFT, CLOSE_SPEED
@@ -100,6 +100,7 @@ class Player:
         self.brake_pose = tuple(rest[:-1])
         self.taught = False
         self.scene_generation = self.scene_resumes = 0
+        self.hand_rejoin_phase = None
         self.loaded_scale = 1.
         self.pickup_seal = None
         self.seated = False
@@ -230,8 +231,19 @@ class Player:
             return self.active.checkpoint(self, actual, velocity)
         return actual, velocity
 
-    def monitor(self):
-        actual, velocity = self.feedback()
+    def monitor(self, *, endpoint=None):
+        if endpoint is None:
+            actual, velocity = self.feedback()
+        else:
+            guard = self.node.hand_guard
+            guard.lift_endpoint = endpoint
+            try:
+                actual, velocity = self.feedback()
+                # The camera callback may have paused after the first checkpoint.
+                if guard.paused:
+                    actual, velocity = self.active.checkpoint(self, actual, velocity)
+            finally:
+                guard.lift_endpoint = None
         if self.grip is not None and self.grip.hold is not None:
             sample = self.node.finger_sample
             phase = self.node.stage.rsplit('/', 1)[-1]
@@ -431,8 +443,11 @@ class Player:
                     'left_observe', 'left_aim', 'taught_start', 'carry_to_shelf',
                     'withdraw_from_shelf', 'return_wrist', 'natural_rest'):
                 options = {'stop_at_knots': True}
+            rejoin = (not correcting and self.hand_rejoin_phase is not None
+                      and active is not None and active.phase == self.hand_rejoin_phase)
+            scale = .5 if rejoin else 1.
             path = Profile(self.command, [self.trimmed(q) for q in remaining], velocity_limit, finger_speed,
-                           rate=4. if self.node.mock else 1., arm_rate=arm_rate, **options)
+                           rate=(4. if self.node.mock else 1.) * scale, arm_rate=arm_rate, **options)
             if detour_phase:
                 active.hand_remaining = remaining
                 active.hand_rates = (velocity_limit, finger_speed, arm_rate)
@@ -550,7 +565,7 @@ class Player:
                     slowdowns += 1
                     break
                 if not self.node.mock and elapsed >= next_progress:
-                    status = (active.motion_status(actual, desired, velocity, velocity_limit * arm_rate)
+                    status = (active.motion_status(actual, desired, velocity, velocity_limit * arm_rate * scale)
                               if active is not None else '')
                     print(f'{self.node.stage}  {t:.0f}/{path.duration:.0f} 秒  '
                           f'左肘 {degrees(actual[3]):.1f}°／右肘 {degrees(actual[10]):.1f}°  '
@@ -583,13 +598,16 @@ class Player:
                     self.finger_command = reference[-1]
                 self.command = reference
                 if t >= path.duration:
+                    if rejoin:
+                        self.hand_rejoin_phase = None
                     return smallest_overlap
                 # Sample live RGB and encoder interlocks between commands.
                 # Keep the existing JTC publish cadence and braking envelope.
                 self.node.pump(.010 if active is not None and not self.node.mock else .018)
         return smallest_overlap
 
-    def settled(self, target, dwell=.80, precision=None, *, hold_width=False):
+    def settled(self, target, dwell=.80, precision=None, *, hold_width=False, lift_endpoint=False):
+        endpoint = None
         correction = EndpointCorrection()
         tool_correction = ToolCorrection()
         started = last_progress = time.monotonic()
@@ -598,9 +616,20 @@ class Player:
         best = float('inf')
         recovery = (self.grip_recoveries,self.scene_resumes)
         while True:
-            actual, velocity = self.monitor()
+            if endpoint is not None and endpoint.ready(self.last_stamp):
+                actual, velocity = self.monitor(endpoint=endpoint)
+            else:
+                actual, velocity = self.monitor()
             now = time.monotonic()
+            if lift_endpoint:
+                route = self.node.hand_guard.route
+                if endpoint is None or route is not endpoint.route:
+                    endpoint = LiftEndpoint(self, route, actual)
+                if route is None or not endpoint.stable(self, actual, velocity):
+                    endpoint = None
             if recovery != (self.grip_recoveries,self.scene_resumes):
+                endpoint = None
+                next_trim = now + .65
                 recovery = (self.grip_recoveries,self.scene_resumes)
                 started = last_progress = now
                 since = first = quiet_since = None
@@ -654,6 +683,7 @@ class Player:
                 else:
                     offsets = correction.step(target, actual, self.trim, self.node.limits, bool(precision))
                 if offsets != self.trim:
+                    endpoint = None
                     previous_trim = self.trim
                     self.trim = offsets
                     try:

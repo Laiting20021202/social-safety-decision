@@ -23,6 +23,9 @@ class ReviewTests(unittest.TestCase):
             json.dumps(dict(event=event, time=i, phase="left_observe")) + "\n"
             for i, event in enumerate(events)))
         result = summarize(self.run)
+        self.assertEqual(result["hand_route_holds"], [
+            dict(phase="left_observe", time=0, recheck=2),
+            dict(phase="left_observe", time=3)])
         self.assertEqual(result["hand_image_holds"], [
             dict(phase="left_observe", time=1, recheck=2),
             dict(phase="left_observe", time=4)])

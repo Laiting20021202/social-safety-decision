@@ -19,8 +19,43 @@ def hand_transit(task, guard):
     )
 
 
+class LiftEndpoint:
+    """Evidence from the final lift dwell only, never a moving or trim profile."""
+
+    def __init__(self, player, route, actual):
+        self.route = route
+        self.anchor = tuple(actual)
+        self.command = tuple(player.command)
+        self.since = self.last = player.last_stamp
+
+    def ready(self, stamp):
+        return stamp - self.since >= 200_000_000
+
+    def stable(self, player, actual, velocity):
+        from grip import LOAD_BAND, MAX_CLOSING_SHAFT
+        from tracking import MAX_LEAD
+
+        grip = player.grip
+        stamp, width, torque = player.node.finger_sample
+        previous, self.last = self.last, player.last_stamp
+        return (
+            0 <= self.last - previous <= 240_000_000
+            and grip is not None and grip.load_target is not None and grip.lost is None
+            and grip.adjusting_since is None and grip.hold == self.command[-1]
+            and tuple(player.command) == self.command
+            and 0 <= time.time_ns() - player.last_stamp <= 240_000_000
+            and abs(stamp - player.last_stamp * 1e-9) <= .24
+            and grip.load_target - LOAD_BAND <= torque <= MAX_CLOSING_SHAFT
+            and abs(width - self.anchor[-1]) <= .00065
+            and np.max(np.abs(velocity[:-1])) <= .045
+            and np.max(np.abs(np.subtract(actual[:-1], self.anchor[:-1]))) <= .005
+            and np.max(np.abs(np.subtract(actual[:-1], player.brake_pose))) <= MAX_LEAD
+        )
+
+
 class Clearance:
-    def __init__(self):
+    def __init__(self, seconds=1):
+        self.seconds = seconds
         self.reset()
 
     def reset(self):
@@ -43,7 +78,7 @@ class Clearance:
             self.semantic.add(semantic)
         return (
             self.pairs >= 6
-            and now - self.since >= 1_000_000_000
+            and (min(now, *stamps) if self.seconds > 1 else now) - self.since >= self.seconds * 1_000_000_000
             and len(self.semantic) >= 2
             and now - semantic <= 2_000_000_000
         )
@@ -51,10 +86,19 @@ class Clearance:
 
 def wait_clear(task, player, guard, report):
     gap = getattr(guard, "gap_hold", False) is True
+    endpoint = getattr(guard, "lift_endpoint", None)
+    if isinstance(endpoint, LiftEndpoint):
+        if (task.phase != "lift" or task.transit
+                or (task.sweep is not None and task.sweep is not endpoint.route)
+                or not task.vision.carrying or guard.route is not endpoint.route
+                or not guard.auto_resume or not guard.stop_only or gap):
+            raise HandStop("Invalid lift endpoint hold")
+    else:
+        endpoint = None
     if gap:
         if not guard.auto_resume or not hand_transit(task, guard):
             raise HandStop("Image hold outside transit")
-    elif not guard.polling_transit or task.sweep is None or guard.route is not task.sweep:
+    elif endpoint is None and (not guard.polling_transit or task.sweep is None or guard.route is not task.sweep):
         raise HandStop("Hand hold outside validated transit")
     lift = None
     if task.phase in ("left_observe", "left_aim"):
@@ -68,8 +112,12 @@ def wait_clear(task, player, guard, report):
                 or (task.sweep is None and not between)):
             raise HandStop("No validated empty observer route")
         lift = task.lift_guard
-    report("hand_route_hold", phase=task.phase, observer_overlap=guard.observer_pause is not None)
-    if gap:
+    window = Clearance(5 if guard.auto_resume is True else 1)
+    report("hand_route_hold", phase=task.phase, observer_overlap=guard.observer_pause is not None,
+           lift_endpoint=endpoint is not None, required_clear_s=window.seconds)
+    if endpoint is not None:
+        print("抬袋末端已停穩。保持夾持，等待雙鏡連續 5 秒無手並複核停穩。", flush=True)
+    elif gap:
         report("hand_image_gap_hold", phase=task.phase, gaps=guard.gaps)
         print("偵手影像延遲，停止送出。等待雙鏡恢復、路線淨空及停穩後重新驗路。", flush=True)
     elif guard.observer_pause is not None:
@@ -82,11 +130,10 @@ def wait_clear(task, player, guard, report):
             return True
         if not guard.present:
             return False
-        if guard.observer_pause is not None:
+        if endpoint is not None or guard.observer_pause is not None:
             return True
         return guard.auto_resume is True and not guard.visible_clear(task.sweep)
 
-    window = Clearance()
     deadline = time.monotonic() + 30
     stopped_since = None
     attempted = False
@@ -96,6 +143,9 @@ def wait_clear(task, player, guard, report):
         actual, velocity = player.feedback(observe=False)
         if player.grip is not None:
             player.grip.check(task.node.finger_sample)
+        if endpoint is not None and (guard.route is not endpoint.route
+                                     or not endpoint.stable(player, actual, velocity)):
+            raise HandStop("Lift pose or grip changed during hand hold")
         if not np.isfinite(velocity).all() or not np.isfinite(actual).all():
             raise HandStop("Invalid hold feedback")
         camera = task.vision
@@ -144,7 +194,7 @@ def wait_clear(task, player, guard, report):
             if obstructed() or getattr(guard, "gaps", 0) != gaps:
                 window.reset()
                 continue
-            if not guard.present:
+            if not guard.present and endpoint is None:
                 guard.route = None
         else:
             task.hand_detour = targets
@@ -156,13 +206,17 @@ def wait_clear(task, player, guard, report):
         player.lease.resume = None
         # An empty lift never owns the right arm or finger. Encoder drift
         # there must not become a new command after a hand interruption.
-        player.command = ((*actual[:7], *lift.fixed) if lift is not None
-                          else (*actual[:-1], player.command[-1]))
-        player.brake_pose = player.command[:-1]
+        if endpoint is None:
+            player.command = ((*actual[:7], *lift.fixed) if lift is not None
+                              else (*actual[:-1], player.command[-1]))
+            player.brake_pose = player.command[:-1]
+        if guard.auto_resume is True:
+            player.hand_rejoin_phase = "carry_to_shelf" if endpoint is not None else task.phase
         player.scene_resumes += 1
         report(
             "hand_route_recheck",
             phase=task.phase,
+            clear_seconds=round((min(window.last) - window.since) / 1e9, 3) if window.since else None,
             pairs=window.pairs,
             masks=len(window.semantic),
             hand_outside_route=guard.present is True,

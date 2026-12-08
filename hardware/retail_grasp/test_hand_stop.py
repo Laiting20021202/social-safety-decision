@@ -133,7 +133,9 @@ class HandStopTests(unittest.TestCase):
             publish(msg)
         left.publish = inject
         frame()
-        with patch("active.hand_stop.time.time_ns", side_effect=lambda: clock.nanoseconds):
+        from trajectory_profile import Profile
+        with patch("active.hand_stop.time.time_ns", side_effect=lambda: clock.nanoseconds), \
+                patch("motion.Profile", wraps=Profile) as profiles:
             if delayed:
                 p.trim[0] = .002
                 p.follow([(.012,) + (0.,) * 14], .014, correcting=True)
@@ -152,13 +154,107 @@ class HandStopTests(unittest.TestCase):
         self.assertTrue(left.publisher.publish.called)
         first = left.publisher.publish.call_args_list[0].args[0].header.stamp
         self.assertGreaterEqual(first.sec * 10**9 + first.nanosec,
-                                (poll if delayed else 10_000_000_000) + 10**9)
+                                (poll if delayed else 10_000_000_000) + 5 * 10**9)
+        self.assertGreaterEqual(checks[0]["clear_seconds"], 5)
+        if not delayed:
+            self.assertEqual([c.kwargs["rate"] for c in profiles.call_args_list], [4., 2.])
+            self.assertIsNone(p.hand_rejoin_phase)
         if delayed:
             self.assertEqual(g.gaps, 1)
             self.assertEqual(sum(c.args[0] == "hand_image_gap_hold" for c in report.call_args_list), 1)
         p.arm["right"].publisher.publish.assert_not_called()
         p.finger.publisher.publish.assert_not_called()
         self.assertFalse(g.paused or g.failed)
+
+    def test_stationary_lift_holds_until_five_seconds_after_last_hand(self):
+        self.lift_end()
+
+    def test_lift_hand_predating_standstill_latches(self):
+        with self.assertRaisesRegex(HandStop, "Hand enters route"):
+            self.lift_end("old")
+
+    def test_first_overlap_on_loaded_gripper_latches(self):
+        with self.assertRaisesRegex(HandStop, "Hand enters route"):
+            self.lift_end("gripper")
+
+    def test_moving_lift_never_arms_recovery(self):
+        with self.assertRaisesRegex(HandStop, "Hand enters route"):
+            self.lift_end("moving")
+
+    def test_frozen_lift_rejects_drift(self):
+        with self.assertRaisesRegex(HandStop, "pose or grip changed"):
+            self.lift_end("drift")
+
+    def test_frozen_lift_rejects_grip_loss(self):
+        with self.assertRaisesRegex(HandStop, "pose or grip changed"):
+            self.lift_end("load")
+
+    def test_frozen_lift_times_out_without_clearance(self):
+        with self.assertRaisesRegex(HandStop, "within 30"):
+            self.lift_end("timeout")
+
+    def lift_end(self, fault=None):
+        events = patch("active.session.report")
+        report = events.start()
+        self.addCleanup(events.stop)
+        from active.session import Active
+        from grip import Grip
+
+        p, g = self.player, self.guard
+        t0 = 1796726587976847000
+        node = p.node
+        node.limits = [(-3., 3.)] * 15
+        node.pump = lambda dt: tick(round(dt * 1e9))
+        p.next_check = float("inf")
+        p.grip = Grip([0.], closing_from=.024)
+        p.grip.width, p.grip.load_target = .010074, .51
+        p.pickup_hold = p.grip.pickup_command = p.grip.hold = .005928
+        p.command = (0.,) * 14 + (p.grip.hold,)
+        task = p.active = Active(node, p.command, [])
+        task.anchor, task.player, task.auto_shelf = p.command, p, {}
+        task.vision = Mock(enabled=True, carrying=True)
+        task.vision.blocked.return_value = False
+        task.vision.fresh_pair.return_value = True
+        g.stop_only = g.auto_resume = True
+        route = Mock()
+        route.wrist_intersection.return_value = "unknown wrist"
+        route.hand_intersection.side_effect = lambda boxes, q: (
+            "measured", "openarm_right_link5" if boxes[0][0] == 216 and fault != "gripper" else "openarm_right_hand", boxes[0])
+        p.follow = Mock(side_effect=lambda pts: setattr(g, "route", route))
+        clock = t0
+        def tick(step):
+            nonlocal clock
+            clock += step
+            elapsed = (clock - t0) * 1e-9
+            hit = .5 <= elapsed < .65
+            again = .65 <= elapsed < 1 or 5.6 <= elapsed < 6 or fault == "timeout" and elapsed >= 1
+            hands = [[216, 117, 90, 22]] if hit else [[146, 115, 133, 40]] if again else []
+            wrist = [[clock, [clock, [0.] * 16], [[4, 148, 26, 19]]]] if again else []
+            self.put(stamps=[clock - 150_000_000, clock - 170_000_000], hands=hands, wrist=wrist,
+                     first_hand_ns=t0 if fault == "old" and hit else clock - 170_000_000,
+                     sam_stamp=clock - 250_000_000)
+            node.finger_sample = (clock * 1e-9, .010074, .41 if fault == "load" and again else .51)
+            q = (.006 if fault == "drift" and again else 0.,) + (0.,) * 13 + (.010074,)
+            v = (.051 if fault == "moving" else 0.,) + (0.,) * 14
+            node.state = lambda: (clock, q, v)
+        tick(0)
+        try:
+            with patch("time.time_ns", side_effect=lambda: clock), patch("time.monotonic", side_effect=lambda: (clock-t0)*1e-9):
+                task.move("lift", "right", [(0.,) * 7], dwell=.6)
+        finally:
+            self.assertIsNone(g.lift_endpoint)
+            for pub in self.raw:
+                pub.publish.assert_not_called()
+            p.follow.assert_called_once()
+            if fault:
+                self.assertEqual(p.scene_resumes, 0)
+        self.assertGreaterEqual(clock - t0, 11_600_000_000)
+        self.assertIs(g.route, route)
+        self.assertEqual(p.command[-1], .005928)
+        self.assertEqual(p.hand_rejoin_phase, "carry_to_shelf")
+        self.assertEqual(p.scene_resumes, 1)
+        self.assertEqual([c.args[0] for c in report.call_args_list],
+                         ["stage", "hand_route_hold", "hand_route_recheck", "reached"])
 
     def test_auto_observer_keeps_measured_contact_latched(self):
         g = self.guard
@@ -526,6 +622,7 @@ class HandStopTests(unittest.TestCase):
             )
             last = json.loads(self.path.read_text())
             self.assertEqual(last["stamps"], [t + 4_000_000] * 2)
+            self.assertEqual(last["first_hand_ns"], min(self.row["stamps"]))
             self.assertEqual(last["hands"], [[90, 80, 40, 20]])
 
         with patch("active.hand_stop.time.time_ns", return_value=t + 50_000_000):
