@@ -317,6 +317,36 @@ flowchart LR
 
 取放的印花歧義複核僅使用同輪、通過 RGB 靜止與新鮮度檢查的後續影像。每張仍須單獨通過嚴格印花判斷，多幀只從原曝光候選中取得一致支持，不把後來畫面的座標搬回原點圖，不接受另一袋或移動／歧義影像作為放行。
 
+## 唯讀手部投影實驗
+
+[hand-risk](single/hand_risk.py) 比較不同相機安裝假設下，人手框是否與封存搬運路線中右臂及持袋的投影重疊。從倉庫根目錄執行，第一行用實拍匹配點建立合成框，第二行唯讀接收現場雙鏡 RGB。兩者都使用同一條封存路線，不啟動驅動或發送控制訊號。
+
+```bash
+./hardware/retail_grasp/openarm-cod-test hand-risk --route-data "$HOME/.local/state/openarm-readiness/route-7Dn099mZ/final0" --poses "$HOME"/.local/state/openarm-cod-grasp/20261208-152400-*/active-data/rgb-poses
+./hardware/retail_grasp/openarm-cod-test hand-risk --route-data "$HOME/.local/state/openarm-readiness/route-7Dn099mZ/final0" --pairs 40
+```
+
+`FITTED_22MM` 僅比較擬合外參與沿胸鏡光軸平移 ±22 mm 的兩種情況，`ALL_MOUNTS` 另加入原始量測初值。
+
+預設從搬運中點往前檢查 0.48 秒。重現各節點時加 `--knot 0`、`--knot 10` 或 `--knot 19`，並將第一行的 `152400` 換成 `145839` 各重跑一次。兩輪 23 個姿勢各取五個匹配點，每節點合計 115 組合成框。量測初值和擬合外參的重疊判定依序有 113、4、0 組不同。只將擬合後的胸鏡沿光軸平移 ±22 mm 時，這些樣本均未改判。結果無法判定哪個外參較準，也不涵蓋左臂接觸。
+
+`~/.local/state/openarm-readiness/hand-relative-9FdpieSW` 的兩輪節點紀錄與 `live.log` 均指向本次的 `events.jsonl`。現場 40 對均為 `NO_HAND`，沒有可用關節回授，未驗證腕鏡投影或實體制動。若腕鏡有手但缺曝光姿勢，會記為 `UNRESOLVED_WRIST`。所有結果只作診斷，不代表路線淨空。
+
+```mermaid
+flowchart LR
+    subgraph NUC["NUC / openarm-dev / ROS 2 domain 4"]
+        RGB["hand_camera_source.py / chest and wrist RGB / optional joints"]
+    end
+    subgraph WS["Workstation / hand-risk / read only"]
+        Plan["--route-data / verified capture hash / plan.json"] --> Sweep["RouteSweep / right arm and pouch / 0.48 s"]
+        Poses["--poses / saved RGB matches and FK"] --> Boxes["Synthetic boxes or live MediaPipe tracks"]
+        Boxes --> Compare["hand_intersection / measured seed vs fitted vs chest Z ±22 mm"]
+        Sweep --> Compare
+        Compare --> Log["events.jsonl / motion_authority=false"]
+    end
+    RGB -->|"SSH tidybot_openarm / --pairs / JPEG + K + stamps"| Boxes
+```
+
 ## 實驗性雙鏡偵手鎖定
 
 先以無動作入口檢查現有雙鏡與偵測程序。它不啟動驅動、不使能馬達，也不送出動作。
