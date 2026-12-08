@@ -10,6 +10,10 @@ from station import ROOT
 from rgb_check import change
 
 
+class UnmatchedPouchPrint(ValueError):
+    """No reference scale produced a valid pouch projection."""
+
+
 def print_candidates(image, photo=None, *, widths=(270, 340, 440)):
     path = photo or os.environ.get(
         "POUCH_REFERENCE", ROOT / "research/three_bag_imitation/cod_snack_reference.jpg"
@@ -27,7 +31,7 @@ def print_candidates(image, photo=None, *, widths=(270, 340, 440)):
         except ValueError:
             continue
     if not accepted:
-        raise ValueError("ambiguous or occluded pouch print")
+        raise UnmatchedPouchPrint("ambiguous or occluded pouch print")
     return accepted
 
 
@@ -229,10 +233,14 @@ def stationary_print(image, data, photo=None):
     try:
         return printed_face(image, photo)
     except ValueError as exc:
-        if str(exc) != "inconsistent pouch candidates" or rgb_guard(data, "camera1")["hold"]:
+        unmatched = isinstance(exc, UnmatchedPouchPrint)
+        if (not unmatched and str(exc) != "inconsistent pouch candidates") or rgb_guard(data, "camera1")["hold"]:
             raise
-    proposals = print_candidates(image, photo)
-    if len(proposals) == 2 and min(n for _, n in proposals) >= 40:
+    if unmatched:
+        proposals = print_candidates(image, photo, widths=(305, 355, 390))
+    else:
+        proposals = print_candidates(image, photo)
+    if not unmatched and len(proposals) == 2 and min(n for _, n in proposals) >= 40:
         # One reference scale failed. Keep both original projections and
         # test the two intermediate widths on the same depth-paired frame.
         proposals = proposals + print_candidates(image, photo, widths=(305, 390))

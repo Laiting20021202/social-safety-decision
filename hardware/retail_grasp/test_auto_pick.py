@@ -125,6 +125,32 @@ class AutoPick(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "multiple chest prints"):
             detect(RuntimeError("multiple chest prints"))
 
+    def test_stationary_print_tries_intermediate_scales_on_the_depth_exposure(self):
+        import cv2
+        import numpy as np
+        from single import scene
+
+        image = np.zeros((240, 240, 3), np.uint8)
+        frame = cv2.imencode(".jpg", image)[1]
+        data = dict(camera1_K=np.eye(3), camera1_D=np.zeros(5), camera1_rgb_ns=np.arange(8))
+        data.update({f"camera1_rgb_{i}": frame for i in range(8)})
+        poly = np.float32([[5, 5], [155, 5], [155, 205], [5, 205]])
+        unmatched = scene.UnmatchedPouchPrint("ambiguous or occluded pouch print")
+        later = [(poly + 1, 80)] * 8
+        candidates = [(poly, 87), (poly + 2, 92), (poly + 3, 95)]
+        with patch.object(scene, "rgb_guard", return_value=dict(hold=False)), \
+             patch.object(scene, "printed_face", side_effect=[unmatched, *later]), \
+             patch.object(scene, "print_candidates", return_value=candidates) as detect:
+            found, count = scene.stationary_print(image, data)
+            detect.assert_called_once_with(image, None, widths=(305, 355, 390))
+            self.assertIs(found, candidates[-1][0])
+            self.assertEqual(count, 95)
+        with patch.object(scene, "rgb_guard", return_value=dict(hold=False)), \
+             patch.object(scene, "printed_face", side_effect=[unmatched, *later]), \
+             patch.object(scene, "print_candidates", return_value=candidates[:2]):
+            with self.assertRaisesRegex(ValueError, "insufficient print consensus"):
+                scene.stationary_print(image, data)
+
     def test_consensus_keeps_original_coordinates_and_rejects_a_second_instance(self):
         import cv2
         import numpy as np

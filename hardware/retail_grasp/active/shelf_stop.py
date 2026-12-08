@@ -168,8 +168,7 @@ def measure_shelf(folder, data, *, auto=False):
             raise ValueError("基準深度指紋不符，請保持停用")
         with np.load(archive, allow_pickle=False) as source:
             reference = decode(source, "camera1", paired=False)
-        if shared:
-            pairs = background_tracks(reference, chest, pairs, camera, prior["scene"])
+        pairs = background_tracks(reference, chest, pairs, camera, prior["scene"])
         correction, matches, evidence = chest_rotation(reference, chest, pairs, camera, shared=shared)
         if shared:
             evidence["shared_shift"] = True

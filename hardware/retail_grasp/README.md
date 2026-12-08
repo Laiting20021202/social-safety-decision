@@ -12,14 +12,20 @@
 
 固定底座、貨架與胸鏡支架，以原白桌位置取料。起步時雙臂須停用並由獨立支撐承重。使用單次胸鏡 RGB-D 量架，依 `READY`、`GREEN` 提示完成現場確認。**此模式會自行續走和張爪，不等待放袋碼。** 全程清空可達範圍並守實體急停。禁止伸手測試，`RED` 只能中止後續指令。
 
-- **啟動量架**先分區核對貨架與背景。兩區都通過原有 5 px 檢查時沿用原胸鏡位姿。只有背景未通過時，沿用既有背景旋轉估計。若兩區均未通過，背景位移中位數須大於 5 px 且不超過 7 px，與貨架位移中位數的向量差須在 2 px 內，扣除共同位移後貨架還須通過原檢查，才可加入雙向背景光流。只有貨架未通過時即中止。
-- **相對位置複核**用經 SHA-256 核對的 12/07 參考 RGB-D 與本輪 RGB-D，依固定背景估算胸鏡旋轉。角度記入診斷，補償僅供本輪使用，假設底座、工位與胸鏡光學中心固定。留出的背景點與貨架點分區複核，各區至少 18 組空間去重的深度配對，配對點在橫、縱方向各須橫跨畫面 15% 以上，殘差 P80 須同時 ≤2 px、≤4 mm。通過後以本輪深度重算架面與支撐區，再由 MoveIt 驗路。
+- **啟動量架**先分區核對貨架與背景。兩區都通過原有 5 px 檢查時沿用原胸鏡位姿。只有背景未通過時進入胸鏡旋轉複核。兩區均未通過時，背景位移中位數須大於 5 px 且不超過 7 px，與貨架位移中位數的向量差須在 2 px 內，且扣除共同位移後貨架須通過原檢查，才進入旋轉複核。只有貨架未通過時即中止。
+- **相對位置複核**用經 SHA-256 核對的 12/07 參考 RGB-D 與本輪 RGB-D，先以雙向光流補入貨架區外的背景角點，再從固定背景估算胸鏡旋轉。角度記入診斷，補償僅供本輪使用，假設底座、工位與胸鏡光學中心固定。留出的背景點與貨架點分區複核，各區至少 18 組空間去重的深度配對，配對點在橫、縱方向各須橫跨畫面 15% 以上，殘差 P80 須同時 ≤2 px、≤4 mm。通過後以本輪深度重算架面與支撐區，再由 MoveIt 驗路。
 - **偵手與續走**適用於空載左臂抬升、轉向，以及右臂到示教起點、接近、搬運和右腕回程。若手仍可見，但投影與當前姿勢及剩餘路徑均無衝突，可以繼續。前方預測衝突、腕鏡手框無法定位或影像短暫延遲時先停送，不繞手。空載左臂同段驗路、終點微調及停穩期間也適用。每次送出仍要求雙鏡曝光在 450 ms 內。單對影像晚到或投影計算中超過 450 ms 時只可暫停等待，超過 1 秒或資料無效仍鎖定。
 - **胸鏡手部投影**使用 `hand_shapes` 的 21 個手部關鍵點和預測平移量，沿水平、垂直與斜向檢查當前及預測範圍，排除斜向移動時矩形的空角。手部被裁切、輪廓退化或沒有關鍵點資料時沿用整框。手框與輪廓資料矛盾仍會停止。
 - **一般路段暫停後**，雙臂停穩、路線無衝突且收到至少 6 對新雙鏡影像和 2 次新 SAM 語意辨識結果，從實測位置重驗路線並核對持袋狀態後即按本段規劃速度續走。沒有額外 5 秒等待或固定半速。持袋搬運（`carry_to_shelf`）的追蹤微調遇預測衝突也適用。暫停期間約每秒顯示原因或複核進度。空載左臂只續走未送路點，不發右臂或夾爪指令。腕鏡手框無法定位時不算淨空。移動中的手臂、夾指或持袋與當前手部投影重疊仍會鎖定。
 - **抬袋終點**僅在最終停穩階段已有至少 0.2 秒連續穩定的姿勢及夾持回授，且新手框投影與右臂連桿重疊時，才可保持夾持並等待。此時須雙鏡連續 5 秒無手且夾持與姿勢持續穩定，重新完成終點停穩檢查並驗路，再按規劃速度搬運。缺少穩定證據、姿勢漂移或掉夾都會鎖定。回合摘要 `active-review.json` 的 `hand_route_holds` 記錄暫停階段、所需淨空秒數及後續複核，`hand_image_holds` 另列影像延遲暫停。
 - **階段交接與放袋**會核對兩臂靜止時的實測及命令姿勢、夾爪全行程和持袋投影。放袋前用三張新的靜止胸鏡影像重估袋姿。只有手部無衝突、夾持穩定、落點與層板支撐區通過檢查，且袋底包絡估算高於層板 2–6 mm 時，才自動張爪。袋身納入檢查直到開爪回授通過。高度估算無法證明袋底接觸層板。
 - **RViz 顯示**以 `held_pouch_pose` 和右爪正向運動學估計持袋姿勢，標為 `HELD / FK`。僅在胸鏡有唯一匹配時隱藏重複包裝框。回授過期或回合中斷後，最後估計標為 `LAST GRIP`，不能證明仍夾住物品。完成抬袋後會從起始點雲濾除取料位範圍內的點。跨推論顯示的三維框須符合相同鏡頭與追蹤 ID、中心相距小於 18 px 的新二維偵測（最多 480 ms），自原始結果起最多保留 2.4 秒。這只影響顯示，控制仍用 450 ms。工作站 domain 188 各 13 秒的唯讀觀測中，帶包裝框的更新從 66／227 增至 219／219。此比例衡量顯示連續性，未量測辨識準確率。
+
+12/08 21:50:13 回合 `20261208-215013-mpJ1RfLe` 的封存資料原缺少分散的背景深度配對。補入雙向背景光流後，400 個匹配點通過相對位置複核。背景有 143 組獨立深度配對，P80 為 0.647 px、1.391 mm。貨架有 58 組，P80 為 1.403 px、2.049 mm。21:52:22 回合 `20261208-215222-afsEYsqr` 原有 114／115 個背景匹配落在 5 px 內，仍因背景分布不足而中止。離線重播加入光流後有 414 個匹配點通過複核。
+
+21:53:33 回合 `20261208-215333-3egbz3cI` 的深度配對影像，以三個補充尺度取得 87、92、95 個印花匹配點並通過一致性檢查。[胸鏡印花比對與尺度條件](active/README.md#胸鏡印花比對)
+
+整批以隔離 ROS 2 Humble MoveIt 重播 21:50:13、21:52:22、21:52:54、21:53:33 四輪封存資料，分別檢查 7,961、8,075、8,124、8,306 個狀態，各保留 22／22 個示教點。四輪原始右肘 J4 均為 −0.001335 rad，重播觸發起姿鎖定。19:46 對照的右肘 J4 為 +0.010109 rad，未觸發鎖定，驗路共 8,238 個狀態。隔離測試 430 項通過。這些結果來自封存資料與隔離測試。
 
 12/08 21:14:12、21:17:31 原於胸鏡偏轉檢查停下，封存資料以相對位置複核重播後，固定區分別通過 316、322 點，架面高度為 111.83、111.76 mm。隔離 ROS 2 Humble MoveIt 分別檢查 8,387、8,475 個狀態，兩筆均保留 22／22 個示教點與 4 mm 袋底模型間隙，下降、退爪與雙臂回程均通過。四組當晚唯讀相機資料均通過相對位置複核，旋轉估計為 0.7333°–0.7646°。兩輪封存的右肘 J4 皆讀到 −0.001335 rad，與 20:42 校正未動時相同，實機啟動仍須通過獨立的編碼器重測。本次驗證沒有啟動實機驅動或執行取放。
 
@@ -50,9 +56,11 @@ flowchart TB
     subgraph WS["Workstation"]
         CLI["openarm-cod-test shelf-stop or shelf-auto"]
         Fixture["active.prepare / verify shelf and background"]
-        Flow["shelf-auto / shared shift check / bidirectional background optical flow"]
+        Flow["shelf-auto / bidirectional optical flow outside the fixture"]
+        Stop["Stop before drive enable"]
         Rotation["shelf-auto / SHA-256 checked RGB-D / background rotation / fixed optical center"]
         Relative["Independent background and shelf RGB-D / at least 18 depth pairs per region / angle logged"]
+        Print["stationary_print / depth-paired image / later RGB confirms recovery candidates"]
         Plan["Measure shelf from current RGB-D / offline MoveIt"]
         Watch["single.hand_watch / predicted hand boxes"]
         Viewer["single.map_viewer / ROS domain 188"]
@@ -77,12 +85,14 @@ flowchart TB
     CLI -->|"SSH / nuc.py shelf-depth"| Scan
     Cams -->|"/camera/camera1/aligned_depth_to_color/image_raw/compressedDepth + RGB + CameraInfo"| Scan
     Scan -->|"SSH / data.npz + native.urdf"| Fixture
-    Fixture -->|"both pass / original chest pose"| Plan
-    Fixture -->|"shelf passes and background fails / shelf-auto only"| Rotation
-    Fixture -->|"both fail with consistent shifts / shelf-only failure rejected"| Flow
+    Fixture -->|"both pass / original chest pose"| Print
+    Fixture -->|"only background fails / shelf-auto only"| Flow
+    Fixture -->|"both fail and shared shift check passes / shelf-auto only"| Flow
+    Fixture -->|"only shelf fails"| Stop
     Flow -->|"background tracks outside fixture / shelf excluded from fit"| Rotation
     Rotation -->|"relative camera pose for this run"| Relative
-    Relative -->|"relative geometry passes / P80 at most 2 px and 4 mm"| Plan
+    Relative -->|"relative geometry passes / P80 at most 2 px and 4 mm"| Print
+    Print -->|"consistent pouch projection from depth-paired image"| Plan
     Plan -->|"SSH / request.json + plan.json / OPENARM_SHELF_STOP=1"| Guard
     Cams -->|"/camera/{camera1,fixed_left}/color/image_raw/compressed via SSH"| Watch
     Watch -->|"SSH / stamps, boxes and hand_shapes / 21 chest landmarks plus translation"| Relay

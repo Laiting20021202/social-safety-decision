@@ -4,12 +4,44 @@ import subprocess
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from active.shelf_stop import TRIAL, verify
 from active.worker import route
 
 
 class ShelfStop(unittest.TestCase):
+    def test_background_only_rotation_uses_bidirectional_tracks(self):
+        import json
+        from tempfile import TemporaryDirectory
+
+        import numpy as np
+        from active import shelf_stop
+
+        with TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            archive = home / ".local/state/openarm-cod-grasp" / TRIAL / "active-data"
+            archive.mkdir(parents=True)
+            (archive / "request.json").write_text(json.dumps({
+                "chest": {"base_from_chest": np.eye(4).tolist()}, "scene": {},
+                "capture_sha256": "reference",
+            }))
+            np.savez(archive / "data.npz")
+            current = (None, None, np.eye(3))
+            with (patch("pathlib.Path.home", return_value=home),
+                  patch("station.digest", side_effect=lambda p: shelf_stop.FILES.get(p.name, "reference")),
+                  patch("cv2.imread"), patch("geometry.decode", return_value=current),
+                  patch.object(shelf_stop, "fixture_pairs", return_value="raw"),
+                  patch.object(shelf_stop, "fixture_gate", return_value=(None, False)),
+                  patch.object(shelf_stop, "background_tracks", return_value="augmented") as tracks,
+                  patch.object(shelf_stop, "chest_rotation", return_value=(np.eye(4), 90, {"angle_deg": .6})) as rotate):
+                _, _, mode = shelf_stop.measure_shelf(home, {"camera1_stamps": [1, 1, 1]}, auto=True)
+
+        tracks.assert_called_once()
+        self.assertEqual(rotate.call_args.args[2], "augmented")
+        self.assertFalse(rotate.call_args.kwargs["shared"])
+        self.assertEqual(mode["fixed_reference_matches"], 90)
+
     def test_chest_rotation_uses_separate_background_and_shelf_evidence(self):
         import cv2
         import numpy as np
