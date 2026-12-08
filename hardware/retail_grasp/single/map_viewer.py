@@ -292,16 +292,16 @@ def run(folder, live, plan, active=False):
             from semantic_display import Display
 
             semantic = Display(folder)
-            from relative_boxes import draw, preview_objects
+            from relative_boxes import draw, held_track, preview_objects
         scene.attach(folder.parent / "events.log")
         robot = Robot(node, folder, req)
         sweep_pub = node.create_publisher(MarkerArray, TOPIC + "/swept", 1)
         background = reference_pub = None
         if not relative:
             try:
-                background = cloud(
-                    *capture_surface(folder, req["chest"]["base_from_chest"])
-                )
+                reference = capture_surface(folder, req["chest"]["base_from_chest"])
+                background = cloud(*reference)
+                reference_filtered = False
                 reference_pub = node.create_publisher(
                     PointCloud2, TOPIC + "/t0/surface", 1
                 )
@@ -418,10 +418,13 @@ def run(folder, live, plan, active=False):
                     )
                 title = f"Temporal MASt3R   |   {status}\nOpenArm   |   {source}   |   {label}"
                 marker = labels(title, path)
-                if semantic is not None and annotation is not None:
+                if semantic is not None:
+                    held = scene.pouch_pose(robot.tip, robot.stamp)
+                    stale = source != "live joints" or scene.interrupted
+                    track = held_track(held, req["chest"], annotation) if held is not None else None
                     draw(marker, preview_objects(
                         online.latest if online else None, annotation, time.monotonic()
-                    ))
+                    ), held=held, track_id=track, stale=stale)
                 sweep = MarkerArray()
                 if semantic is None:
                     scene.draw(
@@ -445,6 +448,15 @@ def run(folder, live, plan, active=False):
                 markers.publish(marker)
                 sweep_pub.publish(sweep)
                 if reference_pub is not None and tick % 10 == 0:
+                    if scene.picked_up and not reference_filtered:
+                        from taught import load_route
+                        from relative_boxes import HELD_SIZE
+                        pickup = load_route()["packets"][0]
+                        xyz, colors = reference
+                        local = (xyz - pickup["feed_center_m"]) @ np.asarray(pickup["feed_rotation"])
+                        keep = (np.abs(local) > HELD_SIZE / 2 + .01).any(axis=1)
+                        background = cloud(xyz[keep], colors[keep])
+                        reference_filtered = True
                     background.header.stamp = now
                     reference_pub.publish(background)
             elif tick % 5 == 0:
@@ -482,7 +494,7 @@ def run(folder, live, plan, active=False):
                     if annotation is not None:
                         bgr = annotation["frames"][i]
                         mode = "PREVIEW  " if annotation.get("preview", False) else ""
-                        status = f"{mode}RED hand / BLUE pouch   {delay:.2f}s"
+                        status = f"{mode}{label}  |  {delay:.2f}s"
                     else:
                         bgr = cv2.resize(bgr, (640, 360))
                         status += "  |  NO FRESH LABELS"

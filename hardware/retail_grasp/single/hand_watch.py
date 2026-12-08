@@ -122,7 +122,7 @@ class Link:
         self.tracks = [[Tracks(), Tracks()] for _ in range(2)]
 
     def send(
-        self, stamps, veto, sam_stamp=0, *, hands=None, wrist=None, semantic_only=False
+        self, stamps, veto, sam_stamp=0, *, hands=None, wrist=None, semantic_only=False, shapes=None
     ):
         with self.lock:
             if self.reason:
@@ -138,6 +138,8 @@ class Link:
                 "semantic_only": semantic_only,
                 "hand3d": self.geometry,
             }
+            if shapes:
+                row["hand_shapes"] = shapes
             if veto:
                 self.reason = veto
                 print("HAND_STOP", json.dumps(row), flush=True)
@@ -334,11 +336,20 @@ def watch(feed, pipeline, detector, pool, sink, args):
         if keyframe:
             submitted = time.monotonic()
             pending = pool.submit(link.semantic, pipeline, views)
+        shapes = None
+        if getattr(args, "shelf_auto", False) and predicted[0]:
+            # Preserve each exposure and its own translation. The enclosing
+            # rectangle remains the fallback for incomplete or clipped hands.
+            shapes = [
+                (np.vstack((points, track["delta"])) / 2).tolist()
+                for points, track in zip(boxes[0], predicted[0], strict=True)
+            ]
         ready = link.send(
             last,
             hit,
             sam_stamp,
             hands=[track["rect"] for track in predicted[0]],
+            shapes=shapes,
             wrist=wrist,
         )
         # Only the optional overlay may skip frames. Never queue old renders.

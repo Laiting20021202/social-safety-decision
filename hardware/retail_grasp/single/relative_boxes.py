@@ -31,14 +31,49 @@ def boxes(xyz, uv, masks, ids):
     return output
 
 
-def draw(markers, objects):
+HELD_SIZE = np.array([.040, .150, .200])
+
+
+def held_track(pose, chest, annotation):
+    """Associate only a unique chest detection at the projected gripped pouch."""
+    if annotation is None:
+        return None
+    from route_view import CORNERS
+    eye = np.linalg.solve(chest["base_from_chest"], pose)
+    xyz = (CORNERS * HELD_SIZE / 2) @ eye[:3, :3].T + eye[:3, 3]
+    if xyz[:, 2].min() <= .09:
+        return None
+    uvz = xyz @ np.asarray(chest["K"]).T
+    hull = cv2.convexHull((uvz[:, :2] / uvz[:, 2:]).astype("f"))
+    height, width = chest["size"]
+    image = np.float32([[0,0], [width,0], [width,height], [0,height]])
+    area, visible = cv2.intersectConvexConvex(image, hull)
+    if area < 60:
+        return None
+    # A near pouch may be cropped and its physical center off the image.
+    moments = cv2.moments(visible)
+    u, v = (moments[key] / moments["m00"] for key in ("m10", "m01"))
+    matches = [int(track) for camera, cls, track, x, y, w, h in annotation.get("rectangles", [])
+               if camera == 0 and cls == 0 and x <= u <= x+w and y <= v <= y+h]
+    return matches[0] if len(matches) == 1 else None
+
+
+def draw(markers, objects, *, held=None, track_id=None, stale=False):
     from geometry_msgs.msg import Point
     from route_view import wireframe
     from visualization_msgs.msg import Marker
 
-    for cls, track, center, size in objects:
-        name = ("Pouch P", "Hand H")[cls] + str(track)
-        color = ((0.02, 0.29, 1.0), (1.0, 0.04, 0.03))[cls]
+    items = [o for o in objects if held is None or o[:2] != (0, track_id)]
+    if held is not None:
+        items.append((2, 0, held[:3, 3], HELD_SIZE))
+    for cls, track, center, size in items:
+        rotation = held[:3, :3] if cls == 2 else np.eye(3)
+        if cls == 2:
+            name = ("LAST GRIP" if stale else "HELD / FK") + (f" P{track_id}" if track_id is not None else "")
+            color = (1., .68, .12) if stale else (.08, .94, .72)
+        else:
+            name = ("Pouch P", "Hand H")[cls] + str(track)
+            color = ((0.02, 0.29, 1.0), (1.0, 0.04, 0.03))[cls]
         for label in (False, True):
             mark = Marker(ns="relative_" + str(cls) + "_" + str(int(label)), id=track)
             mark.header.frame_id = "openarm_body_link0"
@@ -58,7 +93,7 @@ def draw(markers, objects):
                 mark.scale.x = 0.005
                 mark.points = [
                     Point(x=float(x), y=float(y), z=float(z))
-                    for x, y, z in wireframe([(center, size, np.eye(3))])
+                    for x, y, z in wireframe([(center, size, rotation)])
                 ]
             markers.markers.append(mark)
 

@@ -118,6 +118,7 @@ class Guard:
         self.conflict = False
         self.sam_stamp = 0
         self.evidence = ((), ())
+        self.shapes = None
         self.stable_since = None
         self.stable_hand = None
 
@@ -141,7 +142,7 @@ class Guard:
                 and self.last_3d[0] - self.stable_since >= 450_000_000
                 and 0 <= time.time_ns() - min(self.last_3d) <= FRESH_NS)
 
-    def assess(self, boxes, wrist=()):
+    def assess(self, boxes, wrist=(), shapes=None):
         if self.observer_pause is not None and (
             not self.observer_still or self.pose is None
             or not all(abs(a - b) <= .005 for a, b in zip(self.pose[:7], self.observer_pause, strict=True))
@@ -154,6 +155,7 @@ class Guard:
             if not boxes and not wrist:
                 self.stationary_left = None
         self.evidence = (boxes, wrist)
+        self.shapes = shapes if self.stop_only and self.auto_resume else None
         self.present = bool(boxes or wrist)
         if not self.present:
             self.checked = None
@@ -168,7 +170,7 @@ class Guard:
             raise HandStop("Hand seen during left observation")
         if self.route is None or self.pose is None:
             raise HandStop("Hand observed without a checked route")
-        key = (self.route, getattr(self.route, "sent_time", 0), self.pose, boxes, wrist)
+        key = (self.route, getattr(self.route, "sent_time", 0), self.pose, boxes, wrist, self.shapes)
         self.conflict = False
         if self.checked == key:
             return
@@ -176,7 +178,8 @@ class Guard:
             hit = self.route.wrist_intersection(regions, self.pose, sample[1])
             if hit is not None:
                 self.interrupt(hit, "Wrist hand enters route or view unresolved")
-        overlap = self.route.hand_intersection(boxes, self.pose) if boxes else None
+        options = {"shapes": self.shapes} if self.shapes else {}
+        overlap = self.route.hand_intersection(boxes, self.pose, **options) if boxes else None
         if overlap is not None:
             # The fixed left wrist can occupy most of the chest image. Only
             # separate it when every left command is constant, measured still
@@ -201,7 +204,7 @@ class Guard:
                 and not self.conflict and not self.stale and not self.failed
                 and self.observer_pause is None and any(self.evidence)
                 and self.checked == (sweep, getattr(sweep, "sent_time", 0),
-                                     self.pose, *self.evidence))
+                                     self.pose, *self.evidence, self.shapes))
 
     def blocks_candidate(self, sweep, pose):
         if self.require_3d:
@@ -281,7 +284,7 @@ class Guard:
             self.exposure = row.get("first_hand_ns", 0)
             if type(self.exposure) is not int or not 0 <= self.exposure <= min(stamps):
                 raise HandStop("Invalid hand evidence time")
-            self.assess(rectangles(row), wrist_regions(row))
+            self.assess(rectangles(row), wrist_regions(row), row.get("hand_shapes"))
             if self.require_3d:
                 from active.hand_forecast import verified
                 packet = row.get("hand3d")
@@ -384,11 +387,12 @@ def relay(run, stream, *, any_hand=False, auto=False):
                 if not rectangles(row) and not regions:
                     raise HandStop("Empty semantic hand event")
                 exposure = min(row["stamps"])
-                recent.append((now, rectangles(row), exposure))
+                recent.append((now, rectangles(row), exposure, [None] * len(rectangles(row))))
                 side.append((now, regions, exposure))
                 current["first_hand_ns"] = min(current["first_hand_ns"], exposure)
                 current["wrist"] = [b for _, seq, _ in side for b in seq]
-                current["hands"] = [b for _, seq, _ in recent for b in seq]
+                current["hands"] = [b for _, seq, _, _ in recent for b in seq]
+                current["hand_shapes"] = [s for _, _, _, group in recent for s in group]
                 write(current)
                 print(json.dumps({"ready": True, "semantic_only": True}), flush=True)
                 continue
@@ -425,7 +429,10 @@ def relay(run, stream, *, any_hand=False, auto=False):
             if ready:
                 recent = [entry for entry in recent if now - entry[0] <= FRESH_NS]
                 if hands:
-                    recent.append((now, hands, min(stamps)))
+                    shapes = row.get("hand_shapes", [None] * len(hands))
+                    if not isinstance(shapes, list) or len(shapes) != len(hands):
+                        raise HandStop("Hand shape count mismatch")
+                    recent.append((now, hands, min(stamps), shapes))
                 side = [entry for entry in side if now - entry[0] <= FRESH_NS]
                 if regions:
                     side.append((now, regions, min(stamps)))
@@ -433,8 +440,9 @@ def relay(run, stream, *, any_hand=False, auto=False):
                     **row,
                     "any_hand": any_hand,
                     "gaps": gaps,
-                    "first_hand_ns": min((t for _, _, t in recent + side), default=min(stamps)),
-                    "hands": [b for _, seq, _ in recent for b in seq],
+                    "first_hand_ns": min((entry[2] for entry in recent + side), default=min(stamps)),
+                    "hands": [b for _, seq, _, _ in recent for b in seq],
+                    "hand_shapes": [s for _, _, _, group in recent for s in group],
                     "wrist": [b for _, seq, _ in side for b in seq],
                 }
                 rectangles(current)

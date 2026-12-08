@@ -154,17 +154,67 @@ class HandStopTests(unittest.TestCase):
         self.assertTrue(left.publisher.publish.called)
         first = left.publisher.publish.call_args_list[0].args[0].header.stamp
         self.assertGreaterEqual(first.sec * 10**9 + first.nanosec,
-                                (poll if delayed else 10_000_000_000) + 5 * 10**9)
-        self.assertGreaterEqual(checks[0]["clear_seconds"], 5)
+                                (poll if delayed else 10_000_000_000) + 100_000_000)
+        self.assertLess(checks[0]["clear_seconds"], 1.)
+        self.assertGreaterEqual(checks[0]["pairs"], 6)
+        self.assertGreaterEqual(checks[0]["masks"], 2)
         if not delayed:
-            self.assertEqual([c.kwargs["rate"] for c in profiles.call_args_list], [4., 2.])
-            self.assertIsNone(p.hand_rejoin_phase)
+            self.assertEqual([c.kwargs["rate"] for c in profiles.call_args_list], [4., 4.])
         if delayed:
             self.assertEqual(g.gaps, 1)
             self.assertEqual(sum(c.args[0] == "hand_image_gap_hold" for c in report.call_args_list), 1)
         p.arm["right"].publisher.publish.assert_not_called()
         p.finger.publisher.publish.assert_not_called()
         self.assertFalse(g.paused or g.failed)
+
+    @patch("active.session.report")
+    def test_carry_trim_rechecks_forecast_before_reissuing(self, report):
+        from active.session import Active
+        from grip import Grip
+
+        p, g = self.player, self.guard
+        node = p.node
+        task = p.active = Active(node, p.command, [])
+        task.player, task.loaded, task.transit, task.injected = p, True, True, True
+        task.request = Mock()
+        task.vision = Mock(enabled=True, carrying=True)
+        task.vision.blocked.return_value = False
+        task.vision.fresh_pair.return_value = True
+        sweep = task.vision.prepare_sweep.return_value.result.return_value
+        sweep.hand_intersection.return_value = ("planned", "openarm_right_left_finger", (148,102,151,78))
+        g.stop_only = g.auto_resume = True
+        task.stage("carry_to_shelf")
+        p.grip = Grip([0.], closing_from=.024)
+        p.grip.width, p.grip.load_target = .009, .50
+        p.pickup_hold = p.grip.pickup_command = p.grip.hold = .00474
+        p.command = (0.,) * 14 + (p.grip.hold,)
+        p.finger_command = p.grip.hold
+        node.limits = [(-3., 3.)] * 15
+        p.next_check = float("inf")
+        clock = SimpleNamespace(nanoseconds=10_000_000_000)
+        node.get_clock = lambda: SimpleNamespace(now=lambda: clock)
+        measured = (0.,) * 7 + (.002,) + (0.,) * 6 + (.009,)
+        node.state = lambda: (clock.nanoseconds, measured, (0.,) * 15)
+        def pump(dt):
+            clock.nanoseconds += round(dt*1e9)
+            t = clock.nanoseconds
+            node.finger_sample = (t*1e-9, .009, .51)
+            self.put(stamps=[t-10_000_000, t], sam_stamp=t-90_000_000,
+                     hands=[[148,102,151,78]] if 10_010_000_000 <= t < 10_300_000_000 else [])
+            if g.paused:
+                self.assertEqual([pub.publish.call_count for pub in self.raw], [1,1,0])
+        node.pump = pump
+        pump(0)
+        with patch("time.time_ns", side_effect=lambda: clock.nanoseconds):
+            p.follow([(0.,)*7 + (.012,) + (0.,)*6 + (.00474,)], .014, correcting=True)
+        self.assertEqual(p.scene_resumes, 1)
+        self.assertEqual([c.args[0] for c in task.request.call_args_list], ["validate", "validate"])
+        points = task.request.call_args.kwargs["points"]
+        self.assertAlmostEqual(points[0][7], .002)
+        self.assertAlmostEqual(points[-1][7], .012)
+        self.assertFalse(g.paused or g.failed)
+        p.finger.publisher.publish.assert_not_called()
+        self.assertLess(clock.nanoseconds, 15_000_000_000)
 
     def test_stationary_lift_holds_until_five_seconds_after_last_hand(self):
         self.lift_end()
@@ -251,7 +301,6 @@ class HandStopTests(unittest.TestCase):
         self.assertGreaterEqual(clock - t0, 11_600_000_000)
         self.assertIs(g.route, route)
         self.assertEqual(p.command[-1], .005928)
-        self.assertEqual(p.hand_rejoin_phase, "carry_to_shelf")
         self.assertEqual(p.scene_resumes, 1)
         self.assertEqual([c.args[0] for c in report.call_args_list],
                          ["stage", "hand_route_hold", "hand_route_recheck", "reached"])
@@ -311,6 +360,43 @@ class HandStopTests(unittest.TestCase):
         self.put()
         with self.assertRaises(HandStop):
             g.check()
+
+    def test_relay_keeps_raw_and_predicted_shapes_paired_across_sam_and_fast_frames(self):
+        from test_active_sweep import SweptVolume, at
+        from hand_tracks import Tracks
+        import numpy as np
+        f = SweptVolume()
+        f.setUp()
+        g = self.guard
+        g.stop_only = g.auto_resume = g.polling_transit = True
+        g.route, g.pose = f.still, tuple(at(0))
+        clock = [10**12]
+        tracker = Tracks()
+        def packets():
+            for _ in range(5):
+                clock[0] += 100_000_000
+                yield json.dumps(dict(self.row, stamps=clock*2, sam_stamp=clock[0]))
+            points = np.linspace([145., 170.], [240., 75.], 21)
+            points[10, 1] += 3.
+            for dx in (0, -5):
+                clock[0] += 100_000_000
+                pts = (points + [dx,0]) * 2
+                track, = tracker.update(clock[0], [np.r_[pts.min(0), pts.max(0)]], horizon=1.15)
+                shape = (np.vstack((pts,track["delta"])) / 2).tolist()
+                yield json.dumps(dict(self.row, stamps=clock*2, hands=[track["rect"]], hand_shapes=[shape]))
+                g.check()
+                self.assertEqual(g.paused, dx != 0)
+            yield json.dumps(dict(self.row, stamps=clock*2, hands=[[2,2,5,5]], semantic_only=True))
+            g.check()
+            self.assertEqual(len(g.shapes), 3)
+            self.assertIsNone(g.shapes[-1])
+            self.assertTrue(g.paused and g.conflict)
+            clock[0] += 100_000_000
+            yield json.dumps(dict(self.row, stamps=clock*2, hands=[[148, 80, 24, 20]]))
+            with self.assertRaisesRegex(HandStop, "measured"):
+                g.check()
+        with patch("time.time_ns", side_effect=lambda: clock[0]):
+            relay(self.run, packets(), auto=True)
 
     def test_late_auto_relay_packet_is_hold_only_and_preserves_exposure(self):
         t = [10**12]

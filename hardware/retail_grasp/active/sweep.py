@@ -19,6 +19,33 @@ AXES = np.array([v for v in product((-1, 0, 1), repeat=3) if v > (0, 0, 0)], flo
 AXES /= np.linalg.norm(AXES, axis=1)[:, None]
 
 
+def hand_planes(k, rect, shape):
+    """Bound the observed palm and fingers separately from their swept image."""
+    if shape is None:
+        return None
+    data = np.asarray(shape, float)
+    if data.shape != (22, 2) or not np.isfinite(data).all():
+        raise ValueError("Invalid hand landmarks")
+    points, shift = data[:21], data[-1]
+    # A clipped hand can extend outside the field of view. Retain the
+    # full rectangle in that case, and for a degenerate detection.
+    if (np.any(points <= 0) or np.any(points >= SIZE)
+            or np.ptp(points, axis=0).min() < 2):
+        return None
+    future = points + shift
+    lo = np.maximum(0, np.floor(np.minimum(points, future).min(axis=0)))
+    hi = np.minimum(SIZE, np.ceil(np.maximum(points, future).max(axis=0)))
+    if not np.array_equal(np.r_[lo, hi - lo], rect):
+        raise ValueError("Hand forecast and landmarks disagree")
+    # Extra separating planes reject the empty corners of a diagonal
+    # sweep. Preserve the rectangular pixel margin and metric padding.
+    axes = np.array([[1,0], [0,1], [-1,0], [0,-1], [1,1], [-1,-1], [1,-1], [-1,1]])
+    upper = (points @ axes.T).max(axis=0) + (BORDER_PX + 1) * abs(axes).sum(axis=1)
+    def planes(b):
+        return np.vstack((b[:, None] * k[2] - axes @ k[:2], k[2]))
+    return planes(upper), planes(upper + np.maximum(0, axes @ shift))
+
+
 class RouteSweep:
     """Union of optical-frame boxes, bound to one checked command profile."""
 
@@ -201,7 +228,7 @@ class RouteSweep:
         transform = np.linalg.inv(self.optical @ optical)
         return self.hand_intersection(rectangles, q, view=wrist, transform=transform)
 
-    def hand_intersection(self, rectangles, q, *, view=None, transform=None):
+    def hand_intersection(self, rectangles, q, *, view=None, transform=None, shapes=None):
         """Separate each oriented link from a hand cone, including measured pose.
 
         Retain interpolation and camera padding. A slab at the optical origin
@@ -225,7 +252,10 @@ class RouteSweep:
         if static:
             left = np.array([name.startswith("openarm_left_") or name == "wrist_camera"
                              for name in self.components])
-        for x, y, w, h in rectangles:
+        if shapes is not None and len(shapes) != len(rectangles):
+            raise ValueError("Unpaired hand geometry")
+        for i, (x, y, w, h) in enumerate(rectangles):
+            planes = hand_planes(k, (x, y, w, h), shapes[i]) if shapes is not None else None
             normals = np.array(
                 [
                     k[0] - (x - BORDER_PX) * k[2],
@@ -235,12 +265,15 @@ class RouteSweep:
                     k[2],
                 ]
             )
-            normals /= np.linalg.norm(normals, axis=1, keepdims=True)
-            pad = SAMPLE_MARGIN + PAD_M * np.abs(normals).sum(axis=1)
-            for source, (center, rot) in (
-                ("measured", actual),
-                ("planned", remaining),
-            ):
+            checks = [("measured", actual, normals), ("planned", remaining, normals)]
+            if planes is not None:
+                current, forecast = planes
+                checks = [("measured", actual, current), ("planned", remaining, forecast)]
+                if not np.array_equal(current, forecast):
+                    checks.insert(1, ("planned", actual, forecast))
+            for source, (center, rot), face in checks:
+                normals = face / np.linalg.norm(face, axis=1, keepdims=True)
+                pad = SAMPLE_MARGIN + PAD_M * np.abs(normals).sum(axis=1)
                 if transform is not None:
                     center = center @ transform[:3, :3].T + transform[:3, 3]
                     rot = transform[:3, :3] @ rot

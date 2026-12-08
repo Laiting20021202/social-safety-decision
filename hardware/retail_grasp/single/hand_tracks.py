@@ -42,6 +42,7 @@ class Tracks:
                 {
                     "id": track,
                     "center": center,
+                    "delta": delta,
                     "rect": np.r_[lo, hi - lo].astype(int).tolist(),
                 }
             )

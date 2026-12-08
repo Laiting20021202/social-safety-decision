@@ -100,7 +100,6 @@ class Player:
         self.brake_pose = tuple(rest[:-1])
         self.taught = False
         self.scene_generation = self.scene_resumes = 0
-        self.hand_rejoin_phase = None
         self.loaded_scale = 1.
         self.pickup_seal = None
         self.seated = False
@@ -443,11 +442,9 @@ class Player:
                     'left_observe', 'left_aim', 'taught_start', 'carry_to_shelf',
                     'withdraw_from_shelf', 'return_wrist', 'natural_rest'):
                 options = {'stop_at_knots': True}
-            rejoin = (not correcting and self.hand_rejoin_phase is not None
-                      and active is not None and active.phase == self.hand_rejoin_phase)
-            scale = .5 if rejoin else 1.
             path = Profile(self.command, [self.trimmed(q) for q in remaining], velocity_limit, finger_speed,
-                           rate=(4. if self.node.mock else 1.) * scale, arm_rate=arm_rate, **options)
+                           rate=4. if self.node.mock else 1., arm_rate=arm_rate, **options)
+            path.correcting = correcting
             if detour_phase:
                 active.hand_remaining = remaining
                 active.hand_rates = (velocity_limit, finger_speed, arm_rate)
@@ -469,8 +466,11 @@ class Player:
                 guard = getattr(self.node, 'hand_guard', None)
                 # Endpoint trims run their own validated profile. The empty
                 # observer still has one publisher and the same brake tail.
+                carry_trim = (correcting and active is not None and active.phase == 'carry_to_shelf'
+                              and active.loaded and guard is not None and guard.stop_only and guard.auto_resume
+                              and self.grip is not None and self.grip.hold is not None and self.grip.lost is None)
                 recoverable = (guard is not None and active is not None
-                               and (not correcting or getattr(active, 'lift_guard', None) is not None)
+                               and (not correcting or carry_trim or getattr(active, 'lift_guard', None) is not None)
                                and hand_transit(active, guard)
                                and active.transit and active.sweep is not None)
                 if recoverable:
@@ -546,6 +546,8 @@ class Player:
                         if missed_windows >= 3:
                             raise TrackingLag(f'{self.node.stage}: three successive command windows expired; holding')
                     waypoint = tuple(q - d for q, d in zip(self.command[:-1], self.trim)) + (self.command[-1],)
+                    if not self.node.mock:
+                        print(f'【追蹤修正】{self.node.stage}　等待跟上目標，修正後重新驗路。', flush=True)
                     report('tracking_catch_up', stage=self.node.stage, max_error_rad=lag, arm_rate=arm_rate,
                            reason='window_elapsed' if expired else 'tool_drift' if drift else 'joint_tracking')
                     # The braking tail replaced the taught curve beyond covered.
@@ -565,12 +567,13 @@ class Player:
                     slowdowns += 1
                     break
                 if not self.node.mock and elapsed >= next_progress:
-                    status = (active.motion_status(actual, desired, velocity, velocity_limit * arm_rate * scale)
+                    status = (active.motion_status(actual, desired, velocity, velocity_limit * arm_rate)
                               if active is not None else '')
-                    print(f'{self.node.stage}  {t:.0f}/{path.duration:.0f} 秒  '
+                    mode = '追蹤微調中' if correcting else '減速搬運中' if carrying and slowdowns else '執行中'
+                    print(f'【{mode}】{self.node.stage}  {t:.1f}/{path.duration:.1f} 秒  '
                           f'左肘 {degrees(actual[3]):.1f}°／右肘 {degrees(actual[10]):.1f}°  '
                           f'最大關節偏差 {degrees(lag):.1f}°{status}', flush=True)
-                    next_progress = elapsed + (2. if active is not None else 10.)
+                    next_progress = elapsed + (1. if active is not None else 10.)
                 if elapsed >= next_send and t < path.duration:
                     if covered is not None and covered < path.duration:
                         overlap = covered - elapsed
@@ -598,8 +601,6 @@ class Player:
                     self.finger_command = reference[-1]
                 self.command = reference
                 if t >= path.duration:
-                    if rejoin:
-                        self.hand_rejoin_phase = None
                     return smallest_overlap
                 # Sample live RGB and encoder interlocks between commands.
                 # Keep the existing JTC publish cadence and braking envelope.
@@ -955,6 +956,7 @@ def execute(node, rest, stages, payload, *, keep_driver=False, initial_command=N
             report('observer_stop_latched', reason=str(exc), stage=node.stage,
                    last_brake_pose=player.brake_pose, standstill_verified=False)
         if vars(node).get('hand_guard') is not None and node.hand_guard.failed:
+            print(f'【鎖停】{node.stage}　此回合不再自動續走，請維持支撐。', flush=True)
             report('hand_stop_latched', reason=node.hand_guard.failed, stage=node.stage)
         elif not isinstance(exc, OperatorStop) and not keep_driver and not motion_started and not node.mock and not Path(__file__).with_name("released-at-rest").exists():
             try:

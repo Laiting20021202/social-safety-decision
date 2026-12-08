@@ -285,10 +285,7 @@ class Active:
         if guard is not None and guard.paused is True:
             from active.hand_pause import wait_clear
 
-            if guard.lift_endpoint is not None and not guard.lift_endpoint.stable(player, actual, velocity):
-                from active.hand_stop import HandStop
-                raise HandStop("Lift not stationary at hand detection")
-            return wait_clear(self, player, guard, report)
+            return wait_clear(self, player, guard, report, feedback=(actual, velocity))
         if self.lift_guard is not None:
             if retry_print or wait_for_clear:
                 self.lift_guard.stop("Observer requires a new stationary observation")
@@ -336,6 +333,10 @@ class Active:
             if self.vision is None:
                 return actual, velocity
             blocked = self.vision.blocked(actual)
+            # A new camera pair can request a hold during blocked() itself.
+            if guard is not None and guard.paused is True:
+                from active.hand_pause import wait_clear
+                return wait_clear(self, player, guard, report, feedback=(actual, velocity))
             if self.obstacle is not None:
                 # A corridor is valid only for the same still-visible object.
                 # Disappearance, drift or occlusion invalidates it as well.
@@ -729,6 +730,7 @@ class Active:
             report(
                 "active_path",
                 phase=self.phase,
+                correcting=getattr(path, "correcting", False),
                 capture_sha256=self.capture,
                 trace=trace,
                 hand_boxes_mm=self.sweep.hand_envelope(self.raised, detailed=True)
@@ -1566,6 +1568,9 @@ class Active:
             if self.vision is not None:
                 project = self.vision.project
                 project.bag = corrected_grasp(project.nominal, adjustment)
+                if self.auto_shelf is not None:
+                    report("held_pouch_pose", capture_sha256=self.capture,
+                           tip_from_pouch=project.bag.tolist())
             self.pouch_adjustment = adjustment
             if self.metric is not None:
                 matched, _ = p.monitor()
@@ -1679,6 +1684,9 @@ class Active:
             raise RuntimeError("no measured grip")
         if self.vision:
             self.vision.carrying = True
+            if self.auto_shelf is not None:
+                report("held_pouch_pose", capture_sha256=self.capture,
+                       tip_from_pouch=self.vision.project.bag.tolist())
         self.move("lift", "right", [q[7:14] for q in self.pickup["lift"].targets])
         self.loaded = True
         try:

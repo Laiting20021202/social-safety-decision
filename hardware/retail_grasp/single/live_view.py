@@ -16,7 +16,7 @@ import station
 from scipy.spatial.transform import Rotation
 
 from kinematics import Model
-from route import JOINTS, LEFT_FINGER
+from route import JOINTS, LEFT_FINGER, SHELF
 
 BASE = "openarm_body_link0"
 GRID = (48, 64, 32)
@@ -376,6 +376,7 @@ class Robot:
         # lives on the viewer's loopback graph; never emit joint commands.
         links = self.model.frames(self.angles)
         base = np.linalg.inv(links[BASE])
+        self.tip = base @ links[SHELF["tip_link"]]
         transforms = []
         for link, pose in links.items():
             if link == BASE:

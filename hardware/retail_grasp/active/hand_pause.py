@@ -70,6 +70,8 @@ class Clearance:
             return False
         if self.since is None:
             self.since = now
+        if self.seconds == 0 and min(stamps) <= self.since:
+            return False
         if not all(t > prev for t, prev in zip(stamps, self.last)):
             return False
         self.last = tuple(stamps)
@@ -84,7 +86,7 @@ class Clearance:
         )
 
 
-def wait_clear(task, player, guard, report):
+def wait_clear(task, player, guard, report, *, feedback=None):
     gap = getattr(guard, "gap_hold", False) is True
     endpoint = getattr(guard, "lift_endpoint", None)
     if isinstance(endpoint, LiftEndpoint):
@@ -93,6 +95,8 @@ def wait_clear(task, player, guard, report):
                 or not task.vision.carrying or guard.route is not endpoint.route
                 or not guard.auto_resume or not guard.stop_only or gap):
             raise HandStop("Invalid lift endpoint hold")
+        if feedback is None or not endpoint.stable(player, *feedback):
+            raise HandStop("Lift not stationary at hand detection")
     else:
         endpoint = None
     if gap:
@@ -112,7 +116,9 @@ def wait_clear(task, player, guard, report):
                 or (task.sweep is None and not between)):
             raise HandStop("No validated empty observer route")
         lift = task.lift_guard
-    window = Clearance(5 if guard.auto_resume is True else 1)
+    # Normal auto transits resume as soon as independent evidence is complete.
+    # The exceptional stationary arm overlap keeps its full no-hand dwell.
+    window = Clearance(5 if endpoint is not None else 0 if guard.auto_resume is True else 1)
     report("hand_route_hold", phase=task.phase, observer_overlap=guard.observer_pause is not None,
            lift_endpoint=endpoint is not None, required_clear_s=window.seconds)
     if endpoint is not None:
@@ -138,6 +144,7 @@ def wait_clear(task, player, guard, report):
     stopped_since = None
     attempted = False
     gaps = getattr(guard, "gaps", 0)
+    next_status = 0.
     while time.monotonic() < deadline:
         task.node.pump(0.02)
         actual, velocity = player.feedback(observe=False)
@@ -158,6 +165,9 @@ def wait_clear(task, player, guard, report):
         ):
             raise HandStop("Camera coverage lost during hand hold")
         stopped = max(map(abs, velocity[:-1])) <= 0.045
+        if (guard.auto_resume is True and task.phase == "carry_to_shelf" and task.loaded is True
+                and (player.grip is None or player.grip.hold is None or player.grip.lost is not None)):
+            raise HandStop("Carry grip not stable during hand hold")
         now = time.monotonic()
         if not stopped:
             stopped_since = None
@@ -187,6 +197,12 @@ def wait_clear(task, player, guard, report):
             gaps = guard.gaps
             window.reset()
         blocked = not stopped or obstructed()
+        if guard.auto_resume is True and now >= next_status:
+            reason = ("等手臂停穩" if not stopped else "等影像更新" if guard.stale
+                      else "手部風險未解除" if blocked else
+                      f"淨空複核中，雙鏡 {window.pairs}/6，語意 {len(window.semantic)}/2")
+            print(f"【暫停】{task.phase}　{reason}", flush=True)
+            next_status = now + 1.
         if detour is None:
             if not window.update(time.time_ns(), guard.last, guard.sam_stamp, blocked):
                 continue
@@ -211,7 +227,7 @@ def wait_clear(task, player, guard, report):
                               else (*actual[:-1], player.command[-1]))
             player.brake_pose = player.command[:-1]
         if guard.auto_resume is True:
-            player.hand_rejoin_phase = "carry_to_shelf" if endpoint is not None else task.phase
+            print(f"【淨空通過】{task.phase}　重新驗路，通過後按本段規劃速度續走。", flush=True)
         player.scene_resumes += 1
         report(
             "hand_route_recheck",

@@ -56,6 +56,10 @@ class Scene:
 
     def __init__(self, capture):
         self.capture = capture
+        self.held = self.last_pouch = None
+        self.held_since = 0
+        self.interrupted = False
+        self.picked_up = False
         self.offset = 0
         self.overlap_key = self.overlap_marker = None
         self.reset("waiting")
@@ -75,6 +79,29 @@ class Scene:
 
     def update(self, item):
         event = item.get("event")
+        if event == "held_pouch_pose" and item.get("capture_sha256") == self.capture:
+            self.held = None
+            pose = np.asarray(item.get("tip_from_pouch"), float)
+            if (pose.shape == (4, 4) and np.isfinite(pose).all()
+                    and np.allclose(pose[3], [0, 0, 0, 1])
+                    and np.allclose(pose[:3,:3].T @ pose[:3,:3], np.eye(3), atol=1e-5)):
+                self.held = pose
+                self.held_since = int(item.get("time", 0) * 1e9)
+                self.last_pouch = None
+                self.interrupted = False
+        if event == "reached" and item.get("name") == "lift" and self.held is not None:
+            self.picked_up = True
+        if event in ("package_contact_hold", "gripper_open_verified", "cycle_complete", "finished"):
+            self.held = None
+        if event == "interrupted":
+            self.interrupted = True
+        if event in ("hand_route_hold", "hand_image_gap_hold", "hand_route_recheck",
+                     "tracking_catch_up", "hand_stop_latched"):
+            self.reset({"hand_route_hold": "PAUSED / hand check",
+                        "hand_image_gap_hold": "PAUSED / RGB delay",
+                        "hand_route_recheck": "CLEAR / revalidating",
+                        "tracking_catch_up": "TRACKING CORRECTION",
+                        "hand_stop_latched": "STOPPED / latched"}[event])
         if event in (
             "cycle_complete",
             "interrupted",
@@ -119,13 +146,22 @@ class Scene:
                 self.trace = pts.tolist()
                 self.envelope = item.get("hand_boxes_mm", [])
                 self.keepout = item.get("keepout")
-                self.label = "checked " + str(item["phase"])
+                self.label = ("CORRECTING " if item.get("correcting") else "checked ") + str(item["phase"])
                 self.expires = time.monotonic() + duration + 2.0
+
+    def pouch_pose(self, tip, stamp):
+        if self.held is None:
+            return None
+        if not self.interrupted and stamp and stamp >= self.held_since:
+            self.last_pouch = tip @ self.held
+        return self.last_pouch
 
     def read(self, path):
         try:
             if path.stat().st_size < self.offset:
                 self.reset("waiting")
+                self.held = None
+                self.picked_up = self.interrupted = False
                 self.offset = 0
             with path.open("rb") as stream:
                 stream.seek(self.offset)

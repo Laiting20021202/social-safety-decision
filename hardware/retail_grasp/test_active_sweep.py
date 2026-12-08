@@ -104,6 +104,22 @@ class SweptVolume(unittest.TestCase):
         )
         self.assertEqual(moving.hand_intersection(outside, at(0))[0], "planned")
 
+    def test_tight_hand_planes_and_current_vs_forecast(self):
+        # The empty corner of a diagonal palm box covers the tool.
+        points = np.linspace([145., 170.], [240., 75.], 21)
+        points[10, 1] += 3
+        rect = [[145, 75, 95, 95]]
+        self.assertEqual(self.still.hand_intersection(rect, at(0))[0], "measured")
+        def hit(box, pts, shift):
+            return self.still.hand_intersection([box], at(0), shapes=[np.vstack([pts, shift])])
+        self.assertIsNone(hit(rect[0], points, [0, 0]))
+        self.assertEqual(hit([90, 75, 150, 95], points, [-55, 0])[0], "planned")
+        self.assertEqual(hit([90, 75, 95, 95], points - [55, 0], [0, 0])[0], "measured")
+        with self.assertRaisesRegex(ValueError, "disagree"):
+            hit(rect[0], points, [-55, 0])
+        points[0, 1] = 180
+        self.assertEqual(hit([145, 75, 95, 105], points, [0, 0])[0], "measured")
+
     def test_metric_depth_and_detailed_display_are_independent(self):
         far = [[-10, -10, 475, 10, 10, 525]]
         near = [[-10, -10, 975, 10, 10, 1025]]

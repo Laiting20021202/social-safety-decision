@@ -43,6 +43,44 @@ class Stream(unittest.TestCase):
             self.assertFalse(preview_objects(latest, {**labels, **change}, 11.6))
         self.assertFalse(preview_objects(latest, {**labels, "arrival": 12.5}, 12.5))
 
+    def test_held_pouch_replaces_only_the_projected_detection(self):
+        from relative_boxes import draw, held_track
+        from visualization_msgs.msg import MarkerArray
+        scene = Scene("this-run")
+        pose = np.eye(4)
+        pose[2, 3] = .6
+        event = dict(event="held_pouch_pose", capture_sha256="old", tip_from_pouch=pose.tolist())
+        scene.update(event)
+        self.assertIsNone(scene.held)
+        scene.update(dict(event, capture_sha256="this-run"))
+        scene.update(dict(event="reached", name="lift"))
+        self.assertTrue(scene.picked_up)
+        chest = dict(K=[[300,0,320],[0,300,180],[0,0,1]], size=[360,640], base_from_chest=np.eye(4))
+        labels = dict(rectangles=[[0,0,7,300,165,40,30], [0,0,8,500,150,30,40]])
+        track = held_track(scene.held, chest, labels)
+        self.assertEqual(track, 7)
+        markers = MarkerArray()
+        objects = [(0, i, np.zeros(3), np.ones(3)) for i in (7, 8)]
+        draw(markers, objects, held=scene.held, track_id=track)
+        self.assertEqual([m.text for m in markers.markers if m.text], ["Pouch P8", "HELD / FK P7"])
+        labels["rectangles"].append([0,0,9,290,164,42,40])
+        self.assertIsNone(held_track(scene.held, chest, labels))
+        cropped = pose.copy()
+        cropped[0, 3] = .66
+        edge = dict(rectangles=[[0,0,8,300,165,40,30], [0,0,7,560,90,80,180]])
+        self.assertEqual(held_track(cropped, chest, edge), 7)
+        scene.update(dict(event="hand_route_hold"))
+        self.assertIn("PAUSED", scene.label)
+        scene.update(dict(event="hand_route_recheck"))
+        self.assertIn("revalidating", scene.label)
+        scene.update(dict(event="held_pouch_pose", capture_sha256="this-run", time=1., tip_from_pouch=pose.tolist()))
+        self.assertIsNone(scene.pouch_pose(np.eye(4), 900_000_000))
+        np.testing.assert_allclose(scene.pouch_pose(np.eye(4), 1_100_000_000), pose)
+        scene.update(dict(event="interrupted"))
+        np.testing.assert_allclose(scene.pouch_pose(cropped, 1_200_000_000), pose)
+        scene.update(dict(event="gripper_open_verified"))
+        self.assertIsNone(scene.held)
+
     def test_control_feed_binds_payload_to_capture_and_exposure(self):
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory) / "active-data"
