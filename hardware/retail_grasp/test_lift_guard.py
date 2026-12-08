@@ -107,6 +107,39 @@ class ObserverPublicationTests(unittest.TestCase):
             self.t.move(phase, "left", [self.q[:7]])
             self.assertIsNone(self.t.lift_guard)
 
+    @patch("active.session.report")
+    def test_short_gap_during_observer_validation_or_dwell_never_sends(self, report):
+        g = self.t.node.hand_guard = Guard("/tmp/openarm-hand-rgb-12345678")
+        g.auto_resume = g.stop_only = True
+        g.check = Mock()
+        self.t.lift_guard = None
+        self.p.feedback = Mock(return_value=(self.q, (0.,) * 15))
+        self.t.node.pump = Mock()
+
+        def hold(*args, **kwargs):
+            self.assertTrue(g.in_transit and not g.polling_transit)
+            g.paused = g.gap_hold = True
+            g.route = self.t.sweep = Mock() if "dwell" in kwargs else None
+            def clock():
+                clock.now += 200_000_000
+                g.last = [clock.now] * 2
+                g.sam_stamp = clock.now - 100_000_000
+                return clock.now
+            clock.now = 0
+            with patch("active.hand_pause.time.time_ns", side_effect=clock):
+                self.t.checkpoint(self.p, self.q, (0.,) * 15)
+            self.assertFalse(g.paused)
+            self.assertIsNone(self.t.sweep)
+            return self.q
+
+        self.p.follow = self.p.settled = Mock(side_effect=hold)
+        self.t.move("left_observe", "left", [self.q[:7]])
+        self.assertFalse(g.in_transit)
+        self.assertEqual(self.p.scene_resumes, 2)
+        self.p.arm["left"].publish.assert_not_called()
+        self.p.arm["right"].publish.assert_not_called()
+        self.p.finger.publish.assert_not_called()
+
     def test_static_map_rechecks_actual_and_planned_positions_before_publish(self):
         import numpy as np
 

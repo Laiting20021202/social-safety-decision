@@ -293,8 +293,13 @@ class Guard:
                 verified(packet, stamps, time.time_ns())
                 self.track_conflict(packet, hands, times)
                 self.last_3d = times
-            if not self.stale and time.time_ns() - min(stamps) > FRESH_NS:
-                raise HandStop("Hand observation expired during route check")
+            # A projection may straddle the deadline. Withhold the window
+            # exactly as if the first poll had observed the same age.
+            age = time.time_ns() - min(stamps)
+            if age > FRESH_NS:
+                if not recover or age > MAX_GAP_NS:
+                    raise HandStop("Hand observation expired during route check")
+                self.stale = self.gap_hold = self.paused = True
             self.last = stamps
             self.sam_stamp = row.get("sam_stamp", 0)
             if type(self.sam_stamp) is not int or not 0 <= self.sam_stamp <= stamps[0]:
@@ -340,6 +345,9 @@ def relay(run, stream, *, any_hand=False, auto=False):
         for line in stream:
             row = json.loads(line)
             now = time.time_ns()
+            # A late pair in an established automatic session can only
+            # request a hold. Keep its original exposures and gap counter.
+            max_age = MAX_GAP_NS if auto and ready else FRESH_NS
             if any_hand and (rectangles(row) or wrist_regions(row)):
                 raise HandStop("Hand seen on fixed route")
             # A slower SAM3 detection adds a veto candidate without ever
@@ -352,7 +360,7 @@ def relay(run, stream, *, any_hand=False, auto=False):
                     or row.get("veto") is not False
                 ):
                     raise HandStop("Hand before route readiness")
-                validate(current, run, now)
+                validate(current, run, now, max_age=max_age)
                 regions = wrist_regions(row)
                 if any(t != row["stamps"][1] for t, _, _ in regions):
                     raise HandStop("Wrong wrist exposure")
@@ -365,7 +373,7 @@ def relay(run, stream, *, any_hand=False, auto=False):
                 write(current)
                 print(json.dumps({"ready": True, "semantic_only": True}), flush=True)
                 continue
-            stamps = validate(row, run, now)
+            stamps = validate(row, run, now, max_age=max_age)
             hands = rectangles(row)
             regions = wrist_regions(row)
             if any(t != stamps[1] for t, _, _ in regions):
@@ -411,7 +419,7 @@ def relay(run, stream, *, any_hand=False, auto=False):
                 }
                 rectangles(current)
                 write(current)
-                validate(current, run, time.time_ns())
+                validate(current, run, time.time_ns(), max_age=max_age)
             ack = {
                 "age_ms": (now - min(stamps)) / 1e6,
                 "prior_age_ms": None if prior_age is None else prior_age / 1e6,

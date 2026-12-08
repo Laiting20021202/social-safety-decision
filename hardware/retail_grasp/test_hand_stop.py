@@ -73,8 +73,11 @@ class HandStopTests(unittest.TestCase):
     def test_shelf_auto_rechecks_with_visible_hand_outside_route(self):
         self.recheck_lift([[5, 5, 9, 12]])
 
+    def test_455ms_during_left_endpoint_trim_rechecks_before_first_send(self):
+        self.recheck_lift([], delayed=True)
+
     @patch("active.session.report")
-    def recheck_lift(self, outside, report):
+    def recheck_lift(self, outside, report, *, delayed=False):
         from active.lift import Lift
         from active.session import Active
 
@@ -98,9 +101,21 @@ class HandStopTests(unittest.TestCase):
         # Slight right-side encoder offset must not enter the new profile.
         measured = (.002,) + (0.,) * 6 + (.003,) + (0.,) * 7
         node.state = lambda: (clock.nanoseconds, measured, (0.,) * 15)
+        # The two consecutive pairs and the failed poll from the 18:17 run.
+        poll = 1796725171632704466
+        if delayed:
+            clock.nanoseconds = 1796725171177193604 + 183695964
         def frame(wrist=False):
             t = clock.nanoseconds
-            self.put(stamps=[t - 10_000_000, t], sam_stamp=t - 100_000_000,
+            if delayed and t <= poll:
+                self.put(stamps=[1796725171177193604, 1796725171212216064],
+                         sam_stamp=1796725168826433105)
+                return
+            if delayed and t <= poll + 20_000_000:
+                self.put(stamps=[1796725171378684814, 1796725171413657471],
+                         sam_stamp=1796725168826433105, gaps=1)
+                return
+            self.put(stamps=[t - 10_000_000, t], sam_stamp=t - 100_000_000, gaps=int(delayed),
                      hands=outside if g.paused or p.scene_resumes else [],
                      wrist=[[t, [t, [0.] * 16], [[4, 148, 26, 19]]]] if wrist else [])
         def pump(dt):
@@ -111,12 +126,19 @@ class HandStopTests(unittest.TestCase):
         publish = left.publish
         def inject(msg):
             left.publish = publish
-            frame(wrist=True)
+            if delayed:
+                clock.nanoseconds = poll
+            else:
+                frame(wrist=True)
             publish(msg)
         left.publish = inject
         frame()
         with patch("active.hand_stop.time.time_ns", side_effect=lambda: clock.nanoseconds):
-            p.follow([(.008,) + (0.,) * 14, (.014,) + (0.,) * 14])
+            if delayed:
+                p.trim[0] = .002
+                p.follow([(.012,) + (0.,) * 14], .014, correcting=True)
+            else:
+                p.follow([(.008,) + (0.,) * 14, (.014,) + (0.,) * 14])
         self.assertEqual(p.scene_resumes, 1)
         self.assertEqual(g.present, bool(outside))
         checks = [c.kwargs for c in report.call_args_list if c.args[0] == "hand_route_recheck"]
@@ -128,7 +150,12 @@ class HandStopTests(unittest.TestCase):
         self.assertAlmostEqual(points[-1][0], .014)
         self.assertTrue(all(not any(q[7:]) for q in points))
         self.assertTrue(left.publisher.publish.called)
-        self.assertGreaterEqual(left.publisher.publish.call_args_list[0].args[0].header.stamp.sec, 11)
+        first = left.publisher.publish.call_args_list[0].args[0].header.stamp
+        self.assertGreaterEqual(first.sec * 10**9 + first.nanosec,
+                                (poll if delayed else 10_000_000_000) + 10**9)
+        if delayed:
+            self.assertEqual(g.gaps, 1)
+            self.assertEqual(sum(c.args[0] == "hand_image_gap_hold" for c in report.call_args_list), 1)
         p.arm["right"].publisher.publish.assert_not_called()
         p.finger.publisher.publish.assert_not_called()
         self.assertFalse(g.paused or g.failed)
@@ -170,6 +197,49 @@ class HandStopTests(unittest.TestCase):
             self.put(gaps=2)
             with self.assertRaisesRegex(HandStop, "outside transit"):
                 g.check()
+
+    def test_expiry_while_projecting_vetoes_send_and_hard_timeout_still_latches(self):
+        g = self.guard
+        g.auto_resume = g.stop_only = g.observing = g.in_transit = True
+        self.put()
+        base = min(self.row["stamps"])
+        with patch("active.hand_stop.time.time_ns",
+                   side_effect=[base + 449_999_999, base + 450_000_001]):
+            with self.assertRaisesRegex(HandStop, "Publication during hand hold"):
+                self.player.arm["left"].publish("expired")
+        self.assertTrue(g.stale and g.paused and not g.failed)
+        self.player.arm["left"].publisher.publish.assert_not_called()
+        with patch("active.hand_stop.time.time_ns", return_value=base + 1_000_000_001):
+            with self.assertRaisesRegex(HandStop, "Invalid current RGB"):
+                g.check()
+        self.put()
+        with self.assertRaises(HandStop):
+            g.check()
+
+    def test_late_auto_relay_packet_is_hold_only_and_preserves_exposure(self):
+        t = [10**12]
+        g = self.guard
+        g.stop_only = g.auto_resume = g.in_transit = True
+        def packets():
+            for _ in range(5):
+                t[0] += 100_000_000
+                yield json.dumps(dict(self.row, stamps=t*2, sam_stamp=t[0]))
+            stamp = t[0] + 100_000_000
+            t[0] = stamp + 455_500_000
+            yield json.dumps(dict(self.row, stamps=[stamp]*2, sam_stamp=stamp))
+            g.check()
+            self.assertEqual(g.last, [stamp, stamp])
+            self.assertTrue(g.stale and g.paused and g.gap_hold)
+            with self.assertRaises(HandStop):
+                self.player.finger.publish("late")
+            self.player.finger.publisher.publish.assert_not_called()
+            t[0] += 50_000_000
+            yield json.dumps(dict(self.row, stamps=t*2, sam_stamp=t[0]))
+            g.check()
+            self.assertTrue(g.paused and not g.stale)
+            self.assertEqual(g.gaps, 2)
+        with patch("active.hand_stop.time.time_ns", side_effect=lambda: t[0]):
+            relay(self.run, packets(), auto=True)
 
     def test_relay_reports_missed_deadline_even_between_controller_polls(self):
         t = [10**12]

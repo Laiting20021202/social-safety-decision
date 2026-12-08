@@ -16,6 +16,18 @@ class ReviewTests(unittest.TestCase):
         self.folder = self.run / "active-data"
         self.folder.mkdir()
 
+    def test_image_hold_recheck_does_not_imply_motion_or_completion(self):
+        events = ["hand_route_hold", "hand_image_gap_hold", "hand_route_recheck",
+                  "hand_route_hold", "hand_image_gap_hold", "interrupted"]
+        (self.run / "nuc-events.log").write_text("".join(
+            json.dumps(dict(event=event, time=i, phase="left_observe")) + "\n"
+            for i, event in enumerate(events)))
+        result = summarize(self.run)
+        self.assertEqual(result["hand_image_holds"], [
+            dict(phase="left_observe", time=1, recheck=2),
+            dict(phase="left_observe", time=4)])
+        self.assertFalse(result["cycle_complete"] or result["observation_holds"])
+
     def test_logged_stops_preserve_stage_partial_cycle_and_individual_recoveries(self):
         events = [
             {"event": "package_contact"},

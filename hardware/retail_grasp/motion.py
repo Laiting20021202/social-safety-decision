@@ -452,7 +452,10 @@ class Player:
             scene_epoch = self.scene_resumes
             while True:
                 guard = getattr(self.node, 'hand_guard', None)
-                recoverable = (guard is not None and active is not None and not correcting
+                # Endpoint trims run their own validated profile. The empty
+                # observer still has one publisher and the same brake tail.
+                recoverable = (guard is not None and active is not None
+                               and (not correcting or getattr(active, 'lift_guard', None) is not None)
                                and hand_transit(active, guard)
                                and active.transit and active.sweep is not None)
                 if recoverable:

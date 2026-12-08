@@ -63,6 +63,7 @@ def summarize(run):
     if not source.is_file() or not source.stat().st_size:
         source = run / "events.log"
     stages, repairs, holds, plans = [], [], [], []
+    image_holds = []
     stop = interrupted = cycle = observer = None
     raised = False
     contact = lifted = opened = finished = False
@@ -106,6 +107,11 @@ def summarize(run):
             repairs.append(
                 {k: row.get(k) for k in ("phase", "trigger_mm", "brake_error_mm")}
             )
+        elif event == "hand_image_gap_hold":
+            image_holds.append({"phase": row.get("phase"), "time": stamp})
+        elif (event == "hand_route_recheck" and image_holds
+              and image_holds[-1]["phase"] == row.get("phase")):
+            image_holds[-1].setdefault("recheck", stamp)
         elif event == "active_obstruction_hold":
             holds.append(
                 {
@@ -204,6 +210,7 @@ def summarize(run):
         "stages": stages,
         "tracking_repairs": repairs,
         "observation_holds": holds,
+        "hand_image_holds": image_holds,
         "plans": plans,
     }
 
@@ -219,7 +226,8 @@ def save(run):
     if data["observer_returned"]:
         label = "空手抬臂觀察完成，已回支撐位置"
     print(
-        f"本輪{label}，追蹤修正 {len(data['tracking_repairs'])} 次，觀察暫停 {len(data['observation_holds'])} 次。摘要 {path}"
+        f"本輪{label}，追蹤修正 {len(data['tracking_repairs'])} 次，觀察暫停 {len(data['observation_holds'])} 次，"
+        f"偵手影像延遲暫停 {len(data['hand_image_holds'])} 次。摘要 {path}"
     )
 
 

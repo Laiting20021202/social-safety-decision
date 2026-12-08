@@ -58,8 +58,14 @@ def wait_clear(task, player, guard, report):
         raise HandStop("Hand hold outside validated transit")
     lift = None
     if task.phase in ("left_observe", "left_aim"):
-        if (not hand_transit(task, guard) or not guard.polling_transit
-                or task.sweep is None or guard.route is not task.sweep or player.grip is not None):
+        # A short gap can arrive during a stationary validation or dwell.
+        # No path can be issued here. A changed scene epoch invalidates
+        # pending validation, and the next send still requires a new sweep.
+        between = gap and guard.in_transit and task.transit
+        if (not hand_transit(task, guard) or player.grip is not None
+                or not (guard.polling_transit or between)
+                or (task.sweep is not None and guard.route is not task.sweep)
+                or (task.sweep is None and not between)):
             raise HandStop("No validated empty observer route")
         lift = task.lift_guard
     report("hand_route_hold", phase=task.phase, observer_overlap=guard.observer_pause is not None)

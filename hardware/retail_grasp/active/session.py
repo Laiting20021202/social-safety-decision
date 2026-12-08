@@ -1074,6 +1074,10 @@ class Active:
                 raise RuntimeError("Observer requires empty left-only motion and a clear route")
             self.lift_guard = Lift(player.command)
         guarded = self.lift_guard is not None
+        guard = getattr(self.node, "hand_guard", None)
+        if guarded and guard is not None:
+            # Includes planning, braking and dwell between validated profiles.
+            guard.in_transit = hand_transit(self, guard)
         self.transit = phase in TRANSITS
         try:
             if self.transit and self.obstacle is not None:
@@ -1083,6 +1087,8 @@ class Active:
                 actual = player.settled(pts[-1], dwell=dwell, precision=precision)
                 self.lift_guard = None
         finally:
+            if guarded and guard is not None:
+                guard.in_transit = False
             self.transit = False
             self.sweep = None
             self.hand_goal = self.hand_detour = self.hand_remaining = None
