@@ -102,6 +102,12 @@ active 在雙臂已停用、有獨立支撐且停穩的垂姿下，容許旋轉�
 
 這是研究用 RGB 幾何條件，沒有認證人員偵測，也未驗收實機停止距離或動態避人。胸鏡外參、機器人遮罩及未觀察區仍有限制。桌架與後方參考包沿用 t0 場景，工作中只增刪一個 RGB 視線禁入體，沒有更新深度地圖。
 
+### 相機發布者確認
+
+[取像程式](../single/capture.py) 只在各 topic 首次確認時等待尚未出現或節點名稱與命名空間均為未知的發布者。確認、暖機和同步取像共用原有 10 秒。每個 topic 都須有唯一且身分正確的發布者及有效 GID。確認後若發現發布者消失、身分不明或 GID 改變，立即中止。所有來源確認後才開始同步影像，取得至少三組且複核 GID 後才查詢編碼器。
+
+12/08 20:37 回合 `20261208-203732-KjaKqgmB` 在首次查詢編碼器前，因 `/camera/camera1/color/image_raw/compressed` 發布者檢查失敗而停止。舊紀錄未留端點詳情，無法確定原因。後續 NUC 唯讀觀察曾見同一 GID 從未知身分轉為 `/camera/camera1`。五次不查編碼器的胸鏡 RGB-D 測試均通過印花與貨架檢查。另以 20:33、20:21 封存資料離線重跑 MoveIt，均保留 22／22 個示教點、4 mm 模型間隙和雙臂回程。隔離測試 418 項通過，未實機移臂。
+
 ### 胸鏡印花比對
 
 初始化遇到印花投影不一致時，[stationary_print](../single/scene.py) 先確認胸鏡畫面靜止。若原本 270、340、440 px 三種參考圖寬度只產生兩個投影，且各有至少 40 個匹配點，保留兩者並在同一張 RGB-D 影像加試 305、390 px。仍須至少三個投影且每個都有至少 40 個匹配點。另抽查最多八張影像，至少三張須支持同一包裝，中心偏差與重疊率檢查不變。袋面座標只取自原始深度配對影像。
@@ -207,7 +213,7 @@ flowchart LR
   subgraph NUC["OpenArm NUC / openarm-dev"]
     C["Chest D415 / camera1 / domain 4"]
     W["Left wrist D415 / fixed_left / domain 4"]
-    E["capture.py --supported-start / disabled motors / two samples on can0 + can1"]
+    E["capture.py --supported-start / verify camera GIDs before two disabled-arm samples on can0 + can1"]
     RUN["Native active session / domain 4 / default RGB or opt-in Temporal 3D"]
     METRIC["MetricLane / payload context + capture + exposure / packet age <=450 ms"]
     BG["background.chest_change / bounded translation of original reference"]

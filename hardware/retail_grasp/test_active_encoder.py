@@ -57,6 +57,51 @@ def scan(a, b):
     return readings
 
 
+class CameraDiscoveryTests(unittest.TestCase):
+    rgb = ("camera1", capture.RGB)
+    info = ("camera1", capture.INFO)
+    valid = SimpleNamespace(node_namespace="/camera", node_name="camera1", endpoint_gid=[1])
+    unknown = SimpleNamespace(node_namespace="_NODE_NAMESPACE_UNKNOWN_",
+                              node_name="_NODE_NAME_UNKNOWN_", endpoint_gid=[1])
+
+    def test_waits_for_absent_then_unresolved_publisher_only_during_discovery(self):
+        node, spin = Mock(), Mock()
+        node.get_publishers_info_by_topic.side_effect = [[], [self.unknown], [self.valid]]
+        ids = capture.wait_for_owners(node, [self.rgb], spin)
+        self.assertEqual(ids, {self.rgb: bytes([1])})
+        self.assertEqual(spin.call_count, 2)
+        for keys in ([], [self.unknown]):
+            node.get_publishers_info_by_topic.side_effect = [keys]
+            with self.assertRaises(RuntimeError):
+                capture.check_owner(node, *self.rgb)
+
+    def test_missing_source_timeout_names_the_unresolved_topic(self):
+        node = Mock()
+        node.get_publishers_info_by_topic.side_effect = [[self.valid], [self.unknown]]
+        with self.assertRaisesRegex(TimeoutError, "/camera/camera1/color/camera_info") as exc:
+            capture.wait_for_owners(node, [self.rgb, self.info], Mock(side_effect=TimeoutError))
+        self.assertNotIn(capture.RGB, str(exc.exception))
+
+    def test_never_waits_out_wrong_duplicate_or_invalid_publishers(self):
+        other = SimpleNamespace(node_namespace="/camera", node_name="fixed_left", endpoint_gid=[2])
+        blank = SimpleNamespace(node_namespace="/camera", node_name="camera1", endpoint_gid=[0])
+        for keys in ([other], [self.valid, self.unknown], [blank]):
+            node, spin = Mock(), Mock()
+            node.get_publishers_info_by_topic.return_value = keys
+            with self.assertRaisesRegex(RuntimeError, "/camera/camera1/color/image_raw/compressed"):
+                capture.wait_for_owners(node, [self.rgb], spin)
+            spin.assert_not_called()
+
+    def test_bound_endpoint_cannot_disappear_or_change_while_waiting_for_another(self):
+        changed = SimpleNamespace(node_namespace="/camera", node_name="camera1", endpoint_gid=[2])
+        for replacement in ([], [self.unknown], [changed]):
+            node, spin = Mock(), Mock()
+            node.get_publishers_info_by_topic.side_effect = [[self.valid], [], replacement]
+            with self.assertRaises(RuntimeError):
+                capture.wait_for_owners(node, [self.rgb, self.info], spin)
+            spin.assert_called_once()
+
+
 class ActiveEncoderTests(unittest.TestCase):
     def setUp(self):
         self.log = StringIO()

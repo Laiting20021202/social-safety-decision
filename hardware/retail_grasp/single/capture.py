@@ -58,11 +58,41 @@ def joint_sample(*, supported_start=False):
     return names, np.array([[round(rows[n][0] * 1e9), rows[n][1]] for n in names])
 
 
-def check_owner(node, name, suffix):
-    keys = node.get_publishers_info_by_topic("/camera/" + name + suffix)
-    if len(keys) != 1 or (keys[0].node_namespace, keys[0].node_name) != ("/camera", name):
-        raise RuntimeError(f"unexpected or missing camera publisher {name}{suffix}")
-    return bytes(keys[0].endpoint_gid)
+def check_owner(node, name, suffix, *, discovering=False):
+    topic = "/camera/" + name + suffix
+    keys = node.get_publishers_info_by_topic(topic)
+    if discovering and not keys:
+        return None
+    if len(keys) != 1:
+        raise RuntimeError(f"{topic} 需要唯一相機發布者，實際找到 {len(keys)} 個")
+    owner = keys[0].node_namespace, keys[0].node_name
+    if discovering and owner == ("_NODE_NAMESPACE_UNKNOWN_", "_NODE_NAME_UNKNOWN_"):
+        return None
+    if owner != ("/camera", name):
+        raise RuntimeError(f"{topic} 相機發布者不符，實際為 {owner}")
+    gid = bytes(keys[0].endpoint_gid)
+    if not any(gid):
+        raise RuntimeError(f"{topic} 相機發布者缺少有效 GID")
+    return gid
+
+
+def wait_for_owners(node, sources, spin):
+    """DDS may deliver frames before ROS resolves the publisher names."""
+    ids = {}
+    while True:
+        pending = []
+        for key in sources:
+            gid = check_owner(node, *key, discovering=key not in ids)
+            if gid is None:
+                pending.append("/camera/" + "".join(key))
+            elif ids.setdefault(key, gid) != gid:
+                raise RuntimeError(f"D415 publisher changed during discovery: {key}")
+        if not pending:
+            return ids
+        try:
+            spin()
+        except TimeoutError as exc:
+            raise TimeoutError("等待相機發布者逾時，尚未確認 " + ", ".join(pending)) from exc
 
 
 def collect(node, encoders, seconds, *, chest_only=False, supported_start=False, rgb_only=False, shelf_depth=False):
@@ -88,6 +118,16 @@ def collect(node, encoders, seconds, *, chest_only=False, supported_start=False,
             sources[c, suffix] = message_filters.Subscriber(
                 node, kind, "/camera/" + c + suffix, qos_profile=qos
             )
+
+    def spin():
+        if time.monotonic() >= deadline:
+            raise TimeoutError("no fresh synchronized camera frames")
+        rclpy.spin_once(node, timeout_sec=0.02)
+
+    # Share the existing deadline. Discard discovery traffic before attaching
+    # synchronizers and pin the publisher IDs before the first encoder query.
+    deadline = time.monotonic() + 10
+    ids = wait_for_owners(node, sources, spin)
     pairs, syncs = {c: deque(maxlen=8) for c in cameras}, []
     for c in cameras:
         sync = message_filters.ApproximateTimeSynchronizer(
@@ -96,15 +136,10 @@ def collect(node, encoders, seconds, *, chest_only=False, supported_start=False,
         sync.registerCallback(lambda *msgs, key=c: pairs[key].append(msgs))
         syncs.append(sync)
 
-    def spin():
-        if time.monotonic() >= deadline:
-            raise TimeoutError("no fresh synchronized camera frames")
-        rclpy.spin_once(node, timeout_sec=0.02)
-
-    deadline = time.monotonic() + 10
     while not all(len(q) >= 3 for q in pairs.values()):
         spin()
-    ids = {k: check_owner(node, *k) for k in sources}
+    if any(check_owner(node, *k) != gid for k, gid in ids.items()):
+        raise ValueError("D415 publisher changed during warmup")
     if any(len(set(ns(m[0]) for m in hist)) < 3 for hist in pairs.values()):
         raise ValueError("non-advancing frames")
     for c in cameras:
