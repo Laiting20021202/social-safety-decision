@@ -67,6 +67,45 @@ class HandStopTests(unittest.TestCase):
         self.assertFalse(g.paused or g.detour_ready())
         self.player.finger.publisher.publish.assert_not_called()
 
+    def test_stopped_projection_keeps_hold_but_drift_and_metric_contact_latch(self):
+        g = self.guard
+        g.pose = (0.,) * 15
+        g.stop_only = g.polling_transit = g.auto_resume = g.paused = True
+        hit = ("measured", "carried_pouch", (10, 20, 30, 40))
+        with self.assertRaises(HandStop):
+            g.interrupt(hit, "moving", projection=True)
+        g.confirm_hold(True)
+        g.interrupt(hit, "projected", projection=True)
+        self.assertTrue(g.paused and g.conflict)
+        with self.assertRaisesRegex(HandStop, "metric"):
+            g.interrupt(hit, "metric")
+        g.pose = (.006,) + (0.,) * 14
+        with self.assertRaisesRegex(HandStop, "drift"):
+            g.interrupt(hit, "projected", projection=True)
+
+    def test_wrist_print_ambiguity_brakes_and_cannot_clear_itself(self):
+        g = self.guard
+        g.pose = (0.,) * 15
+        g.stop_only = g.polling_transit = g.auto_resume = g.observer_still = True
+        g.route = Mock()
+        g.route.inside_print.return_value = True
+        rect = [67, 69, 10, 20]
+        hit = ("measured", "carried_pouch", rect)
+        g.route.wrist_intersection.return_value = hit
+        wrist = [[1, [1, [0.] * 16], [rect], [[[67, 69], [77, 89]] * 10 + [[72, 79], [0, 0]]]]]
+        g.assess([], wrist)
+        self.assertTrue(g.paused and g.conflict)
+        g.assess([], [])
+        self.assertTrue(g.paused)
+        with self.assertRaises(HandStop):
+            g.interrupt(hit, "metric")
+        for chest, regions in (([rect], wrist), ([], [wrist[0][:3]]), ([], wrist * 2)):
+            with self.assertRaises(HandStop):
+                g.assess(chest, regions)
+        g.route.inside_print.return_value = False
+        with self.assertRaises(HandStop):
+            g.assess([], wrist)
+
     def test_shelf_auto_rechecks_after_hand_disappears(self):
         self.recheck_lift([])
 
@@ -536,6 +575,22 @@ class HandStopTests(unittest.TestCase):
         with self.assertRaises(HandStop):
             arm.publish("clear after latch")
         arm.publisher.publish.assert_called_once_with("outside")
+
+    def test_wrist_forecast_passes_through_only_with_matching_geometry(self):
+        t = self.row["stamps"][1]
+        self.guard.route = Mock()
+        self.guard.pose = (0.,) * 15
+        self.guard.stop_only = self.guard.auto_resume = True
+        self.guard.route.wrist_intersection.return_value = None
+        box, sample = [[50, 85, 115, 10]], [0.] * 16
+        shapes = [[[50, 85], [60, 95]] * 10 + [[55, 90], [105, 0]]]
+        self.put(wrist=[[t, [t, sample], box, shapes]])
+        self.guard.check()
+        self.guard.route.wrist_intersection.assert_called_once_with(
+            box, self.guard.pose, sample, shapes)
+        self.put(wrist=[[t, [t, sample], box, []]])
+        with self.assertRaises(HandStop):
+            self.guard.check()
 
     def test_wrist_requires_exposure_matched_feedback(self):
         t = self.row["stamps"][1]

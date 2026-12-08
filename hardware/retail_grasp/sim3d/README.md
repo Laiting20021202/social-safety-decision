@@ -21,7 +21,7 @@ flowchart TB
     subgraph Sim["Workstation · Isaac Sim 4.5 container · localhost domain 197"]
         Plant["PhysX · OpenArm + articulated hand"]
         Sensors["isaacsim.ros2.bridge / rclpy · isaac_hand_sensors"]
-        Gate["HandGate / Drive · arm_window · 120 Hz PhysX"]
+        Gate["HandGate / Drive · arm_window · 120 Hz ticks · 240 Hz PhysX"]
         Plant -->|"chest and wrist RGB · K · q"| Sensors
         Plant -->|"measured q and velocity"| Gate
         Gate -->|"apply_action"| Plant
@@ -53,8 +53,11 @@ flowchart TB
         Input -->|"dual RGB + poses"| Temporal
         SAM -->|"concept masks"| Fusion
         Temporal -->|"point map + image_uv"| Fusion
+        Fusion -->|"recent pouch points + q"| Search["Reproject print search mask · 1 s max"]
+        Search -->|"current RGB fit required"| Fit["ShelfPrint · SIFT / PnP"]
+        Fit -->|"stationary pose only"| Adapter
         Input -->|"each exposure"| Landmarks
-        Landmarks -->|"predicted boxes and stereo velocity"| Check
+        Landmarks -->|"both views · observed and predicted shapes + stereo velocity"| Check
         Check --> Fast
         SAM -->|"veto / clear evidence"| Fast
         Fast -->|"strict decision"| Adapter
@@ -73,7 +76,7 @@ flowchart TB
     Gate -->|"/{left,right}_gripper_controller/commands + /robot_joint_states + /clock"| Control
     Control -->|"/robot_joint_commands"| Gate
     Source -->|"SSH · paired JPEG / JSON"| Live
-    Live -->|"active relay · hand3d JSON"| Guard
+    Live -->|"active relay · hand_shapes / wrist / hand3d JSON"| Guard
     subgraph Monitor["Workstation · read-only RViz monitoring"]
         Reference["t0 RGB-D reference"]
         Recorder["bridge.py · --record --latest"]
@@ -101,7 +104,7 @@ flowchart TB
     Source -->|"camera and joint records"| NativeView
 ```
 
-圖中大括號代表同一組介面的不同名稱。模擬開啟 `SIM_HAND_ROS=1` 時，[hand_ros](hand_ros.py) 經 ROS 2 傳雙鏡、內參、關節與決策，取樣同步、外參及路徑仍經共享目錄。[hand_controllers](hand_controllers.py) 由本機離線映像 `laiting-openarm-test:humble` 取出 `openarm_v10_bimanual_controllers.yaml`，與 [native-lock.json](../image/native-lock.json) 的 SHA-256 比對後，直接以該設定的 100 Hz 啟動 Humble 的雙臂 JointTrajectoryController（JTC）與夾爪 ForwardCommandController，用 `topic_based_ros2_control/TopicBasedSystem` 接 PhysX。[Drive](hand_drive.py) 發布 `/clock`，控制器採用 `use_sim_time`，120 Hz PhysX 每六步沿用一次上次的 100 Hz 控制輸出。搬運階段與實機 [motion.Player](../motion.py) 共用 [Profile.window 與 arm_window](../trajectory_profile.py) 建構雙臂軌跡訊息。模擬將左臂固定於已選觀察姿態，非 Profile 的接觸及取景步驟送 10 ms 兩點命令。實機另有 NUC 的發布前 Guard、CAN 回授、任務階段與觀察流程，這些差異尚未完成端到端比對。
+圖中大括號代表同一組介面的不同名稱。模擬開啟 `SIM_HAND_ROS=1` 時，[hand_ros](hand_ros.py) 經 ROS 2 傳雙鏡、內參、關節與決策，取樣同步、外參及路徑仍經共享目錄。[hand_controllers](hand_controllers.py) 由本機離線映像 `laiting-openarm-test:humble` 取出 `openarm_v10_bimanual_controllers.yaml`，與 [native-lock.json](../image/native-lock.json) 的 SHA-256 比對後，直接以該設定的 100 Hz 啟動 Humble 的雙臂 JointTrajectoryController（JTC）與夾爪 ForwardCommandController，用 `topic_based_ros2_control/TopicBasedSystem` 接 PhysX。[Drive](hand_drive.py) 發布 `/clock`，控制器採用 `use_sim_time`，120 Hz 控制取樣每六步沿用一次上次的 100 Hz 控制輸出。搬運階段與實機 [motion.Player](../motion.py) 共用 [Profile.window 與 arm_window](../trajectory_profile.py) 建構雙臂軌跡訊息。模擬將左臂固定於已選觀察姿態，非 Profile 的接觸及取景步驟送 10 ms 兩點命令。實機另有 NUC 的發布前 Guard、CAN 回授、任務階段與觀察流程，這些差異尚未完成端到端比對。
 
 自動上架與 `hand-route` 共用 [shelf_observer](../active/vision.py)。V10 名義姿勢的左肘 J4 從 1.5028 提至 1.6928 rad，再次取景時不疊加偏移。實體相機安裝外參維持不變。先走原本已檢查的提臂路徑，再從名義位置檢查直達新目標的連接；兩端均拒絕間接連接，模擬不再來回掃描三個候選，略過會壓低左指的 J5 正向偏移。實機程式尚未部署或驅動。鎖定後模擬繼續觀察制動與訪客退場，最長 4 秒，雙手場景涵蓋第二隻手的 3.9 秒動作。
 
@@ -109,7 +112,7 @@ flowchart TB
 
 實機 [map_viewer](../single/map_viewer.py) 與 Isaac [HandScene](hand_scene.py) 共用 `reference_surface` 和 [display_map](../single/live_view.py)。兩者都投影 t0 RGB-D 背景，依曝光時的關節回授過濾機械臂，將胸鏡 Temporal 更新面配準到參考場景。取袋後會移除背景中的取料區域。模擬端依 `source_uv` 對齊胸鏡遮罩，有同曝光雙鏡手部點圖時，再將胸鏡手部範圍替換成雙鏡可見表面。這些顯示框只供 RViz 監看，控制器使用獨立的碰撞與時效判斷。
 
-每次 `hand-route` 都啟動 [bridge.py](bridge.py) 的 `--record --latest`。胸鏡 `--stream` 預設在 Thor 執行，設定 `SIM_TEMPORAL_BACKEND=local` 可切換胸鏡後端。GPU 忙碌時跳過中間影像，只處理最新一組已有語意結果的曝光。點圖晚於影像抵達時，[RViz 監看程式](rviz_view.py) 依 `last-map` 補發更新面並記錄 `RVIZ_MAP`，不重送動作決策。背景推論與監看紀錄分別在 `display.log` 和 `rviz.log`。
+每次 `hand-route` 都啟動 [bridge.py](bridge.py) 的 `--record --latest`。胸鏡 `--stream` 預設在 Thor 執行，預設嚴格模式下，設定 `SIM_TEMPORAL_BACKEND=local` 改用工作站胸鏡點雲並停用需連接 Thor 的雙鏡點圖存檔，模式寫入 `display-backend.txt`。雙鏡 RGB 地標、SAM3 與碰撞決策照常執行。舊版模擬時間模式仍使用 Thor 雙鏡幾何。GPU 忙碌時跳過中間影像，只處理最新一組已有語意結果的曝光。點圖晚於影像抵達時，[RViz 監看程式](rviz_view.py) 依 `last-map` 補發更新面並記錄 `RVIZ_MAP`，不重送動作決策。背景推論與監看紀錄分別在 `display.log` 和 `rviz.log`。
 
 `hand-route` 的隔離 RViz domain 沿用[實機顯示](../single/active.rviz)的 `/single_pouch/t0/surface`、`/single_pouch/live/surface`、`/single_pouch/preview`，依序顯示背景、更新面及紅色手框與藍色袋框。其餘影像、路線和狀態沿用 `/openarm_sim/*`。預設視角為 yaw 1.84 rad、pitch 0.71 rad、距離 1.18 m。
 
@@ -125,7 +128,54 @@ SIM_HAND_ROS=1 SIM_HAND_AUDIT=1 SIM_RVIZ=1 SIM_HAND_SCENARIO=shelf-reach \
   ./hardware/retail_grasp/sim3d/run.sh 3 83911 hand-route
 ```
 
-[visitor](visitor.py) 以最小躍度曲線驅動伸手、轉腕與手指屈伸，收手時循較高弧線離開。`single-reach` 是一般單手，`shelf-reach` 伸向貨架，`deep-reach` 重現深伸，預設 `reach` 加入第二隻手，`clear` 為空場對照。新版會將 ROS、時效與場景設定存入 `hand-mode.txt`。`SIM_HAND_AUDIT=1` 將 Isaac 實例標籤另存 `audit/sample-NNN.npz`，只供事後比對。RViz 跟讀啟動時印出的輸出目錄，橘色影像框標示 SAM3 手部偵測，青色輪廓為袋子。當該筆尚無語意結果時，只顯示本次偵測到的 `Landmarks` 框。[追蹤編號](hand_view.py) 各鏡獨立，漏檢時不外推框。將該目錄指定為 `run` 後，可執行 `./hardware/retail_grasp/sim3d/rviz.sh "$run" --sample 15` 檢視單筆。
+[visitor](visitor.py) 以最小躍度曲線驅動伸手、轉腕與手指屈伸，收手時循較高弧線離開。`single-reach` 是一般單手，`shelf-reach` 伸向貨架，`deep-reach` 重現深伸，預設 `reach` 加入第二隻手，`clear` 為空場對照。新版會將 ROS、時效與場景設定存入 `hand-mode.txt`。`SIM_HAND_AUDIT=1` 將 Isaac 實例標籤另存 `audit/sample-NNN.npz`，只供事後比對。RViz 跟讀啟動時印出的輸出目錄，橘色影像框標示 SAM3 手部偵測，青色輪廓為袋子。當該筆尚無語意結果時，顯示當前 `Landmarks` 框，有近期 SAM 影像匹配時標示 `RGB` 與追蹤編號。[追蹤編號](hand_view.py) 各鏡獨立，漏檢時不外推框。將該目錄指定為 `run` 後，可執行 `./hardware/retail_grasp/sim3d/rviz.sh "$run" --sample 15` 檢視單筆。
+
+### 短暫遮擋、相機偏差與三包接觸
+
+- 嚴格 `hand-route` 可將 [Temporal 點圖與 SAM3 袋區交集](shared_semantics.py) 投到當前影像，提供第二次袋面搜尋。只用較早且相距一秒內的曝光，雙臂關節位置差限 0.005 rad、右夾爪半開度差限 5 mm，點須落在當前袋姿附近。任一鏡有人手遮罩時不補。每次仍由當前 RGB 的印花特徵求姿，歷史點不能增加淨空計數或更新放行時間。工作站單胸鏡備援沒有這組雙鏡資料。
+- [重播](check_print_memory.py)在每次檢查獨立保留當前袋遮罩依列排序前 10% 的像素，維持完整 RGB 和先前曝光。執行 `python3 hardware/retail_grasp/sim3d/check_print_memory.py "$run"`。空場 `clear` 有四筆符合條件。原判定成功 3／4，重新搜尋成功 4／4。第 713 筆兩鏡均透過補搜取得印花姿勢，重投影誤差為 0.57 px。詳見 `clear-memory10.json` 的 `search_views` 欄。這是遮罩缺損測試，沒有模擬袋面完全不可見。此變更在 `recover` 啟動後加入，該輪沒有使用這個搜尋。
+- 加上 `--occlude-rgb` 時，兩鏡當前 RGB 在袋罩水平範圍內，從遮罩像素的中位列到底部覆上灰色矩形，仍只保留原遮罩前 10%。`clear` 和 `stroke` 各四筆，未補搜合計 6／8，啟用記憶後 8／8。第 713、899 筆恢復，後者在相距 0.333 秒時重投影 RMS 0.459 px。這是兩段模擬錄影的人工遮擋重播，非八次獨立上架。原始 `stroke` 沒有實際採用補搜解，無法把整輪成功歸因於記憶。
+- [實機袋面](../active/vision.py)在同次靜止觀察內允許一次缺圖，450 ms 內仍須三張不同曝光取得一致估計。機械手移動、場景改變或矛盾量測會丟棄舊結果。胸鏡起始校正與持續背景比對見[實機說明](../README.md#胸鏡遮擋與-isaac-驗證範圍)。已確認停穩後才出現的投影重疊可保持停等、重新觀察。除了下述腕鏡印花歧義，右臂或袋體在運動中出現當前重疊仍會鎖定。停穩後速度再次超標或關節漂移逾 0.005 rad 也中止。
+- 離線呼叫 `active.shelf_stop.measure_shelf(folder, data, auto=True)` 讀取 12 月 8 日的 26 組 `active-data/data.npz`。21 組含胸鏡深度的資料全部配準成功，其中 11 組修正 0.6121°–0.7548°，均未使用平移。其餘 5 組只有 RGB，無法驗證深度。5 mm 平移通過和 10 mm 被拒絕只在合成測試確認。結果在 `calib.json`。
+- 三包 `dual-audit` 將一秒內最後的持袋印花姿態依當前工具位姿重投影，短暫遮擋先原位重拍，再試已驗路的觀察角度。放開或換包不沿用持袋先驗。第二、三包可貼靠上一包。重評 `self-filter-20261207/left-raised-replay/seed-24.json`，第二包接觸第一包，第三包接觸第二包，三包均穩定且排列合格，橫向散布 9.73 mm。舊資料未量得獨立碰觸峰值，不能由此推定接觸力。三包模式仍和單包 ROS 2 手部測試分開。
+
+### 單包鱈魚香絲驗證（12 月 9 日）
+
+實機和 Isaac 的 [RouteSweep](../active/sweep.py) 先以工具座標包圍盒檢查持袋。當下的持袋投影命中時，再將 40 × 150 × 200 mm 袋體的八個角依夾持姿勢轉到同一相機座標，逐平面保留原有像素、標定及取樣餘量。若有分離平面，外框空角仍觸發停等。若無法分離，運動中原則上鎖定。唯一的持袋例外是觀察臂靜止、胸鏡無手框且非退化地標的單一腕鏡框命中持袋投影，右臂其餘命中僅限手掌與夾指，整個當前與預測框都在曝光時袋身中面投影內縮 8 px 的範圍內。這時先制動，重疊持續時禁止放行，仍要求新雙鏡和語意淨空。若事先已停穩且僅有二維投影重疊，維持停等並重新觀察。所有後續路段仍查完整外框。這是根據關節回授與夾持模型推算的幾何，無法直接量到人手與袋面的距離。胸鏡與腕鏡地標在畫面邊界截斷時，當前矩形與預測矩形各自計算。朝被截斷的邊保持開放，避免將未知區當成空間淨空。缺少地標時仍保留完整矩形檢查。
+
+[HandGate](hand_gate.py) 從讀圖前計時。回覆在傳輸途中過期或出現語意否決，下一次取樣清除舊的清場計數。恢復前須雙臂停穩、制動尾段完成，再累積六組影像及兩次新語意。雙鏡樣本及稽核標籤直接寫入未壓縮的 NPZ。嚴格模式下，恢復後若剩餘關節路徑比最近一次確認的最短路徑縮短逾 0.012 rad，重新計算停滯次數。連續三次未達進度就中止，已鎖定的停止不能重建。搬運時共用 [夾爪位移條件](../grip.py)，實機仍須檢查馬達軸扭矩。JTC 發送時再次檢查時效，若兩臂都尚未送出則制動重查，若已送一臂或末段失效則中止。兩端的接觸動作、放袋核對與裝置回授仍有差異。
+
+工作站紀錄在 `~/.local/state/openarm-readiness/isaac-hand-1208/cod-1209/`。`final19.log` 記錄 Humble 下 648 項測試通過、兩項警告。以下均使用 seed 83911、1×、100 Hz 控制器、ROS 2 及 450 ms 時效限制。1× 表示命令速度，等待影像回覆時模擬時間可暫停。
+
+- 修改前空場 `clear/83911-1x-rZYF1cdb` 完成上架，11 項物理檢查全過。713 筆快速回覆中位 110.9 ms、最大 177.6 ms。抬袋初次袋面估姿未成功，沿用 FK 先驗，後續落座及放袋前辨識成功。右臂回位，左臂留在觀察位。139 筆已存檔的胸鏡背景更新全部配準，兩個顯示入口的點雲欄位及點資料相同。[126.87 秒完整空場影片](https://drive.google.com/file/d/1SMYrsZrljAckx4a3UsXl93tr4d5KoArD/view)包含原始 1,903 幀與同步 RViz 回放，左臂最初約 5.3 秒依計畫重建，後續用關節回授。107.4 秒後標示末次點雲時間，沒有新增曝光。
+- 更新後 `deep/83911-1x-kM7dC1QG` 深伸時第 138 筆停等，tick 5103 停穩。第 148 筆持袋投影無法分離，雙鏡地標估計也報告 `conflict_s=0`。保持鎖定至 tick 5454 訪客退場，沒有新軌跡或接觸，未放袋。148 筆快回覆中位 155.7 ms，最大 446.0 ms。第 127 筆的恢復發生在取袋後的檢查階段，早於深伸。實例標籤檢查胸鏡 5／6、腕鏡 1／3 張可見影像達 IoU 0.5，腕鏡另有一張背景誤報。
+- `single/83911-1x-IlARdFzn` 一般伸手，第 47 筆有地標超出畫面上緣。舊判定把預測矩形當作當下觀測，鎖定第七軸。該筆重播修正後為暫停，當下觀測與預測均受檢。
+- `rejoin/83911-1x-188n4AST` 一般伸手在第 53 筆停等，第 101 筆恢復，期間軌跡視窗計數維持 1,189。463 筆中有 6 筆超時，均未放行。之後因累計第四次重建達到舊版固定上限，未完成上架。
+- `carry/83911-1x-AwII1WEo` 在第 75 筆停止，撤手後回授速度仍反覆超過 0.045 rad/s，30 秒等待超時，未完成。
+- `solver/83911-1x-P9BsHNKN` 將 PhysX 速度求解迭代由 12 提到 48，抬袋檢查仍超時，已還原為 12。NUC 兩台 640 × 360 相機的 CameraInfo 各取 60 筆，中位週期對應 14.88 Hz。後續靜止袋姿檢查由每個物理步一張改為每 1／15 秒一張，保留停穩門檻與 30 秒時限。
+- `period/83911-1x-P1uE2kru` 抬袋後 Thor SSH 無法連線，點雲程序失敗，ROS 回覆超時。此回合沒有完成，測試中未變更 NUC。
+- `local/83911-1x-Uq9ShsoF` 本地胸鏡備援完成 49 筆影像回覆，送出控制器命令前許可失效，未完成上架。新版在兩臂均未收到新命令時保留制動，下一幀清除過期證據再等候。部分送出及最後一步失效均中止。
+- `verified/83911-1x-VnAGmmIB` 第 58 筆腕鏡鎖定右夾爪，58 筆回覆中一筆過期，未放行。重播第 48–58 筆，加入腕鏡地標與預測平移後，第 58 筆只在預測範圍命中，改判停等。未取得立體手位，該筆仍不可放行。
+- `repeat/83911-1x-gkbG8nq5` 更新腕鏡後，抬袋檢查第 21–92 筆雙臂各關節的角度變動範圍最大 4.52 × 10⁻⁶ rad，卻有 23 筆右臂瞬時速度逾 0.045 rad/s，30 秒內未通過清場。第 79 筆另有語意否決。沒有進入伸手階段。
+- 從 `substep` 起，`hand-route` 每個 120 Hz 控制週期用兩個 1／240 秒的 PhysX 子步，沿用同一命令、累加該週期的接觸衝量。其餘場景保持 120 Hz。保留 100 Hz JTC、相機取樣、停穩速度及等待上限。
+- `substep/83911-1x-KtBKH0ZO` 第 32 筆停等、80 筆恢復，第 513 筆後僅看第一指而判斷夾持遺失。空場原始雙指紀錄顯示，搬運開始兩指為 17.12、4.74 mm，末段反向為 4.73、17.14 mm。已同步改為半開度，保留兩指原始值供核對。
+- `aperture/83911-1x-9JOv8Ndj` 第 40 筆停等、87 筆恢復。第 559 筆過期，停穩後第 572 筆胸鏡邊緣誤報，舊邏輯鎖定。獨立標籤無手。用已記錄的停穩時間重播第 562–572 筆，新判定為停等。
+- `recover/83911-1x-s0JTAbNN` 伸手時第 38 筆停等，軌跡視窗維持 1,189，第 82 筆恢復。632 筆快速回覆中位 158.3 ms，最大 458.6 ms。3 筆過期均未放行。右臂回位，無人手或雙臂碰撞。袋子站穩，袋面偏 11.75°、背板未承重，物理檢查 9／11。胸鏡背景 134／141 筆配準成功，兩個顯示入口對同一輸入的 141 筆輸出相同。沒有成功算出立體手位，這次由雙鏡投影停等。
+- 這次推正袋面後兩鏡看不到足夠印花。新版 [Film](film.py) 在 `hand-route` 先等夾爪卸力再取樣。若失敗，沿已走過的抬升路徑降回原觀察高度再量一次。成功才回到原位並依新量測修正，兩次都失敗就不再用推袋前的姿勢橫推。這條放袋後的路徑尚未在實機執行。
+- [手框回放](hand_view.py) 在 SAM 影格之間要求單一當前地標框與 250 ms 內的 SAM 影像區塊吻合，僅更新顯示。用 `python3 hardware/retail_grasp/sim3d/hand_audit.py "$run"` 重播 `recover`，腕鏡 IoU ≥ 0.5 從 8／26 提升到 20／26，中位 0.847。胸鏡 29／34，中位 0.609。兩鏡無手影格皆無顯示誤報。實例標籤只用於離線評分。
+- `reveal/83911-1x-TbOdRMaJ` 第 40 筆停等、86 筆恢復，604 筆中 3 筆超時，無超時放行。另一顯示程序在搬運中重新啟動，之後語意多次超時，未放袋。
+- `retry/83911-1x-4HYbcxna` 第 39 筆停等、87 筆恢復。第 634 筆腕鏡將包裝圖案判成人手，投影命中右手掌而鎖定。實例標籤沒有手。修正後重播第 611–634 筆，第 634 筆同時命中持袋、右掌及雙指，觸發制動等待，沒有直接通過。見 `634-recheck.log`。
+- `print/83911-1x-NKZlBvAZ` 在右掌優先的舊判定下，第 413 筆又鎖定。該筆同時投影到兩指和持袋，實例標籤無手。新版明確檢查所有同時命中的部件，任一其他右臂連桿都優先於持袋。若缺地標或輪廓退化，也不適用印花複核。重播第 392–413 筆，最後一筆改為停等，見 `413-recheck.log`。
+- `gripper/83911-1x-DA3keKMN` 第 40 筆停等、87 筆恢復，通過搬運與落座。第 761 筆即時 SAM3 的雙鏡遮罩為 tuple，補搜只支援 NPZ 陣列，工作程序例外後 ROS 逾時，未放袋。改為複製成布林陣列。用第 756 筆點圖與第 761 筆當前影像重播，兩種格式的搜尋區域完全相同，當前遮罩已可估姿，RMS 0.552 px，沒有使用第二次搜尋。見 `pair-proof.json`。
+- `paired/83911-1x-OeZr59iN` 伸手後停等、恢復並放袋，712 筆中 3 筆逾時，均未放行，無人手接觸。撤爪後印花中心 y = −131.5 mm，空場成功回合為 −155.0 mm。固定推點整袋後包裝翻倒，換角度後第 712 筆胸鏡看見背面，未再橫推。新 `hand-route` 在撤爪後以實測印花中心與袋面法向預估前方 25 mm 的工具中心，將空爪推點的橫移限制在既有放袋命令中心 ±25 mm。下緣推完後恢復該命令中心。第一包的命令中心比計分用的貨架列中心低 10 mm，原始計分沒有變動。這項控制只在 Isaac 試驗。
+- [伸手干擾與上架全程影片](https://drive.google.com/file/d/172rfX7Wysuh256Qb7fTmhrAQmqED2Hwl/view) 共 2,299 幀、153.27 秒。42.56 秒制動，45.86 秒續走。RViz 以 5 Hz 回放，左臂初始抬升由規劃重建，隨後使用關節回授。最後的點雲在 137.87 秒，之後保留並標示時間。Drive 與本機檔案 MD5 均為 `3d74a67742f21dc37a7a8e3d27ae2460`。
+- **`stroke/83911-1x-qQ4IiRHv`** 使用 `SIM_HAND_SCENARIO=single-reach`，單包上架 11／11 通過。第 33 筆停等至第 77 筆恢復，視窗計數維持 1,189，12 組影像和兩筆語意清場，半開度 10.936–10.940 mm。整輪共 8 次制動恢復，並非只為伸手停止。899 筆快速回覆中位 156.9 ms、最大 552.5 ms，6 筆逾時均未放行，無鎖定，沒有機械臂互撞、人手或其他非預期接觸。胸鏡手框 IoU ≥ 0.5 為 29／34，腕鏡 20／26，未得到可靠立體手位，靠影像停等。182 筆顯示點雲輸出一致，174 筆配準成功。
+- 撤爪後袋心 y = −135.4 mm，推點從 −145.0 改到 −125.35 mm。初次抬袋沒有印花解，使用 FK；落座、兩次開爪前檢查、撤爪和推正後均有新印花解。最終偏角 0.024°、後傾 14.05°，袋底與背板各承重 120／120，靜置位移 0 mm。右臂回位最大誤差 0.000045 rad，左臂留在觀察位。這是單次成功，尚未驗證穩定重複率、手部繞行或實機放袋。
+- `row/24-1x-Vyctl725` 三包雙鏡 `dual-audit` 第一包背靠間隙估計 6.03 mm，高於 3 mm。第 53 筆的靠背微調在 MoveIt 檢查出右第七軸與持袋模型重疊，未開爪。這和相鄰已上架袋的支撐接觸分開處理。
+- `stock/24-1x-5sGtzI2q` 無視覺的三包物理參考。第二包接觸第一包時可繼續開爪、撤爪與整理，之後第二包未站正，無背靠支撐，未放第三包。
+- `reference/23-1x-DCOwcvao` 使用文件原列的 seed 23 重跑 [三包物理參考影片](https://drive.google.com/file/d/1wMdxgGlNZscOtckrbUugINGPt2IYtTOc/view)，共 2,501 幀、166.73 秒。三包全過，橫向展差 0.808 mm，第 2 包靠第 1 包，第 3 包靠第 2 包。此 `stock` 測試沒有雙鏡決策或 RViz，不代表三包感知閉環通過。
+- `native-print.log` 記錄 `OPENARM_ROUTE=active ./hardware/retail_grasp/rehearse.sh package` 在無網路及 CAN 的原生 ROS 2 假硬體完成一次夾取、放袋和回位。此演練沒有實體接觸及現場的雙鏡放袋核對。
+- `controller.log` 與 Isaac 目錄中的 `model/openarm_v10_bimanual_controllers.yaml` 原始設定 SHA-256 相同。NUC 的兩路 CAN 在唯讀取樣期間均無新收發，未取得關節發布或控制器服務，核心紀錄無讀取權限。未部署、啟動控制器或移動實機。
 
 ### 驗證範圍
 
@@ -162,9 +212,9 @@ python3 hardware/retail_grasp/sim3d/check_hand_scene.py "$run" "$active"
 
 用 `python3 hardware/retail_grasp/sim3d/hand_audit.py "$run"` 比對單手回合的實例標籤與實際顯示的 2D 框。每張可見影像計算最高 IoU，漏檢計 0，背景另計誤報。這個指標無法證明三維框的位置誤差。Guard 投影以 `shelf` 影像離線重播時，舊紀錄缺左臂速度與目標欄位，無法證明靜止，第 7 筆左臂投影重疊即鎖定。工作站 `OPENARM_ROUTE=active ./hardware/retail_grasp/rehearse.sh package` 在無網路的假硬體完成單袋取放及回位，僅覆蓋原生流程，未接 Isaac 或實機。
 
-`full` 的停等與恢復由模擬時間驅動，沒有產生繞行路徑。完整控制器在實際曝光時限內上架、主動繞行及實機動作仍待驗證。工作站 `complete/verified-suite.log` 記錄 620 項通過、2 項警告，包含[非同步語意、顯示及軌跡訊息測試](test_hand_stream.py)。[離線回歸測試](test_hand_view.py) 5 項通過，涵蓋原生投影鎖定、漏檢時的框與編號、左指掃掠範圍、立體配對穩定條件及影像邊界的未解輪廓。
+`full` 的停等與恢復由模擬時間驅動，沒有產生繞行路徑。舊批次未通過實際曝光時限驗證。新版 `stroke` 單次伸手停等後上架的結果見上方單包驗證，主動繞行與實機上架仍未驗證。工作站 `complete/verified-suite.log` 記錄 620 項通過、2 項警告，包含[非同步語意、顯示及軌跡訊息測試](test_hand_stream.py)。[離線回歸測試](test_hand_view.py) 5 項通過，涵蓋原生投影鎖定、漏檢時的框與編號、左指掃掠範圍、立體配對穩定條件及影像邊界的未解輪廓。
 
-每筆 `sample-NNN.json` 的 `exposure_age_ms` 從模擬讀圖完成量到決策送出前，物理暫停仍計時。嚴格模式在 Isaac 收到回覆後重查，`summary.json` 的 `observations[].receipt_age_ms` 包含回送時間。搬運軌跡視窗發布前還會再檢查時效及語意否決。控制器動作與停距需另行量測。
+每筆 `sample-NNN.json` 的 `exposure_age_ms` 新版從模擬讀圖開始量到決策送出前（舊紀錄從讀圖完成起算），物理暫停仍計時。嚴格模式在 Isaac 收到回覆後重查，`summary.json` 的 `observations[].receipt_age_ms` 包含回送時間。搬運軌跡視窗發布前還會再檢查時效及語意否決。控制器動作與停距需另行量測。
 
 ## 手部資料與時序路線
 

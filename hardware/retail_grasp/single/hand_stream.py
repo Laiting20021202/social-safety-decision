@@ -44,8 +44,20 @@ class ImageTracks:
         for i, view in enumerate(views):
             boxes = [np.r_[np.min(p, 0), np.max(p, 0)] for p in groups.get(i, [])]
             fast.append(self.tracks[i].update(view["stamp_ns"], boxes, horizon=1.15))
-        shapes = [
-            (np.vstack((p, t["delta"])) / 2).tolist()
-            for p, t in zip(groups.get(0, []), fast[0], strict=True)
-        ]
-        return fast, shapes
+        return fast, hand_shapes(groups.get(0, []), fast[0])
+
+
+def hand_shapes(points, tracks):
+    return [(np.vstack((p, t["delta"])) / 2).tolist()
+            for p, t in zip(points, tracks, strict=True)]
+
+
+def wrist_evidence(stamp, sample, tracks, points=None):
+    if not tracks:
+        return []
+    if sample is None:
+        raise RuntimeError("Wrist hand without exposure-matched feedback")
+    item = [stamp, sample, [t["rect"] for t in tracks]]
+    if points is not None:
+        item.append(hand_shapes(points, tracks))
+    return [item]

@@ -254,6 +254,8 @@ class World:
         self.origin = T[:3, 3]
         self.last = 0
         self.previous = np.zeros(SHAPE, bool)
+        self.last_full_stamp = None
+        self.last_full_scale = None
         self.occupied_z = np.zeros(SHAPE)
         self.occupied_error = np.zeros(SHAPE)
         self.free_hits = np.zeros(SHAPE, "u1")
@@ -283,9 +285,23 @@ class World:
         if labels.max() > 2:
             raise ValueError("Unknown Temporal class")
         seen = self.known & (z > 0.16) & (z < 1.5)
-        if seen.sum() < 500 or seen.sum() < 0.75 * self.known.sum():
+        support = seen
+        partial = seen.sum() < 0.75 * self.known.sum()
+        explained = 0
+        if partial and self.last_full_stamp is not None and stamp - self.last_full_stamp <= 1_000_000_000:
+            # Only credit missing t0 rays actually blocked by measured robot
+            # geometry. Keep the unobserved cells unknown for clearance.
+            anchor = self.rays[self.known] * self.z0[self.known, None] + self.origin
+            hidden = np.zeros_like(seen)
+            hidden[self.known] = np.logical_or.reduce(
+                self.robot.ownership(anchor, q, self.origin, held, placed)
+            )
+            explained = int((hidden & ~seen).sum())
+            support = seen & ~hidden
+        if (support.sum() < 500 or seen.sum() + explained < .75 * self.known.sum()
+                or partial and support.sum() < .5 * self.known.sum()):
             raise ValueError("Insufficient measured support for 3-D registration")
-        measured, pred = self.z0[seen], z[seen]
+        measured, pred = self.z0[support], z[support]
         ratios = measured / pred
         scale = np.median(ratios)
         for _ in range(3):
@@ -296,6 +312,8 @@ class World:
         if not 0.45 <= scale <= 2.2:
             raise ValueError("Unstable metric scale")
         error = float(np.quantile(abs(measured[good] - pred[good] * scale), 0.9))
+        if partial and abs(scale / self.last_full_scale - 1) > .025:
+            raise ValueError("Occluded registration disagrees with the last complete view")
         z *= scale
         xyz = self.rays * z[:, :, None] + self.origin
         own, payload, known_payload, shadow = (np.zeros_like(seen) for _ in range(4))
@@ -335,19 +353,24 @@ class World:
         retained_boxes = shadow_boxes(occupied, pad)
         combined = self.fixed + boxes + retained_boxes
         bounds(combined)
-        clear = not boxes and not np.any(retained & ~visible)
+        if not partial:
+            self.last_full_stamp, self.last_full_scale = stamp, scale
+        clear = not partial and not boxes and not np.any(retained & ~visible)
         self.clear_count = self.clear_count + 1 if clear else 0
         return {
             "stamp_ns": stamp,
             "frame": BASE,
             "boxes_mm": combined,
             "fixed_count": len(self.fixed),
-            "covered": False,  # Retained occupancy has explicit 3D bounds.
+            "covered": bool(partial),  # Keep the overlay, never authorize from missing rays.
             "retained_box_count": len(retained_boxes),
             "clear_count": self.clear_count,
             "scale": round(float(scale), 5),
             "residual_mm": round(1000 * error, 2),
             "known": int(seen.sum()),
+            "occlusion_recovery": bool(partial),
+            "explained_missing": explained,
+            "registration_support": int(support.sum()),
             "self_points": int(own.sum()),
             "payload_points": int(payload.sum()),
             "placed_points": int(known_payload.sum()),

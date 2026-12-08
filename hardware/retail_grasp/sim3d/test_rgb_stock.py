@@ -198,6 +198,27 @@ class RGBStockTests(unittest.TestCase):
         self.assertGreater(adapter.events[-1]["tick"], adapter.events[-2]["tick"])
         np.testing.assert_allclose(result.center, [0.3, 0, 0.2])
 
+    def test_occluded_held_print_reacquires_from_tool_memory_before_moving(self):
+        adapter, trial, stock, _ = self.setup_adapter()
+        pose = Pose([.30, 0, .2], np.eye(3))
+        adapter.locate_film(pose, "hover")
+        tick = trial.tick
+        trial.tip[1, 3] += .009
+        trial.tool_from_film[1, 3] = -.007
+        stock.request_rgb_view = Mock(return_value=False)
+        def measure(_image, _k, _cam, _outline, c, r):
+            if trial.tick - tick > 20 and abs(c[1] - .009) < 1e-6:
+                return c, r, 15, .4
+        adapter.estimator.camera_estimate = Mock(side_effect=measure)
+        actual = adapter.locate_film(pose, "after_seating")
+        self.assertAlmostEqual(actual.center[1], .009)
+        self.assertEqual(adapter.events[-1]["prior_source"], "last_held_rgb_fk")
+        self.assertEqual(adapter.events[-2]["recovery"], "stationary_reobserve")
+        stock.request_rgb_view.assert_not_called()
+        trial.tick += 121
+        with self.assertRaises(Unseen):
+            adapter.locate_film(pose, "after_seating")
+
     def test_unseen_row_never_appends_or_succeeds_from_template(self):
         adapter, trial, stock, _ = self.setup_adapter()
         adapter._sync_bag()
@@ -582,6 +603,59 @@ class RGBStockTests(unittest.TestCase):
         trial.predictor = object()
         with self.assertRaisesRegex(ValueError, "legacy RGB-D"):
             install(lab, trial, stock)
+
+
+class FacingInspectionTest(unittest.TestCase):
+    def inspect(self, fits):
+        from sim3d.film import Film
+
+        film = Film.__new__(Film)
+        film.inspected = None
+        film.t = SimpleNamespace(tick=1, fixture={"board_x_m": .42, "deck_z_m": .12})
+        film.np = np
+        film.count, film.examples, film.inspections = {}, {}, []
+        film.teach, film.released = False, True
+        film.last_released = np.zeros((8, 3)), np.zeros(3), np.eye(3)
+        film.semantic_observer = Mock(side_effect=fits)
+        self.rise = np.arange(21).reshape(3, 7)
+        return film, film.inspect_unloaded(self.rise)
+
+    def test_open_fingers_follow_release_without_moving_row_goal(self):
+        rotation = Rotation.from_euler("z", -20, degrees=True).as_matrix()
+        for fit, expected in [(None, -.145), ({"center_m": [.33, -.13, .21],
+                "rotation": rotation}, -.13 - .025 * rotation[1, 0]),
+                ({"center_m": [.33, -.121, .21], "rotation": rotation}, -.120)]:
+            film, _ = self.inspect([fit])
+            film.print = None
+            target, measure = film.register_stroke(-.145)
+            measure("after_withdrawal")
+            goal = np.array([.3, target, .16])
+            self.assertAlmostEqual(goal[1], expected)
+            measure("after_lower_seam")
+            self.assertAlmostEqual(float(target), -.145)
+            self.assertAlmostEqual(goal[1], expected)
+
+    def test_fresh_view_avoids_extra_motion(self):
+        film, steps = self.inspect([{"center_m": [.32, -.14, .21], "rotation": np.eye(3)}])
+        self.assertEqual(list(steps), [])
+        np.testing.assert_allclose(film("after_squaring")[1], [.32, -.14, .21])
+        self.assertEqual(film.semantic_observer.call_count, 1)
+
+    def test_revisit_reuses_connected_path_and_returns_new_measurement(self):
+        film, steps = self.inspect([None, {"center_m": [.33, -.13, .21], "rotation": np.eye(3)}])
+        down, up = list(steps)
+        np.testing.assert_array_equal(down[1], self.rise[::-1])
+        np.testing.assert_array_equal(up[1], self.rise)
+        np.testing.assert_allclose(film("after_squaring")[1], [.33, -.13, .21])
+        self.assertIsNone(film.inspected)
+        self.assertEqual(film.semantic_observer.call_count, 2)
+
+    def test_no_blind_press_if_both_views_fail(self):
+        film, steps = self.inspect([None, None])
+        self.assertEqual(next(steps)[0], "reveal_print")
+        with self.assertRaisesRegex(RuntimeError, "not localized"):
+            next(steps)
+        self.assertIsNone(film.inspected)
 
 
 if __name__ == "__main__":

@@ -9,6 +9,26 @@ from hand_tracks import Tracks, components
 class HandView:
     def __init__(self):
         self.tracks = [Tracks(), Tracks()]
+        self.templates = [None, None]
+
+    def match_hand(self, index, stamp, image, rect):
+        """Display only. Require current landmarks and RGB agreement with a recent SAM crop."""
+        cached = self.templates[index]
+        if cached is None or not 0 < stamp - cached[0] <= 250_000_000:
+            return None, rect
+        _, number, box, patch = cached
+        x, y, x1, y1 = box
+        left, top = max(0, x - 36), max(0, y - 36)
+        region = image[top:y1 + 36, left:x1 + 36]
+        if region.shape[0] < patch.shape[0] or region.shape[1] < patch.shape[1]:
+            return None, rect
+        scores = cv2.matchTemplate(region, patch, cv2.TM_CCOEFF_NORMED)
+        _, score, _, (u, v) = cv2.minMaxLoc(scores)
+        found = np.array(box) + [left + u - x, top + v - y] * 2
+        center = (np.asarray(rect[:2]) + rect[2:]) / 2
+        if score < .80 or np.any(center < found[:2]) or np.any(center >= found[2:]):
+            return None, rect
+        return number, found.tolist()
 
     def update(self, sample, result, source):
         images = [sample["rgb"], sample["wrist_rgb"]]
@@ -22,11 +42,14 @@ class HandView:
         if not source.is_file():
             for i, group in enumerate(result.get("fast_boxes", [])):
                 for rect in group:
+                    number = None
+                    if len(group) == 1:
+                        number, rect = self.match_hand(i, stamp, images[i], rect)
                     x, y, x1, y1 = np.rint(rect).astype(int)
                     cv2.rectangle(frames[i], (x, y), (x1, y1), (50, 120, 255), 2)
-                    cv2.putText(frames[i], "Landmarks", (x, max(20, y - 6)),
+                    cv2.putText(frames[i], f"RGB {number}" if number is not None else "Landmarks", (x, max(20, y - 6)),
                                 cv2.FONT_HERSHEY_SIMPLEX, .55, (50, 120, 255), 2)
-                    boxes[i].append((None, rect))
+                    boxes[i].append((number, rect))
         if source.is_file():
             with np.load(source) as data:
                 if "image_uv" in data:
@@ -49,8 +72,13 @@ class HandView:
                     if stamp - tracker.stamp > 350_000_000:
                         tracker.previous.clear()
                     tracks = tracker.update(stamp, rects) if rects else []
+                    self.templates[i] = None
                     for rect, track in zip(rects, tracks, strict=True):
                         x, y, x1, y1 = rect
+                        if len(rects) == 1:
+                            patch = images[i][y:y1, x:x1]
+                            if patch.std(axis=(0, 1)).max() > 8:
+                                self.templates[i] = stamp, track["id"], rect, patch.copy()
                         boxes[i].append((track["id"], rect))
                         cv2.rectangle(
                             frame, (x, y), (x1 - 1, y1 - 1), (50, 120, 255), 3

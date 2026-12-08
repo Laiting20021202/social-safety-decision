@@ -120,6 +120,18 @@ class RegistrationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 corrected_grasp(self.camera, bad)
 
+    def test_one_missing_print_never_counts_as_an_observation(self):
+        from active.pouch import PrintWindow
+
+        for delay, drift, count in ((100, 0., 1), (200, 0., 1), (100, .006, 1), (60, 0., 2)):
+            win = PrintWindow()
+            q = np.zeros(15)
+            match = dict(adjustment=self.target)
+            for i, sample in enumerate([match, match] + [None] * count):
+                self.assertIsNone(win.observe(i * delay * 1_000_000, q, sample))
+            result = win.observe((i + 1) * delay * 1_000_000, q + drift, match)
+            self.assertEqual(result, self.target if (delay, drift, count) == (100, 0., 1) else None)
+
     def test_require_consistent_unique_observations(self):
         data = [{"stamp_ns": i, "adjustment": self.target} for i in range(3)]
         self.assertEqual(consensus(data), self.target)

@@ -34,6 +34,7 @@ class Drive:
         self.reference = self.previous = self.finger = None
         self.braking = False
         self.stop_ns = 0
+        self.dispatch_gap = False
 
         def ready():
             self.advance()
@@ -92,12 +93,17 @@ class Drive:
             zero = np.zeros(14)
             points = [(0.0, start, zero, zero), (0.01, target, zero, zero)]
             origin = self.ns
+        sent = False
         for side, pub in self.arms.items():
             msg = arm_window(points, origin, side)
             if check is not None and not check():
                 self.brake()
-                raise RuntimeError("Hand clearance expired at JTC dispatch")
+                if sent:
+                    raise RuntimeError("Hand clearance expired during partial JTC dispatch")
+                self.dispatch_gap = True
+                return
             pub.publish(msg)
+            sent = True
         self.stop_ns = origin + round(points[-1][0] * 1e9)
         self.windows += 1
 
@@ -111,7 +117,7 @@ class Drive:
 
     def exchange(self, q, dq, target):
         self.steps += 1
-        # 120 Hz PhysX samples a held 100 Hz native controller output.
+        # 120 Hz control loop samples a held 100 Hz native controller output.
         if self.steps % 6 == 0:
             return self.commands.copy()
         msg = JointState(name=self.names, position=q.tolist(), velocity=dq.tolist())
@@ -135,11 +141,19 @@ class Drive:
         apply = trial.robot.apply_action
         indices = np.r_[trial.li, trial.ri, trial.grip[0], trial.lgrip[0]].astype(int)
 
+        def feedback(values):
+            # The hardware encoder reports half the aperture. The two
+            # simulated jaw DOFs can move asymmetrically around the pouch.
+            result = values[indices]
+            result[14] = values[trial.grip].mean()
+            result[15] = values[trial.lgrip].mean()
+            return result
+
         def control(action):
             target = action.joint_positions
             command = self.exchange(
-                trial.robot.get_joint_positions()[indices],
-                trial.robot.get_joint_velocities()[indices],
+                feedback(trial.robot.get_joint_positions()),
+                feedback(trial.robot.get_joint_velocities()),
                 target[indices],
             )
             target[indices] = command

@@ -54,6 +54,11 @@ class AsyncGate:
             raise
 
     def update(self, views, sample, q, timed, seconds, seq, register=None):
+        if sample.get("receipt_gap", False):
+            # The previous response expired after leaving this process.
+            self.held = True
+            self.clear.reset()
+            self.last_clear = 0
         stamp = int(sample["exposure_monotonic_ns"])
         pair, groups = self.detect(views)
         projection, latch = self.projection.assess(sample, views, q, groups)
@@ -134,6 +139,7 @@ class SceneMonitor:
     def __init__(self, folder):
         self.folder = folder
         self.geometry = None
+        self.pouch_memory = None
         self.pending = None
         self.pool = ThreadPoolExecutor(max_workers=1)
 
@@ -170,6 +176,13 @@ class SceneMonitor:
             return
         with np.load(masks) as source:
             hand, pouch = source["hand"], source["pouch"]
+        from sim3d.shared_semantics import pouch_features
+        if hand.any():
+            self.pouch_memory = None
+        elif pouch.any():
+            cloud = pouch_features(frame, pouch, hand)
+            if len(cloud) >= 12:
+                self.pouch_memory = (int(views[0]["stamp_ns"]), q.copy(), cloud)
         labels = feature_pixels(hand, frame["image_uv"]) == 1
         temp = self.folder / f"{stem}-rgbd.tmp.npz"
         np.savez_compressed(

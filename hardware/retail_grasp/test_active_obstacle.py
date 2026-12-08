@@ -63,6 +63,17 @@ class AlignmentTests(unittest.TestCase):
                 self.assertGreaterEqual(area, 60)
                 self.assertFalse(info["corrected"])
 
+    def test_small_camera_roll_does_not_absorb_a_new_foreground_object(self):
+        transform = cv2.getRotationMatrix2D((160, 90), .65, 1.)
+        image = cv2.warpAffine(self.ref, transform, (320, 180), borderMode=cv2.BORDER_REPLICATE)
+        _, fit = chest_change(self.ref, image, self.mask)
+        self.assertTrue(fit["corrected"])
+        self.assertAlmostEqual(fit["roll_deg"], -.65, delta=.04)
+        image[85:105, 105:135] = 200
+        (area, _, _), fit = chest_change(self.ref, image, self.mask)
+        self.assertGreaterEqual(area, 60)
+        self.assertFalse(fit["corrected"])
+
     def test_local_change_large_or_ambiguous_motion_cannot_clear(self):
         local = self.ref.copy()
         local[:40, 200:295] = shift(self.ref, -1.2)[:40, 200:295]

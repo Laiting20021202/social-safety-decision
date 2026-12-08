@@ -47,6 +47,17 @@ def metrics(stream):
     )
 
 
+def localization_counts(observations):
+    """Count exposures once even when both stereo and legacy estimates exist."""
+    localized = moving = 0
+    for row in observations:
+        stereo = row.get("stereo_landmarks") or {}
+        hands = [*row.get("hands", []), *stereo.get("hands", [])]
+        localized += bool(hands)
+        moving += any(h.get("velocity_m_s", h.get("velocity")) is not None for h in hands)
+    return dict(localized_frames=localized, velocity_frames=moving)
+
+
 def audit(folder):
     summary = json.loads((folder / "summary.json").read_text())
     if summary["hand_scenario"] not in ("single-reach", "deep-reach", "shelf-reach"):
@@ -82,11 +93,7 @@ def audit(folder):
         "contacts": summary["human_contact_pairs"],
         "actions": Counter(x["action"] for x in observations),
         "native_timing": Counter(x["live_action"] for x in observations),
-        "localized_frames": sum(bool(x.get("hands")) for x in observations),
-        "velocity_frames": sum(
-            any(h["velocity_m_s"] is not None for h in x.get("hands", []))
-            for x in observations
-        ),
+        **localization_counts(observations),
         "resumed": [x["seq"] for x in observations if x.get("resumed")],
         "cameras": {name: metrics(rows) for name, rows in streams.items()},
         "samples": streams,

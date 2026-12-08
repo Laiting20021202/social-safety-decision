@@ -100,7 +100,8 @@ def test_native_projection_is_independent_and_latches_measured_conflict(monkeypa
         def hand_intersection(self, boxes, pose, **kwargs):
             return None
 
-        def wrist_intersection(self, regions, pose, sample):
+        def wrist_intersection(self, regions, pose, sample, shapes):
+            np.testing.assert_allclose(shapes[0][:21], points[0] / 2)
             return ("measured", "carried_pouch", regions[0])
 
     monkeypatch.setattr(native, "RouteSweep", Sweep)
@@ -124,3 +125,39 @@ def test_native_projection_is_independent_and_latches_measured_conflict(monkeypa
     assert assess({}) == "no_landmarks"
     assert assess({1: points}) == "latched"
     assert assess({}) == "latched"
+
+
+def test_confirmed_hold_latches_drift_even_with_empty_views():
+    from sim3d.native_projection import NativeProjection
+
+    guard = NativeProjection(SimpleNamespace(links=[], model=None), None, np.eye(4))
+    views = [dict(stamp_ns=100_000_000), dict(stamp_ns=100_000_000)]
+    sample = dict(confirmed_hold=True, settled=True)
+    assert guard.assess(sample, views, np.zeros(16), {})[0] == "no_landmarks"
+    sample["settled"] = False
+    for view in views:
+        view["stamp_ns"] += 100_000_000
+    assert guard.assess(sample, views, np.zeros(16), {})[0] == "latched"
+
+
+def test_rgb_box_requires_current_match_and_expires(tmp_path):
+    view = HandView()
+    image = np.zeros((80, 160, 3), dtype="u1")
+    image[20:41, 40:72] = np.random.default_rng(13).integers(0, 255, (21, 32, 3))
+    mask = np.zeros((2, 80, 160), dtype=bool)
+    mask[1, 20:41, 40:72] = True
+    source = tmp_path / "frame.npz"
+    np.savez(source, hand=mask, pouch=np.zeros_like(mask))
+    sample = dict(rgb=image, wrist_rgb=image, camera_stamps_ns=[1, 1])
+    result = dict(action="hold", live_action="hold", seq=1)
+    view.update(sample, result, source)
+    source.unlink()
+    sample.update(wrist_rgb=np.roll(image, 5, axis=1), camera_stamps_ns=[100000001] * 2)
+    assert not view.update(sample, result, source)[3][1]
+    fast = [50, 26, 65, 34]
+    result["fast_boxes"] = [[], [fast]]
+    assert view.update(sample, result, source)[3][1] == [(1, [45, 20, 77, 41])]
+    sample["wrist_rgb"] = np.zeros_like(image)
+    assert view.update(sample, result, source)[3][1] == [(None, fast)]
+    sample.update(wrist_rgb=image, camera_stamps_ns=[250000002] * 2)
+    assert view.update(sample, result, source)[3][1] == [(None, fast)]

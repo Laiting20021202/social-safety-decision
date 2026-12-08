@@ -618,13 +618,13 @@ class Cameras:
 
     def held_pouch(self, player):
         """Collect a stationary, post-stop burst without starving the interlocks."""
-        from active.pouch import consensus
+        from active.pouch import PrintOccluded, PrintWindow
         from native import report
 
         epoch = player.scene_resumes
         after = time.time_ns()
         deadline = time.monotonic() + 6.0
-        samples, attempts = [], 0
+        window, attempts = PrintWindow(), 0
         while time.monotonic() < deadline and attempts < 7:
             player.wait(0.025)
             q, velocity = player.monitor()
@@ -662,24 +662,28 @@ class Cameras:
                 max(map(abs, speed[:-1])) > 0.045
                 or np.max(abs(np.subtract(q[:-1], actual[:-1]))) > 0.005
             ):
-                samples.clear()
+                window = PrintWindow()
                 continue
             try:
                 match = future.result()
+            except PrintOccluded as exc:
+                window.observe(stamp, q, None)
+                report("held_print_occluded", stamp_ns=stamp, reason=str(exc))
+                continue
             except (ValueError, cv2.error) as exc:
                 report("held_print_rejected", stamp_ns=stamp, reason=str(exc))
-                samples.clear()
+                window = PrintWindow()
                 continue
             sample = dict(stamp_ns=stamp, **match)
             report(
                 "held_print_sample", epoch=epoch, age_ms=round(age / 1e6, 1), **sample
             )
-            samples.append(sample)
-            if len(samples) >= 3:
-                try:
-                    return consensus(samples[-3:])
-                except ValueError as exc:
-                    report("held_print_rejected", stamp_ns=stamp, reason=str(exc))
+            try:
+                result = window.observe(stamp, q, match)
+                if result is not None:
+                    return result
+            except ValueError as exc:
+                report("held_print_rejected", stamp_ns=stamp, reason=str(exc))
         return None
 
     def quality(self, player):

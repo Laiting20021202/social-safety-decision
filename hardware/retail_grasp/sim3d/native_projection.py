@@ -7,7 +7,7 @@ import numpy as np
 from active.hand_stop import Guard, HandStop
 from active.sweep import RouteSweep
 from active.vision import CORNERS
-from hand_stream import ImageTracks
+from hand_stream import ImageTracks, wrist_evidence
 
 
 class NativeProjection:
@@ -28,7 +28,15 @@ class NativeProjection:
         if self.latched is not None:
             return "latched", self.latched
         fast, shapes = self.tracks.update(views, groups)
-        if not any(fast) and self.guard.stationary_left is None:
+        guard = self.guard
+        guard.pose = tuple(q[:15])
+        guard.paused = bool(sample.get("confirmed_hold", False))
+        try:
+            guard.confirm_hold(bool(sample.get("settled", False)))
+        except HandStop as exc:
+            self.latched = str(exc)
+            return "latched", self.latched
+        if not any(fast) and guard.stationary_left is None:
             return "no_landmarks", None
         project = SimpleNamespace(
             model=self.model,
@@ -48,23 +56,17 @@ class NativeProjection:
         path = np.c_[np.tile(left, (len(sample["path"]), 1)), sample["path"]]
         # Replay without measured observer velocity cannot grant the
         # stationary-left exemption. The guard also checks target drift.
-        guard = self.guard
         velocity = np.asarray(sample.get("observer_velocity", []))
         guard.observer_still = velocity.shape == (7,) and bool(
             np.all(abs(velocity) <= 0.045)
         )
         guard.route = RouteSweep(project, chest, path, bool(sample["loaded"]))
-        guard.pose = tuple(q[:15])
         guard.polling_transit = "pouch_prior" not in sample
         guard.route.held_observer = (
             guard.polling_transit and "observer_target" in sample
         )
         stamp = views[1]["stamp_ns"]
-        wrist = (
-            [[stamp, [stamp, q.tolist()], [t["rect"] for t in fast[1]]]]
-            if fast[1]
-            else []
-        )
+        wrist = wrist_evidence(stamp, [stamp, q.tolist()], fast[1], groups.get(1, []))
         try:
             guard.assess([t["rect"] for t in fast[0]], wrist, shapes)
         except HandStop as exc:

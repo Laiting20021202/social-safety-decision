@@ -87,9 +87,14 @@ def test_native_and_simulated_window_bytes_and_hold():
     assert not messages
     drive.ns += 500_000_000
     drive.follow(right, 0.6, lambda: False)
-    with pytest.raises(RuntimeError, match="expired"):
+    drive.dispatch(q)
+    assert not messages and drive.dispatch_gap and drive.braking
+    drive.ns += 500_000_000
+    checks = iter([True, False])
+    drive.follow(right, 1., lambda: next(checks))
+    with pytest.raises(RuntimeError, match="partial"):
         drive.dispatch(q)
-    assert not messages
+    assert list(messages) == ["left"] and drive.braking
 
 
 def test_deadline_and_async_veto(tmp_path, monkeypatch):
@@ -250,3 +255,170 @@ def test_fixed_shelf_uses_only_checked_native_goal(tmp_path, strategy):
     assert len(plan["paths"]) == int(strategy == "DIRECT")
     if strategy == "DIRECT":
         assert plan["paths"][0] == [[0.] * 7, nominal, goals[0]]
+
+
+def test_both_arms_and_grasp_feedback_before_resuming():
+    from sim3d.hand_gate import HandGate
+
+    gate = HandGate.__new__(HandGate)
+    q = np.r_[np.zeros(14), .017]
+    dq = np.zeros_like(q)
+    gate.trial = SimpleNamespace(
+        robot=SimpleNamespace(get_joint_positions=lambda: q, get_joint_velocities=lambda: dq),
+        li=np.arange(7), ri=np.arange(7, 14), grip=[14], q=np.r_[np.zeros(14), .0025],
+    )
+    gate.carry_width = None
+    gate.check_width()
+    assert gate.arms_stopped()
+    for idx in (0, 7):
+        dq[idx] = .046
+        assert not gate.arms_stopped()
+        dq[idx] = 0
+    for width in (.012, .0025, np.nan):
+        q[14] = width
+        with pytest.raises(RuntimeError, match="displacement"):
+            gate.check_width()
+
+
+def test_two_jaws_can_exchange_offset_without_losing_aperture():
+    from sim3d.hand_gate import HandGate
+
+    gate = HandGate.__new__(HandGate)
+    q = np.array([.0171, .0047])
+    gate.trial = SimpleNamespace(robot=SimpleNamespace(get_joint_positions=lambda: q),
+                                 grip=[0, 1], q=np.array([.0025, .0025]))
+    gate.carry_width = None
+    gate.check_width()
+    q[:] = q[::-1]
+    gate.check_width()
+    assert gate.carry_width == pytest.approx(.0109)
+    q[:] = .0026
+    with pytest.raises(RuntimeError, match="displacement"):
+        gate.check_width()
+
+
+def test_late_receipt_invalidates_previous_clearance(tmp_path):
+    from sim3d.hand_async import AsyncGate
+
+    def detect(_):
+        return {"hands": []}, {}
+
+    with AsyncGate(None, detect, SimpleNamespace(assess=lambda *a: ("separated", None)), tmp_path) as gate:
+        gate.held = False
+        gate.last_clear = 456
+        gate.clear.pairs = 6
+        gate.clear.semantic.update((123, 456))
+        gate.slot.submit = lambda *a: False
+        import time
+        sample = dict(receipt_gap=True, exposure_monotonic_ns=time.monotonic_ns(),
+                      settled=True, tick=1, loaded=True)
+        result = gate.update([], sample, [], np.zeros((2, 1, 2, 3)), [0., .1], 1)
+        assert result["action"] == "hold" and gate.clear.pairs == 0
+        assert not gate.clear.semantic and gate.last_clear == 0
+
+
+def test_audit_counts_both_stereo_and_legacy_without_double_counting():
+    from sim3d.hand_audit import localization_counts
+
+    stereo = {"hands": [{"velocity": None}]}
+    legacy = [{"velocity_m_s": [0, 0, 0]}]
+    rows = [{}, {"hands": [], "stereo_landmarks": stereo},
+            {"hands": legacy, "stereo_landmarks": stereo},
+            {"stereo_landmarks": {"hands": [{"velocity": [1, 0, 0]}]}}]
+    assert localization_counts(rows) == dict(localized_frames=3, velocity_frames=2)
+
+
+def test_inspection_after_opening_drops_carried_grip_reference():
+    from sim3d.hand_gate import HandGate
+
+    gate = HandGate.__new__(HandGate)
+    intervals = []
+    gate.carry_width = .017
+    gate.lab = SimpleNamespace(np=np, HZ=120)
+    gate.strict = True
+    gate.trial = SimpleNamespace(
+        hold=intervals.append, robot=SimpleNamespace(get_joint_positions=lambda: np.zeros(16)),
+        ri=np.arange(7, 14), grip=[14])
+    gate.observe = lambda path, loaded: "proceed"
+    gate.events = [{"pose": None}]
+    for loaded, expected in [(True, .017), (False, None)]:
+        gate.measure_pouch([], np.zeros(3), np.eye(3), loaded=loaded)
+        assert gate.carry_width == expected
+        assert intervals[-1] == pytest.approx(1 / 15)
+
+
+def test_replacement_budget_requires_clearance_and_progress():
+    from sim3d.hand_gate import checked_replacements
+
+    gate = SimpleNamespace(strict=True, stop_events=[], pending=None)
+    replacements = checked_replacements(gate)
+    for length in (1., .8, .6, .4, .2, .2, .2, .2):
+        gate.pending = [[0.] * 7, [length] + [0.] * 6]
+        stop = dict(settled_tick=4, resume_tick=8)
+        gate.stop_events.append(stop)
+        result = next(replacements, None)
+        assert (result is None) == (stop["stalled_rebuilds"] == 3)
+    assert result is None and gate.pending is not None
+    for failed in ({"settled_tick": 1}, {"settled_tick": 1, "resume_tick": 2, "latched_tick": 3}):
+        gate.stop_events.append(failed)
+        with pytest.raises(RuntimeError, match="cleared stop"):
+            next(checked_replacements(gate))
+
+
+def test_final_dispatch_gap_cannot_complete_carry():
+    from sim3d.hand_gate import checked_replacements
+
+    gate = SimpleNamespace(strict=True, ros=True, pending=None,
+                           drive=SimpleNamespace(dispatch_gap=True))
+    with pytest.raises(RuntimeError, match="final carry"):
+        list(checked_replacements(gate))
+
+
+def test_temporal_print_region_expires_and_never_overrides_a_hand():
+    from sim3d.shared_semantics import print_search, pouch_features
+
+    q = np.zeros(16)
+    masks = np.zeros((2, 40, 40), bool)
+    hand = masks.copy()
+    view = dict(K=np.array([[100., 0, 20], [0, 100, 20], [0, 0, 1]]),
+                base_from_optical=np.eye(4))
+    prior = np.eye(4)
+    prior[2, 3] = .5
+    frame = dict(pointmap_base=np.tile(prior[:3, 3], (2, 3, 4, 1)),
+                 point_confidence=np.full((2, 3, 4), 2.),
+                 image_uv=np.full((2, 3, 4, 2), 20.))
+    last = masks.copy()
+    last[:, 20, 20] = True
+    cloud = pouch_features(frame, last, hand)
+    def region(t=100, actual=q):
+        return print_search((10, q, cloud), t, actual, prior, [view, view], masks, hand)
+    assert region()[:, 20, 20].all() and not masks.any()
+    # The live SAM worker returns a pair, while NPZ replay returns an array.
+    live = print_search((10, q, cloud), 100, q, prior, [view, view], tuple(masks), hand)
+    np.testing.assert_array_equal(live, region())
+    assert region(9) is None and region(1_000_000_011) is None
+    assert region(actual=q + .006) is None
+    hand[:, 20, 20] = True
+    assert region() is None
+    assert not len(pouch_features(frame, last, hand))
+
+
+def test_print_search_audit_only_counts_successful_second_passes():
+    from sim3d.hand_bridge import pouch_pose
+
+    mask = np.zeros((2, 6, 6), dtype=bool)
+    mask[:, 1, 1] = True
+    sample = dict(rgb=mask[0], wrist_rgb=mask[1], pouch_prior=np.eye(4),
+                  pouch_outline=np.zeros((4, 3)))
+    views = [dict(K=np.eye(3), base_from_optical=np.eye(4))] * 2
+    fit = (np.zeros(3), np.eye(3), 20, .5)
+
+    def audit(results):
+        estimates = iter(results)
+        observer = SimpleNamespace(camera_estimate=lambda *a, **k: next(estimates))
+        return pouch_pose(observer, sample, views, mask, np.zeros_like(mask),
+                          search=np.ones_like(mask))
+
+    assert audit([fit, fit])["search_views"] == []
+    assert audit([fit, None, fit])["search_views"] == [1]
+    assert audit([None, None, None, None]) is None

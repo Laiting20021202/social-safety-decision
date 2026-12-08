@@ -173,6 +173,9 @@ def wait_clear(task, player, guard, report, *, feedback=None):
             stopped_since = None
         elif stopped_since is None:
             stopped_since = now
+        if (guard.auto_resume is True and getattr(guard, "stop_only", False) is True
+                and endpoint is None and task.phase in ("right_approach", "carry_to_shelf")):
+            guard.confirm_hold(stopped_since is not None and now - stopped_since >= .05)
         detour = None
         if (getattr(guard, "stop_only", False) is not True
                 and guard.conflict is True and stopped_since is not None
@@ -216,6 +219,7 @@ def wait_clear(task, player, guard, report, *, feedback=None):
             task.hand_detour = targets
             guard.route = sweep
         guard.observer_pause = None
+        guard.stopped_pose = None
         guard.gap_hold = guard.paused = False
         guard.checked = task.sweep = None
         task.coverage_hint = None

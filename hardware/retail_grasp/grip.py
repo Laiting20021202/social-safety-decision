@@ -21,6 +21,11 @@ LOAD_SETTLE = .40       # verify a stationary, loaded finger at the final issued
 CONTACT_TORQUE = .12  # Nm above open baseline, in the positive (closing) shaft direction
 
 
+def retained_width(width, expected, command):
+    """Encoder evidence only. The physical drive must also pass the effort checks."""
+    return abs(width - expected) <= .003 and width - command >= .0006
+
+
 class GripContactLost(RuntimeError):
     """A sustained change in width, deflection or shaft effort during transport."""
 
@@ -80,7 +85,7 @@ class Grip:
         expected_width = self.width
         if self.load_target is not None:
             expected_width += self.hold - self.pickup_command
-        retained = (abs(width - expected_width) <= .003 and width - self.hold >= .0006
+        retained = (retained_width(width, expected_width, self.hold)
                     and torque - self.baseline >= .055)
         if self.closing_from is not None:
             if not math.isfinite(torque) or torque > MAX_CLOSING_SHAFT:

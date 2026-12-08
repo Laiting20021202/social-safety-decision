@@ -38,11 +38,12 @@ def short_route(path, seconds):
     return path[:n], seconds[:n]
 
 
-def pouch_pose(observer, sample, frame_pair, pouch, hand):
+def pouch_pose(observer, sample, frame_pair, pouch, hand, *, search=None):
     if "pouch_prior" not in sample:
         return None
     prior, outline = sample["pouch_prior"], sample["pouch_outline"]
     opts = []
+    search_views = []
     for index, frame in enumerate(frame_pair):
         printed_mask = (
             pouch[index] & ~hand[index]
@@ -58,6 +59,13 @@ def pouch_pose(observer, sample, frame_pair, pouch, hand):
             prior[:3, :3],
             mask=printed_mask,
         )
+        if estimate is None and search is not None and not np.array_equal(search[index], printed_mask):
+            estimate = observer.camera_estimate(
+                sample["rgb" if index == 0 else "wrist_rgb"], frame["K"],
+                frame["base_from_optical"], outline, prior[:3, 3], prior[:3, :3],
+                mask=search[index] & ~hand[index])
+            if estimate is not None:
+                search_views.append(index)
         if estimate is not None:
             opts.append(estimate)
     if not opts:
@@ -80,6 +88,7 @@ def pouch_pose(observer, sample, frame_pair, pouch, hand):
         "inliers": count,
         "reprojection_px": rms,
         "views": len(opts),
+        "search_views": search_views,
         "print_outline_m": (
             (outline - prior[:3, 3]) @ prior[:3, :3] @ rotation.T + prior[:3, 3] + shift
         ).tolist(),
@@ -174,7 +183,13 @@ def run(out):
         strict = os.environ.get("SIM_HAND_REQUIRE_LIVE_TIMING") != "0"
         if strict:
             from sim3d.hand_async import AsyncGate, SceneMonitor
-            monitor = stack.enter_context(SceneMonitor(out))
+            # The local --stream backend supplies a chest map. Never launch
+            # an implicit remote stereo archive when the operator selects local.
+            monitor = None
+            if os.environ.get("SIM_TEMPORAL_BACKEND", "thor") == "local":
+                (out / "display-backend.txt").write_text("local chest only, stereo RGB guard active\n")
+            else:
+                monitor = stack.enter_context(SceneMonitor(out))
             gate = None
         seq = 0
         while True:
@@ -196,7 +211,13 @@ def run(out):
                 path[0] = q[7:15]
                 timed = robot.envelope(q, path, loaded=bool(sample["loaded"]))
                 def register(pouch, hand, packet=sample, pair=views, joints=q):
-                    pose = pouch_pose(print_observer, packet, pair, pouch, hand)
+                    from sim3d.shared_semantics import print_search
+                    memory = monitor.pouch_memory if monitor is not None else None
+                    search = print_search(memory, int(pair[0]["stamp_ns"]), joints,
+                                          packet["pouch_prior"], pair, pouch, hand)
+                    pose = pouch_pose(print_observer, packet, pair, pouch, hand, search=search)
+                    if pose is not None and pose["search_views"]:
+                        pose["search_source_ns"] = memory[0]
                     if pose is not None:
                         pose.pop("print_outline_m", None)
                     return packet["pouch_prior"], joints, pose
@@ -204,7 +225,7 @@ def run(out):
                 inspect = "pouch_prior" in sample
                 result = gate.update(views, sample, q, timed, seconds, seq,
                                      register if inspect else None)
-                if gate.accepted:
+                if gate.accepted and monitor is not None:
                     monitor.submit(views, q, seq, gate.slot.pending)
                 if inspect and result["action"] == "proceed":
                     cached = gate.pose

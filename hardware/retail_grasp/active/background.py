@@ -5,7 +5,7 @@ import numpy as np
 
 CHANGE_LEVEL = 26
 ALARM_AREA = 60
-# Measured on the 320 x 180 monitoring image. No rotation, scale, exposure
+# Measured on the 320 x 180 monitoring image. No scale, exposure
 # adjustment or accumulation of motion relative to the previous frame.
 MAX_SHIFT_PX = 2.75
 
@@ -63,19 +63,36 @@ def _motion(reference, image, excluded):
     if valid.sum() < 24:
         return None
     shift = np.median(vectors[valid], axis=0)
-    if not 0.35 <= np.linalg.norm(shift) <= MAX_SHIFT_PX:
+    h, w = gray.shape
+    # Estimate roll only from distributed background tracks. Constrain
+    # the *whole* image, not just the displacement at its centre.
+    matrix = np.c_[np.eye(2), shift]
+    flow = np.broadcast_to(shift, vectors.shape)
+    fit, _ = cv2.estimateAffinePartial2D(points[valid], target[valid],
+                                         method=cv2.RANSAC, ransacReprojThreshold=.45)
+    if fit is not None and np.isfinite(fit).all():
+        theta = np.arctan2(fit[1, 0], fit[0, 0])
+        if abs(theta) >= np.deg2rad(.08):
+            c, s = np.cos(theta), np.sin(theta)
+            rotation = np.array([[c, -s], [s, c]])
+            delta = points[:, 0] @ (rotation - np.eye(2)).T
+            shift = np.median((vectors - delta)[valid], axis=0)
+            matrix = np.c_[rotation, shift]
+            flow = delta + shift
+    corners = np.array([[0, 0], [w-1, 0], [0, h-1], [w-1, h-1]])
+    motion = corners @ matrix[:, :2].T + shift - corners
+    if not .35 <= np.linalg.norm(motion, axis=1).max() <= MAX_SHIFT_PX:
         return None
-    agree = valid & (np.linalg.norm(vectors - shift, axis=1) < 0.6)
+    agree = valid & (np.linalg.norm(vectors - flow, axis=1) < 0.6)
     support = points[agree, 0]
     if len(support) < max(24, 0.70 * valid.sum()):
         return None
-    h, w = gray.shape
     quadrants = (support[:, 0] >= w / 2).astype(int) + 2 * (support[:, 1] >= h / 2)
     if (np.bincount(quadrants) >= 4).sum() < 3 or np.any(
         np.ptp(support, axis=0) < (0.35 * w, 0.35 * h)
     ):
         return None
-    return shift, len(support), int(valid.sum())
+    return matrix, len(support), int(valid.sum())
 
 
 def chest_change(reference, image, mask):
@@ -88,9 +105,11 @@ def chest_change(reference, image, mask):
         fit = _motion(reference, image, mask | raw[2])
         if fit is None:
             return raw, info
-        shift, support, total = fit
+        matrix, support, total = fit
+        shift = matrix[:, 2]
         info.update(
             shift_px=[round(float(v), 3) for v in shift],
+            roll_deg=round(float(np.degrees(np.arctan2(matrix[1, 0], matrix[0, 0]))), 3),
             inliers=support,
             features=total,
         )
@@ -99,19 +118,14 @@ def chest_change(reference, image, mask):
         h, w = mask.shape
         aligned = cv2.warpAffine(
             reference,
-            np.c_[np.eye(2), shift],
+            matrix,
             (w, h),
             flags=cv2.INTER_LINEAR,
             borderMode=cv2.BORDER_REPLICATE,
         )
         residual = cv2.absdiff(aligned, image).max(axis=2)
-        y, x = np.ogrid[:h, :w]
-        outside = (
-            (x < shift[0])
-            | (x > w - 1 + shift[0])
-            | (y < shift[1])
-            | (y > h - 1 + shift[1])
-        )
+        outside = cv2.warpAffine(np.ones((h, w), "f4"), matrix, (w, h),
+                                 flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT) < 1
         residual[outside] = cv2.absdiff(reference[outside], image[outside]).max(axis=1)
         remaining, _ = _regions(residual, mask)
         peak = int(residual[alarm].max())

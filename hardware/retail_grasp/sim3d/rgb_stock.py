@@ -328,7 +328,16 @@ class RGBStock:
                     "RGB observation did not advance its simulation exposure"
                 )
             self.last_view_tick = view["tick"]
-            estimate = self._estimate(view, candidates)
+            # The last *measured* print moves with the tool, including across
+            # a brief occlusion. Never carry the prediction across release.
+            search = candidates.copy()
+            source = self.last_held_fit
+            if (not self.released and source is not None and self.t.tool_from_film is not None
+                    and 0 < view["tick"] - source["source_tick"] <= self.lab.HZ):
+                current = view["right_tool_pose"] @ np.linalg.solve(
+                    source["source_tool_pose"], source["source_rgb_pose"])
+                search.append(("last_held_rgb_fk", self.Pose.from_matrix(current)))
+            estimate = self._estimate(view, search)
             normal, support, support_source = self.support()
             event = {
                 "bag": self.bag + 1,
@@ -421,6 +430,9 @@ class RGBStock:
             event["reason"] = "No consistent current printed-pouch PnP measurement"
             self.events.append(event)
             self.t.camera_poses.append(event)
+            if attempt == 0 and len(search) > len(candidates) and attempts > 1:
+                event["recovery"] = "stationary_reobserve"
+                continue
             request = getattr(self.stock, "request_rgb_view", None)
             if attempt == attempts - 1 or not callable(request):
                 break

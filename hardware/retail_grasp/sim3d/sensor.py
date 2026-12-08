@@ -49,7 +49,7 @@ class Gate:
             self.folder / "anchor.tmp.npz",
             previous=previous,
             rgb=view["chest_rgb"],
-            q=lab.np.r_[q[trial.li], q[trial.ri], q[trial.grip[0]], q[trial.lgrip[0]]],
+            q=lab.np.r_[q[trial.li], q[trial.ri], q[trial.grip].mean(), q[trial.lgrip].mean()],
             depth=view["chest_depth_m"],
             K=view["chest_K"],
             pose=view["base_from_chest"],
@@ -107,7 +107,7 @@ class Gate:
         t, np = self.trial, self.lab.np
         self.seq += 1
         q = t.robot.get_joint_positions()
-        current = np.r_[q[t.li], q[t.ri], q[t.grip[0]], q[t.lgrip[0]]]
+        current = np.r_[q[t.li], q[t.ri], q[t.grip].mean(), q[t.lgrip].mean()]
         if self.encoder is not None:
             last_tick, last_right = self.encoder
             dt = (t.tick - last_tick) / self.lab.HZ
@@ -118,7 +118,9 @@ class Gate:
             )
         self.encoder = t.tick, q[t.ri].copy()
         name = f"sample-{self.seq:03d}"
-        write = np.savez_compressed if self.mode == "hand-route" else np.savez
+        # The bridge reads this file before replying. Avoid synchronously
+        # deflating and inflating both full RGB frames during a motion lease.
+        write = np.savez
         packet = self.image_packet()
         if self.ros:
             self.ros.expose(packet, current)
@@ -149,7 +151,8 @@ class Gate:
                 self.permit_until_ns = min(
                     self.permit_until_ns, int(item["last_clear_semantic_ns"]) + 2_000_000_000
                 )
-            if age < 0 or not self.fresh():
+            self.receipt_gap = age < 0 or not self.fresh()
+            if self.receipt_gap:
                 item.update(action="hold", resumed=False, live_action="hold",
                             reason="Stale response or pending semantic veto")
         if item["seq"] != self.seq or item["tick"] != t.tick:

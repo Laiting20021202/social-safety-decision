@@ -27,6 +27,18 @@ def interruptible_carry(definitions):
 
 # This exact archived entry invokes main() even on import. Load the definitions
 # without its CLI dispatch, preserving __file__ and all scene/physics defaults.
+def physics_substeps():
+    return 2 if os.environ.get("SIM_SCENE") == "hand-route" else 1
+
+
+def integrate_ticks(definitions, steps):
+    """Hold one controller sample across substeps and sum its contact impulses."""
+    marker = b"        self.world.step(render=False)\n"
+    if definitions.count(marker) != 1 or steps not in (1, 2):
+        raise ValueError("Unexpected physics integration loop")
+    return definitions.replace(marker, marker * steps)
+
+
 def load_scene():
     src = Path("/task/isaac_trial.py")
     data = src.read_bytes()
@@ -45,8 +57,34 @@ def load_scene():
         and os.environ.get("SIM_REBUILD_CLOCK", "immediate") == "immediate"
     ):
         definitions = interruptible_carry(definitions)
+    definitions = integrate_ticks(definitions, physics_substeps())
     exec(compile(definitions, str(src), "exec"), vars(module))  # noqa: S102 - SHA-256 pinned study entry above
     return module
+
+
+def row_outcome(report):
+    """Count adjacent pouch support separately from collisions and final row quality."""
+    from shelf_stability import supporting_pouch
+
+    contacts = set(map(tuple, report.get("shelved_bag_support_contacts", [])))
+    for phase in report.get("phases", []):
+        active = phase["bag"]
+        for pair, count in phase.get("contacts", {}).items():
+            earlier = supporting_pouch(active, pair)
+            if count and earlier is not None:
+                contacts.add((active, phase["phase"], earlier))
+    bags = report["bag_results"]
+    stable = (len(bags) == 3 and [r["bag"] for r in bags] == [1, 2, 3]
+              and all(r["checks"]["stable"] and r["checks"]["deck_load"] for r in bags))
+    aligned = (report["row_order_and_spread_passed"]
+               and all(all(row["checks"][key] for key in
+                           ("bottom", "side_tilt", "lean", "facing", "row_y")) for row in bags))
+    success = bool(report["passed"] and stable and aligned and not report["failure_reason"]
+                   and not report["unexpected_packet_contacts"]
+                   and not report["arm_fixture_or_self_contacts"] and not report["visitor_contacts"])
+    return dict(placement_completed=success, row_stable=bool(stable),
+                row_aligned=bool(aligned), bag_support_contacts=sorted(contacts),
+                previous_pouch_contacts=report.get("previous_pouch_contacts", []))
 
 
 def run(lab):
@@ -58,7 +96,7 @@ def run(lab):
     settings.set_int("/rtx/post/aa/op", 0)
     settings.set_bool("/rtx/post/motionblur/enabled", False)
     world = lab.World(
-        stage_units_in_meters=1.0, physics_dt=1 / lab.HZ, rendering_dt=1 / lab.HZ
+        stage_units_in_meters=1.0, physics_dt=1 / (lab.HZ * physics_substeps()), rendering_dt=1 / lab.HZ
     )
     (seed,) = args.seeds
     mode = os.environ["SIM_SCENE"]
@@ -121,8 +159,7 @@ def run(lab):
             "scene": mode,
             "speed": rate,
             "physics_passed": report["passed"],
-            "placement_completed": len(report["supply_events"]) == 3
-            and all(row["passed"] for row in report["bag_results"]),
+            **row_outcome(report),
             "bag_results": report["bag_results"],
             "materials": [
                 {"bag": i + 1, "seed": seed * 10 + i, **packet.spec}
@@ -244,8 +281,12 @@ def run(lab):
         ].copy()
         prior = None
         retreat = None
+        rise = None
+        measure = film
+        if mode == "hand-route":
+            kwargs["registered_row_y"], measure = film.register_stroke(float(slot.centre[1]))
         for name, path, grip, duration in original(
-            policy, arm, current, mark, slot, index, film, release_model, **kwargs
+            policy, arm, current, mark, slot, index, measure, release_model, **kwargs
         ):
             active.clear()
             if name in ("open", "withdraw") and not film.teach:
@@ -277,7 +318,7 @@ def run(lab):
                     else:
                         path[0] = retreat
                 prior = None
-                width = max(grip, float(trial.q[trial.grip[0]]))
+                width = max(grip, float(trial.q[trial.grip].mean()))
 
                 def empty(knots, width=width):
                     return lab.Profile(
@@ -350,8 +391,21 @@ def run(lab):
             begin = trial.tick
             phase_ticks.append({"tick": begin, "phase": name})
             yield name, path, grip, duration
+            if mode == "hand-route" and name == "level_with_facing":
+                rise = path.copy()
+            if mode == "hand-route" and name == "unload_for_inspection":
+                if rise is None or not np.allclose(path[-1], rise[-1]):
+                    raise RuntimeError("No connected return path for print inspection")
+                for step in film.inspect_unloaded(rise):
+                    phase_ticks.append({"tick": trial.tick, "phase": step[0]})
+                    yield step
             if gate and name == "carry":
-                for _ in range(3):
+                if mode == "hand-route":
+                    from sim3d.hand_gate import checked_replacements
+                    replacements = checked_replacements(gate)
+                else:
+                    replacements = range(3)
+                for _ in replacements:
                     if gate.pending is None:
                         break
                     if mode == "hand-route":
@@ -397,8 +451,8 @@ def run(lab):
                         "q": np.r_[
                             q[trial.li],
                             q[trial.ri],
-                            q[trial.grip[0]],
-                            q[trial.lgrip[0]],
+                            q[trial.grip].mean(),
+                            q[trial.lgrip].mean(),
                         ].tolist(),
                     }
                 )

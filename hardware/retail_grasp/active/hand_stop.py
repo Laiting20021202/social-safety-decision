@@ -71,9 +71,9 @@ def wrist_regions(row):
     if not isinstance(regions, list) or len(regions) > 32:
         raise HandStop("Invalid wrist evidence")
     for item in regions:
-        if not isinstance(item, list) or len(item) != 3:
+        if not isinstance(item, list) or len(item) not in (3, 4):
             raise HandStop("Invalid wrist hand")
-        stamp, sample, boxes = item
+        stamp, sample, boxes = item[:3]
         if (
             type(stamp) is not int
             or not isinstance(sample, list)
@@ -84,6 +84,7 @@ def wrist_regions(row):
             or len(sample[1]) != 16
             or not all(type(x) in (float, int) and math.isfinite(x) for x in sample[1])
             or not rectangles({"hands": boxes})
+            or len(item) == 4 and (not isinstance(item[3], list) or len(item[3]) != len(boxes))
         ):
             raise HandStop("Invalid wrist pose or rectangle")
     return regions
@@ -112,6 +113,7 @@ class Guard:
         self.paused = False
         self.observer_pause = None
         self.observer_still = False
+        self.stopped_pose = None
         self.require_3d = False
         self.last_3d = (0, 0)
         self.present = False
@@ -141,6 +143,18 @@ class Guard:
                 and self.observer_pause is None and self.stable_since is not None
                 and self.last_3d[0] - self.stable_since >= 450_000_000
                 and 0 <= time.time_ns() - min(self.last_3d) <= FRESH_NS)
+
+    def confirm_hold(self, stopped):
+        """Only the stop loop may establish rest, never an image prediction."""
+        if not self.paused:
+            self.stopped_pose = None
+        elif self.stopped_pose is not None:
+            if (not stopped or self.pose is None or
+                    not all(abs(x - y) <= .005 for x, y in
+                            zip(self.pose[:14], self.stopped_pose, strict=True))):
+                raise HandStop("Arm drift during stationary projection recheck")
+        elif stopped and self.pose is not None and len(self.pose) >= 14:
+            self.stopped_pose = tuple(self.pose[:14])
 
     def assess(self, boxes, wrist=(), shapes=None):
         if self.observer_pause is not None and (
@@ -174,10 +188,23 @@ class Guard:
         self.conflict = False
         if self.checked == key:
             return
-        for _, sample, regions in wrist:
-            hit = self.route.wrist_intersection(regions, self.pose, sample[1])
+        for _, sample, regions, *geometry in wrist:
+            if not (self.stop_only and self.auto_resume):
+                geometry = []
+            hit = self.route.wrist_intersection(regions, self.pose, sample[1], *geometry)
             if hit is not None:
-                self.interrupt(hit, "Wrist hand enters route or view unresolved")
+                # A single wrist projection fully inside the carried print
+                # can be the artwork. Brake immediately. No motion permit
+                # until rest and fresh independent clearance in both views.
+                if (self.stop_only and self.auto_resume and self.polling_transit
+                        and self.observer_still and not boxes and len(wrist) == len(regions) == 1
+                        and geometry and isinstance(hit, tuple) and hit[0] == "measured"
+                        and hit[1] == "carried_pouch"
+                        and callable(getattr(self.route, "inside_print", None))
+                        and self.route.inside_print(regions[0], sample[1], geometry[0][0]) is True):
+                    self.conflict = self.paused = True
+                else:
+                    self.interrupt(hit, "Wrist hand enters route or view unresolved", projection=True)
         options = {"shapes": self.shapes} if self.shapes else {}
         overlap = self.route.hand_intersection(boxes, self.pose, **options) if boxes else None
         if overlap is not None:
@@ -192,7 +219,7 @@ class Guard:
                 if self.stationary_left is None:
                     self.stationary_left = tuple(self.pose[:7])
             else:
-                self.interrupt(overlap, f"Hand enters route: {overlap}")
+                self.interrupt(overlap, f"Hand enters route: {overlap}", projection=True)
         # A pause stays in force until the independent clearance window
         # succeeds. Record a positive separation even while that timer runs.
         self.checked = None if self.conflict else key
@@ -218,10 +245,10 @@ class Guard:
         return (
             sweep.hand_intersection(boxes, pose) is not None
             or any(sweep.wrist_intersection(regions, pose, sample[1]) is not None
-                   for _, sample, regions in wrist)
+                   for _, sample, regions, *_ in wrist)
         )
 
-    def interrupt(self, hit, reason):
+    def interrupt(self, hit, reason, *, projection=False):
         self.conflict = True
         if self.stop_only:
             endpoint = self.lift_endpoint
@@ -235,6 +262,13 @@ class Guard:
                         and hit[0] == "measured" and hit[1] in LIFT_LINKS):
                     self.paused = True
                     return
+            # A projection arriving *after* a confirmed stop cannot establish
+            # contact depth. Keep the hold blocked. A 3D hit still latches.
+            if (projection and self.auto_resume and self.polling_transit and self.paused
+                    and self.stopped_pose is not None and isinstance(hit, tuple)
+                    and hit[0] == "measured"):
+                self.confirm_hold(True)
+                return
             # A valid wrist box without a mount must also clear before rejoining.
             # Invalid evidence, present contact and non-transit hits still latch.
             if (self.auto_resume and self.polling_transit and
@@ -382,7 +416,7 @@ def relay(run, stream, *, any_hand=False, auto=False):
                     raise HandStop("Hand before route readiness")
                 validate(current, run, now, max_age=max_age)
                 regions = wrist_regions(row)
-                if any(t != row["stamps"][1] for t, _, _ in regions):
+                if any(t != row["stamps"][1] for t, *_ in regions):
                     raise HandStop("Wrong wrist exposure")
                 if not rectangles(row) and not regions:
                     raise HandStop("Empty semantic hand event")
@@ -399,7 +433,7 @@ def relay(run, stream, *, any_hand=False, auto=False):
             stamps = validate(row, run, now, max_age=max_age)
             hands = rectangles(row)
             regions = wrist_regions(row)
-            if any(t != stamps[1] for t, _, _ in regions):
+            if any(t != stamps[1] for t, *_ in regions):
                 raise HandStop("Wrong wrist exposure")
             if (hands or regions) and not ready:
                 raise HandStop("Hand during warmup")

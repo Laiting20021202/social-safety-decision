@@ -144,7 +144,7 @@ class ShelfStop(unittest.TestCase):
         ref = (None, np.full((360, 640), .55), k)
         for angle, drift, missing, camera_z in ((.70, 0, False, 0), (.80, 0, False, 0),
                                                 (.70, .012, False, 0), (.70, 0, True, 0),
-                                                (.70, 0, False, .010)):
+                                                (.70, 0, False, .005), (.70, 0, False, .010)):
             r = cv2.Rodrigues(np.array([np.deg2rad(angle), 0., 0.]))[0]
             xyz = old @ r + [0., 0., camera_z]
             uv = xyz @ k.T
@@ -157,7 +157,11 @@ class ShelfStop(unittest.TestCase):
             pairs = (a, b, bg, ~bg)
             self.assertEqual(fixture_gate(pairs, camera, auto=True), (None, True))
             args = ref, (None, depth, k), pairs, camera
-            if drift or missing or camera_z:
+            if camera_z == .005:
+                correction, _, info = chest_rotation(*args, shared=True)
+                self.assertAlmostEqual(info["translation_mm"], 5)
+                np.testing.assert_allclose(xyz @ correction[:3, :3].T + correction[:3, 3], old, atol=1e-7)
+            elif drift or missing or camera_z:
                 with self.subTest(drift=drift, missing=missing, camera_z=camera_z), self.assertRaises(ValueError):
                     chest_rotation(*args, shared=True)
             else:

@@ -92,3 +92,41 @@ def pose_update(observed, predicted, *, maximum_m=0.025, noise_m=0.004):
     if distance > maximum_m:
         raise ValueError("Pouch shift exceeds the local replan envelope")
     return update if distance >= noise_m else np.zeros(3)
+
+
+def pouch_features(frame, pouch, hand):
+    """Keep measured pouch returns only. No pixels behind hand silhouettes."""
+    selected = feature_pixels(pouch.astype(bool) & ~hand.astype(bool), frame["image_uv"]) == 1
+    xyz = frame["pointmap_base"]
+    confidence = frame["point_confidence"]
+    valid = selected & np.isfinite(xyz).all(axis=-1) & np.isfinite(confidence) & (confidence > 1.)
+    return xyz[valid].copy()
+
+
+def print_search(memory, stamp, q, prior, views, masks, hand):
+    """Reproject recent Temporal support as a search region for a *new* RGB fit."""
+    import cv2
+    from sim3d.dual_world import project
+
+    if memory is None or masks is None or hand.any():
+        return None
+    previous, joints, points = memory
+    if not (0 < stamp - previous <= 1_000_000_000 and
+            np.all(np.abs(joints[:15] - q[:15]) <= .005)):
+        return None
+    local = (points - prior[:3, 3]) @ prior[:3, :3]
+    near = points[np.all(abs(local) <= [.045, .10, .125], axis=1)]
+    if len(near) < 12:
+        return None
+    result = np.array(masks, dtype=bool, copy=True)
+    for view, region in zip(views, result, strict=True):
+        uv, z = project(near, view)
+        h, w = region.shape
+        visible = (z > .14) & np.all((uv >= 0) & (uv < [w-1, h-1]), axis=1)
+        if visible.sum() < 12:
+            continue
+        overlay = np.zeros((h, w), "u1")
+        x, y = np.rint(uv[visible]).astype(int).T
+        overlay[y, x] = 1
+        region |= cv2.dilate(overlay, np.ones((11, 11), "u1")).astype(bool)
+    return result if np.any(result != masks) else None

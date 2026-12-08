@@ -27,6 +27,42 @@ def corrected_grasp(nominal, adjustment):
     return nominal @ local
 
 
+class PrintOccluded(ValueError):
+    """Too little artwork, without a conflicting fit."""
+
+
+class PrintWindow:
+    """Keep valid fits across a single missed exposure in one stationary burst."""
+
+    def __init__(self):
+        self.samples = []
+        self.missing = False
+        self.anchor = None
+
+    def observe(self, stamp, q, match):
+        q = np.asarray(q, float)
+        if self.samples and (stamp <= self.samples[-1]["stamp_ns"]
+                             or stamp - self.samples[0]["stamp_ns"] > 450_000_000
+                             or not np.all(np.abs(q - self.anchor) <= .005)):
+            self.samples.clear()
+        if match is None:
+            if self.missing:
+                self.samples.clear()
+            self.missing = True
+            return None
+        if not self.samples:
+            self.anchor = q.copy()
+        self.missing = False
+        self.samples.append(dict(stamp_ns=stamp, **match))
+        if len(self.samples) < 3:
+            return None
+        try:
+            return consensus(self.samples)
+        except ValueError:
+            self.samples.clear()
+            raise
+
+
 def consensus(samples):
     """Never merge incompatible observations or count a duplicate image twice."""
     if len(samples) < 3 or len({s["stamp_ns"] for s in samples}) != len(samples):
@@ -187,16 +223,18 @@ class HeldPrint:
         take = changed[y, x] > 0.35
         xy, d = xy[take], d[take]
         if len(xy) < 12:
-            raise ValueError("no changed held print")
+            raise PrintOccluded("no changed held print")
         camera_from_bag = self.camera_from_base @ base_from_bag
         candidates = []
-        reason = "no changed held print near the gripper"
+        reason = None
         for yz, pixels in pairs(xy, d, self.templates):
             try:
                 candidates.append(fit_print(yz, pixels, camera_from_bag, self.K))
             except ValueError as exc:
                 reason = str(exc)
         if not candidates:
+            if reason is None:
+                raise PrintOccluded("no changed held print near the gripper")
             raise ValueError(reason)
         if np.any(
             np.ptp([a["adjustment"] for a in candidates], axis=0)

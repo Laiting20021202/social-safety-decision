@@ -53,10 +53,10 @@ def background_tracks(reference, current, pairs, camera, scene):
 
 
 def chest_rotation(reference, current, pairs, chest, *, shared=False):
-    """Fit only ray rotation on depth-backed background. Never move the camera origin."""
+    """Fit the background, reserve separate geometry for independent verification."""
     import cv2
     import numpy as np
-    from geometry import points, rigid
+    from geometry import fit as rigid_fit, points, rigid
 
     a, b, background, shelf = pairs
     k = current[2]
@@ -90,8 +90,23 @@ def chest_rotation(reference, current, pairs, chest, *, shared=False):
     correction = np.eye(4)
     correction[:3, :3] = vt.T @ u.T
     rotation = rigid(correction)[:3, :3]
+    # Reject apparent motion of the shelf alone. A translation must also
+    # improve the metric residual on the independent background and shelf.
+    candidate = rigid_fit(new[fit], old[fit])
+    translation = np.linalg.norm(candidate[:3, 3])
+    def residual(transform, ids):
+        return np.linalg.norm(new[ids] @ transform[:3, :3].T + transform[:3, 3] - old[ids], axis=1)
+
+    translated = False
+    if .001 <= translation <= .006 and np.linalg.norm(cv2.Rodrigues(candidate[:3, :3])[0]) <= np.deg2rad(1):
+        if np.median(residual(candidate, fit)) + .0005 < np.median(residual(correction, fit)):
+            correction = rigid(candidate)
+            rotation = correction[:3, :3]
+            translated = True
     angle = float(np.degrees(np.linalg.norm(cv2.Rodrigues(rotation)[0])))
     projected = rays(b) @ rotation.T @ k.T
+    if translated:
+        projected[depth] = (new[depth] @ rotation.T + correction[:3, 3]) @ k.T
     aligned = projected[:, :2] / projected[:, 2:]
     # No fitting pixels count toward the background gate. Shelf matches
     # never participate in the estimate, including during shared shifts.
@@ -99,22 +114,27 @@ def chest_rotation(reference, current, pairs, chest, *, shared=False):
     held = background & (separation > 6)
     count = zone_count(a, aligned, held, chest)
     count += zone_count(a, aligned, shelf, chest, shelf=True)
-    evidence = dict(angle_deg=round(angle, 4), fit_points=len(fit),
+    evidence = dict(translation_mm=round(float(np.linalg.norm(correction[:3, 3])) * 1000, 3),
+                    angle_deg=round(angle, 4), fit_points=len(fit),
                     reference_from_current=correction.tolist())
     for key, check in (("background", held), ("shelf", shelf)):
         ids = distinct(check)
         name = "胸鏡背景" if key == "background" else "固定貨架"
         if len(ids) < 18 or np.any(np.ptp(a[ids], axis=0) < depth_spread):
             raise ValueError(f"{name}獨立深度配對不足，無法複核與底座的相對位置")
-        residual = np.linalg.norm(aligned[check] - a[check], axis=1)
-        px = np.percentile(residual, 80)
-        mm = 1000 * np.percentile(np.linalg.norm(new[ids] @ rotation.T - old[ids], axis=1), 80)
+        if translated:
+            ray_error = np.linalg.norm(new[ids] @ (vt.T @ u.T).T - old[ids], axis=1)
+            if np.median(residual(correction, ids)) >= np.median(ray_error):
+                raise ValueError(f"{name}獨立檢查不支持相機位置修正")
+        pixel_error = np.linalg.norm(aligned[check] - a[check], axis=1)
+        px = np.percentile(pixel_error, 80)
+        mm = 1000 * np.percentile(residual(correction, ids), 80)
         if not (px <= 2 and mm <= 4):
             raise ValueError(f"{name}相對位置複核不符，P80 {px:.2f} px、{mm:.2f} mm，請保持停用")
         evidence[key] = dict(p80_px=round(float(px), 3), p80_mm=round(float(mm), 3),
                              depth_points=len(ids))
         if shared:
-            evidence[key]["inliers"] = int((residual <= 5).sum())
+            evidence[key]["inliers"] = int((pixel_error <= 5).sum())
             evidence[key]["points"] = int(check.sum())
     return correction, count, evidence
 
@@ -174,7 +194,7 @@ def measure_shelf(folder, data, *, auto=False):
             evidence["shared_shift"] = True
         base = rigid(base @ correction)
         extra["chest_rotation_check"] = evidence
-        print(f"本輪相對位置複核 {matches} 點通過，胸鏡旋轉補償 {evidence['angle_deg']}°，重新量架及驗路。", flush=True)
+        print(f"本輪相對位置複核 {matches} 點通過，胸鏡修正 {evidence['angle_deg']}°、{evidence.get('translation_mm', 0)} mm，重新量架及驗路。", flush=True)
     return chest, base, dict(
         **extra,
         shelf_stop=TRIAL, fixed_reference_matches=matches,

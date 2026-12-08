@@ -64,6 +64,55 @@ class SweptVolume(unittest.TestCase):
         )
         self.still = RouteSweep(self.project, self.chest, [at(0)], False)
 
+    def test_rotated_pouch_empty_corner_pauses_but_measured_overlap_still_latches(self):
+        c = np.sqrt(.5)
+        self.project.bag[:3, :3] = [[c, 0, c], [0, 1, 0], [-c, 0, c]]
+        sweep = RouteSweep(self.project, self.chest, [at(0)], True)
+        corner = [285, 85, 4, 4]
+        centre = [245, 85, 4, 4]
+        self.assertEqual(sweep.hand_intersection([corner], at(0))[:2],
+                         ("planned", "carried_pouch"))
+        for boxes in ([centre], [corner, centre], [centre, corner]):
+            self.assertEqual(sweep.hand_intersection(boxes, at(0))[:2],
+                             ("measured", "carried_pouch"))
+        self.assertEqual(sweep.hand_intersection([corner], at(.18))[0], "measured")
+
+    def test_wrist_print_requires_carried_face_and_interior_box(self):
+        self.project.wrist_rgb = {**self.chest, "hand_from_wrist": pose(.42, -1.)}
+        self.project.bag = pose(0, 0)
+        self.project.bag[:3, :3] = [[0., 0., -1.], [0., 1., 0.], [1., 0., 0.]]
+        q = [0.] * 16
+        sweep = RouteSweep(self.project, self.chest, [at(0)], True)
+        box = [155, 85, 10, 10]
+        shape = [[155, 85], [165, 95]] * 10 + [[160, 90], [0, 0]]
+        self.assertFalse(sweep.inside_print(box, q, None))
+        self.assertFalse(sweep.inside_print(box, q, [[160, 90]] * 21 + [[0, 0]]))
+        self.assertTrue(sweep.inside_print(box, q, shape))
+        self.assertEqual(sweep.wrist_intersection([box], at(0), q, [shape])[1], "carried_pouch")
+        self.project.links.append(("openarm_right_link7", CORNERS * .01))
+        frames = self.project.model.frames
+        self.project.model.frames = lambda joints: dict(frames(joints), openarm_right_link7=pose())
+        extra = RouteSweep(self.project, self.chest, [at(0)], True)
+        self.assertEqual(extra.wrist_intersection([box], at(0), q, [shape])[1], "openarm_right_link7")
+        self.assertFalse(self.still.inside_print(box, q, shape))
+        self.assertFalse(sweep.inside_print([155, 85, 30, 10], q, [[155, 85], [185, 95]] * 10 + [[160, 90], [0, 0]]))
+        self.assertFalse(sweep.inside_print([0, 85, 165, 10], q, shape))
+        q[0] = .2
+        self.assertFalse(sweep.inside_print(box, q, shape))
+
+    def test_wrist_forecast_is_not_current_contact(self):
+        self.project.wrist_rgb = {**self.chest, "hand_from_wrist": pose(.42, -1.)}
+        q = [0.] * 16
+        box = [[50, 85, 115, 10]]
+        points = [[50, 85], [60, 95]] * 10 + [[55, 90]]
+        hit = self.still.wrist_intersection
+        self.assertEqual(hit(box, at(0), q)[0], "measured")
+        self.assertEqual(hit(box, at(0), q, [points + [[105, 0]]])[0], "planned")
+        current = [[x+105, y] for x, y in points]
+        self.assertEqual(hit(box, at(0), q, [current + [[-105, 0]]])[0], "measured")
+        with self.assertRaises(ValueError):
+            hit(box, at(0), q, [points + [[1, 0]]])
+
     def test_wrist_projection_uses_exposure_frame_and_planned_motion(self):
         box = [[245, 85, 10, 10]]
         q = [0.0] * 16
@@ -119,6 +168,15 @@ class SweptVolume(unittest.TestCase):
             hit(rect[0], points, [-55, 0])
         points[0, 1] = 180
         self.assertEqual(hit([145, 75, 95, 105], points, [0, 0])[0], "measured")
+
+    def test_clipped_hand_keeps_current_rectangle_separate_from_forecast(self):
+        points = np.linspace([20., -2.], [65., 110.], 21)
+        shape = np.vstack([points, [140, 0]])
+        box = [[20, 0, 185, 110]]
+        self.assertEqual(self.still.hand_intersection(box, at(0), shapes=[shape])[0], "planned")
+        self.assertEqual(self.still.hand_intersection(box, at(-.46), shapes=[shape])[0], "measured")
+        # Missing landmarks cannot downgrade an ambiguous intersection.
+        self.assertEqual(self.still.hand_intersection(box, at(0))[0], "measured")
 
     def test_metric_depth_and_detailed_display_are_independent(self):
         far = [[-10, -10, 475, 10, 10, 525]]

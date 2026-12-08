@@ -36,6 +36,8 @@ class HandGate(Gate):
         self.launch_tick = None
         self.pouch_prior = None
         self.stop_events = []
+        self.receipt_gap = False
+        self.carry_width = None
         self.observer = None
 
     def observe(self, remaining, loaded=True):
@@ -50,6 +52,7 @@ class HandGate(Gate):
         for packet in t.packets:
             packet.update_skin()
         # The fast path consumes only RGB from the same render, never cached depth.
+        read_started = time.monotonic_ns()
         view = t.read_cameras(settle_render=not self.strict)
         packet = {
             "rgb": view["chest_rgb"],
@@ -61,20 +64,27 @@ class HandGate(Gate):
             "camera_stamps_ns": self.lab.np.full(
                 2, 1_000_000_000 + round(t.tick * 1e9 / self.lab.HZ)
             ),
-            "exposure_monotonic_ns": time.monotonic_ns(),
+            "exposure_monotonic_ns": read_started,
+            "confirmed_hold": bool(self.stop_events and "first_settled_tick" in self.stop_events[-1]
+                                   and "resume_tick" not in self.stop_events[-1]),
+            "jaw_positions": t.robot.get_joint_positions()[t.grip],
             "observer_velocity": t.robot.get_joint_velocities()[t.li],
             "observer_target": t.q[t.li].copy(),
             "controller_windows": self.drive.windows if self.ros else 0,
             "controller_steps": self.drive.steps if self.ros else 0,
             "times_s": self.times,
-            "settled": float(abs(t.robot.get_joint_velocities()[t.ri]).max()) < 0.045,
+            "settled": (not self.stop_events or "first_settled_tick" not in self.stop_events[-1]
+                        or "settled_tick" in self.stop_events[-1]) and self.arms_stopped() and (
+                not self.ros or not self.drive.braking or self.drive.ns >= self.drive.stop_ns
+            ),
+            "receipt_gap": self.receipt_gap,
         }
         if self.audit_sensors:
             from sim3d.hand_capture import labels
 
             np = self.lab.np
             masks = np.stack([labels(s.get_data(), np) for s in self.audit_sensors])
-            np.savez_compressed(
+            np.savez(
                 self.folder / "audit" / f"sample-{self.seq:03d}.npz",
                 tick=t.tick,
                 labels=masks,
@@ -83,8 +93,15 @@ class HandGate(Gate):
             packet.update(self.pouch_prior)
         return packet
 
+    def arms_stopped(self):
+        t = self.trial
+        velocity = t.robot.get_joint_velocities()
+        return all(abs(velocity[joints]).max() <= 0.045 for joints in (t.li, t.ri))
+
     def measure_pouch(self, outline, center, rotation, *, loaded):
         np, t = self.lab.np, self.trial
+        if not loaded:
+            self.carry_width = None
         prior = np.eye(4)
         prior[:3, :3], prior[:3, 3] = rotation, center
         self.pouch_prior = {"pouch_prior": prior, "pouch_outline": outline}
@@ -92,9 +109,11 @@ class HandGate(Gate):
         try:
             deadline = time.monotonic() + 30
             while time.monotonic() < deadline:
-                t.hold(1.0 / self.lab.HZ if self.strict else 0.10)
+                # Stationary inspection uses the native camera period. A
+                # physics substep alone is not another 15 Hz exposure.
+                t.hold(1.0 / 15 if self.strict else 0.10)
                 q = t.robot.get_joint_positions()
-                path = np.tile(np.r_[q[t.ri], q[t.grip[0]]], (2, 1))
+                path = np.tile(np.r_[q[t.ri], q[t.grip].mean()], (2, 1))
                 action = self.observe(path, loaded=loaded)
                 if action == "proceed":
                     return self.events[-1]["pose"]
@@ -123,6 +142,18 @@ class HandGate(Gate):
             float(0.57 * progress),
         )
 
+    def check_width(self):
+        from grip import MIN_WIDTH, MAX_WIDTH, retained_width
+
+        t = self.trial
+        width = float(t.robot.get_joint_positions()[t.grip].mean())
+        command = float(t.q[t.grip].mean())
+        if self.carry_width is None:
+            self.carry_width = width
+        if not (MIN_WIDTH <= width <= MAX_WIDTH
+                and retained_width(width, self.carry_width, command)):
+            raise RuntimeError("Carry grip displacement lost")
+
     def recheck_hand(self, profile, start):
         np, t = self.lab.np, self.trial
         left = max(0.01, profile.duration - start)
@@ -133,7 +164,9 @@ class HandGate(Gate):
         while time.monotonic() < deadline:
             if stop is not None:
                 q = t.robot.get_joint_positions()
-                path[0] = np.r_[q[t.ri], q[t.grip[0]]]
+                path[0] = np.r_[q[t.ri], q[t.grip].mean()]
+            if self.strict:
+                self.check_width()
             action = self.observe(path, loaded=True)
             if action == "proceed":
                 if stop is not None:
@@ -199,8 +232,10 @@ class HandGate(Gate):
         stable = stop.get("stable_ticks", 0)
         for _ in range(round(0.075 * self.lab.HZ) if self.strict else round(0.1 * self.lab.HZ)):
             t.step()
+            if self.strict and self.carry_width is not None:
+                self.check_width()
             peak = float(abs(t.robot.get_joint_velocities()[t.ri]).max())
-            stable = stable + 1 if peak <= 0.045 else 0
+            stable = stable + 1 if self.arms_stopped() else 0
         stop["stable_ticks"] = stable
         if stable >= round(0.05 * self.lab.HZ) and (not self.ros or self.drive.ns >= self.drive.stop_ns):
             stop.setdefault("first_settled_tick", t.tick)
@@ -231,7 +266,12 @@ class HandGate(Gate):
                 self.hand.start = self.trial.tick
                 self.tested = True
             now = u * profile.duration
-            expired = self.strict and not self.fresh()
+            if self.ros and self.drive.dispatch_gap:
+                # Neither arm received this window. Force the same fresh-pair
+                # clearance sequence as an expired return from the bridge.
+                self.receipt_gap = True
+                self.drive.dispatch_gap = False
+            expired = self.strict and (self.receipt_gap or not self.fresh())
             if expired or (now - last >= (0.05 if self.strict else 0.16) and now < profile.duration):
                 self.pending = self.recheck_hand(profile, now)
                 last = now
@@ -242,3 +282,35 @@ class HandGate(Gate):
             return profile.curve(now)[:7]
 
         return target
+
+
+
+def checked_replacements(gate):
+    """Retain three retries without progress across independently cleared stops."""
+    import numpy as np
+
+    best = None
+    stalled = 0
+    while gate.pending is not None:
+        if not gate.strict:
+            if stalled == 3:
+                break
+            stalled += 1
+        else:
+            stop = gate.stop_events[-1]
+            if "resume_tick" not in stop or "settled_tick" not in stop or "latched_tick" in stop:
+                raise RuntimeError("Route replacement without a cleared stop")
+            path = np.asarray(gate.pending, dtype=float)
+            if path.ndim != 2 or path.shape[1] != 7 or len(path) < 2 or not np.isfinite(path).all():
+                raise ValueError("Invalid remaining carry path")
+            remaining = float(np.linalg.norm(np.diff(path, axis=0), axis=1).sum())
+            if best is None or remaining < best - .012:
+                best, stalled = remaining, 0
+            else:
+                stalled += 1
+            stop.update(remaining_rad=remaining, stalled_rebuilds=stalled)
+            if stalled >= 3:
+                break
+        yield gate.pending
+    if gate.strict and getattr(gate, "ros", None) and gate.drive.dispatch_gap:
+        raise RuntimeError("Hand clearance expired on final carry command")

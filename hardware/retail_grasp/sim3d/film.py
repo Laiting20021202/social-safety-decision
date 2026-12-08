@@ -17,12 +17,52 @@ class Film:
         self.inspections = []
         self.last_released = None
         self.semantic_observer = None
+        self.inspected = None
         if not teach:
             from pouch_rgb import ShelfPrint
 
             self.print = ShelfPrint()
 
+    def register_stroke(self, row_y):
+        """Move only the open-pad approach. Restore the original command target for alignment."""
+        np = self.np
+        # The study generator reads this scalar after withdrawal when it
+        # constructs the two standoffs. Keep the final alignment goal fixed.
+        target = np.array(row_y, dtype=float)
+
+        def surface(name):
+            result = self(name)
+            if name == "after_withdrawal" and self.inspections[-1]["accepted"]:
+                _, center, rotation = result[:3]
+                # Intersect the bag normal with the tool standoff. Limit
+                # lateral correction to the existing 25 mm local fit window.
+                approach_y = center[1] - .025 * rotation[1, 0]
+                target[...] = row_y + np.clip(approach_y - row_y, -.025, .025)
+                self.inspections[-1]["stroke_y_m"] = float(target)
+            elif name == "after_lower_seam":
+                target[...] = row_y
+            return result
+
+        return target, surface
+
+    def inspect_unloaded(self, rise):
+        """Revisit the last clear view once if the unloaded hand hides the print."""
+        name = "after_squaring"
+        result = self(name)
+        if not self.inspections[-1]["accepted"]:
+            yield "reveal_print", rise[::-1], 0.040, 1.3
+            result = self(name)
+            if not self.inspections[-1]["accepted"]:
+                raise RuntimeError("Pouch not localized after changing view")
+            yield "restore_standoff", rise, 0.040, 1.3
+        self.inspected = result
+
     def __call__(self, name):
+        if self.inspected is not None:
+            if name != "after_squaring":
+                raise RuntimeError("Unexpected phase after facing inspection")
+            result, self.inspected = self.inspected, None
+            return result
         # Simulated object state is used only in a separate calibration run.
         t, np = self.t, self.np
         n = self.count.get(name, 0)

@@ -14,7 +14,7 @@ import numpy as np
 import semantic_display as display
 from hand_observe import CAMERAS, HandPipeline, next_rgb, read, source, station
 from hand_tracks import Tracks, components
-from hand_stream import ImageTracks, SemanticSlot
+from hand_stream import ImageTracks, SemanticSlot, wrist_evidence
 
 
 def crop_hands(lite, rgb):
@@ -58,13 +58,8 @@ def detect(detector, views, boxes=None):
     return hit
 
 
-def wrist_regions(view, tracks):
-    if not tracks:
-        return []
-    sample = view.get("joint_sample")
-    if sample is None:
-        raise RuntimeError("Wrist hand without exposure-matched feedback")
-    return [[view["stamp_ns"], sample, [t["rect"] for t in tracks]]]
+def wrist_regions(view, tracks, points=None):
+    return wrist_evidence(view["stamp_ns"], view.get("joint_sample"), tracks, points)
 
 
 def detect_crops(lite, view):
@@ -305,7 +300,8 @@ def watch(feed, pipeline, detector, pool, sink, args):
         if predicted[0] or predicted[1]:
             try:
                 if not args.preview:
-                    wrist = wrist_regions(views[1], predicted[1])
+                    points = boxes.get(1, []) if getattr(args, "shelf_auto", False) else None
+                    wrist = wrist_regions(views[1], predicted[1], points)
                 hit = False
             except RuntimeError as exc:
                 hit = str(exc)

@@ -74,6 +74,36 @@ class MetricTests(unittest.TestCase):
             self.q,
         )
 
+    def test_short_fk_occlusion_reuses_anchor_without_creating_clearance(self):
+        self.read(1, 500)
+        frame = np.full(SHAPE, 750, "<u2")
+        frame[:, :55] = 0
+        def update(k):
+            return self.world.update(dict(stamp_ns=k * 100_000_000, optical_mm=encode(frame),
+                                          labels=self.labels), self.q)
+        with self.assertRaisesRegex(ValueError, "Insufficient"):
+            update(2)
+        owned = self.robot.ownership
+        def arm(xyz, *args):
+            body, held, placed, shadow = owned(xyz, *args)
+            shadow |= xyz[:, 0] < -.09
+            return body, held, placed, shadow
+        self.robot.ownership = arm
+        r = update(3)
+        self.assertTrue(r["occlusion_recovery"])
+        self.assertTrue(r["covered"])
+        with self.assertRaisesRegex(ValueError, "hidden"):
+            scene_command(dict(r, capture_sha256="test"), "test", r["stamp_ns"])
+        self.assertGreater(r["explained_missing"], 0)
+        self.assertEqual(r["clear_count"], 0)
+        self.assertGreater(r["retained_box_count"], 0)
+        frame[:, 55:] = 900
+        with self.assertRaisesRegex(ValueError, "disagrees"):
+            update(4)
+        frame[:, 55:] = 750
+        with self.assertRaisesRegex(ValueError, "Insufficient"):
+            update(12)
+
     def test_robot_changes_with_encoders_and_front_object_survives(self):
         pts = np.array([[0, 0, 0.45], [0, 0, 0.35], [0, 0, 0.485], [-0.5, 0, 0.45]])
         np.testing.assert_array_equal(self.robot.mask(pts, np.zeros(16)), [1, 0, 1, 0])

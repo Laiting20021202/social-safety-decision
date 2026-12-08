@@ -27,16 +27,26 @@ def hand_planes(k, rect, shape):
     if data.shape != (22, 2) or not np.isfinite(data).all():
         raise ValueError("Invalid hand landmarks")
     points, shift = data[:21], data[-1]
-    # A clipped hand can extend outside the field of view. Retain the
-    # full rectangle in that case, and for a degenerate detection.
-    if (np.any(points <= 0) or np.any(points >= SIZE)
-            or np.ptp(points, axis=0).min() < 2):
+    if np.ptp(points, axis=0).min() < 2:
         return None
     future = points + shift
     lo = np.maximum(0, np.floor(np.minimum(points, future).min(axis=0)))
     hi = np.minimum(SIZE, np.ceil(np.maximum(points, future).max(axis=0)))
     if not np.array_equal(np.r_[lo, hi - lo], rect):
         raise ValueError("Hand forecast and landmarks disagree")
+    if np.any(points <= 0) or np.any(points >= SIZE):
+        # Do not classify the predicted displacement as observed contact.
+        # Keep rectangular bounds, open towards every clipped image edge.
+        def rectangle(lower, upper):
+            faces = [k[2]]
+            for j in range(2):
+                if lower[j] > 0:
+                    faces.append(k[j] - (lower[j] - BORDER_PX) * k[2])
+                if upper[j] < SIZE[j]:
+                    faces.append((upper[j] + BORDER_PX) * k[2] - k[j])
+            return np.array(faces)
+        return (rectangle(np.floor(points.min(0)), np.ceil(points.max(0))),
+                rectangle(lo, hi))
     # Extra separating planes reject the empty corners of a diagonal
     # sweep. Preserve the rectangular pixel margin and metric padding.
     axes = np.array([[1,0], [0,1], [-1,0], [0,-1], [1,1], [-1,-1], [1,-1], [-1,1]])
@@ -54,12 +64,14 @@ class RouteSweep:
         self.chest = chest
         self.optical = np.linalg.inv(np.asarray(chest["base_from_chest"], float))
         links = list(project.links)  # Includes the wrist camera hull.
+        self.payload_corners = None
         if carrying:
             from active.vision import CORNERS
 
             cuboid = CORNERS * [0.020, 0.075, 0.100]
             pose = project.bag.copy()
-            links.append((SHELF["tip_link"], cuboid @ pose[:3, :3].T + pose[:3, 3]))
+            self.payload_corners = cuboid @ pose[:3, :3].T
+            links.append((SHELF["tip_link"], self.payload_corners + pose[:3, 3]))
         self.names = [n for n, _ in links]
         self.components = self.names.copy()
         if carrying:
@@ -217,7 +229,31 @@ class RouteSweep:
         conflict = forecast(path, seconds, hands, observations_old_s=age)
         return None if conflict is None else ("planned", "right_or_payload", conflict)
 
-    def wrist_intersection(self, rectangles, q, exposure):
+    def inside_print(self, rect, exposure, shape):
+        """Identify a wrist ambiguity for braking only, never for clearance."""
+        if self.payload_corners is None:
+            return False
+        x, y, w, h = rect
+        if min(x, y, SIZE[0]-x-w, SIZE[1]-y-h) <= 0:
+            return False
+        wrist = self.project.wrist_rgb
+        k = np.array(wrist["K"], float)
+        k[:2] *= (np.asarray(SIZE) / np.asarray(wrist["size"])[::-1])[:, None]
+        frames = self.project.model.frames(dict(zip((*JOINTS, LEFT_FINGER), exposure)))
+        optical = frames["openarm_left_hand"] @ np.asarray(wrist["hand_from_wrist"])
+        if hand_planes(k, rect, shape) is None:
+            return False
+        packet = np.linalg.solve(optical, frames[SHELF["tip_link"]] @ self.project.bag)
+        # Use the centre plane, not the padded collision box or its enclosing rectangle.
+        corners = np.array([[0., a, b, 1.] for a, b in product((-.075, .075), (-.1, .1))])
+        uv = corners @ packet[:3].T @ k.T
+        if not np.isfinite(uv).all() or np.min(uv[:, 2]) <= .14:
+            return False
+        hull = cv2.convexHull((uv[:, :2] / uv[:, 2:]).astype("f4"))
+        return all(cv2.pointPolygonTest(hull, (float(u), float(v)), True) >= BORDER_PX
+                   for u, v in product((x, x+w), (y, y+h)))
+
+    def wrist_intersection(self, rectangles, q, exposure, shapes=None):
         wrist = getattr(self.project, "wrist_rgb", None)
         if not wrist:
             return "unknown wrist"
@@ -226,7 +262,7 @@ class RouteSweep:
             frames["openarm_body_link0"], frames["openarm_left_hand"]
         ) @ np.asarray(wrist["hand_from_wrist"])
         transform = np.linalg.inv(self.optical @ optical)
-        return self.hand_intersection(rectangles, q, view=wrist, transform=transform)
+        return self.hand_intersection(rectangles, q, view=wrist, transform=transform, shapes=shapes)
 
     def hand_intersection(self, rectangles, q, *, view=None, transform=None, shapes=None):
         """Separate each oriented link from a hand cone, including measured pose.
@@ -282,13 +318,32 @@ class RouteSweep:
                 if not np.isfinite(support).all():
                     raise ValueError("Invalid hand sweep")
                 hit = np.all(support >= 0, axis=-1)
+                if (source == "measured" and self.payload_corners is not None and hit[-1]):
+                    # A rotated pouch's tool-axis enclosure contains empty corners.
+                    # Only a separating plane through the padded, oriented box can
+                    # demote this hit to a pause. Keep the entire planned sweep.
+                    vertices = self.payload_corners @ rot[-1].T + center[-1]
+                    support = (vertices @ normals.T).max(axis=0) + pad
+                    if not np.isfinite(support).all():
+                        raise ValueError("Invalid payload projection")
+                    if (support < 0).any():
+                        hit[-1] = False
+                        planned = ("planned", "carried_pouch", (x, y, w, h))
                 if static and hit[..., left].any():
                     index = int(np.flatnonzero(left & hit.reshape(-1, len(left)).any(0))[0])
                     observer = ("observer", self.components[index], (x, y, w, h))
                     hit[..., left] = False
                 if hit.any():
-                    match = (source, self.components[int(hit.argmax()) % len(self.components)],
-                             (x, y, w, h))
+                    component = self.components[int(hit.argmax()) % len(self.components)]
+                    if (source == "measured" and transform is not None
+                            and self.payload_corners is not None and hit[-1]):
+                        # A wrist ray through the bag often crosses its gripping
+                        # fingers too. Any other link takes priority over the bag.
+                        gripper = {"openarm_right_hand", "openarm_right_left_finger",
+                                   "openarm_right_right_finger", "carried_pouch"}
+                        component = next((name for name, seen in zip(self.components, hit, strict=True)
+                                          if seen and name not in gripper), "carried_pouch")
+                    match = (source, component, (x, y, w, h))
                     if source == "measured":
                         return match
                     planned = match
