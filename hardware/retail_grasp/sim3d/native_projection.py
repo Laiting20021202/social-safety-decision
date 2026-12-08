@@ -7,7 +7,7 @@ import numpy as np
 from active.hand_stop import Guard, HandStop
 from active.sweep import RouteSweep
 from active.vision import CORNERS
-from hand_tracks import Tracks
+from hand_stream import ImageTracks
 
 
 class NativeProjection:
@@ -19,7 +19,7 @@ class NativeProjection:
         ]
         self.bag = bag
         self.mount = mount
-        self.tracks = [Tracks(), Tracks()]
+        self.tracks = ImageTracks()
         self.latched = None
         self.guard = Guard("/tmp/openarm-hand-rgb-IsaacSim")
         self.guard.stop_only = self.guard.auto_resume = True
@@ -27,10 +27,7 @@ class NativeProjection:
     def assess(self, sample, views, q, groups):
         if self.latched is not None:
             return "latched", self.latched
-        fast = []
-        for i, view in enumerate(views):
-            rects = [np.r_[np.min(p, 0), np.max(p, 0)] for p in groups.get(i, [])]
-            fast.append(self.tracks[i].update(view["stamp_ns"], rects, horizon=1.15))
+        fast, shapes = self.tracks.update(views, groups)
         if not any(fast) and self.guard.stationary_left is None:
             return "no_landmarks", None
         project = SimpleNamespace(
@@ -62,10 +59,6 @@ class NativeProjection:
         guard.route.held_observer = (
             guard.polling_transit and "observer_target" in sample
         )
-        shapes = [
-            (np.vstack((p, t["delta"])) / 2).tolist()
-            for p, t in zip(groups.get(0, []), fast[0], strict=True)
-        ]
         stamp = views[1]["stamp_ns"]
         wrist = (
             [[stamp, [stamp, q.tolist()], [t["rect"] for t in fast[1]]]]

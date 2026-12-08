@@ -1191,7 +1191,7 @@ class Active:
 
         self.selected = None
         ranked = []
-        for index, goal in enumerate(candidate_views(observer)):
+        for index, goal in enumerate(candidate_views(observer, shelf_auto=self.auto_shelf is not None)):
             if index and self.coverage_hint is not None:
                 masked = self.vision.carry_coverage(
                     goal, self.coverage_hint, self.player
@@ -1313,7 +1313,14 @@ class Active:
             if "path" not in view or view["hand_lift_m"] < 0.08:
                 raise ValueError("left observer unavailable")
             self.move("left_observe", "left", view["path"][1:])
-            self.observe_then_pick(np.asarray(view["path"][-1]))
+            observer = np.asarray(view["path"][-1])
+            if self.auto_shelf is not None:
+                from active.vision import shelf_observer
+
+                observer = shelf_observer(observer)
+                if not self.aim(0, observer):
+                    raise ValueError("Raised shelf observation unavailable")
+            self.observe_then_pick(observer)
             return True
 
     def observation_center(self, observer):

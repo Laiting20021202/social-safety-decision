@@ -141,6 +141,17 @@ class Gate:
                 raise RuntimeError("No fresh Temporal decision")
             time.sleep(0.01)
         item = self.ros.decision() if self.ros else json.loads(response.read_text())
+        if self.mode == "hand-route" and os.environ.get("SIM_HAND_REQUIRE_LIVE_TIMING") != "0":
+            age = time.monotonic_ns() - int(packet["exposure_monotonic_ns"])
+            item["receipt_age_ms"] = age / 1e6
+            self.permit_until_ns = int(packet["exposure_monotonic_ns"]) + 450_000_000
+            if item.get("resumed"):
+                self.permit_until_ns = min(
+                    self.permit_until_ns, int(item["last_clear_semantic_ns"]) + 2_000_000_000
+                )
+            if age < 0 or not self.fresh():
+                item.update(action="hold", resumed=False, live_action="hold",
+                            reason="Stale response or pending semantic veto")
         if item["seq"] != self.seq or item["tick"] != t.tick:
             raise ValueError("Wrong simulation observation")
         item["sim_peak_velocity_rad_s"] = float(
@@ -153,6 +164,8 @@ class Gate:
         self.fixed |= bool(item.get("fixed_count"))
         print("TEMPORAL_ACTION", json.dumps(item), flush=True)
         if self.mode == "hand-route" and item.get("native_stop"):
+            if self.ros and self.strict:
+                self.check_latched_stop(item)
             raise RuntimeError("Native hand stop: " + item["native_stop"])
         return item["action"]
 

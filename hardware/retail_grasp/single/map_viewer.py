@@ -29,12 +29,27 @@ HERE = Path(__file__).resolve().parent
 def capture_surface(folder, extrinsic):
     with np.load(folder / "data.npz", allow_pickle=False) as data:
         view = decode(data, "camera1", paired="fixed_left_stamps" in data)
-        bgr, z, _ = view
-        v, u = np.where((z > 0.16) & (z < 1.2))
-        u, v = u[::4], v[::4]
-        xyz = project(rigid(extrinsic), points(view, np.c_[u, v]))
-        keep = np.all((xyz > [-0.04, -0.5, -0.03]) & (xyz < [0.76, 0.45, 0.79]), axis=1)
-        return xyz[keep], bgr[v[keep], u[keep], ::-1]
+        return reference_surface(view, extrinsic)
+
+
+def reference_surface(view, extrinsic):
+    """Common aligned RGB-D projection after device-specific validation."""
+    bgr, z, _ = view
+    v, u = np.where((z > 0.16) & (z < 1.2))
+    u, v = u[::4], v[::4]
+    xyz = project(rigid(extrinsic), points(view, np.c_[u, v]))
+    keep = np.all((xyz > [-0.04, -0.5, -0.03]) & (xyz < [0.76, 0.45, 0.79]), axis=1)
+    return xyz[keep], bgr[v[keep], u[keep], ::-1]
+
+
+def without_pickup(reference):
+    from taught import load_route
+    from relative_boxes import HELD_SIZE
+    pickup = load_route()["packets"][0]
+    xyz, colors = reference
+    local = (xyz - pickup["feed_center_m"]) @ np.asarray(pickup["feed_rotation"])
+    keep = (np.abs(local) > HELD_SIZE / 2 + .01).any(axis=1)
+    return xyz[keep], colors[keep]
 
 
 def read_map(folder):
@@ -449,13 +464,7 @@ def run(folder, live, plan, active=False):
                 sweep_pub.publish(sweep)
                 if reference_pub is not None and tick % 10 == 0:
                     if scene.picked_up and not reference_filtered:
-                        from taught import load_route
-                        from relative_boxes import HELD_SIZE
-                        pickup = load_route()["packets"][0]
-                        xyz, colors = reference
-                        local = (xyz - pickup["feed_center_m"]) @ np.asarray(pickup["feed_rotation"])
-                        keep = (np.abs(local) > HELD_SIZE / 2 + .01).any(axis=1)
-                        background = cloud(xyz[keep], colors[keep])
+                        background = cloud(*without_pickup(reference))
                         reference_filtered = True
                     background.header.stamp = now
                     reference_pub.publish(background)

@@ -56,6 +56,90 @@ def decode_map(item, stamp):
     return result
 
 
+def in_front_of_reference(xyz, world):
+    """Reject background ghosts in the display only, never clear occupancy."""
+    rays = world.rays
+    basis = np.stack((rays[0, 1] - rays[0, 0], rays[1, 0] - rays[0, 0], rays[0, 0]))
+    uvz = (xyz - world.origin) @ np.linalg.inv(basis)
+    z = uvz[:, 2]
+    u, v = np.rint(uvz[:, :2] / np.maximum(z[:, None], 1e-6)).astype(int).T
+    valid = (z > .16) & (u >= 0) & (u < rays.shape[1]) & (v >= 0) & (v < rays.shape[0])
+    depth = world.z0[v[valid], u[valid]]
+    valid[valid] = (depth > .16) & (depth < 1.2) & (z[valid] <= depth + .04)
+    return valid
+
+
+def display_map(item, stamp, annotation, feedback, robot, world,
+                relative=False, controlled=False, context=None):
+    """Decode, associate and self-filter one exposure for both RViz adapters."""
+    result = decode_map(item, stamp)
+    result["relative"] = relative
+    source_xyz = result["surface"][0]
+    if feedback is not None:
+        if world is not None:
+            try:
+                if not controlled or context is not None:
+                    result["metric"] = world.update(
+                        item,
+                        feedback,
+                        held=context[1] if context else None,
+                        placed=context[2] if context else None,
+                    )
+            except ValueError:
+                # A failed registration has no obstacle overlay.
+                result["metric"] = None
+        for key in CLOUDS:
+            xyz, colors = result[key]
+            eye = world.origin if world is not None else None
+            if key == "surface" and result.get("metric"):
+                xyz = (
+                    eye
+                    + (xyz - eye) * result["metric"]["scale"]
+                )
+            if eye is not None:
+                groups = robot.ownership(
+                    xyz,
+                    feedback,
+                    eye,
+                    context[1] if context else None,
+                    context[2] if context else None,
+                )
+                keep = ~(groups[0] | groups[3])
+            else:
+                keep = ~robot.mask(xyz, feedback)
+            result[key] = (
+                xyz[keep],
+                colors[keep] if colors is not None else None,
+            )
+    # Use the same registration for object vertices and the coloured surface.
+    # An unregistered monocular hand may span half a metre during occlusion.
+    if world is not None and feedback is not None:
+        if result.get("metric"):
+            source_xyz = world.origin + (source_xyz - world.origin) * result["metric"]["scale"]
+            if not controlled:
+                xyz, rgb = result["surface"]
+                keep = in_front_of_reference(xyz, world)
+                result["surface"] = xyz[keep], rgb[keep]
+        elif not controlled:
+            annotation = None
+            result["surface"] = tuple(a[:0] for a in result["surface"])
+    if annotation is not None:
+        from relative_boxes import boxes
+
+        uv = np.frombuffer(
+            unpack(item["source_uv"], 19200 * 4), "<i2"
+        ).reshape(-1, 2)
+        result["centers"] = annotation["ids"]
+        result["objects"] = boxes(
+            source_xyz,
+            uv,
+            annotation["masks"],
+            annotation["ids"],
+        )
+    result["matched_joints"] = feedback is not None
+    return result
+
+
 class OnlineMap:
     """At most one pending inference. Old images never form a FIFO."""
 
@@ -141,64 +225,14 @@ class OnlineMap:
                     for line in p.stdout:
                         if line.startswith(b"TEMPORAL_LIVE "):
                             item = json.loads(line[14:])
-                            result = decode_map(item, stamp)
-                            result["relative"] = relative
-                            if annotation is not None:
-                                from relative_boxes import boxes
-
-                                uv = np.frombuffer(
-                                    unpack(item["source_uv"], 19200 * 4), "<i2"
-                                ).reshape(-1, 2)
-                                result["centers"] = annotation["ids"]
-                                result["objects"] = boxes(
-                                    result["surface"][0],
-                                    uv,
-                                    annotation["masks"],
-                                    annotation["ids"],
-                                )
                             feedback = (
                                 None if relative else nearest_joints(joints, stamp)
                             )
                             context = (
                                 control.state(stamp) if control is not None else None
                             )
-                            if feedback is not None:
-                                if world is not None:
-                                    try:
-                                        if control is None or context is not None:
-                                            result["metric"] = world.update(
-                                                item,
-                                                feedback,
-                                                held=context[1] if context else None,
-                                                placed=context[2] if context else None,
-                                            )
-                                    except ValueError:
-                                        # A failed registration has no obstacle overlay.
-                                        result["metric"] = None
-                                for key in CLOUDS:
-                                    xyz, colors = result[key]
-                                    eye = world.origin if world is not None else None
-                                    if key == "surface" and result.get("metric"):
-                                        xyz = (
-                                            eye
-                                            + (xyz - eye) * result["metric"]["scale"]
-                                        )
-                                    if eye is not None:
-                                        groups = robot.ownership(
-                                            xyz,
-                                            feedback,
-                                            eye,
-                                            context[1] if context else None,
-                                            context[2] if context else None,
-                                        )
-                                        keep = ~(groups[0] | groups[3])
-                                    else:
-                                        keep = ~robot.mask(xyz, feedback)
-                                    result[key] = (
-                                        xyz[keep],
-                                        colors[keep] if colors is not None else None,
-                                    )
-                            result["matched_joints"] = feedback is not None
+                            result = display_map(item, stamp, annotation, feedback,
+                                                 robot, world, relative, control is not None, context)
                             self.latest = (arrival, stamp, result, item["ms"])
                             if context is not None and result.get("metric"):
                                 control.publish(context[0], result["metric"])

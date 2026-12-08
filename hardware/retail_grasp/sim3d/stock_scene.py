@@ -285,7 +285,10 @@ class Stock:
                 raise RuntimeError("No locally checked left arm views")
             time.sleep(0.04)
         self.plan = json.loads(file.read_text())
-        if len(self.plan["paths"]) < 2:
+        if self.plan.get("fixed_shelf"):
+            if len(self.plan["paths"]) != 1:
+                raise RuntimeError("Raised shelf observation unavailable")
+        elif len(self.plan["paths"]) < 2:
             raise RuntimeError("Fewer than two collision-checked wrist viewpoints")
         if mount is None:
             self.camera_mount(np.asarray(self.plan["nominal"]))
@@ -320,11 +323,14 @@ class Stock:
             self.move(path)
             score = self.score()
             results.append((score, path))
+            if plan.get("fixed_shelf"):
+                break
             home = path[::-1].copy()
             self.move(home)
         score, path = max(results, key=lambda entry: entry[0])
         t.phase = "left_view_selected"
-        self.move(path)
+        if not plan.get("fixed_shelf"):
+            self.move(path)
         used = self.joints()
         lift = float(self.hand(used)[2, 3] - self.hand(np.r_[origin, used[7:]])[2, 3])
         self.selected_score = score

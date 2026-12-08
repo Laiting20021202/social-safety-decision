@@ -79,6 +79,7 @@ def controllers(out):
             {
                 "controller_manager": {
                     "ros__parameters": {
+                        "use_sim_time": True,
                         "robot_description": ET.tostring(robot, encoding="unicode")
                     }
                 }

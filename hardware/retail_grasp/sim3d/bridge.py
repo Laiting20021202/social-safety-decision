@@ -240,6 +240,7 @@ def observer_paths(folder, request, sample=None):
     from active.vision import candidate_views
 
     context = {}
+    fixed_shelf = sample is None and (folder / "hand-mode.txt").is_file()
     phase = "raised_observer_transit"
     if sample is not None and (folder / "model/sim-fixture.json").is_file():
         from sim3d.observer_scene import observation
@@ -252,9 +253,12 @@ def observer_paths(folder, request, sample=None):
         first = request({"op": "view", "q": q})
         if "path" not in first:
             raise ValueError(f"Left observer blocked {first.get('hold')}")
-        paths = [first["path"]]
-        nominal = paths[0][-1]
-        candidates = list(candidate_views(nominal))[1:]
+        nominal = first["path"][-1]
+        if fixed_shelf:
+            q = [*nominal, *q[7:]]
+        paths = [] if fixed_shelf else [first["path"]]
+        views = list(candidate_views(nominal, shelf_auto=fixed_shelf))
+        candidates = views[:1] if fixed_shelf else views[1:]
         output = folder / "left-views.json"
     else:
         q = sample["q"][:15].tolist()
@@ -263,7 +267,7 @@ def observer_paths(folder, request, sample=None):
         repair = phase == "repair_backing"
         candidates = [np.asarray(q[:7])]
         if not repair:
-            candidates.extend(candidate_views(nominal))
+            candidates.extend(candidate_views(nominal, shelf_auto=(folder / "hand-mode.txt").is_file()))
         output = folder / f"left-views-{int(sample['seq']):03d}.json"
         if (
             not repair
@@ -351,7 +355,13 @@ def observer_paths(folder, request, sample=None):
         except ValueError as exc:
             rejected.append(str(exc))
             continue
-        paths.append(result["path"])
+        if fixed_shelf and result.get("strategy") != "DIRECT":
+            rejected.append("Indirect shelf observation")
+            continue
+        if fixed_shelf:
+            paths.append([*first["path"], *result["path"][1:]])
+        else:
+            paths.append(result["path"])
         if len(paths) == (
             1
             if sample is not None and bool(sample.get("observer_pointing", False))
@@ -360,6 +370,7 @@ def observer_paths(folder, request, sample=None):
             break
     result = {
         "nominal": nominal,
+        "fixed_shelf": fixed_shelf,
         "paths": paths,
         "right_path_checks": checks,
         "keep_current": keep_current,
@@ -412,7 +423,19 @@ def prepare(folder):
         )
 
 
-def maps(folder, semantics=None, backend="local"):
+def next_display_sample(folder, previous):
+    """Return only completed semantic exposures, coalescing any GPU backlog."""
+    while True:
+        latest = max((int(p.name.split("-")[1]) for kind in ("semantic", "rgbd")
+                      for p in folder.glob(f"sample-*-{kind}.npz")), default=0)
+        if latest > previous:
+            return latest
+        if (folder / "finished").exists():
+            return None
+        time.sleep(.03)
+
+
+def maps(folder, semantics=None, backend="local", *, latest=False):
     prepare(folder)
     if backend == "thor":
         import thor
@@ -442,7 +465,9 @@ def maps(folder, semantics=None, backend="local"):
                 raise ValueError("Missing t0 pointmap")
             seq = 0
             while True:
-                seq += 1
+                seq = next_display_sample(folder, seq) if latest else seq + 1
+                if seq is None:
+                    return
                 name = f"sample-{seq:03d}"
                 file = folder / (name + ".npz")
                 if not wait(file):
@@ -460,7 +485,13 @@ def maps(folder, semantics=None, backend="local"):
                         result = json.loads(line[14:])
                         if result["stamp_ns"] != stamp:
                             raise ValueError("Wrong Temporal sample")
-                        (folder / (name + "-map.json")).write_text(json.dumps(result))
+                        tmp = folder / (name + "-map.tmp")
+                        tmp.write_text(json.dumps(result))
+                        tmp.replace(folder / (name + "-map.json"))
+                        if latest:
+                            pointer = folder / "last-map.tmp"
+                            pointer.write_text(str(seq))
+                            pointer.replace(folder / "last-map")
                         if pending is not None:
                             hand, ms, links = pending.result()
                             item.update(hand=(hand, ms), hoi=links)
@@ -480,13 +511,14 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("out", type=Path)
     p.add_argument("--record", action="store_true")
+    p.add_argument("--latest", action="store_true")
     p.add_argument("--hand", action="store_true")
     p.add_argument("--hoi", type=Path)
     p.add_argument("--backend", choices=("local", "thor"), default="local")
     args = p.parse_args()
     try:
         if args.record:
-            for ref, sample, item, latency in maps(args.out, backend=args.backend):
+            for ref, sample, item, latency in maps(args.out, backend=args.backend, latest=args.latest):
                 print(
                     f"FRAME {sample['seq']} INFERENCE_MS {item['ms']} ROUNDTRIP_MS {1000 * latency:.1f}",
                     flush=True,
@@ -533,7 +565,7 @@ def main():
         else:
             control(args.out, maps(args.out, backend=args.backend))
     except Exception:
-        (args.out / "error.txt").write_text(traceback.format_exc())
+        (args.out / ("display-error.txt" if args.latest else "error.txt")).write_text(traceback.format_exc())
         raise
 
 

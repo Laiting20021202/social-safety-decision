@@ -6,13 +6,13 @@ import select
 import time
 from pathlib import Path
 
-from builtin_interfaces.msg import Duration, Time
+from builtin_interfaces.msg import Duration
 from std_msgs.msg import Float64MultiArray
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from native import TOPICS, report
 from route import FEEDBACK_GUARD, REST_ENCODER_BAND, REST_LIMIT_MARGIN, supported_arm_command
-from trajectory_profile import Profile, ARM_SPEED, FINGER_SPEED, BRAKE, HORIZON, taught_arm_rate
+from trajectory_profile import arm_window, Profile, ARM_SPEED, FINGER_SPEED, BRAKE, HORIZON, taught_arm_rate
 from tracking import ToolProgress, tool_tolerance, TrackingProgress, ARM_TOL, MAX_LEAD, PAUSE_LEAD, TRIM_STEP, EndpointCorrection
 from active.hand_pause import LiftEndpoint, hand_transit
 from active.hand_stop import LiftHold
@@ -365,19 +365,11 @@ class Player:
 
     def send_window(self, path, elapsed, origin_ns):
         points, end = path.window(elapsed)
-        sec, ns = divmod(origin_ns, 10**9)
         lift = getattr(getattr(self, 'active', None), 'lift_guard', None)
         if lift is not None:
             lift.check_window(points)
-        for side, offset in ([('left', 0)] if lift is not None else [('left', 0), ('right', 7)]):
-            msg = JointTrajectory(joint_names=list(ARM[side]))
-            msg.header.stamp = Time(sec=sec, nanosec=ns)
-            for t, q, v, a in points:
-                sec_t, ns_t = divmod(round(t*1e9), 10**9)
-                part = slice(offset, offset+7)
-                msg.points.append(JointTrajectoryPoint(
-                    positions=q[part].tolist(), velocities=v[part].tolist(), accelerations=a[part].tolist(),
-                    time_from_start=Duration(sec=sec_t, nanosec=ns_t)))
+        for side in (('left',) if lift is not None else ('left', 'right')):
+            msg = arm_window(points, origin_ns, side)
             if lift is not None:
                 self.lease.check()
                 if self.active.sweep is None:

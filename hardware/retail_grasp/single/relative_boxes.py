@@ -20,6 +20,8 @@ def boxes(xyz, uv, masks, ids):
             if len(points) < 8 or not np.isfinite(points).all():
                 continue
             lo, hi = np.percentile(points, [1, 99], axis=0)
+            if cls == 1 and np.max(hi - lo) > .30:
+                continue  # Unresolved palm and background, retain the 2D overlay.
             candidates = ids[ids[:, 0] == cls]
             if not len(candidates):
                 continue

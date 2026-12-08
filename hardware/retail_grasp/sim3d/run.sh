@@ -96,7 +96,21 @@ if [[ $mode == clear || $mode == withdraw || $mode == detour || $mode == hand ||
     PYTHONPATH="$site/src/realtime_3d_safety_decision:$site/research/three_bag_imitation:${PYTHONPATH:-}" OPENBLAS_NUM_THREADS=1 SIM_SCENE="$mode" \
         python3 "${bridge[@]}" >"$out/bridge.log" 2>&1 &
     relay=$!
-    trap 'touch "$out/finished"; wait "$relay" || { tail -14 "$out/bridge.log"; exit 1; }' EXIT
+    finish() {
+        touch "$out/finished"
+        local failed=0
+        wait "$relay" || { tail -14 "$out/bridge.log"; failed=1; }
+        if [[ -n ${display_pid:-} ]]; then
+            wait "$display_pid" || { tail -14 "$out/display.log"; failed=1; }
+        fi
+        if (( failed )); then exit 1; fi
+    }
+    trap finish EXIT
+    if [[ $mode == hand-route ]]; then
+        PYTHONPATH="$site/src/realtime_3d_safety_decision:$site/research/three_bag_imitation:${PYTHONPATH:-}" OPENBLAS_NUM_THREADS=1 \
+            python3 "$grasp/sim3d/bridge.py" "$out" --record --latest --backend "${SIM_TEMPORAL_BACKEND:-thor}" >"$out/display.log" 2>&1 &
+        display_pid=$!
+    fi
     if [[ ${SIM_RVIZ:-0} == 1 ]]; then
         "$grasp/sim3d/rviz.sh" "$out" --follow 8>&- >"$out/rviz.log" 2>&1 &
     fi
@@ -104,7 +118,7 @@ fi
 docker run --rm --init --network "$network" --gpus all --shm-size=1g \
     "${extra[@]}" \
     -e ACCEPT_EULA=Y -e PRIVACY_CONSENT=N -e NVIDIA_DRIVER_CAPABILITIES=all -e PYTHONUNBUFFERED=1 \
-    -e SIM_HAND_AUDIT="${SIM_HAND_AUDIT:-0}" -e SIM_REBUILD_CLOCK="${SIM_REBUILD_CLOCK:-immediate}" \
+    -e SIM_HAND_REQUIRE_LIVE_TIMING="${SIM_HAND_REQUIRE_LIVE_TIMING:-1}" -e SIM_HAND_AUDIT="${SIM_HAND_AUDIT:-0}" -e SIM_REBUILD_CLOCK="${SIM_REBUILD_CLOCK:-immediate}" \
     -e SIM_RATE="$rate" -e SIM_SCENE="$mode" -e SIM_HAND_SCENARIO="${SIM_HAND_SCENARIO:-reach}" -e PYTHONPATH=/sim-code:/grasp:/curl:/task -e OPENBLAS_NUM_THREADS=1 \
     -v "$site/hardware/isaac_curl:/curl:ro" -v "$grasp:/grasp:ro" -v "$site/src/openarm_sim:/sim-code:ro" \
     -v "$site/research/three_bag_imitation:/task:ro" -v "$(dirname "$ISAAC_ROBOT_USD"):/robot:ro" \

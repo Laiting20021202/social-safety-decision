@@ -14,6 +14,7 @@ import numpy as np
 import semantic_display as display
 from hand_observe import CAMERAS, HandPipeline, next_rgb, read, source, station
 from hand_tracks import Tracks, components
+from hand_stream import ImageTracks, SemanticSlot
 
 
 def crop_hands(lite, rgb):
@@ -277,11 +278,9 @@ def watch(feed, pipeline, detector, pool, sink, args):
         from raised_rgb import Recorder
 
         recorder = Recorder(folder)
-    pending = None
-    submitted = 0.0
+    semantic = SemanticSlot()
     count = 0
-    fast_track = [Tracks(), Tracks()]
-    sam_stamp = 0
+    fast_track = ImageTracks()
     drawing = None
     announced = False
     # Overlap one new capture with CPU detection and the relay round trip.
@@ -301,12 +300,7 @@ def watch(feed, pipeline, detector, pool, sink, args):
             capture = pool.submit(next_rgb, feed, last)
         boxes = {}
         hit = dual_detect(detector, views, boxes, pool)
-        predicted = []
-        for i in (0, 1):
-            fast = []
-            for points in boxes.get(i, ()):
-                fast.append(np.r_[np.min(points, axis=0), np.max(points, axis=0)])
-            predicted.append(fast_track[i].update(last[i], fast, horizon=1.15))
+        predicted, shapes = fast_track.update(views, boxes)
         wrist = []
         if predicted[0] or predicted[1]:
             try:
@@ -315,14 +309,10 @@ def watch(feed, pipeline, detector, pool, sink, args):
                 hit = False
             except RuntimeError as exc:
                 hit = str(exc)
-        if pending is not None:
-            finished = time.monotonic()
-            if pending.done():
-                sam_stamp, finished, _ = pending.result()
-                pending = None
-            if finished - submitted > 2:
-                print("SAM3_TIMEOUT_MS", round((finished - submitted) * 1000, 1), flush=True)
-                hit = hit or "SAM3 worker timeout"
+        _, expired = semantic.poll()
+        if expired:
+            print("SAM3_TIMEOUT_MS", round((time.monotonic() - semantic.submitted) * 1000, 1), flush=True)
+            hit = hit or "SAM3 worker timeout"
         if calibration is not None:
             from hand_observe import exposure_pose
             # A background result cannot replace this pair or renew its time.
@@ -332,22 +322,14 @@ def watch(feed, pipeline, detector, pool, sink, args):
                 link.geometry = relations.update(views, boxes)
             else:
                 relations = Relations()
-        keyframe = pending is None and (not hit or args.preview)
-        if keyframe:
-            submitted = time.monotonic()
-            pending = pool.submit(link.semantic, pipeline, views)
-        shapes = None
-        if getattr(args, "shelf_auto", False) and predicted[0]:
-            # Preserve each exposure and its own translation. The enclosing
-            # rectangle remains the fallback for incomplete or clipped hands.
-            shapes = [
-                (np.vstack((points, track["delta"])) / 2).tolist()
-                for points, track in zip(boxes[0], predicted[0], strict=True)
-            ]
+        if not hit or args.preview:
+            semantic.submit(pool, link.semantic, pipeline, views)
+        if not getattr(args, "shelf_auto", False) or not predicted[0]:
+            shapes = None
         ready = link.send(
             last,
             hit,
-            sam_stamp,
+            semantic.stamp,
             hands=[track["rect"] for track in predicted[0]],
             shapes=shapes,
             wrist=wrist,
@@ -365,8 +347,7 @@ def watch(feed, pipeline, detector, pool, sink, args):
                 tmp = args.ready.with_suffix(".tmp")
                 tmp.write_text(feed.staged)
                 tmp.replace(args.ready)
-    if pending:
-        pending.result()
+    semantic.close()
     if drawing is not None:
         drawing.result()
     if not announced:

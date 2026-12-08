@@ -161,3 +161,23 @@ class Profile:
             q = self.curve(end + self.brake/2)
             points.append((end + self.brake, q, np.zeros_like(q), np.zeros_like(q)))
         return points, until
+
+
+def arm_window(points, origin_ns, side):
+    """Build the same stamped quintic JTC message for either ROS transport."""
+    from builtin_interfaces.msg import Duration, Time
+    from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
+    from route import ARM
+
+    offset = {"left": 0, "right": 7}[side]
+    part = slice(offset, offset + 7)
+    msg = JointTrajectory(joint_names=list(ARM[side]))
+    sec, ns = divmod(int(origin_ns), 10**9)
+    msg.header.stamp = Time(sec=sec, nanosec=ns)
+    for t, q, v, a in points:
+        sec, ns = divmod(round(t * 1e9), 10**9)
+        msg.points.append(JointTrajectoryPoint(
+            positions=q[part].tolist(), velocities=v[part].tolist(),
+            accelerations=a[part].tolist(),
+            time_from_start=Duration(sec=sec, nanosec=ns)))
+    return msg

@@ -42,7 +42,7 @@ def metrics(stream):
         visible=len(visible),
         iou_at_least_half=sum(v >= 0.5 for v in scores),
         median_iou=float(np.median(scores)) if visible else None,
-        matched_ids=sorted({r["track"] for r in visible if r["iou"] >= 0.5}),
+        matched_ids=sorted({r["track"] for r in visible if r["iou"] >= 0.5 and r["track"] is not None}),
         false_positive_frames=sum(not r["pixels"] and r["boxes"] > 0 for r in stream),
     )
 

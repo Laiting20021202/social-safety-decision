@@ -6,18 +6,22 @@
 
 ## ROS 2 上架與手部追蹤
 
-[下載可編輯的整合架構圖](tracking-reconstruction.drawio)。下圖列出 ROS 2 介面與執行位置。
+[可編輯整合架構圖](tracking-reconstruction.drawio) · [V2 影片 · Isaac 上架與 RViz 點雲回放](https://drive.google.com/file/d/1K8Mj6KuU8I5ajZEE2jka3BjP5chMi68j/view)
 
-胸鏡 `camera1` 與左腕鏡 `fixed_left` 的同組 RGB 送到本機 SAM3 與 Thor 的 Temporal MASt3R。[HandPipeline](hand_pipeline.py) 依像素對應把手部遮罩投到重建點圖。若校正後的特徵網格未產生 3D 手框，[HandPolicy](hand_motion.py) 再用原始雙鏡遮罩與相機姿態補算。邊界截斷或無法配對的輪廓仍保留 2D 視錐檢查。跨鏡配對及相鄰觀測的位移用來估計速度，並比較未來 0.48 秒的人手與兩臂、夾爪及手持袋掃過的空間，連靜止的左側觀測臂也納入。
+V2 影片長 110.533 秒，共 1,658 幀。上架動作取自舊版 `full/83911-3x-RmZAv9pp`，控制器為 500 Hz，依模擬時間完成單包上架，按實際經過時間判定則 90／90 筆都要 HOLD。RViz 以新版顯示流程從另一側回放，右臂採關節回授，左臂前段依當時保存的尋景計畫重建。自 91.1 秒起，畫面標示沿用最後一筆貨架觀測。RViz 三維紅框為可見手部，藍框為袋子。
 
-[MediaPipe Hands 與 Relations](hand_landmarks.py) 另以兩鏡關節點做立體配對。[NativeProjection](native_projection.py) 用實機的 RouteSweep 與 Guard.assess 檢查每台相機的關節點投影。短暫、單鏡或未能定位的手只要與掃掠空間分離就不額外觸發停等。預測衝突需停等，模擬端連續三筆清場才可恢復。實機 Guard 判定須鎖定時，結束回合，不允許自動續走。繞行需在持袋停穩後，由 SAM3 幾何與立體關節點都確認衝突，且路徑無未解輪廓。[Guard.track_conflict](../active/hand_stop.py) 要求單手、速度不超過 0.05 m/s、中心漂移不超過 2 cm、觀測間隔不超過 350 ms。穩定滿 450 ms 才可嘗試 MoveIt 驗證繞行。穩定時間與每筆曝光的 450 ms 時效上限獨立計算。
+**預設時效模式**　[AsyncGate](hand_async.py) 每筆都用 [MediaPipe Hands 與 Relations](hand_landmarks.py) 處理胸鏡 `camera1` 與左腕鏡 `fixed_left`。Isaac 與實機 [hand_watch](../single/hand_watch.py) 共用 [ImageTracks 與 SemanticSlot](../single/hand_stream.py)。前者按鏡頭追蹤關節點框，以位移估計未來 1.15 秒的二維範圍，[NativeProjection](native_projection.py) 交給 `RouteSweep` 與 `Guard.assess` 檢查投影。可立體配對時，另用手框和速度預測未來 0.48 秒與兩臂、夾爪及所持袋子的重疊。
+
+背景每次只處理一組 SAM3 關鍵幀。手部遮罩進入路徑視錐、推論超過 2 秒、投影衝突或影像讀取至快速決策超過 450 ms 都會停等。遇到原生鎖定條件時結束回合。恢復前需停穩，[Clearance](../active/hand_pause.py) 要求至少 6 組新影像與 2 筆獨立清場語意結果，最新語意曝光須在 2 秒內。嚴格模式支援停等與恢復。背景 `SceneMonitor` 只將同曝光的 SAM3 遮罩與 Thor 雙鏡 Temporal MASt3R 點圖合併存檔，幾何更新不延長動作許可。
+
+**離線繞行測試**　`SIM_HAND_REQUIRE_LIVE_TIMING=0` 使用同步 [HandPipeline](hand_pipeline.py)。[HandPolicy](hand_motion.py) 以雙鏡遮罩和點圖估計三維手框，特徵網格無法定位時再查原始 RGB 遮罩，邊界截斷或未配對輪廓仍保留視錐檢查。連續三筆清場才允許恢復。嘗試 MoveIt 繞行前，持袋臂須停穩，SAM3 幾何與立體關節點都須確認衝突，投影檢查須放行且路徑無未解輪廓。[Guard.track_conflict](../active/hand_stop.py) 要求單手、速度不超過 0.05 m/s、中心漂移不超過 2 cm、觀測間隔不超過 350 ms，持續穩定滿 450 ms。
 
 ```mermaid
 flowchart TB
     subgraph Sim["Workstation · Isaac Sim 4.5 container · localhost domain 197"]
         Plant["PhysX · OpenArm + articulated hand"]
         Sensors["isaacsim.ros2.bridge / rclpy · isaac_hand_sensors"]
-        Gate["HandGate / Drive · timed stock route"]
+        Gate["HandGate / Drive · arm_window · 120 Hz PhysX"]
         Plant -->|"chest and wrist RGB · K · q"| Sensors
         Plant -->|"measured q and velocity"| Gate
         Gate -->|"apply_action"| Plant
@@ -25,59 +29,89 @@ flowchart TB
     subgraph NUC["OpenArm NUC · openarm-dev · ROS domain 4"]
         Real["D415 pair + joint publisher"]
         Source["hand_camera_source · NUC clock"]
-        Guard["Active Guard / motion.Player"]
+        Guard["Active Guard / motion.Player · arm_window"]
         HW["ros2_control · CAN-FD · physical arms"]
         Real -->|"/camera/{camera1,fixed_left}/color/{image_raw/compressed,camera_info} + /joint_states"| Source
-        Guard -->|"arm joint_trajectory + gripper commands"| HW
+        Guard -->|"/{left,right}_joint_trajectory_controller/joint_trajectory + /{left,right}_gripper_controller/commands"| HW
     end
     Temporal["Thor GPU container · Temporal MASt3R"]
     subgraph Host["Workstation · shared perception and environment model"]
         Adapter["openarm_hand_policy · hand_bridge"]
         Live["observe-hands / active hand_watch"]
-        Input["HandPipeline.infer · paired frames and calibrated poses"]
-        SAM["Local GPU container · SAM3 · human hand + snack bag"]
-        Fusion["Image pixels to 3D points · hand and scene geometry"]
-        Tracks["HandPolicy · association and velocity · 2D veto"]
-        Landmarks["MediaPipe Hands / Relations · stereo landmarks"]
-        Stable["Guard.track_conflict · stable for 450 ms"]
-        Forecast["hand_forecast · both arms + pouch · 0.48 s swept overlap"]
+        Input["Paired frames · RGB / K / q / calibrated poses"]
+        SAM["Local GPU container · SemanticSlot / SAM3 · hand and pouch"]
+        Fusion["SceneMonitor · same-exposure masks and 3D points"]
+        Landmarks["MediaPipe Hands / ImageTracks / Relations"]
+        Check["RouteSweep / Guard.assess · stereo forecast · 0.48 s"]
+        Fast["AsyncGate · 450 ms / Clearance · hold or proceed"]
+        Offline["Offline only · HandPolicy + stable stereo hand · detour test"]
         Planner["MoveIt / FCL · Humble container · domain 191"]
-        Control["ros2_control_node · domain 197 · arm JTC + gripper controllers · TopicBasedSystem"]
-        Adapter -->|"RGB / K / q / FK"| Input
+        Control["ros2_control_node · domain 197 · V10 YAML · 100 Hz · TopicBasedSystem"]
+        Adapter --> Input
         Live -->|"RGB / K · verified mounts and q for 3D"| Input
-        Input -->|"same exposure"| SAM
-        Input -->|"paired RGB + poses"| Temporal
+        Input -->|"one active keyframe"| SAM
+        Input -->|"dual RGB + poses"| Temporal
         SAM -->|"concept masks"| Fusion
-        SAM -->|"original RGB masks · 3D fallback and 2D veto"| Tracks
-        Input -->|"dual RGB"| Landmarks
-        Landmarks -->|"2D veto and stereo boxes"| Forecast
-        Landmarks -->|"paired hands + velocity"| Stable
-        Stable -->|"detour eligibility"| Adapter
         Temporal -->|"point map + image_uv"| Fusion
-        Fusion --> Tracks --> Forecast
-        Forecast -->|"sim action / live_action · 450 ms"| Adapter
-        Tracks -->|"hand3d / stamps / boxes / velocity"| Live
-        Adapter <-->|"JSON · view / connect / validate / refine"| Planner
+        Input -->|"each exposure"| Landmarks
+        Landmarks -->|"predicted boxes and stereo velocity"| Check
+        Check --> Fast
+        SAM -->|"veto / clear evidence"| Fast
+        Fast -->|"strict decision"| Adapter
+        Landmarks -->|"stereo evidence"| Live
+        SAM -.->|"synchronous masks"| Offline
+        Temporal -.->|"synchronous geometry"| Offline
+        Offline <-->|"JSON · connect / validate / refine"| Planner
+        Offline -.->|"offline action"| Adapter
+        Adapter <-->|"JSON · view / validate"| Planner
     end
     Sensors -->|"/camera/{camera1,fixed_left}/color/image_raw/compressed"| Adapter
     Sensors -->|"/camera/{camera1,fixed_left}/color/camera_info + /joint_states"| Adapter
     Gate <-->|"sample-*.npz / JSON · route and phase"| Adapter
     Adapter -->|"/openarm_sim/hand_decision · JSON"| Gate
     Gate -->|"/{left,right}_joint_trajectory_controller/joint_trajectory"| Control
-    Gate -->|"/{left,right}_gripper_controller/commands + /robot_joint_states"| Control
+    Gate -->|"/{left,right}_gripper_controller/commands + /robot_joint_states + /clock"| Control
     Control -->|"/robot_joint_commands"| Gate
     Source -->|"SSH · paired JPEG / JSON"| Live
     Live -->|"active relay · hand3d JSON"| Guard
-    subgraph Monitor["Workstation · local RViz domain 198–203"]
-        Viewer["rviz_view · per-camera track IDs"]
-        RViz["RViz · boxes / cloud / routes / status"]
-        Viewer -->|"/openarm_sim/{camera,wrist,cloud,routes,obstacles,status,executed}"| RViz
+    subgraph Monitor["Workstation · read-only RViz monitoring"]
+        Reference["t0 RGB-D reference"]
+        Recorder["bridge.py · --record --latest"]
+        Chest["Thor GPU by default · chest Temporal MASt3R --stream"]
+        Boxes["HandScene / display_map · exposure-matched pouch and hand boxes"]
+        Viewer["rviz_view · Isaac domains 198–203"]
+        RViz["RViz · surface / boxes / route / status"]
+        Reference --> Viewer
+        Recorder -->|"latest completed semantic exposure · JPEG"| Chest
+        Chest -->|"sample-*-map.json · source_uv"| Boxes
+        Chest -->|"live surface · last-map"| Viewer
+        Boxes --> Viewer
+        Viewer -->|"/single_pouch/t0/surface + /single_pouch/live/surface + /single_pouch/preview"| RViz
+        Viewer -->|"/openarm_sim/{camera,wrist,routes,status,executed}"| RViz
+        NativeView["single/map_viewer.py · active.rviz"]
+        NativeView -->|"/single_pouch/t0/surface + /single_pouch/live/{surface,fixtures,pouches}"| RViz
+        NativeView -->|"/single_pouch/{preview,swept} + /single_pouch/rgb/{camera1,fixed_left}"| RViz
     end
-    Adapter -->|"sample-*.json / *-rgbd.npz"| Viewer
+    Plant -->|"anchor.npz"| Reference
+    Plant -->|"chest RGB"| Recorder
+    SAM -->|"completed keyframe"| Recorder
+    Fusion -->|"sample-*-rgbd.npz · matched hand surface"| Boxes
+    Adapter -->|"sample-*.json / *-semantic.npz"| Boxes
     Plant -->|"sample-*.npz / telemetry.jsonl"| Viewer
+    Source -->|"camera and joint records"| NativeView
 ```
 
-圖中大括號代表同一組介面的不同名稱。模擬開啟 `SIM_HAND_ROS=1` 時，[hand_ros](hand_ros.py) 經 ROS 2 傳雙鏡、內參、關節與決策，取樣同步、外參及路徑仍經共享目錄。[hand_controllers](hand_controllers.py) 由本機離線映像 `laiting-openarm-test:humble` 取出 `openarm_v10_bimanual_controllers.yaml`，與 [native-lock.json](../image/native-lock.json) 的 SHA-256 比對後，直接以該設定的 100 Hz 啟動 Humble 的雙臂 JointTrajectoryController（JTC）與夾爪 ForwardCommandController，用 `topic_based_ros2_control/TopicBasedSystem` 接 PhysX。[Drive](hand_drive.py) 每步送單點軌跡並等關節命令回傳。實機 [motion.Player](../motion.py) 使用分段軌跡視窗，另有 NUC 驗證、標定、Guard 及 CAN 回授。兩端共用感知、掃掠預測與控制 topic，送軌跡的時序與啟動條件仍有差異。
+圖中大括號代表同一組介面的不同名稱。模擬開啟 `SIM_HAND_ROS=1` 時，[hand_ros](hand_ros.py) 經 ROS 2 傳雙鏡、內參、關節與決策，取樣同步、外參及路徑仍經共享目錄。[hand_controllers](hand_controllers.py) 由本機離線映像 `laiting-openarm-test:humble` 取出 `openarm_v10_bimanual_controllers.yaml`，與 [native-lock.json](../image/native-lock.json) 的 SHA-256 比對後，直接以該設定的 100 Hz 啟動 Humble 的雙臂 JointTrajectoryController（JTC）與夾爪 ForwardCommandController，用 `topic_based_ros2_control/TopicBasedSystem` 接 PhysX。[Drive](hand_drive.py) 發布 `/clock`，控制器採用 `use_sim_time`，120 Hz PhysX 每六步沿用一次上次的 100 Hz 控制輸出。搬運階段與實機 [motion.Player](../motion.py) 共用 [Profile.window 與 arm_window](../trajectory_profile.py) 建構雙臂軌跡訊息。模擬將左臂固定於已選觀察姿態，非 Profile 的接觸及取景步驟送 10 ms 兩點命令。實機另有 NUC 的發布前 Guard、CAN 回授、任務階段與觀察流程，這些差異尚未完成端到端比對。
+
+自動上架與 `hand-route` 共用 [shelf_observer](../active/vision.py)。V10 名義姿勢的左肘 J4 從 1.5028 提至 1.6928 rad，再次取景時不疊加偏移。實體相機安裝外參維持不變。先走原本已檢查的提臂路徑，再從名義位置檢查直達新目標的連接；兩端均拒絕間接連接，模擬不再來回掃描三個候選，略過會壓低左指的 J5 正向偏移。實機程式尚未部署或驅動。鎖定後模擬繼續觀察制動與訪客退場，最長 4 秒，雙手場景涵蓋第二隻手的 3.9 秒動作。
+
+### 唯讀點雲顯示
+
+實機 [map_viewer](../single/map_viewer.py) 與 Isaac [HandScene](hand_scene.py) 共用 `reference_surface` 和 [display_map](../single/live_view.py)。兩者都投影 t0 RGB-D 背景，依曝光時的關節回授過濾機械臂，將胸鏡 Temporal 更新面配準到參考場景。取袋後會移除背景中的取料區域。模擬端依 `source_uv` 對齊胸鏡遮罩，有同曝光雙鏡手部點圖時，再將胸鏡手部範圍替換成雙鏡可見表面。這些顯示框只供 RViz 監看，控制器使用獨立的碰撞與時效判斷。
+
+每次 `hand-route` 都啟動 [bridge.py](bridge.py) 的 `--record --latest`。胸鏡 `--stream` 預設在 Thor 執行，設定 `SIM_TEMPORAL_BACKEND=local` 可切換胸鏡後端。GPU 忙碌時跳過中間影像，只處理最新一組已有語意結果的曝光。點圖晚於影像抵達時，[RViz 監看程式](rviz_view.py) 依 `last-map` 補發更新面並記錄 `RVIZ_MAP`，不重送動作決策。背景推論與監看紀錄分別在 `display.log` 和 `rviz.log`。
+
+`hand-route` 的隔離 RViz domain 沿用[實機顯示](../single/active.rviz)的 `/single_pouch/t0/surface`、`/single_pouch/live/surface`、`/single_pouch/preview`，依序顯示背景、更新面及紅色手框與藍色袋框。其餘影像、路線和狀態沿用 `/openarm_sim/*`。預設視角為 yaw 1.84 rad、pitch 0.71 rad、距離 1.18 m。
 
 ### 啟動與監看
 
@@ -86,16 +120,16 @@ flowchart TB
 ```bash
 SIM_HAND_RIG=$(./hardware/retail_grasp/sim3d/prepare-hand.sh)
 export SIM_HAND_RIG
-SIM_HAND_ROS=1 SIM_HAND_AUDIT=1 SIM_RVIZ=1 SIM_HAND_SCENARIO=single-reach \
+SIM_HAND_ROS=1 SIM_HAND_AUDIT=1 SIM_RVIZ=1 SIM_HAND_SCENARIO=shelf-reach \
   SIM_HAND_REQUIRE_LIVE_TIMING=1 ACCEPT_EULA=Y \
   ./hardware/retail_grasp/sim3d/run.sh 3 83911 hand-route
 ```
 
-[visitor](visitor.py) 以最小躍度曲線驅動伸手、轉腕與手指屈伸，收手時循較高弧線離開。`single-reach` 是一般單手，`shelf-reach` 伸向貨架，`deep-reach` 重現深伸，預設 `reach` 加入第二隻手，`clear` 為空場對照。新版會將 ROS、時效與場景設定存入 `hand-mode.txt`。`SIM_HAND_AUDIT=1` 將 Isaac 實例標籤另存 `audit/sample-NNN.npz`，只供事後比對。RViz 跟讀啟動時印出的輸出目錄，橙框為 SAM3 手部偵測，青色輪廓為袋子。[追蹤編號](hand_view.py) 各鏡獨立，漏檢時不外推框。將該目錄指定為 `run` 後，可執行 `./hardware/retail_grasp/sim3d/rviz.sh "$run" --sample 15` 檢視單筆。
+[visitor](visitor.py) 以最小躍度曲線驅動伸手、轉腕與手指屈伸，收手時循較高弧線離開。`single-reach` 是一般單手，`shelf-reach` 伸向貨架，`deep-reach` 重現深伸，預設 `reach` 加入第二隻手，`clear` 為空場對照。新版會將 ROS、時效與場景設定存入 `hand-mode.txt`。`SIM_HAND_AUDIT=1` 將 Isaac 實例標籤另存 `audit/sample-NNN.npz`，只供事後比對。RViz 跟讀啟動時印出的輸出目錄，橘色影像框標示 SAM3 手部偵測，青色輪廓為袋子。當該筆尚無語意結果時，只顯示本次偵測到的 `Landmarks` 框。[追蹤編號](hand_view.py) 各鏡獨立，漏檢時不外推框。將該目錄指定為 `run` 後，可執行 `./hardware/retail_grasp/sim3d/rviz.sh "$run" --sample 15` 檢視單筆。
 
 ### 驗證範圍
 
-12 月 8 日的私有紀錄位於 `~/.local/state/openarm-readiness/isaac-hand-1208/`。以下使用單手、種子 83911、速度參數 3。前兩場在接入 JTC 前執行，第 3–5 場使用試驗版 500 Hz 控制器與模擬時間，第 5 場起加入 MediaPipe。第 6 場改用鎖定的 100 Hz 設定。這些回合都早於最後的 NativeProjection 接入。
+12 月 8–9 日的私有紀錄位於 `~/.local/state/openarm-readiness/isaac-hand-1208/`。以下使用單手、種子 83911，未另註時速度參數為 3。前兩場在接入 JTC 前執行，第 3–5 場使用試驗版 500 Hz 控制器與模擬時間，第 5 場起加入 MediaPipe。第 6 場改用鎖定的 100 Hz 設定。前六場均早於 NativeProjection 接入。第七場起使用非同步流程與 100 Hz 控制器。
 
 | 紀錄 | 曝光時效與實際決策 |
 |---|---|
@@ -105,12 +139,32 @@ SIM_HAND_ROS=1 SIM_HAND_AUDIT=1 SIM_RVIZ=1 SIM_HAND_SCENARIO=single-reach \
 | `full/83911-3x-RmZAv9pp` | 一般單手。第 12–23 筆有未解輪廓進入路徑，第 24–26 筆連續清場，第 26 筆恢復。完成單包上架，PhysX 通過且無人手接觸。最後一筆 `controller_steps` 為 10,852。90 筆都沒有 3D 手框，曝光年齡 955–12,957 ms，90／90 筆 `live_action` 為 HOLD。 |
 | `shelf/83911-3x-RFygesgr` | `shelf-reach` 82 筆。胸鏡 24／25、腕鏡 20／20 張可見手影像達 IoU ≥ 0.5。第 10–27 筆有 SAM3 與點圖支持的 3D 手框，17 筆估出速度。胸鏡第 31 筆分裂成 3 框，最佳 IoU 0.273。MediaPipe 立體配對 0 筆。第 7 筆停等、34 筆恢復。其後無人手時腕鏡關節點誤報使路線多次重建，達到重建次數上限，無接觸但未完成。82 筆實際時效全超時。 |
 | `native_controllers/83911-3x-RMWojVba` | 100 Hz 雙臂與夾爪控制器。第 30 筆已累積 5,327 步。曝光至決策 1,025–14,058 ms，中位數 1,051 ms。30 筆皆 HOLD，未開始搬運，未測到伸手。 |
+| `windows/83911-3x-FFJ5an7C` | 非同步追蹤與軌跡視窗測試。30 筆讀圖至決策耗時 93–138 ms，決策回到 Isaac 時均在 450 ms 內，但袋姿檢查仍為 30／30 次 HOLD，未進入搬運。 |
+| `raised/83911-3x-rwNH0aQQ` | `shelf-reach` 嚴格模式。60 筆讀圖至回覆中位 109.5 ms，最大 178.8 ms，全部在 450 ms 內。19 筆 PROCEED、41 筆 HOLD。第 53 筆胸鏡首次出現模擬人手（22 像素），第 56 筆投影檢查觸發停等，第 60 筆因當下持袋投影與手重疊而鎖定。右臂峰值關節速度從 0.387 降至 0.048 rad/s，仍高於 0.045 rad/s 停穩門檻。PhysX 無人手接觸，未完成上架。 |
+| `deep_cloud/83911-3x-wuYJp7xc`、`deep_thor/83911-3x-J3zQnYy6` | 兩場均為 3 倍速參數的 `deep-reach` 嚴格測試。袋姿檢查分別 112／112、90／90 筆 HOLD，`hand_cycles=0`，兩場皆未進入深伸，無法評估深伸避讓。 |
+| `native_deep/83911-1x-k8PfBst8` | 1× 深伸、Thor 胸鏡更新。58 筆影像回傳中位 110.5 ms，最大 228.7 ms，19 次 PROCEED。第 55 筆進入預計路徑而暫停，第 58 筆與當前持袋投影重疊並鎖定。該時點無接觸，未完成上架。 |
+| `latched_deep/83911-1x-KpOq1BTS` | 1× 深伸。延長鎖定後的 PhysX 觀察，第 52 筆停等、第 55 筆鎖定，之後無新增軌跡。人手繼續移動，在 tick 7950 碰到靜止左掌，未完成上架。 |
+| `raised_deep/83911-1x-D5lzYALv` | 抬高 J4 的三候選實驗。1× 深伸 71 筆中位 115.1 ms、最大 229.4 ms。第 67 筆停等，第 71 筆投影與持袋重疊鎖定，鎖定後 18 個物理步確認停穩，未再送軌跡，訪客退場且全程無接觸。未完成上架。 |
+| `fixed_deep/83911-1x-mUmBST8e` | 固定取景 1× 深伸。62 筆快速回覆中位 108.7 ms、最大 196.7 ms，19 次 PROCEED。第 59 筆停等，第 62 筆因持袋投影重疊鎖定。tick 5069 確認停穩，至 5366 退場，鎖定後無新軌跡、無人手接觸，未完成上架，整體判定失敗。 |
 
-用 `python3 hardware/retail_grasp/sim3d/hand_audit.py "$run"` 比對單手回合的實例標籤與實際顯示的 2D 框。每張可見影像計算最高 IoU，漏檢計 0，背景另計誤報。這個指標無法證明三維框的位置誤差。最新 Guard 投影以 `shelf` 影像離線重播，舊紀錄缺左臂速度，無法證明靜止，第 7 筆左臂投影重疊即鎖定。新增的左臂速度與目標傳輸還沒有完整 Isaac 回合。工作站 `OPENARM_ROUTE=active ./hardware/retail_grasp/rehearse.sh package` 在無網路的假硬體完成單袋取放及回位，僅覆蓋原生流程，未接 Isaac 或實機。
+`complete/fixed_deep-parity.json` 比對背景執行緒實際寫出的 11 筆胸鏡更新，11 筆一致、10 筆成功配準。第 62 筆合入同曝光手部後顯示 6,262 點，手框 104 × 170 × 102 mm。快速回覆時間不包含等待背景重建完成的時間。
 
-`full` 的停等與恢復由模擬時間驅動，沒有產生繞行路徑。完整控制器在實際曝光時限內上架、主動繞行及實機動作仍待驗證。[離線回歸測試](test_hand_view.py) 5 項通過，涵蓋原生投影鎖定、漏檢時的框與編號、左指掃掠範圍、立體配對穩定條件及影像邊界的未解輪廓。
+**點雲比對**　兩次獨立輸出的 `complete/parity-a.json`、`complete/parity-b.json` 使用相同輸入比較兩個顯示入口。實機 RGB-D 存檔產生 37,389 個參考點，兩入口的 `PointCloud2` 宣告欄位及原始點資料完全相同（排除 CDR 填補位元組）。Isaac 的 t0 參考面為 29,424 點。以 `full` 的 90 組胸鏡資料重播，在加入雙鏡手部點之前，兩入口的胸鏡更新面 90／90 筆欄位及點資料一致，其中 73 筆配準成功、17 筆為空。這項比對驗證同一資料的顯示處理，實機與模擬各自的場景與量測仍有差異。
 
-每筆 `sample-NNN.json` 的 `exposure_age_ms` 從模擬讀圖完成量到決策送出前，物理暫停仍計時，沒有包含 ROS 回送和控制器下發。實機 hand_watch 非同步執行，送命令前會再驗證 Guard，模擬仍同步等待兩個模型。這些離線測試未授權實機動作。預設 `action` 採用 `live_action`，超時或缺時間就 HOLD。`SIM_HAND_REQUIRE_LIVE_TIMING=0` 只用於離線對照。
+合併同曝光雙鏡資料後，18 筆有手框、11 筆有袋框。第 15 筆胸鏡未配準，雙鏡補入 822 個手部點，顯示框約 59 × 165 × 91 mm。尺寸僅涵蓋當時可見表面。`complete/monitor.log` 記錄 11 次 `RVIZ_MAP` 補發。此處 90 筆逐筆比對採用存檔重播，即時模式會跳過積壓的曝光。
+
+載入 Humble，將 `OPENARM_DESCRIPTION_ROOT` 指向 V10 描述套件，將 `active` 指向實機的 `active-data` 存檔。可用 [check_hand_scene.py](check_hand_scene.py) 比對同一來源經兩個入口輸出的 PointCloud2。計算只涵蓋已寫入的胸鏡點圖，另列出成功配準數量。若要重算歷史回合所有曝光，先在回合副本執行第一行。這會重建副本中的參考檔和點圖。
+
+```bash
+python3 hardware/retail_grasp/sim3d/bridge.py "$run" --record --backend thor
+python3 hardware/retail_grasp/sim3d/check_hand_scene.py "$run" "$active"
+```
+
+用 `python3 hardware/retail_grasp/sim3d/hand_audit.py "$run"` 比對單手回合的實例標籤與實際顯示的 2D 框。每張可見影像計算最高 IoU，漏檢計 0，背景另計誤報。這個指標無法證明三維框的位置誤差。Guard 投影以 `shelf` 影像離線重播時，舊紀錄缺左臂速度與目標欄位，無法證明靜止，第 7 筆左臂投影重疊即鎖定。工作站 `OPENARM_ROUTE=active ./hardware/retail_grasp/rehearse.sh package` 在無網路的假硬體完成單袋取放及回位，僅覆蓋原生流程，未接 Isaac 或實機。
+
+`full` 的停等與恢復由模擬時間驅動，沒有產生繞行路徑。完整控制器在實際曝光時限內上架、主動繞行及實機動作仍待驗證。工作站 `complete/verified-suite.log` 記錄 620 項通過、2 項警告，包含[非同步語意、顯示及軌跡訊息測試](test_hand_stream.py)。[離線回歸測試](test_hand_view.py) 5 項通過，涵蓋原生投影鎖定、漏檢時的框與編號、左指掃掠範圍、立體配對穩定條件及影像邊界的未解輪廓。
+
+每筆 `sample-NNN.json` 的 `exposure_age_ms` 從模擬讀圖完成量到決策送出前，物理暫停仍計時。嚴格模式在 Isaac 收到回覆後重查，`summary.json` 的 `observations[].receipt_age_ms` 包含回送時間。搬運軌跡視窗發布前還會再檢查時效及語意否決。控制器動作與停距需另行量測。
 
 ## 手部資料與時序路線
 
@@ -429,6 +483,8 @@ CACHED_DIR="$OPENARM_SIM_SITE/outputs/temporal-control/83911-3x-nhfeDsua"
 點雲及 t0 背景為 `/openarm_sim/cloud`、`/openarm_sim/reference`，RGB 為 `/openarm_sim/camera`，模型及姿態用 `/robot_description`、`/tf`。`/openarm_sim/routes` 將灰色名義參考、紅色受阻候選、青色改道及綠色已驗候選分開，`/openarm_sim/obstacles` 用橘框標每個模型盒的 X/Y/Z 毫米尺寸，`/openarm_sim/status` 標曝光與決策。紫線 `/openarm_sim/executed` 僅在有 `telemetry.jsonl` 且非單 sample 模式時顯示，來自模擬關節回授，並非實機軌跡。舊檔缺少 `carry-nominal.npz` 時，灰線以首筆候選作參照。
 
 `integrated` 的 `/openarm_sim/camera` 與新增 `/openarm_sim/wrist` 使用連續 JPEG 流，影像列出包號、階段、模擬時間與最近監看序號，不等模型回覆才更新。機器人 TF、左腕青線及右手紫線來自同批 telemetry，單張 sample 檢視仍固定該次曝光。
+
+以下 `/openarm_sim/reference` 與地圖稽核說明適用於使用 `map_audit.py` 的場景。`hand-route` 的顯示接線見[ROS 2 上架與手部追蹤](#ros-2-上架與手部追蹤)。
 
 顯示每條像素射線只保留一個表面。像素與其鄰域仍匹配 t0 時使用 t0 實測面。RGB 有變化的較近前景仍顯示。未確認的新模型點落在 t0 已量到深度後方超過 45 mm 時隱藏。`/openarm_sim/reference` 預設關閉，避免背景和估計面重疊。這是 `map_audit.py` 的顯示處理，沒有改寫原模型點圖或 MoveIt 碰撞盒。
 

@@ -3,7 +3,6 @@
 import os
 import time
 
-from sim3d.hand_capture import second_hand
 from sim3d.sensor import Gate
 
 
@@ -18,8 +17,9 @@ class HandGate(Gate):
             from sim3d.hand_drive import Drive
 
             self.ros = HandROS(plant=True)
-            self.drive = Drive(self.ros)
+            self.drive = Drive(self.ros, self.folder)
             self.drive.attach(trial)
+        self.strict = os.environ.get("SIM_HAND_REQUIRE_LIVE_TIMING") != "0"
         self.audit_sensors = []
         if os.environ.get("SIM_HAND_AUDIT") == "1":
             import omni.replicator.core as rep
@@ -30,6 +30,8 @@ class HandGate(Gate):
                 sensor.attach([camera.get_render_product_path()])
                 self.audit_sensors.append(sensor)
         self.scenario = os.environ.get("SIM_HAND_SCENARIO", "reach")
+        from sim3d.hand_capture import second_hand
+
         self.other = second_hand(self.hand) if self.scenario == "reach" else None
         self.launch_tick = None
         self.pouch_prior = None
@@ -47,7 +49,8 @@ class HandGate(Gate):
         t = self.trial
         for packet in t.packets:
             packet.update_skin()
-        view = t.read_cameras(settle_render=True)
+        # The fast path consumes only RGB from the same render, never cached depth.
+        view = t.read_cameras(settle_render=not self.strict)
         packet = {
             "rgb": view["chest_rgb"],
             "wrist_rgb": view["left_rgb"],
@@ -61,6 +64,7 @@ class HandGate(Gate):
             "exposure_monotonic_ns": time.monotonic_ns(),
             "observer_velocity": t.robot.get_joint_velocities()[t.li],
             "observer_target": t.q[t.li].copy(),
+            "controller_windows": self.drive.windows if self.ros else 0,
             "controller_steps": self.drive.steps if self.ros else 0,
             "times_s": self.times,
             "settled": float(abs(t.robot.get_joint_velocities()[t.ri]).max()) < 0.045,
@@ -86,8 +90,9 @@ class HandGate(Gate):
         self.pouch_prior = {"pouch_prior": prior, "pouch_outline": outline}
         self.times = np.array([0.0, 0.10])
         try:
-            for attempt in range(30):
-                t.hold(0.10)
+            deadline = time.monotonic() + 30
+            while time.monotonic() < deadline:
+                t.hold(1.0 / self.lab.HZ if self.strict else 0.10)
                 q = t.robot.get_joint_positions()
                 path = np.tile(np.r_[q[t.ri], q[t.grip[0]]], (2, 1))
                 action = self.observe(path, loaded=loaded)
@@ -124,7 +129,8 @@ class HandGate(Gate):
         self.times = np.linspace(0, left, max(3, round(left / 0.04) + 1))
         path = profile.curve(np.minimum(start + self.times, profile.duration))
         stop = None
-        for _ in range(55):
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
             if stop is not None:
                 q = t.robot.get_joint_positions()
                 path[0] = np.r_[q[t.ri], q[t.grip[0]]]
@@ -146,6 +152,8 @@ class HandGate(Gate):
                 stop["resume_tick"] = t.tick
                 return self.events[-1]["path"]
             if stop is None:
+                if self.ros:
+                    self.drive.brake()
                 t.q[t.ri] = t.robot.get_joint_positions()[t.ri]
                 stop = {
                     "hold_tick": t.tick,
@@ -159,19 +167,52 @@ class HandGate(Gate):
             self.hold_tick(stop)
         raise RuntimeError("Hand-only carry did not find a fresh route")
 
+    def check_latched_stop(self, item):
+        """Observe braking and the remaining visitor motion, never resume a latch."""
+        self.drive.brake()
+        before = self.drive.windows
+        if not self.stop_events or "resume_tick" in self.stop_events[-1]:
+            self.stop_events.append(dict(hold_tick=self.trial.tick, observation=self.seq))
+        stop = self.stop_events[-1]
+        stop.update(latched_tick=self.trial.tick, latch=item["native_stop"])
+        def finished():
+            return self.hand.start is None and (
+                self.other is None or self.launch_tick is None
+                or self.trial.tick - self.launch_tick >= 3.9 * self.lab.HZ
+            )
+
+        try:
+            # Include the delayed second hand. A contact still fails the trial.
+            deadline = self.trial.tick + 4 * self.lab.HZ
+            while self.trial.tick < deadline:
+                self.hold_tick(stop)
+                if finished() and "settled_tick" in stop:
+                    break
+        finally:
+            stop.update(final_tick=self.trial.tick, reach_finished=finished(),
+                        windows_after_latch=self.drive.windows - before)
+        if stop["windows_after_latch"]:
+            raise RuntimeError("A trajectory was issued during a latched stop")
+
     def hold_tick(self, stop):
         t = self.trial
-        stable = 0
-        for _ in range(round(0.1 * self.lab.HZ)):
+        stable = stop.get("stable_ticks", 0)
+        for _ in range(round(0.075 * self.lab.HZ) if self.strict else round(0.1 * self.lab.HZ)):
             t.step()
             peak = float(abs(t.robot.get_joint_velocities()[t.ri]).max())
             stable = stable + 1 if peak <= 0.045 else 0
-        if stable >= round(0.05 * self.lab.HZ):
+        stop["stable_ticks"] = stable
+        if stable >= round(0.05 * self.lab.HZ) and (not self.ros or self.drive.ns >= self.drive.stop_ns):
             stop.setdefault("first_settled_tick", t.tick)
             stop.setdefault("settled_tick", t.tick)
             stop["low_velocity_rad_s"] = peak
         else:
             stop.pop("settled_tick", None)
+
+    def fresh(self):
+        now = time.monotonic_ns()
+        return (now <= getattr(self, "permit_until_ns", 0)
+                and not (self.folder / "semantic-veto").exists())
 
     def command(self, profile):
         if self.launch_tick is None and self.scenario != "clear":
@@ -190,11 +231,14 @@ class HandGate(Gate):
                 self.hand.start = self.trial.tick
                 self.tested = True
             now = u * profile.duration
-            if now - last >= 0.16 and now < profile.duration:
+            expired = self.strict and not self.fresh()
+            if expired or (now - last >= (0.05 if self.strict else 0.16) and now < profile.duration):
                 self.pending = self.recheck_hand(profile, now)
                 last = now
                 if self.pending is not None:
                     return self.trial.q[self.trial.ri].copy()
+            if self.ros:
+                self.drive.follow(profile, now, self.fresh if self.strict else None)
             return profile.curve(now)[:7]
 
         return target

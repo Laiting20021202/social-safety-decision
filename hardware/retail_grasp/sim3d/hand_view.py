@@ -17,6 +17,16 @@ class HandView:
         boxes = [[], []]
         points = np.empty((0, 3), dtype="f4")
         colors = np.empty((0, 3), dtype="u1")
+        if not source.is_file():
+            source = source.with_name(source.name.replace("-rgbd.npz", "-semantic.npz"))
+        if not source.is_file():
+            for i, group in enumerate(result.get("fast_boxes", [])):
+                for rect in group:
+                    x, y, x1, y1 = np.rint(rect).astype(int)
+                    cv2.rectangle(frames[i], (x, y), (x1, y1), (50, 120, 255), 2)
+                    cv2.putText(frames[i], "Landmarks", (x, max(20, y - 6)),
+                                cv2.FONT_HERSHEY_SIMPLEX, .55, (50, 120, 255), 2)
+                    boxes[i].append((None, rect))
         if source.is_file():
             with np.load(source) as data:
                 if "image_uv" in data:
@@ -79,3 +89,29 @@ class HandView:
             )
             frames[i] = canvas
         return frames, points, colors, boxes
+
+
+def visible_hand_boxes(source):
+    """Display the observed surface only. Never use this estimate for collision checks."""
+    if not source.is_file():
+        return []
+    with np.load(source) as data:
+        if "pointmap_base" not in data:
+            return []
+        labels, xyz = data["labels"], data["pointmap_base"]
+    boxes = []
+    for mask, points in zip(labels == 1, xyz, strict=True):
+        count, ids = cv2.connectedComponents(mask.astype("u1"))
+        for i in range(1, count):
+            p = points[ids == i]
+            p = p[np.isfinite(p).all(1)]
+            if len(p) < 24:
+                continue
+            lo, hi = np.quantile(p, [0.02, 0.98], axis=0)
+            if np.max(hi - lo) > 0.30 or np.max(hi - lo) < 0.05:
+                continue
+            # Both cameras can see the same hand. Keep one box for overlapping surfaces.
+            if any(np.all((a <= hi) & (lo <= b)) for a, b in boxes):
+                continue
+            boxes.append((lo, hi))
+    return boxes

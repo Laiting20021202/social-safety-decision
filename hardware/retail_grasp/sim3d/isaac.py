@@ -220,7 +220,12 @@ def run(lab):
             p = active["profile"]
             if gate and trial.phase == "carry":
                 return gate.command(p)
-            return lambda u: p.curve(u * p.duration)[:-1]
+            def target(u):
+                if mode == "hand-route" and gate.ros:
+                    gate.drive.follow(p, u * p.duration)
+                return p.curve(u * p.duration)[:-1]
+
+            return target
         return reference(path)
 
     def controlled(

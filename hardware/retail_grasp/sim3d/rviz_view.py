@@ -126,16 +126,22 @@ class View:
         self.camera = np.asarray(req["chest"]["base_from_chest"])
         tag = source / "mode.txt"
         self.hand_view = None
+        topics = {}
         if tag.is_file() and tag.read_text().strip() == "hand-route":
             from sim3d.hand_view import HandView
+            from sim3d.hand_scene import HandScene, TOPICS, background
+
+            topics = TOPICS
             self.hand_view = HandView()
+            self.hand_scene = HandScene(source)
+            self.picked_up = False
         self.dual = tag.is_file() and tag.read_text().strip() == "dual-audit"
         self.streaming = (
             tag.is_file() and tag.read_text().strip() in ("integrated", "dual-audit")
         ) or (source / "frames").is_dir()
         keep = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.pub = {
-            key: node.create_publisher(typ, f"{TOPIC}/{key}", keep)
+            key: node.create_publisher(typ, topics.get(key, f"{TOPIC}/{key}"), keep)
             for key, typ in {
                 "cloud": PointCloud2,
                 "reference": PointCloud2,
@@ -161,6 +167,10 @@ class View:
             good = (anchor["depth"] > 0.16) & (anchor["depth"] < 1.25)
             self.pointmap = xyz[good][::5], self.rgb[good][::5]
         self.pointmap = self.workspace(*self.pointmap)
+        if self.hand_view:
+            with np.load(source / "anchor.npz") as anchor:
+                self.pointmap = background(anchor)
+            self.background = self.pointmap
         self.reference = cloud(*self.pointmap)
         self.new_map = None
         self.map_seq = 0
@@ -199,9 +209,20 @@ class View:
                 frames, points, colors, boxes = self.hand_view.update(
                     data, item, sample.with_name(sample.name + "-rgbd.npz")
                 )
-                self.pointmap = self.workspace(points, colors)
-                self.new_map = cloud(*self.pointmap)
+                if item["loaded"] and not self.picked_up:
+                    from map_viewer import without_pickup
+                    self.reference = cloud(*without_pickup(self.background))
+                    self.picked_up = True
+                aligned = self.hand_scene.read(seq)
+                self.pointmap = aligned["surface"] if aligned is not None else (points[:0], colors[:0])
+                from sim3d.hand_scene import paired_surface
+                self.pointmap, surface = paired_surface(
+                    sample.with_name(sample.name + "-rgbd.npz"), data,
+                    self.pointmap, aligned.get("objects", []) if aligned else [],
+                )
                 self.map_seq = seq if len(self.pointmap[0]) else 0
+                self.new_map = (None if aligned is None and not self.map_seq and (source / "last-map").exists()
+                                else cloud(*self.pointmap))
                 for key, frame in zip(("camera", "wrist"), frames, strict=True):
                     self.latest[key] = Image(
                         height=frame.shape[0], width=frame.shape[1], encoding="bgr8",
@@ -226,7 +247,7 @@ class View:
                 )
             self.map_seq = seq
             self.new_map = cloud(*self.pointmap)
-        elif scene is not None or (saved_audit.is_file() and reference.is_file()):
+        elif not self.hand_view and (scene is not None or (saved_audit.is_file() and reference.is_file())):
             packet = json.loads(sample.with_name(sample.name + "-map.json").read_text())
         if scene is not None and packet is not None:
             if scene["stamp_ns"] != expected or scene["frame"] != BASE:
@@ -295,12 +316,11 @@ class View:
         self.latest["routes"] = MarkerArray(markers=routes)
         obstacles = [clear_markers()]
         if self.hand_view:
-            for i, hand in enumerate(item.get("hands", []), start=1):
-                lo, hi = np.asarray(hand["box_m"])
-                m = marker(Marker.LINE_LIST, i, COLORS["box"])
-                m.scale.x = 0.004
-                m.points = [point(v) for v in wireframe([((lo + hi) / 2, hi - lo, np.eye(3))])]
-                obstacles.append(m)
+            from relative_boxes import draw
+
+            observed = MarkerArray()
+            draw(observed, surface)
+            obstacles.extend(observed.markers)
         if scene:
             old_count = scene.get("retained_box_count", 0)
             live_count = len(scene["boxes_mm"]) - old_count
@@ -376,9 +396,41 @@ class View:
             self.pub["cloud"].publish(self.new_map)
         print(
             f"{decision.upper()} seq={seq} points={len(self.pointmap[0])} "
-            f"current_boxes={len(scene['boxes_mm']) if scene else len(item.get('hands', []))}",
+            f"current_boxes={len(scene['boxes_mm']) if scene else len(surface) if self.hand_view else 0}",
             flush=True,
         )
+
+    def late_surface(self, seen):
+        """Display a finished background inference without replaying any decision."""
+        pointer = self.source / "last-map"
+        if not self.hand_view or not pointer.is_file():
+            return
+        seq = int(pointer.read_text())
+        if seq > seen or seq <= self.hand_scene.seq:
+            return
+        result = self.hand_scene.read(seq)
+        if result is None:
+            return
+        from sim3d.hand_scene import paired_surface
+        from relative_boxes import draw
+
+        with np.load(self.source / f"sample-{seq:03d}.npz") as sample:
+            surface, objects = paired_surface(
+                self.source / f"sample-{seq:03d}-rgbd.npz", sample,
+                result["surface"], result.get("objects", []),
+            )
+        age = time.monotonic() - result["arrival"]
+        if not 0 <= age < 2.4:
+            objects = []
+        self.pub["cloud"].publish(cloud(*surface))
+        markers = MarkerArray(markers=[clear_markers()])
+        # Keep detections on their source exposure. A fresh image alone can
+        # never make an older object valid for a controller.
+        draw(markers, objects)
+        for m in markers.markers[1:]:
+            m.lifetime.nanosec = 500_000_000
+        self.pub["obstacles"].publish(markers)
+        print("RVIZ_MAP", seq, len(surface[0]), round(age, 3), flush=True)
 
     def images(self, row):
         from map_viewer import image_msg
@@ -469,7 +521,13 @@ def run(opts):
                 ]
             if view.hand_view:
                 displays[:] = [d for d in displays if not d["Name"].startswith("Actual model input")]
+                from sim3d.hand_scene import configure
+                configure(layout)
                 layout["Panels"] = []
+                layout["Visualization Manager"]["Views"]["Current"].update(
+                    {"Yaw": 1.84, "Pitch": 0.71, "Distance": 1.18,
+                     "Focal Point": {"X": 0.143, "Y": -0.06, "Z": 0.365}}
+                )
                 for display in displays:
                     if display["Name"].startswith("t0-anchored"):
                         display["Name"] = "Temporal MASt3R / current pointmap"
@@ -519,7 +577,16 @@ def run(opts):
     offset, executed, left_path, measured_q = 0, [], [], None
     telemetry = source / "telemetry.jsonl"
     try:
-        if opts.sample and view.streaming and telemetry.is_file():
+        if opts.sample and view.hand_view and telemetry.is_file():
+            rows = [row for _, row in feedback(source, float("inf"), 0)]
+            if len(rows) > 1:
+                path = view.tcp([row["q"] for row in rows])
+                split = sum(row["tick"] <= t0 for row in rows)
+                markers = [line(1, path, "dim", .003)]
+                if split > 1:
+                    markers.append(line(2, path[:split], "alternative", .005))
+                view.pub["executed"].publish(MarkerArray(markers=markers))
+        elif opts.sample and view.streaming and telemetry.is_file():
             for _, row in feedback(source, t0, 0):
                 if row["tick"] == t0 and "image" in row:
                     view.images(row)
@@ -530,6 +597,7 @@ def run(opts):
                     item = json.loads(file.read_text())
                     view.update(item)
                     seen += 1
+                view.late_surface(seen)
             elif (
                 future
                 and (future[0]["tick"] - t0) / RATE / opts.rate
@@ -548,7 +616,7 @@ def run(opts):
                 for next_offset, row in feedback(source, elapsed, offset):
                     offset = next_offset
                     measured_q = row["q"]
-                    if row["phase"] == "carry":
+                    if view.hand_view or row["phase"] == "carry":
                         executed.append(view.tcp([measured_q])[0])
                     if row["phase"].startswith("left_"):
                         frames = view.robot.model.frames(
@@ -569,7 +637,7 @@ def run(opts):
                             markers=[
                                 line(i, trace, color, 0.003)
                                 for i, trace, color in (
-                                    (1, executed, "executed"),
+                                    (1, executed, "alternative" if view.hand_view else "executed"),
                                     (2, left_path, "alternative"),
                                 )
                                 if len(trace) > 1

@@ -24,8 +24,17 @@ PAIR_SKEW_NS = 45_000_000
 FRAME_SIZE = (320, 180)
 
 
-def candidate_views(observer):
+def shelf_observer(observer):
+    """Raise the V10 shelf view before transit planning, keeping the rigid mount."""
+    goal = np.array(observer, dtype=float)
+    goal[3] = max(goal[3], 1.6928)  # nominal J4 1.5028 + 0.19 rad
+    return goal
+
+
+def candidate_views(observer, *, shelf_auto=False):
     """Search from the checked observer, without assuming an optical hand transform."""
+    if shelf_auto:
+        observer = shelf_observer(observer)
     yield np.array(observer)
     for j, delta in (
         (5, 0.16),
@@ -35,6 +44,10 @@ def candidate_views(observer):
         (1, 0.10),
         (1, -0.10),
     ):
+        # This offset lowers the stationary fingers into the shelf access
+        # lane in the V10 deep-reach contact regression.
+        if shelf_auto and j == 4 and delta > 0:
+            continue
         q = np.array(observer, dtype=float)
         q[j] += delta
         yield q
