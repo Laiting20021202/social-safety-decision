@@ -10,6 +10,25 @@ from sim3d.sensor import Gate
 class HandGate(Gate):
     def __init__(self, lab, trial):
         super().__init__(lab, trial)
+        if os.environ.get("SIM_HAND_ROS") == "1":
+            from isaacsim.core.utils.extensions import enable_extension
+
+            enable_extension("isaacsim.ros2.bridge")
+            from sim3d.hand_ros import HandROS
+            from sim3d.hand_drive import Drive
+
+            self.ros = HandROS(plant=True)
+            self.drive = Drive(self.ros)
+            self.drive.attach(trial)
+        self.audit_sensors = []
+        if os.environ.get("SIM_HAND_AUDIT") == "1":
+            import omni.replicator.core as rep
+
+            (self.folder / "audit").mkdir()
+            for camera in (trial.chest, trial.side):
+                sensor = rep.AnnotatorRegistry.get_annotator("instance_id_segmentation")
+                sensor.attach([camera.get_render_product_path()])
+                self.audit_sensors.append(sensor)
         self.scenario = os.environ.get("SIM_HAND_SCENARIO", "reach")
         self.other = second_hand(self.hand) if self.scenario == "reach" else None
         self.launch_tick = None
@@ -40,9 +59,22 @@ class HandGate(Gate):
                 2, 1_000_000_000 + round(t.tick * 1e9 / self.lab.HZ)
             ),
             "exposure_monotonic_ns": time.monotonic_ns(),
+            "observer_velocity": t.robot.get_joint_velocities()[t.li],
+            "observer_target": t.q[t.li].copy(),
+            "controller_steps": self.drive.steps if self.ros else 0,
             "times_s": self.times,
             "settled": float(abs(t.robot.get_joint_velocities()[t.ri]).max()) < 0.045,
         }
+        if self.audit_sensors:
+            from sim3d.hand_capture import labels
+
+            np = self.lab.np
+            masks = np.stack([labels(s.get_data(), np) for s in self.audit_sensors])
+            np.savez_compressed(
+                self.folder / "audit" / f"sample-{self.seq:03d}.npz",
+                tick=t.tick,
+                labels=masks,
+            )
         if self.pouch_prior is not None:
             packet.update(self.pouch_prior)
         return packet
@@ -61,19 +93,29 @@ class HandGate(Gate):
                 action = self.observe(path, loaded=loaded)
                 if action == "proceed":
                     return self.events[-1]["pose"]
-            raise RuntimeError("A hand still blocks the pouch inspection pose")
+            reason = self.events[-1].get("clock_hold") or self.events[-1].get("reason")
+            raise RuntimeError(reason or "Hand blocked pouch inspection")
         finally:
             self.pouch_prior = None
 
     def update_actors(self, tick):
-        self.hand.step(tick)
-        if self.other is None or self.launch_tick is None or tick % 4:
+        self.hand.natural_reach(tick, scenario=self.scenario)
+        if self.other is None or self.launch_tick is None:
             return
         np = self.lab.np
         t = (tick - self.launch_tick) / self.lab.HZ
         progress = np.clip((t - 0.38) / 0.85, 0, 1) * np.clip((3.9 - t) / 0.75, 0, 1)
+        progress = progress**3 * (10 - 15 * progress + 6 * progress**2)
+        lift = 0.045 * 4 * progress * (1 - progress)
         self.other.pose(
-            np.array([0.267, 0.44 - 0.46 * progress, 0.37]), float(0.80 * progress)
+            np.array(
+                [
+                    0.267 + lift / 2,
+                    0.59 - 0.61 * progress,
+                    0.355 + 0.015 * progress + lift,
+                ]
+            ),
+            float(0.57 * progress),
         )
 
     def recheck_hand(self, profile, start):

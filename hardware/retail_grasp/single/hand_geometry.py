@@ -22,8 +22,8 @@ def evidence(policy, views, geometry, masks):
     if geometry["sequence"]["stamps_ns"] != stamps:
         raise ValueError("Temporal hand frame mismatch")
     labels = (feature_pixels(np.stack(masks), geometry["image_uv"]) == 1).astype("u1")
-    unknown, _, _ = policy.update_tracks(geometry, labels, stamps[0] / 1e9)
-    return dict(stamps=stamps, processed=True, unresolved=[bool(m.any()) for m in unknown],
+    unknown, _, _ = policy.update_tracks(geometry, labels, stamps[0] / 1e9, source=(masks, views))
+    return dict(stamps=stamps, processed=True, unresolved=[any(m.any() for m in unknown[i::2]) for i in range(2)],
                 hands=[dict(box=h["box"].tolist(), support=h["witnesses"],
                             velocity=None if h["velocity"] is None else h["velocity"].tolist())
                        for h in policy.hands])

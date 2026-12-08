@@ -48,10 +48,11 @@ def lookup(ids, uv, depth):
     return value
 
 
-def observe(features, semantic):
+def observe(features, semantic, views=None):
     """Intersect matching silhouettes. Keep unsupported silhouettes for the cone veto."""
     masks = [components(semantic[i] == 1) for i in range(2)]
-    views = optical_views(features)
+    if views is None:
+        views = optical_views(features)
     xyz = GRID.reshape(-1, 3)
     v0, v1 = [
         lookup(mask, *project(xyz, view))
@@ -163,17 +164,40 @@ class HandPolicy:
         self.clear = 0
         self.held = False
 
-    def update_tracks(self, features, labels, stamp):
+    def update_tracks(self, features, labels, stamp, *, source=None):
         if self.stamp is not None and stamp <= self.stamp:
             raise ValueError("Repeated or backward hand observation")
         observed, unknown, silhouettes, views = observe(features, labels)
+        if source is not None:
+            # Rectification can crop a hand at the wrist image edge. Retain
+            # every unresolved feature-grid veto even if RGB adds a 3D box.
+            rgb_masks, cameras = source
+            if any(np.any(m) for m in rgb_masks):
+                extra, uncertain, full, raw_views = observe(
+                    features, rgb_masks, cameras
+                )
+                use_rgb = not observed
+                if use_rgb:
+                    observed = extra
+                for i, mask in enumerate(full):
+                    clipped = any(
+                        np.any(edge)
+                        for edge in (mask[0], mask[-1], mask[:, 0], mask[:, -1])
+                    )
+                    if clipped or (extra and not use_rgb):
+                        uncertain[i] = mask > 0
+                unknown += uncertain
+                silhouettes += full
+                views += list(raw_views)
         dt = 0 if self.stamp is None else stamp - self.stamp
         self.hands = track(self.hands, observed, dt)
         self.stamp = stamp
         return unknown, silhouettes, views
 
-    def step(self, features, labels, stamp, route, seconds):
-        unknown, silhouettes, views = self.update_tracks(features, labels, stamp)
+    def step(self, features, labels, stamp, route, seconds, *, source=None):
+        unknown, silhouettes, views = self.update_tracks(
+            features, labels, stamp, source=source
+        )
         decision = decision_for(route, seconds, self.hands, unknown, views)
         blocked = decision["conflict_s"] is not None or decision["unknown_in_route"]
         resume = self.update_hold(blocked)
@@ -215,14 +239,16 @@ def decision_for(route, seconds, hands, unknown, views):
 
 
 class RobotSweep:
-    """Bounds of each right-arm collision link plus the carried packet fixture proxy."""
+    """Check both arms, including the stationary observer, and the carried pouch."""
 
     def __init__(self, robot, carried):
         from route import SHELF
 
         self.robot = robot
         self.links = [
-            (name, p) for name, p in robot.links if name.startswith("openarm_right_")
+            (name, p)
+            for name, p in robot.links
+            if name.startswith(("openarm_right_", "openarm_left_"))
         ]
         self.packet = None
         if carried is not None:

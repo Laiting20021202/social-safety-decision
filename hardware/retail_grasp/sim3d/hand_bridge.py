@@ -1,5 +1,6 @@
 """One exposure joins Temporal geometry and two SAM3 concept masks in Isaac."""
 
+from contextlib import nullcontext
 import hashlib
 import itertools
 import json
@@ -19,6 +20,8 @@ from active.worker import grasp_transform
 from sim3d.bridge import observer_paths, planner, wait
 from sim3d.dual_bridge import frames
 from sim3d.dual_world import project
+from sim3d.native_projection import NativeProjection
+from sim3d.hand_landmarks import StableHand, landmarks
 from sim3d.hand_motion import RobotSweep, forecast
 from sim3d.hand_pipeline import HandPipeline, live_decision
 from sim3d.pouch_rgb import ShelfPrint
@@ -83,12 +86,13 @@ def pouch_pose(observer, sample, frame_pair, pouch, hand):
     }
 
 
-def detour(request, capture, stamp, q, path, policy, robot):
+def detour(request, capture, stamp, q, path, policy, robot, stereo=()):
     """Validate a candidate against the near-term hand envelope and full fixture model."""
     if not policy.hands or any(h["velocity"] is None for h in policy.hands):
         return None
     boxes = []
-    for hand in policy.hands:
+    hands = [*policy.hands, *stereo]
+    for hand in hands:
         lo, hi = hand["box"]
         velocity = hand["velocity"] * HORIZON
         lower = np.floor((lo + np.minimum(0, velocity) - 0.055) * 1000).astype(int)
@@ -131,7 +135,7 @@ def detour(request, capture, stamp, q, path, policy, robot):
     )
     ts = np.linspace(0, min(trial.duration, HORIZON), 13)
     envelope = robot.envelope(q, trial.curve(ts), loaded=True)
-    if forecast(envelope, ts, policy.hands) is not None:
+    if forecast(envelope, ts, hands) is not None:
         return None
     return result["path"]
 
@@ -139,6 +143,12 @@ def detour(request, capture, stamp, q, path, policy, robot):
 def run(out):
     if not wait(out / "anchor.npz"):
         return
+    ros = None
+    if os.environ.get("SIM_HAND_ROS") == "1":
+        from sim3d.hand_ros import HandROS
+        from sim3d.hand_controllers import controllers
+
+        ros = HandROS(plant=False)
     model = out / "model"
     capture = hashlib.sha256((out / "anchor.npz").read_bytes()).hexdigest()
     req = json.loads((model / "request.json").read_text())
@@ -147,25 +157,29 @@ def run(out):
     mesh = SelfFilter.load(
         (model / "native.urdf").read_text(), os.environ["OPENARM_DESCRIPTION_ROOT"]
     )
-    robot = RobotSweep(mesh, grasp_transform(load_route()["packets"][0]))
+    bag = grasp_transform(load_route()["packets"][0])
+    robot = RobotSweep(mesh, bag)
+    projection = None
+    stable = StableHand()
     blocked = 0
     print_observer = ShelfPrint()
     with (
+        controllers(out) if ros else nullcontext(),
         planner(model) as request,
         HandPipeline() as pipeline,
+        landmarks() as detect,
     ):
         observer_paths(out, request)
         seq = 0
         while True:
             seq += 1
             stem = f"sample-{seq:03d}"
-            if not wait(out / f"{stem}.npz"):
+            if not wait(out / f"{stem}.npz", timeout=300 if seq == 1 else 120):
                 return
             start = time.monotonic()
             with np.load(out / f"{stem}.npz") as data:
                 sample = dict(data)
-            views = frames(sample)
-            q = sample["q"]
+            views, q = ros.sensors(sample) if ros else (frames(sample), sample["q"])
             reconstruction, segmentation, hand, pouch = pipeline.infer(views, q)
             hand = None if hand is None else np.stack(hand)
             pouch = None if pouch is None else np.stack(pouch)
@@ -195,6 +209,37 @@ def run(out):
             result, semantic_grid = pipeline.decide(
                 views, reconstruction, hand, timed, seconds
             )
+            pair, groups = detect(views)
+            if projection is None:
+                mount = json.loads((out / "wrist-mount.json").read_text())
+                projection = NativeProjection(mesh, bag, mount)
+            status, latch = projection.assess(sample, views, q, groups)
+            landmark_hit = status in ("pause", "latched")
+            result.update(native_projection=status, native_stop=latch)
+            stereo = [
+                {
+                    "box": np.asarray(h["box"]),
+                    "velocity": None
+                    if h["velocity"] is None
+                    else np.asarray(h["velocity"]),
+                }
+                for h in pair["hands"]
+            ]
+            stereo_conflict = forecast(timed, seconds, stereo)
+            if landmark_hit or stereo_conflict is not None:
+                pipeline.policy.update_hold(True)
+                result.update(action="hold", resumed=False, clear_observations=0)
+            ready = stable.update(
+                pair,
+                conflict=stereo_conflict is not None,
+                paused=blocked > 0 and bool(sample.get("settled", False)),
+            )
+            result.update(
+                stereo_landmarks=pair,
+                landmark_hit=landmark_hit,
+                stereo_conflict_s=stereo_conflict,
+                stable_hand=ready,
+            )
             if semantic_grid is not None:
                 grid = reconstruction["image_uv"]
                 observed = {
@@ -221,9 +266,17 @@ def run(out):
                     hand=hand,
                     pouch=pouch if pouch is not None else np.zeros_like(hand),
                 )
+            elif hand is not None:
+                np.savez_compressed(
+                    out / f"{stem}-rgbd.npz",
+                    hand=hand,
+                    pouch=pouch if pouch is not None else np.zeros_like(hand),
+                )
             blocked = blocked + 1 if result["action"] == "hold" else 0
             if (
-                blocked >= 2
+                ready
+                and not landmark_hit
+                and blocked >= 2
                 and result.get("conflict_s") is not None
                 and not result.get("unknown_in_route")
                 and bool(sample.get("settled", False))
@@ -239,6 +292,7 @@ def run(out):
                         sample["path"],
                         pipeline.policy,
                         robot,
+                        stereo,
                     )
                     if candidate is not None:
                         result.update(action="reroute", path=candidate)
@@ -274,6 +328,10 @@ def run(out):
                     action=qualified["action"],
                     resumed=qualified.get("resumed", False),
                 )
+            if ros:
+                result["controller_steps"] = int(sample["controller_steps"])
+                result["ros_stamp_ns"] = views[0]["stamp_ns"]
+                ros.respond(result)
             print("HAND_ROUTE", json.dumps(result), flush=True)
             temp = out / f"{stem}.tmp"
             temp.write_text(json.dumps(result, allow_nan=False))

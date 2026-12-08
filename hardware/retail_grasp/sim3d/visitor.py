@@ -14,6 +14,27 @@ REACHES = np.array(
 ORIENTATION = np.array([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
 
 
+def reach_pose(t, scenario):
+    """Minimum-jerk reach, brief inspection and a higher return arc."""
+    def ease(u):
+        u = np.clip(u, 0.0, 1.0)
+        return u**3 * (10 + u * (-15 + 6 * u))
+
+    approach = ease(t / 1.06)
+    retreat = ease((t - 2.36) / 1.19)
+    amount = approach - retreat
+    arc = 4 * amount * (1 - amount)
+    target = {
+        "deep-reach": np.array([0.237, -0.069, 0.283]),
+        "shelf-reach": np.array([0.295, -0.069, 0.285]),
+    }.get(scenario, REACHES[0])
+    wrist = PARK + amount * (target - PARK)
+    wrist += arc * np.array([0.032 - 0.048 * retreat, 0, 0.046 + 0.038 * retreat])
+    angles = amount * np.array([5.0, -13.0, 6.0]) + arc * np.array([4.0, 5.0, -6.0])
+    flex = 0.14 * amount + 0.42 * (ease((t - 0.78) / 0.6) - ease((t - 2.12) / 0.7))
+    return wrist, angles, float(flex)
+
+
 class Visitor:
     def __init__(self, trial, hz, output):
         self.start = None
@@ -81,6 +102,21 @@ class Visitor:
             orient.Set(Gf.Quatf(float(w), Gf.Vec3f(float(x), float(y), float(z))))
             part.GetRadiusAttr().Set(float(dims[0]))
             part.GetHeightAttr().Set(float(dims[1]))
+
+    def natural_reach(self, tick, *, scenario):
+        if self.start is None:
+            return
+        t = (tick - self.start) / self.hz
+        position, angles, flex = reach_pose(t, scenario)
+        if not hasattr(self, "orientation"):
+            root = self.camera_hand.GetAttr().GetPrim()
+            self.orientation = UsdGeom.Xformable(root).AddRotateXYZOp()
+        self.orientation.Set(Gf.Vec3f(*map(float, angles)))
+        self.pose(position, flex)
+        self.mode = "reaching" if t < 3.55 else "clear"
+        self.cycle = 1
+        if self.mode == "clear":
+            self.start = None
 
     def step(self, tick):
         self.tick = tick

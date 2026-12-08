@@ -377,8 +377,8 @@ def jpeg(rgb):
     return data
 
 
-def wait(file):
-    deadline = time.monotonic() + 120
+def wait(file, *, timeout=120):
+    deadline = time.monotonic() + timeout
     while not file.exists():
         if (file.parent / "finished").exists():
             return False

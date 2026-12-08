@@ -125,6 +125,10 @@ class View:
         self.robot = Robot(node, source / "model", req)
         self.camera = np.asarray(req["chest"]["base_from_chest"])
         tag = source / "mode.txt"
+        self.hand_view = None
+        if tag.is_file() and tag.read_text().strip() == "hand-route":
+            from sim3d.hand_view import HandView
+            self.hand_view = HandView()
         self.dual = tag.is_file() and tag.read_text().strip() == "dual-audit"
         self.streaming = (
             tag.is_file() and tag.read_text().strip() in ("integrated", "dual-audit")
@@ -191,6 +195,19 @@ class View:
             self.q = data["q"]
             self.rgb = data["rgb"]
             path = data["path"]
+            if self.hand_view:
+                frames, points, colors, boxes = self.hand_view.update(
+                    data, item, sample.with_name(sample.name + "-rgbd.npz")
+                )
+                self.pointmap = self.workspace(points, colors)
+                self.new_map = cloud(*self.pointmap)
+                self.map_seq = seq if len(self.pointmap[0]) else 0
+                for key, frame in zip(("camera", "wrist"), frames, strict=True):
+                    self.latest[key] = Image(
+                        height=frame.shape[0], width=frame.shape[1], encoding="bgr8",
+                        step=frame.shape[1] * 3, data=frame.tobytes()
+                    )
+                print("HAND_TRACKS", seq, boxes, flush=True)
         q = self.q
         world_path = source / f"world-{seq:03d}.json"
         scene = json.loads(world_path.read_text()) if world_path.is_file() else None
@@ -277,6 +294,13 @@ class View:
             )
         self.latest["routes"] = MarkerArray(markers=routes)
         obstacles = [clear_markers()]
+        if self.hand_view:
+            for i, hand in enumerate(item.get("hands", []), start=1):
+                lo, hi = np.asarray(hand["box_m"])
+                m = marker(Marker.LINE_LIST, i, COLORS["box"])
+                m.scale.x = 0.004
+                m.points = [point(v) for v in wireframe([((lo + hi) / 2, hi - lo, np.eye(3))])]
+                obstacles.append(m)
         if scene:
             old_count = scene.get("retained_box_count", 0)
             live_count = len(scene["boxes_mm"]) - old_count
@@ -309,13 +333,15 @@ class View:
                     )
         self.latest["obstacles"] = MarkerArray(markers=obstacles)
         display = f"{decision.upper()}    FRAME {seq:03d}"
-        if self.streaming:
+        if self.hand_view:
+            display = f"{self.mode}  {decision.upper()}  #{seq}"
+        elif self.streaming:
             display = "MONITOR " + display
         if self.dual and scene:
             old_count = scene.get("retained_box_count", 0)
             known_count = scene["fixed_count"] + scene.get("known_object_count", 0)
             display += f"\nBlue: {known_count} known | Orange: {len(scene['boxes_mm']) - old_count - known_count} current | Gray: {old_count} retained"
-        if scene is None and self.map_seq:
+        if scene is None and self.map_seq and not self.hand_view:
             display += f"    LAST CLOUD {self.map_seq:03d}"
         tone = (
             "clear"
@@ -327,7 +353,7 @@ class View:
         self.latest["status"] = MarkerArray(
             markers=[label(0, display, [0.29, -0.25, 0.78], COLORS[tone], 0.027)]
         )
-        if not self.streaming:
+        if not self.streaming and not self.hand_view:
             self.latest["camera"] = panel(
                 self.rgb, item, scene, self.map_seq, len(self.pointmap[0]), self.mode
             )
@@ -350,7 +376,7 @@ class View:
             self.pub["cloud"].publish(self.new_map)
         print(
             f"{decision.upper()} seq={seq} points={len(self.pointmap[0])} "
-            f"current_boxes={len(scene['boxes_mm']) if scene else 0}",
+            f"current_boxes={len(scene['boxes_mm']) if scene else len(item.get('hands', []))}",
             flush=True,
         )
 
@@ -431,16 +457,22 @@ def run(opts):
         env.pop("QT_QPA_PLATFORM_PLUGIN_PATH", None)
         env.pop("QT_QPA_FONTDIR", None)
         config = Path(__file__).with_name("decision.rviz")
-        if not view.streaming or view.dual:
+        if not view.streaming or view.dual or view.hand_view:
             import yaml
 
             config_dir = tempfile.TemporaryDirectory(prefix="openarm-rviz-")
             layout = yaml.safe_load(config.read_text())
             displays = layout["Visualization Manager"]["Displays"]
-            if not view.streaming:
+            if not view.streaming and not view.hand_view:
                 displays[:] = [
                     p for p in displays if p["Name"] != "Live left wrist RGB"
                 ]
+            if view.hand_view:
+                displays[:] = [d for d in displays if not d["Name"].startswith("Actual model input")]
+                layout["Panels"] = []
+                for display in displays:
+                    if display["Name"].startswith("t0-anchored"):
+                        display["Name"] = "Temporal MASt3R / current pointmap"
             if view.dual:
                 displays[:] = [
                     p
@@ -529,7 +561,7 @@ def run(opts):
                         )
                     if "image" in row:
                         image_row = row
-                if image_row:
+                if image_row and not view.hand_view:
                     view.images(image_row)
                 if len(executed) != length or len(left_path) != left_length:
                     view.pub["executed"].publish(

@@ -10,6 +10,7 @@ class Gate:
         self.lab, self.trial = lab, trial
         self.folder = lab.args.out
         self.mode = os.environ["SIM_SCENE"]
+        self.ros = None
         self.seq = 0
         self.events = []
         self.fixed = False
@@ -118,9 +119,12 @@ class Gate:
         self.encoder = t.tick, q[t.ri].copy()
         name = f"sample-{self.seq:03d}"
         write = np.savez_compressed if self.mode == "hand-route" else np.savez
+        packet = self.image_packet()
+        if self.ros:
+            self.ros.expose(packet, current)
         write(
             self.folder / (name + ".tmp.npz"),
-            **self.image_packet(),
+            **packet,
             q=current,
             loaded=loaded,
             path=remaining,
@@ -132,11 +136,11 @@ class Gate:
             return "capture"
         response = self.folder / (name + ".json")
         deadline = time.monotonic() + 90
-        while not response.exists():
+        while not self.ros and not response.exists():
             if time.monotonic() > deadline or (self.folder / "error.txt").exists():
                 raise RuntimeError("No fresh Temporal decision")
             time.sleep(0.01)
-        item = json.loads(response.read_text())
+        item = self.ros.decision() if self.ros else json.loads(response.read_text())
         if item["seq"] != self.seq or item["tick"] != t.tick:
             raise ValueError("Wrong simulation observation")
         item["sim_peak_velocity_rad_s"] = float(
@@ -148,6 +152,8 @@ class Gate:
         self.events.append(item)
         self.fixed |= bool(item.get("fixed_count"))
         print("TEMPORAL_ACTION", json.dumps(item), flush=True)
+        if self.mode == "hand-route" and item.get("native_stop"):
+            raise RuntimeError("Native hand stop: " + item["native_stop"])
         return item["action"]
 
     def recheck(self, path, *, challenge=False, loaded=True):

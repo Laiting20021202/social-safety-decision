@@ -87,7 +87,12 @@ class HandPipeline:
                 feature_pixels(np.stack(hand), reconstruction["image_uv"]) == 1
             ).astype("u1")
             return self.policy.step(
-                reconstruction, labels, views[0]["stamp_ns"] / 1e9, envelope, seconds
+                reconstruction,
+                labels,
+                views[0]["stamp_ns"] / 1e9,
+                envelope,
+                seconds,
+                source=(hand, views),
             ), labels
         # A calibrated view still gives a silhouette when metric scale fails.
         overlap = cone_hit(envelope, hand, views)

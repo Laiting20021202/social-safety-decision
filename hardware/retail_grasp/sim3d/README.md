@@ -4,7 +4,113 @@
 
 新 `dual-audit` 是[雙鏡感知診斷](../../../research/object_scene_fusion/README.md#雙鏡感知診斷批次)，維持 MONITOR，三包與避障閉環尚未驗收。其失敗與進行中回合見下方[目前雙鏡診斷](#目前雙鏡診斷)。
 
-本批優先核對實機啟動條件，已停止模擬，沒有新模擬成績。active `--hand-stop` 新接線及實錄失敗見下方，先前 PhysX 成功不能代表目前時效門檻通過。
+## ROS 2 上架與手部追蹤
+
+[下載可編輯的整合架構圖](tracking-reconstruction.drawio)。下圖列出 ROS 2 介面與執行位置。
+
+胸鏡 `camera1` 與左腕鏡 `fixed_left` 的同組 RGB 送到本機 SAM3 與 Thor 的 Temporal MASt3R。[HandPipeline](hand_pipeline.py) 依像素對應把手部遮罩投到重建點圖。若校正後的特徵網格未產生 3D 手框，[HandPolicy](hand_motion.py) 再用原始雙鏡遮罩與相機姿態補算。邊界截斷或無法配對的輪廓仍保留 2D 視錐檢查。跨鏡配對及相鄰觀測的位移用來估計速度，並比較未來 0.48 秒的人手與兩臂、夾爪及手持袋掃過的空間，連靜止的左側觀測臂也納入。
+
+[MediaPipe Hands 與 Relations](hand_landmarks.py) 另以兩鏡關節點做立體配對。[NativeProjection](native_projection.py) 用實機的 RouteSweep 與 Guard.assess 檢查每台相機的關節點投影。短暫、單鏡或未能定位的手只要與掃掠空間分離就不額外觸發停等。預測衝突需停等，模擬端連續三筆清場才可恢復。實機 Guard 判定須鎖定時，結束回合，不允許自動續走。繞行需在持袋停穩後，由 SAM3 幾何與立體關節點都確認衝突，且路徑無未解輪廓。[Guard.track_conflict](../active/hand_stop.py) 要求單手、速度不超過 0.05 m/s、中心漂移不超過 2 cm、觀測間隔不超過 350 ms。穩定滿 450 ms 才可嘗試 MoveIt 驗證繞行。穩定時間與每筆曝光的 450 ms 時效上限獨立計算。
+
+```mermaid
+flowchart TB
+    subgraph Sim["Workstation · Isaac Sim 4.5 container · localhost domain 197"]
+        Plant["PhysX · OpenArm + articulated hand"]
+        Sensors["isaacsim.ros2.bridge / rclpy · isaac_hand_sensors"]
+        Gate["HandGate / Drive · timed stock route"]
+        Plant -->|"chest and wrist RGB · K · q"| Sensors
+        Plant -->|"measured q and velocity"| Gate
+        Gate -->|"apply_action"| Plant
+    end
+    subgraph NUC["OpenArm NUC · openarm-dev · ROS domain 4"]
+        Real["D415 pair + joint publisher"]
+        Source["hand_camera_source · NUC clock"]
+        Guard["Active Guard / motion.Player"]
+        HW["ros2_control · CAN-FD · physical arms"]
+        Real -->|"/camera/{camera1,fixed_left}/color/{image_raw/compressed,camera_info} + /joint_states"| Source
+        Guard -->|"arm joint_trajectory + gripper commands"| HW
+    end
+    Temporal["Thor GPU container · Temporal MASt3R"]
+    subgraph Host["Workstation · shared perception and environment model"]
+        Adapter["openarm_hand_policy · hand_bridge"]
+        Live["observe-hands / active hand_watch"]
+        Input["HandPipeline.infer · paired frames and calibrated poses"]
+        SAM["Local GPU container · SAM3 · human hand + snack bag"]
+        Fusion["Image pixels to 3D points · hand and scene geometry"]
+        Tracks["HandPolicy · association and velocity · 2D veto"]
+        Landmarks["MediaPipe Hands / Relations · stereo landmarks"]
+        Stable["Guard.track_conflict · stable for 450 ms"]
+        Forecast["hand_forecast · both arms + pouch · 0.48 s swept overlap"]
+        Planner["MoveIt / FCL · Humble container · domain 191"]
+        Control["ros2_control_node · domain 197 · arm JTC + gripper controllers · TopicBasedSystem"]
+        Adapter -->|"RGB / K / q / FK"| Input
+        Live -->|"RGB / K · verified mounts and q for 3D"| Input
+        Input -->|"same exposure"| SAM
+        Input -->|"paired RGB + poses"| Temporal
+        SAM -->|"concept masks"| Fusion
+        SAM -->|"original RGB masks · 3D fallback and 2D veto"| Tracks
+        Input -->|"dual RGB"| Landmarks
+        Landmarks -->|"2D veto and stereo boxes"| Forecast
+        Landmarks -->|"paired hands + velocity"| Stable
+        Stable -->|"detour eligibility"| Adapter
+        Temporal -->|"point map + image_uv"| Fusion
+        Fusion --> Tracks --> Forecast
+        Forecast -->|"sim action / live_action · 450 ms"| Adapter
+        Tracks -->|"hand3d / stamps / boxes / velocity"| Live
+        Adapter <-->|"JSON · view / connect / validate / refine"| Planner
+    end
+    Sensors -->|"/camera/{camera1,fixed_left}/color/image_raw/compressed"| Adapter
+    Sensors -->|"/camera/{camera1,fixed_left}/color/camera_info + /joint_states"| Adapter
+    Gate <-->|"sample-*.npz / JSON · route and phase"| Adapter
+    Adapter -->|"/openarm_sim/hand_decision · JSON"| Gate
+    Gate -->|"/{left,right}_joint_trajectory_controller/joint_trajectory"| Control
+    Gate -->|"/{left,right}_gripper_controller/commands + /robot_joint_states"| Control
+    Control -->|"/robot_joint_commands"| Gate
+    Source -->|"SSH · paired JPEG / JSON"| Live
+    Live -->|"active relay · hand3d JSON"| Guard
+    subgraph Monitor["Workstation · local RViz domain 198–203"]
+        Viewer["rviz_view · per-camera track IDs"]
+        RViz["RViz · boxes / cloud / routes / status"]
+        Viewer -->|"/openarm_sim/{camera,wrist,cloud,routes,obstacles,status,executed}"| RViz
+    end
+    Adapter -->|"sample-*.json / *-rgbd.npz"| Viewer
+    Plant -->|"sample-*.npz / telemetry.jsonl"| Viewer
+```
+
+圖中大括號代表同一組介面的不同名稱。模擬開啟 `SIM_HAND_ROS=1` 時，[hand_ros](hand_ros.py) 經 ROS 2 傳雙鏡、內參、關節與決策，取樣同步、外參及路徑仍經共享目錄。[hand_controllers](hand_controllers.py) 由本機離線映像 `laiting-openarm-test:humble` 取出 `openarm_v10_bimanual_controllers.yaml`，與 [native-lock.json](../image/native-lock.json) 的 SHA-256 比對後，直接以該設定的 100 Hz 啟動 Humble 的雙臂 JointTrajectoryController（JTC）與夾爪 ForwardCommandController，用 `topic_based_ros2_control/TopicBasedSystem` 接 PhysX。[Drive](hand_drive.py) 每步送單點軌跡並等關節命令回傳。實機 [motion.Player](../motion.py) 使用分段軌跡視窗，另有 NUC 驗證、標定、Guard 及 CAN 回授。兩端共用感知、掃掠預測與控制 topic，送軌跡的時序與啟動條件仍有差異。
+
+### 啟動與監看
+
+從專案根目錄執行。`hand-route` 預設開啟 ROS 2 與曝光時效檢查，`SIM_HAND_ROS=0` 可重跑舊檔案傳輸。需有支援 `mp.solutions.hands` 的 MediaPipe、本機 ROS 2 Humble、`topic_based_ros2_control`、JTC、ForwardCommandController、RViz、Isaac 4.5 映像與既有 SAM3／Thor 權重。分離工作樹可將 `OPENARM_SIM_SITE` 指向含 USD、模型及研究資料的主工作區。`ISAAC_ROBOT_USD`、`DEMO_URDF`、`SIM_URDF` 可覆寫 [run.sh](run.sh) 的站點預設，最後一項旁須有 `robot.srdf` 與 `request.json`。
+
+```bash
+SIM_HAND_RIG=$(./hardware/retail_grasp/sim3d/prepare-hand.sh)
+export SIM_HAND_RIG
+SIM_HAND_ROS=1 SIM_HAND_AUDIT=1 SIM_RVIZ=1 SIM_HAND_SCENARIO=single-reach \
+  SIM_HAND_REQUIRE_LIVE_TIMING=1 ACCEPT_EULA=Y \
+  ./hardware/retail_grasp/sim3d/run.sh 3 83911 hand-route
+```
+
+[visitor](visitor.py) 以最小躍度曲線驅動伸手、轉腕與手指屈伸，收手時循較高弧線離開。`single-reach` 是一般單手，`shelf-reach` 伸向貨架，`deep-reach` 重現深伸，預設 `reach` 加入第二隻手，`clear` 為空場對照。新版會將 ROS、時效與場景設定存入 `hand-mode.txt`。`SIM_HAND_AUDIT=1` 將 Isaac 實例標籤另存 `audit/sample-NNN.npz`，只供事後比對。RViz 跟讀啟動時印出的輸出目錄，橙框為 SAM3 手部偵測，青色輪廓為袋子。[追蹤編號](hand_view.py) 各鏡獨立，漏檢時不外推框。將該目錄指定為 `run` 後，可執行 `./hardware/retail_grasp/sim3d/rviz.sh "$run" --sample 15` 檢視單筆。
+
+### 驗證範圍
+
+12 月 8 日的私有紀錄位於 `~/.local/state/openarm-readiness/isaac-hand-1208/`。以下使用單手、種子 83911、速度參數 3。前兩場在接入 JTC 前執行，第 3–5 場使用試驗版 500 Hz 控制器與模擬時間，第 5 場起加入 MediaPipe。第 6 場改用鎖定的 100 Hz 設定。這些回合都早於最後的 NativeProjection 接入。
+
+| 紀錄 | 曝光時效與實際決策 |
+|---|---|
+| `native_time/83911-3x-IvptBkRC` | 30 筆曝光年齡 1,013–11,264 ms，全部超過 450 ms，30／30 次 HOLD。 |
+| `motion/83911-3x-Hg3ctvgP` | `SIM_HAND_REQUIRE_LIVE_TIMING=0` 只測模擬時間的動作。第 12–25 筆 HOLD，第 26 筆恢復。相同紀錄的 `live_action` 仍為 91／91 次 HOLD。 |
+| `controller/83911-3x-K314TKsl` | 早期深伸動作仍記為 `single-reach`，後來命名為 `deep-reach`。8 筆均 PROCEED，訪客手碰到靜止的左夾爪 `openarm_left_right_finger`，PhysX 判定失敗，未完成上架。8／8 筆 `live_action` 為 HOLD。 |
+| `full/83911-3x-RmZAv9pp` | 一般單手。第 12–23 筆有未解輪廓進入路徑，第 24–26 筆連續清場，第 26 筆恢復。完成單包上架，PhysX 通過且無人手接觸。最後一筆 `controller_steps` 為 10,852。90 筆都沒有 3D 手框，曝光年齡 955–12,957 ms，90／90 筆 `live_action` 為 HOLD。 |
+| `shelf/83911-3x-RFygesgr` | `shelf-reach` 82 筆。胸鏡 24／25、腕鏡 20／20 張可見手影像達 IoU ≥ 0.5。第 10–27 筆有 SAM3 與點圖支持的 3D 手框，17 筆估出速度。胸鏡第 31 筆分裂成 3 框，最佳 IoU 0.273。MediaPipe 立體配對 0 筆。第 7 筆停等、34 筆恢復。其後無人手時腕鏡關節點誤報使路線多次重建，達到重建次數上限，無接觸但未完成。82 筆實際時效全超時。 |
+| `native_controllers/83911-3x-RMWojVba` | 100 Hz 雙臂與夾爪控制器。第 30 筆已累積 5,327 步。曝光至決策 1,025–14,058 ms，中位數 1,051 ms。30 筆皆 HOLD，未開始搬運，未測到伸手。 |
+
+用 `python3 hardware/retail_grasp/sim3d/hand_audit.py "$run"` 比對單手回合的實例標籤與實際顯示的 2D 框。每張可見影像計算最高 IoU，漏檢計 0，背景另計誤報。這個指標無法證明三維框的位置誤差。最新 Guard 投影以 `shelf` 影像離線重播，舊紀錄缺左臂速度，無法證明靜止，第 7 筆左臂投影重疊即鎖定。新增的左臂速度與目標傳輸還沒有完整 Isaac 回合。工作站 `OPENARM_ROUTE=active ./hardware/retail_grasp/rehearse.sh package` 在無網路的假硬體完成單袋取放及回位，僅覆蓋原生流程，未接 Isaac 或實機。
+
+`full` 的停等與恢復由模擬時間驅動，沒有產生繞行路徑。完整控制器在實際曝光時限內上架、主動繞行及實機動作仍待驗證。[離線回歸測試](test_hand_view.py) 5 項通過，涵蓋原生投影鎖定、漏檢時的框與編號、左指掃掠範圍、立體配對穩定條件及影像邊界的未解輪廓。
+
+每筆 `sample-NNN.json` 的 `exposure_age_ms` 從模擬讀圖完成量到決策送出前，物理暫停仍計時，沒有包含 ROS 回送和控制器下發。實機 hand_watch 非同步執行，送命令前會再驗證 Guard，模擬仍同步等待兩個模型。這些離線測試未授權實機動作。預設 `action` 採用 `live_action`，超時或缺時間就 HOLD。`SIM_HAND_REQUIRE_LIVE_TIMING=0` 只用於離線對照。
 
 ## 手部資料與時序路線
 
@@ -55,61 +161,6 @@ PYTHONPATH=hardware/retail_grasp python3 research/object_scene_fusion/shared_fea
 目前 active `--hand-stop` 先用已核實外參綁定的四組實錄做一組暖機、三組計時前測，未處理或任一前測 >450 ms 就在驅動啟動前退出。有合格 q 才共用 `HandPipeline.infer(views, q)`、`update_tracks` 與 `active.hand_forecast.forecast`，3D 手部資料由既有 relay 的 `hand3d` 傳入，右臂取料前開啟 `require_3d`，原投影 veto 持續有效。
 
 本批 `~/.local/state/openarm-readiness/dual1524` 的八組唯讀實拍胸鏡皆見袋、腕鏡朝桌，均無關節資料，SAM 暖機後中位約 1,398 ms。暫停純顯示 GPU 的 A/B 另八組降至約 805 ms，仍超時，隨後恢復顯示，合計十六次胸鏡見袋、未檢出人手且無關節資料；80 對二維 guard 無手，十一組歷史實錄的 GPU 回放亦不合時限。75／290／37 項對應套件測試通過，尚無 3D 實機啟動資格、動作或停距驗收。完整證據與操作限制見[實機偵手資格前測](../README.md#實驗性雙鏡偵手鎖定)。
-
-```mermaid
-flowchart TB
-    subgraph NUC["OpenArm NUC · openarm-dev · ROS domain 4"]
-        Chest["Chest D415 · camera1"]
-        Wrist["Left gripper D415 · legacy fixed_left namespace"]
-        Joints["Existing joint publisher"]
-        Source["hand_camera_source · NUC-clock pairing · read only"]
-        Native["Active Guard · require_3d before right pickup / original projection veto retained"]
-        Chest -->|"/camera/camera1/color/image_raw/compressed + /camera/camera1/color/camera_info"| Source
-        Wrist -->|"/camera/fixed_left/color/image_raw/compressed + /camera/fixed_left/color/camera_info"| Source
-        Joints -->|"/joint_states"| Source
-    end
-    subgraph Workstation["Local workstation"]
-        Observe["observe-hands / hand_observe · no phase or actuator adapter"]
-        Pipeline["HandPipeline.infer(views, q) / update_tracks · shared with Isaac"]
-        Active["active hand_watch · verified mount archive / one warmup + three tests ≤450 ms"]
-        Evidence["Private pair-*/decision.json · RGB SHA · labels"]
-        Observe -->|"paired RGB / K / stamp · verified mount and q if available"| Pipeline
-        Pipeline -->|"decision + native age gate ≤450 ms"| Evidence
-        Active -->|"processed and timed tests pass / verified live q required"| Pipeline
-        Pipeline -->|"hand3d / stamps / boxes / velocity or unknown"| Active
-    end
-    subgraph Isaac["Local Isaac Sim 4.5 container · no hardware IO"]
-        View["Stock · checked wrist candidates / rigid mount / FK camera"]
-        Plant["HandGate · moving / settled / resume"]
-        Stops["summary.json.stops · simulation ticks and velocities"]
-        View --> Plant
-        Plant -->|"measured stop and resume"| Stops
-    end
-    subgraph SimHost["Local simulation adapter and Humble container"]
-        Adapter["hand_bridge · observer_paths / timed route"]
-        Planner["MoveIt / FCL · loopback domain 191"]
-        Adapter <-->|"JSON request_id · view / connect / validate / refine"| Planner
-        Adapter -->|"left-views.json"| View
-    end
-    View -->|"paired JPEG / K / FK / q / stamp"| Adapter
-    Adapter -->|"same HandPipeline core"| Pipeline
-    Pipeline -->|"action plus live_action"| Adapter
-    Adapter -->|"simulation commands or wait"| Plant
-    subgraph LocalGPU["Owned local GPU container"]
-        SAM["SAM3 · same-exposure hand and pouch prompts"]
-    end
-    subgraph Thor["Conditional Thor GPU worker"]
-        Temporal["TemporalPair RGBD pointmap · verified geometry and q required"]
-    end
-    Source -->|"SSH tidybot_openarm · NEXT / JSON / JPEG"| Observe
-    Source -->|"same-exposure RGB / K / joint source"| Active
-    Active -->|"existing relay / hand3d JSON / no new controller interface"| Native
-    Pipeline <-->|"same-exposure RGB / masks"| SAM
-    Pipeline -.->|"verified poses and matched q only / unavailable in current live trial"| Temporal
-    Temporal -.->|"pointmaps / memory receipt"| Pipeline
-```
-
-Isaac `hand_bridge` 現預設以真實曝光年齡的 `live_action` 決定動作，超過 450 ms 即 HOLD，物理步進暫停不會更新曝光時間。只有明確設定 `SIM_HAND_REQUIRE_LIVE_TIMING=0` 才恢復舊離線比較行為，該模式不能當成即時驗收。這個旗標不切換實機控制，本批沒有重新模擬，先前單包成功不代表目前停止或壁鐘時效門檻已通過。
 
 ## 重跑
 
