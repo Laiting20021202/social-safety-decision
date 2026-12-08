@@ -71,6 +71,18 @@ def release_gap(req, frame, planned):
     return float(gap)
 
 
+def stationary_sweep(task, measured):
+    """Check both held poses and the gripper travel while the next path is built."""
+    import numpy as np
+    from active.sweep import RouteSweep
+
+    lo, hi = task.node.limits[-1]
+    widths = np.linspace(lo, hi, 1 + int(np.ceil((hi - lo) / .005)))
+    points = [(*q[:-1], width) for q in (measured, task.player.command) for width in widths]
+    camera = task.vision
+    return RouteSweep(camera.project, camera.chest, points, camera.carrying)
+
+
 def confirm_release(task, plan, report):
     import numpy as np
     from active.pouch import corrected_grasp
@@ -78,12 +90,14 @@ def confirm_release(task, plan, report):
 
     p, camera, guard = task.player, task.vision, task.node.hand_guard
     epoch = p.scene_resumes
+    boundary = guard.route
 
     def settled():
         q, speed = p.monitor()
         p.check_seat(q)
         guard.check()
-        if (not task.loaded or not guard.auto_resume or guard.present or guard.paused
+        if (not task.loaded or not guard.auto_resume or guard.paused
+                or (guard.present and (not camera.carrying or not guard.visible_clear(boundary)))
                 or epoch != p.scene_resumes or task.registered_epoch != epoch
                 or not camera.fresh_pair(synchronized=True)
                 or p.grip is None or p.grip.hold is None or p.grip.lost is not None

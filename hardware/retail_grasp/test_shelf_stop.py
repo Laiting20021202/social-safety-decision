@@ -52,7 +52,10 @@ class ShelfStop(unittest.TestCase):
 
         q = (0.,) * 15
         node = Mock(mock=False)
-        node.hand_guard = SimpleNamespace(auto_resume=True, present=False, paused=False, check=Mock())
+        from active.hand_stop import Guard
+        node.hand_guard = Guard("/tmp/openarm-hand-rgb-12345678")
+        node.hand_guard.stop_only = node.hand_guard.auto_resume = True
+        node.hand_guard.check = Mock()
         frame = np.eye(4)
         frame[:3, 3] = [.3, 0, .204]
         node.model.frames.return_value = {"openarm_body_link0": np.eye(4), SHELF["tip_link"]: frame}
@@ -85,11 +88,78 @@ class ShelfStop(unittest.TestCase):
                 with self.assertRaises((ValueError, RuntimeError)):
                     t.release(plan)
                 setattr(target, key, before)
+            # A visible hand may remain off to the side only if the fresh
+            # stationary projection includes both the gripper and the pouch.
+            from test_active_sweep import SweptVolume
+            fixture = SweptVolume()
+            fixture.setUp()
+            fixture.project.nominal = np.eye(4)
+            t.vision.project, t.vision.chest = fixture.project, fixture.chest
+            t.vision.carrying = True
+            t.player.command = q
+            node.limits = [(-3, 3)] * 14 + [(0, .04)]
+            guard = node.hand_guard
+            guard.pose = q
+            guard.check.side_effect = lambda: guard.assess([[10, 10, 8, 10]])
+            t.release(plan)
+            t.open_at_shelf.assert_called_once_with(t.player, plan, q)
+            t.open_at_shelf.reset_mock()
+            guard.check.side_effect = lambda: guard.assess([[245, 85, 10, 10]])
+            with self.assertRaisesRegex(RuntimeError, "carried_pouch"):
+                t.release(plan)
+            guard.check.side_effect = lambda: guard.assess([])
             t.auto_shelf["deck_cells"] = []
             with self.assertRaises(ValueError):
                 t.release(plan)
             t.open_at_shelf.assert_not_called()
             t.operator_release.assert_not_called()
+
+    def test_visible_hand_requires_matching_pose_progress_and_loaded_boundary(self):
+        from unittest.mock import Mock, patch
+        from active.hand_stop import Guard, HandStop
+        from active.session import Active
+        from active.sweep import RouteSweep
+        from test_active_sweep import SweptVolume, at
+
+        fixture = SweptVolume()
+        fixture.setUp()
+        g = Guard("/tmp/openarm-hand-rgb-12345678")
+        g.stop_only = g.auto_resume = True
+        g.pose = tuple(at(0))
+        node = SimpleNamespace(mock=False, hand_guard=g, limits=[(-3, 3)] * 14 + [(0, .04)])
+        task = Active(node, g.pose, [])
+        task.auto_shelf = {}
+        task.player = Mock(command=g.pose)
+        task.vision = SimpleNamespace(project=fixture.project, chest=fixture.chest, carrying=False)
+        side = [[245, 85, 10, 10]]
+        with patch("active.session.report"):
+            task.stage("left_aim")
+            before = g.route
+            g.assess(side)
+            self.assertTrue(g.visible_clear(before))
+            self.assertIsNone(task.sweep)
+            g.pose = tuple(at(.01))
+            self.assertFalse(g.visible_clear(before))
+            g.pose = tuple(at(0))
+            before.sent_time = .1
+            self.assertFalse(g.visible_clear(before))
+            g.route = RouteSweep(fixture.project, fixture.chest, [at(0), at(.39)], False)
+            g.polling_transit = True
+            g.assess(side)
+            self.assertTrue(g.paused and g.conflict)
+            self.assertFalse(g.visible_clear(g.route))
+            g.assess([[10, 10, 8, 10]])
+            self.assertTrue(g.visible_clear(g.route))
+            self.assertTrue(g.paused)
+            self.assertFalse(g.visible_clear(before))
+            g.paused = g.polling_transit = False
+            task.vision.carrying = task.loaded = True
+            task.stage("confirm_placement")
+            self.assertFalse(g.visible_clear(before))
+            g.assess([[10, 10, 8, 10]])
+            self.assertTrue(g.visible_clear(g.route))
+            with self.assertRaisesRegex(HandStop, "carried_pouch"):
+                g.assess(side)
 
     def test_auto_clearance_rebuilds_without_detour(self):
         from unittest.mock import Mock, patch

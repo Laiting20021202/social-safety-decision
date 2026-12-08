@@ -67,8 +67,14 @@ class HandStopTests(unittest.TestCase):
         self.assertFalse(g.paused or g.detour_ready())
         self.player.finger.publisher.publish.assert_not_called()
 
+    def test_shelf_auto_rechecks_after_hand_disappears(self):
+        self.recheck_lift([])
+
+    def test_shelf_auto_rechecks_with_visible_hand_outside_route(self):
+        self.recheck_lift([[5, 5, 9, 12]])
+
     @patch("active.session.report")
-    def test_shelf_auto_wrist_at_left_publish_stops_then_revalidates(self, report):
+    def recheck_lift(self, outside, report):
         from active.lift import Lift
         from active.session import Active
 
@@ -84,6 +90,7 @@ class HandStopTests(unittest.TestCase):
         task.vision.fresh_pair.return_value = (100, 101)
         sweep = task.vision.prepare_sweep.return_value.result.return_value
         sweep.wrist_intersection.return_value = "unknown wrist"
+        sweep.hand_intersection.return_value = None
         node.limits = [(-3., 3.)] * 15
         p.next_check = float("inf")
         clock = SimpleNamespace(nanoseconds=10_000_000_000)
@@ -94,6 +101,7 @@ class HandStopTests(unittest.TestCase):
         def frame(wrist=False):
             t = clock.nanoseconds
             self.put(stamps=[t - 10_000_000, t], sam_stamp=t - 100_000_000,
+                     hands=outside if g.paused or p.scene_resumes else [],
                      wrist=[[t, [t, [0.] * 16], [[4, 148, 26, 19]]]] if wrist else [])
         def pump(dt):
             clock.nanoseconds += round(dt * 1e9)
@@ -110,6 +118,9 @@ class HandStopTests(unittest.TestCase):
         with patch("active.hand_stop.time.time_ns", side_effect=lambda: clock.nanoseconds):
             p.follow([(.008,) + (0.,) * 14, (.014,) + (0.,) * 14])
         self.assertEqual(p.scene_resumes, 1)
+        self.assertEqual(g.present, bool(outside))
+        checks = [c.kwargs for c in report.call_args_list if c.args[0] == "hand_route_recheck"]
+        self.assertEqual([c["hand_outside_route"] for c in checks], [bool(outside)])
         self.assertEqual(task.request.call_count, 2)
         self.assertEqual([c.args[0] for c in task.request.call_args_list], ["validate"] * 2)
         points = task.request.call_args.kwargs["points"]

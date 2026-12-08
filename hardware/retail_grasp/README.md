@@ -12,11 +12,12 @@
 
 沿用下節的固定工位、白桌取料、單次胸鏡 RGB-D 量架及 `READY`、`GREEN` 現場確認。**此模式會自行續走和張爪，不等待放袋碼。** 全程清空可達範圍並守實體急停。禁止伸手測試，`RED` 只能中止後續指令。
 
-- **續走**適用於已驗路的空載左臂抬升及轉向（`left_observe`、`left_aim`），以及右臂到示教起點、接近、搬運和右腕回程。前方預測衝突、無法定位的有效腕鏡手框或短暫影像延遲先停送，不繞手。每次送出仍要求雙鏡曝光在 450 ms 內。延遲最長 1 秒只容許等待，須雙鏡持續無手、手臂停穩及從實測位置重新驗路才可續走。左臂從停穩後的編碼器位置重建未送路點，不發右臂或夾爪指令。當前動臂或持袋重疊、缺少有效路徑時偵手、影像超時或無效資料仍會鎖定。
-- **放袋**前用三張新的靜止胸鏡影像重估袋姿，核對雙鏡無手、夾持、落點和層板支撐區。僅在袋底包絡估算高於層板 2–6 mm 且各項檢查通過時自動張爪。這項估算無法證明袋底接觸層板。
+- **偵手與續走**適用於空載左臂抬升、轉向，以及右臂到示教起點、接近、搬運和右腕回程。若手仍可見，但投影與當前姿勢及剩餘路徑均無衝突，可以繼續。前方預測衝突、腕鏡手框無法定位或影像短暫延遲時先停送，不繞手。每次送出仍要求曝光在 450 ms 內，延遲最長 1 秒只容許等待。
+- **暫停後**，手移出路線或消失，且雙臂停穩、路線連續至少 1 秒無衝突，取得至少 6 對新影像及 2 次新語意辨識結果後，才從實測位置重驗剩餘路點並續走。空載左臂只續走未送路點，不發右臂或夾爪指令。無法定位的腕鏡手框不算淨空。當前動臂或持袋重疊、缺少有效路徑時偵手、影像超時或資料無效仍會鎖定。
+- **階段交接與放袋**會核對兩臂靜止時的實測及命令姿勢、夾爪全行程和持袋投影。放袋前用三張新的靜止胸鏡影像重估袋姿。只有手部無衝突、夾持穩定、落點與層板支撐區通過檢查，且袋底包絡估算高於層板 2–6 mm 時，才自動張爪。袋身納入檢查直到開爪回授通過。高度估算無法證明袋底接觸層板。
 - **RViz 顯示**保留兩路辨識、起始與即時點雲。跨推論顯示的三維框須符合相同鏡頭與追蹤 ID、中心相距小於 18 px 的新二維偵測（最多 480 ms），自原始結果起最多保留 2.4 秒。這只影響顯示，控制仍用 450 ms。工作站 domain 188 各 13 秒的唯讀觀測中，帶包裝框的更新從 66／227 增至 219／219。此比例衡量顯示連續性，未量測辨識準確率。
 
-本批在隔離 ROS 2 Humble 環境執行 `pytest test_*.py single/test_*.py`，386 項通過。四筆封存規劃均保留 22 點，模型間隙均為 4 mm。尚未實機驗收自動續走、放袋或煞停距離。
+本批在隔離 ROS 2 Humble 環境執行 `pytest test_*.py single/test_*.py`，388 項通過。本批未移動實機。四筆封存規劃均保留 22 點，模型間隙均為 4 mm。尚未實機驗收自動續走、放袋或煞停距離。
 
 12/08 17:49 的 `shelf-stop` 回合 `20261208-174958-nSXWMslm` 在 `right_approach` 因影像已達 464.2 ms 鎖定，下一次更新時前一組曝光已達 507.9 ms，當時尚未夾取。若舊控制器仍出力，先讓獨立支撐完全承接雙臂和物品，確認現場狀態後才可使用 `stop-supported RUN_DIRECTORY` 關閉原回合驅動。
 
@@ -46,6 +47,8 @@ flowchart TB
         Relay["active.hand_stop relay"]
         Guard["Active / RouteSweep / Guard.stop_only"]
         Auto["shelf-auto / wait_clear + revalidate / confirm_release"]
+        Check["visible_clear / current pose and remaining sweep"]
+        Boundary["stationary_sweep / both arms, full gripper travel and pouch until verified open"]
         Lift["Empty left_observe or left_aim / rebuild unsent knots from encoders"]
         Manual["shelf-stop / latched stop / PLACE code"]
         JTC["Arm and gripper controllers"]
@@ -57,7 +60,11 @@ flowchart TB
     Cams -->|"/camera/{camera1,fixed_left}/color/image_raw/compressed via SSH"| Watch
     Watch -->|"SSH / session + stamps + boxes"| Relay
     Relay -->|"hand-state.json"| Guard
-    Guard -->|"OPENARM_SHELF_AUTO=1"| Auto
+    Guard -->|"OPENARM_SHELF_AUTO=1"| Check
+    Check -->|"clear route / hand absent or confirmed outside"| Auto
+    Auto -->|"after hold / at least 1 s, 6 pairs and 2 semantic updates"| Check
+    Auto -->|"stage transitions and release"| Boundary
+    Boundary -->|"stationary profile only"| Guard
     Guard -->|"OPENARM_SHELF_AUTO=0"| Manual
     Auto -->|"clear and stationary"| Lift
     Lift -->|"revalidate left-only profile"| Guard

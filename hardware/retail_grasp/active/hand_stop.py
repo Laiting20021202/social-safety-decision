@@ -161,7 +161,7 @@ class Guard:
         if self.observing and self.waiting_return:
             self.return_hit = True
             return
-        if self.observing and not (self.stop_only and self.auto_resume and self.polling_transit):
+        if self.observing and not (self.stop_only and self.auto_resume):
             raise HandStop("Hand seen during left observation")
         if self.route is None or self.pose is None:
             raise HandStop("Hand observed without a checked route")
@@ -187,8 +187,18 @@ class Guard:
                     self.stationary_left = tuple(self.pose[:7])
             else:
                 self.interrupt(overlap, f"Hand enters route: {overlap}")
-        if not self.paused:
-            self.checked = key
+        # A pause stays in force until the independent clearance window
+        # succeeds. Record a positive separation even while that timer runs.
+        self.checked = None if self.conflict else key
+
+    def visible_clear(self, sweep):
+        """Proof for this pose, route progress and both current projections."""
+        return (self.auto_resume and self.stop_only and self.present
+                and sweep is not None and sweep is self.route and self.pose is not None
+                and not self.conflict and not self.stale and not self.failed
+                and self.observer_pause is None and any(self.evidence)
+                and self.checked == (sweep, getattr(sweep, "sent_time", 0),
+                                     self.pose, *self.evidence))
 
     def blocks_candidate(self, sweep, pose):
         if self.require_3d:

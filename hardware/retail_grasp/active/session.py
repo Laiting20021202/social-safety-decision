@@ -1038,6 +1038,13 @@ class Active:
         guard = getattr(self.node, "hand_guard", None)
         if guard is not None:
             guard.route = None
+            guard.checked = None
+            if self.auto_shelf is not None and guard.pose is not None:
+                from active.shelf_stop import stationary_sweep
+
+                # Only check the stationary boundary here. Movement still
+                # requires validate() to install the full new profile.
+                guard.route = stationary_sweep(self, guard.pose)
             guard.in_transit = phase in HAND_TRANSITS
             guard.observing = phase in ("left_observe", "left_aim") and not self.loaded
         self.sweep = None
@@ -1749,7 +1756,9 @@ class Active:
     def open_at_shelf(self, p, plan, actual):
         if self.vision:
             self.vision.released = np.array(plan["placed"])
-            self.vision.carrying = False
+            # Keep the pouch in the hand projection until opening is verified.
+            if self.auto_shelf is None:
+                self.vision.carrying = False
         self.loaded = False
         p.seat_anchor = self.anchor
         p.seated = True
@@ -1769,4 +1778,6 @@ class Active:
             raise RuntimeError("opening not verified")
         self.node.fixture_width = None
         p.seated = False
+        if self.vision:
+            self.vision.carrying = False
         report("gripper_open_verified", packet=1, measured_finger_m=actual[-1])

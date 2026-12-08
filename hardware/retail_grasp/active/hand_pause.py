@@ -65,12 +65,21 @@ def wait_clear(task, player, guard, report):
     report("hand_route_hold", phase=task.phase, observer_overlap=guard.observer_pause is not None)
     if gap:
         report("hand_image_gap_hold", phase=task.phase, gaps=guard.gaps)
-        print("偵手影像延遲，停止送出。等待雙鏡恢復、清場、停穩後重新驗路。", flush=True)
+        print("偵手影像延遲，停止送出。等待雙鏡恢復、路線淨空及停穩後重新驗路。", flush=True)
     elif guard.observer_pause is not None:
         print("人手投影與固定觀察臂重疊，距離未明。暫停送出，等待雙鏡清場後重新驗路。", flush=True)
     else:
         print("人手可能進入後續路段。暫停送出，等待雙鏡重新確認後驗路。", flush=True)
-    require_empty = getattr(guard, "auto_resume", False) is True or guard.observer_pause is not None
+
+    def obstructed():
+        if guard.conflict is True or getattr(guard, "stale", False) is True:
+            return True
+        if not guard.present:
+            return False
+        if guard.observer_pause is not None:
+            return True
+        return guard.auto_resume is True and not guard.visible_clear(task.sweep)
+
     window = Clearance()
     deadline = time.monotonic() + 30
     stopped_since = None
@@ -121,14 +130,12 @@ def wait_clear(task, player, guard, report):
         if getattr(guard, "gaps", 0) != gaps:
             gaps = guard.gaps
             window.reset()
-        blocked = (guard.conflict is True or not stopped or getattr(guard, "stale", False) is True
-                   or (require_empty and guard.present))
+        blocked = not stopped or obstructed()
         if detour is None:
             if not window.update(time.time_ns(), guard.last, guard.sam_stamp, blocked):
                 continue
             guard.check()
-            if (guard.conflict is True or (require_empty and guard.present)
-                    or getattr(guard, "stale", False) is True or getattr(guard, "gaps", 0) != gaps):
+            if obstructed() or getattr(guard, "gaps", 0) != gaps:
                 window.reset()
                 continue
             if not guard.present:
@@ -152,6 +159,7 @@ def wait_clear(task, player, guard, report):
             phase=task.phase,
             pairs=window.pairs,
             masks=len(window.semantic),
+            hand_outside_route=guard.present is True,
             detour=detour is not None,
             epoch=player.scene_resumes,
         )
