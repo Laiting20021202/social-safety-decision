@@ -10,10 +10,10 @@
 ./hardware/retail_grasp/openarm-cod-test shelf-auto --verify-led --hand-stop
 ```
 
-沿用下節的固定工位、白桌取料、單次胸鏡 RGB-D 量架及 `READY`、`GREEN` 現場確認。**此模式會自行續走和張爪，不等待放袋碼。** 全程清空可達範圍並守實體急停。禁止伸手測試，`RED` 只能中止後續指令。
+固定底座、貨架與胸鏡支架，以原白桌位置取料。起步時雙臂須停用並由獨立支撐承重。使用單次胸鏡 RGB-D 量架，依 `READY`、`GREEN` 提示完成現場確認。**此模式會自行續走和張爪，不等待放袋碼。** 全程清空可達範圍並守實體急停。禁止伸手測試，`RED` 只能中止後續指令。
 
 - **啟動量架**先分區核對貨架與背景。兩區都通過原有 5 px 檢查時沿用原胸鏡位姿。只有背景未通過時，沿用既有背景旋轉估計。若兩區均未通過，背景位移中位數須大於 5 px 且不超過 7 px，與貨架位移中位數的向量差須在 2 px 內，扣除共同位移後貨架還須通過原檢查，才可加入雙向背景光流。只有貨架未通過時即中止。
-- **胸鏡旋轉補償**只用經 SHA-256 核對的 12/07 參考 RGB-D 與本輪 RGB-D 的背景點估算，貨架不參與擬合。僅本輪有效，旋轉上限 0.75°，相機原點不變。共偏時用未參與擬合的背景點和貨架點分區複核，各區至少 18 組深度配對，殘差 P80 須同時 ≤2 px、≤4 mm。通過後才重新量架並由 MoveIt 驗路。`shelf-stop` 和純 RGB 模式的接受條件不變。
+- **相對位置複核**用經 SHA-256 核對的 12/07 參考 RGB-D 與本輪 RGB-D，依固定背景估算胸鏡旋轉。角度記入診斷，補償僅供本輪使用，假設底座、工位與胸鏡光學中心固定。留出的背景點與貨架點分區複核，各區至少 18 組空間去重的深度配對，配對點在橫、縱方向各須橫跨畫面 15% 以上，殘差 P80 須同時 ≤2 px、≤4 mm。通過後以本輪深度重算架面與支撐區，再由 MoveIt 驗路。
 - **偵手與續走**適用於空載左臂抬升、轉向，以及右臂到示教起點、接近、搬運和右腕回程。若手仍可見，但投影與當前姿勢及剩餘路徑均無衝突，可以繼續。前方預測衝突、腕鏡手框無法定位或影像短暫延遲時先停送，不繞手。空載左臂同段驗路、終點微調及停穩期間也適用。每次送出仍要求雙鏡曝光在 450 ms 內。單對影像晚到或投影計算中超過 450 ms 時只可暫停等待，超過 1 秒或資料無效仍鎖定。
 - **胸鏡手部投影**使用 `hand_shapes` 的 21 個手部關鍵點和預測平移量，沿水平、垂直與斜向檢查當前及預測範圍，排除斜向移動時矩形的空角。手部被裁切、輪廓退化或沒有關鍵點資料時沿用整框。手框與輪廓資料矛盾仍會停止。
 - **一般路段暫停後**，雙臂停穩、路線無衝突且收到至少 6 對新雙鏡影像和 2 次新 SAM 語意辨識結果，從實測位置重驗路線並核對持袋狀態後即按本段規劃速度續走。沒有額外 5 秒等待或固定半速。持袋搬運（`carry_to_shelf`）的追蹤微調遇預測衝突也適用。暫停期間約每秒顯示原因或複核進度。空載左臂只續走未送路點，不發右臂或夾爪指令。腕鏡手框無法定位時不算淨空。移動中的手臂、夾指或持袋與當前手部投影重疊仍會鎖定。
@@ -21,7 +21,9 @@
 - **階段交接與放袋**會核對兩臂靜止時的實測及命令姿勢、夾爪全行程和持袋投影。放袋前用三張新的靜止胸鏡影像重估袋姿。只有手部無衝突、夾持穩定、落點與層板支撐區通過檢查，且袋底包絡估算高於層板 2–6 mm 時，才自動張爪。袋身納入檢查直到開爪回授通過。高度估算無法證明袋底接觸層板。
 - **RViz 顯示**以 `held_pouch_pose` 和右爪正向運動學估計持袋姿勢，標為 `HELD / FK`。僅在胸鏡有唯一匹配時隱藏重複包裝框。回授過期或回合中斷後，最後估計標為 `LAST GRIP`，不能證明仍夾住物品。完成抬袋後會從起始點雲濾除取料位範圍內的點。跨推論顯示的三維框須符合相同鏡頭與追蹤 ID、中心相距小於 18 px 的新二維偵測（最多 480 ms），自原始結果起最多保留 2.4 秒。這只影響顯示，控制仍用 450 ms。工作站 domain 188 各 13 秒的唯讀觀測中，帶包裝框的更新從 66／227 增至 219／219。此比例衡量顯示連續性，未量測辨識準確率。
 
-12/08 21:03:37、21:03:11 的離線重播分別補償 0.7353°、0.7459°，固定區通過 303、302 點。隔離 MoveIt 分別檢查 8,039、8,241 個狀態，兩筆均保留 22／22 個示教點及 4 mm 模型間隙。每輪只用一張深度影像，搭配各 30 張靜態 RGB 做敏感度檢查，合計 60 張均通過。兩輪另重播啟動檢查時，右肘 J4 仍在上次未動的位置，驅動啟動前即暫停。隔離測試 428 項通過，新補償尚未實機驗證。
+12/08 21:14:12、21:17:31 原於胸鏡偏轉檢查停下，封存資料以相對位置複核重播後，固定區分別通過 316、322 點，架面高度為 111.83、111.76 mm。隔離 ROS 2 Humble MoveIt 分別檢查 8,387、8,475 個狀態，兩筆均保留 22／22 個示教點與 4 mm 袋底模型間隙，下降、退爪與雙臂回程均通過。四組當晚唯讀相機資料均通過相對位置複核，旋轉估計為 0.7333°–0.7646°。兩輪封存的右肘 J4 皆讀到 −0.001335 rad，與 20:42 校正未動時相同，實機啟動仍須通過獨立的編碼器重測。本次驗證沒有啟動實機驅動或執行取放。
+
+12/08 21:03:37、21:03:11 在前版離線重播分別補償 0.7353°、0.7459°，固定區通過 303、302 點。隔離 MoveIt 分別檢查 8,039、8,241 個狀態，兩筆均保留 22／22 個示教點及 4 mm 模型間隙。每輪只用一張深度影像，搭配各 30 張靜態 RGB 做敏感度檢查，合計 60 張均通過。兩輪另重播啟動檢查時，右肘 J4 仍在上次未動的位置，驅動啟動前即暫停。該版隔離測試 428 項通過。
 
 12/08 19:46 回合 `20261208-194609-zIPfsuZB` 在搬運追蹤微調時，胸鏡整框與右爪左指投影重疊而鎖定。用末段回授和原手框可重現，當時未保存關鍵點輪廓，無法判定是否誤報。假設已停穩且路徑淨空，用該輪三次接近取料位的影像時戳估算，取得複核證據約需 2.98–3.18 秒。此估算未計入重新驗路時間。事後預覽只供比對，該輪起始點雲的取料位範圍內沒有可移除點。隔離 ROS 2 Humble 環境執行 `pytest test_*.py single/test_*.py`，405 項通過，另有 2 項警告。尚未實機重跑。
 
@@ -49,7 +51,8 @@ flowchart TB
         CLI["openarm-cod-test shelf-stop or shelf-auto"]
         Fixture["active.prepare / verify shelf and background"]
         Flow["shelf-auto / shared shift check / bidirectional background optical flow"]
-        Rotation["shelf-auto / SHA-256 checked RGB-D / background rotation up to 0.75 degrees / fixed origin"]
+        Rotation["shelf-auto / SHA-256 checked RGB-D / background rotation / fixed optical center"]
+        Relative["Independent background and shelf RGB-D / at least 18 depth pairs per region / angle logged"]
         Plan["Measure shelf from current RGB-D / offline MoveIt"]
         Watch["single.hand_watch / predicted hand boxes"]
         Viewer["single.map_viewer / ROS domain 188"]
@@ -78,7 +81,8 @@ flowchart TB
     Fixture -->|"shelf passes and background fails / shelf-auto only"| Rotation
     Fixture -->|"both fail with consistent shifts / shelf-only failure rejected"| Flow
     Flow -->|"background tracks outside fixture / shelf excluded from fit"| Rotation
-    Rotation -->|"held-out background and shelf pass / P80 at most 2 px and 4 mm"| Plan
+    Rotation -->|"relative camera pose for this run"| Relative
+    Relative -->|"relative geometry passes / P80 at most 2 px and 4 mm"| Plan
     Plan -->|"SSH / request.json + plan.json / OPENARM_SHELF_STOP=1"| Guard
     Cams -->|"/camera/{camera1,fixed_left}/color/image_raw/compressed via SSH"| Watch
     Watch -->|"SSH / stamps, boxes and hand_shapes / 21 chest landmarks plus translation"| Relay

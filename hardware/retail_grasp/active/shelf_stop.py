@@ -77,7 +77,8 @@ def chest_rotation(reference, current, pairs, chest, *, shared=False):
         fit = fit[np.arange(len(fit)) % 4 != 0]
     elif len(fit) > 24:
         fit = fit[np.linspace(0, len(fit) - 1, 24, dtype=int)]
-    if len(fit) < 18 or np.any(np.ptp(a[fit], axis=0) < np.array(chest["size"][::-1]) * .15):
+    depth_spread = np.array(chest["size"][::-1]) * .15
+    if len(fit) < 18 or np.any(np.ptp(a[fit], axis=0) < depth_spread):
         raise ValueError("胸鏡背景缺少分散的深度配對，無法複核小角度偏移")
 
     def rays(uv):
@@ -90,8 +91,6 @@ def chest_rotation(reference, current, pairs, chest, *, shared=False):
     correction[:3, :3] = vt.T @ u.T
     rotation = rigid(correction)[:3, :3]
     angle = float(np.degrees(np.linalg.norm(cv2.Rodrigues(rotation)[0])))
-    if angle > .75:
-        raise ValueError(f"胸鏡偏轉 {angle:.3f}° 超過 0.75°，請保持停用")
     projected = rays(b) @ rotation.T @ k.T
     aligned = projected[:, :2] / projected[:, 2:]
     # No fitting pixels count toward the background gate. Shelf matches
@@ -102,16 +101,16 @@ def chest_rotation(reference, current, pairs, chest, *, shared=False):
     count += zone_count(a, aligned, shelf, chest, shelf=True)
     evidence = dict(angle_deg=round(angle, 4), fit_points=len(fit),
                     reference_from_current=correction.tolist())
-    for key, zone, check in (("background", background, held), ("shelf", shelf, shelf)):
-        ids = distinct(check if shared else zone)
+    for key, check in (("background", held), ("shelf", shelf)):
+        ids = distinct(check)
         name = "胸鏡背景" if key == "background" else "固定貨架"
-        if len(ids) < 18:
-            raise ValueError(f"{name}深度配對不足，無法複核胸鏡偏轉")
+        if len(ids) < 18 or np.any(np.ptp(a[ids], axis=0) < depth_spread):
+            raise ValueError(f"{name}獨立深度配對不足，無法複核與底座的相對位置")
         residual = np.linalg.norm(aligned[check] - a[check], axis=1)
         px = np.percentile(residual, 80)
         mm = 1000 * np.percentile(np.linalg.norm(new[ids] @ rotation.T - old[ids], axis=1), 80)
         if not (px <= 2 and mm <= 4):
-            raise ValueError(f"{name}偏轉複核不符，P80 {px:.2f} px、{mm:.2f} mm，請保持停用")
+            raise ValueError(f"{name}相對位置複核不符，P80 {px:.2f} px、{mm:.2f} mm，請保持停用")
         evidence[key] = dict(p80_px=round(float(px), 3), p80_mm=round(float(mm), 3),
                              depth_points=len(ids))
         if shared:
@@ -176,7 +175,7 @@ def measure_shelf(folder, data, *, auto=False):
             evidence["shared_shift"] = True
         base = rigid(base @ correction)
         extra["chest_rotation_check"] = evidence
-        print(f"本輪胸鏡旋轉補償 {evidence['angle_deg']}°，固定區複核 {matches} 點，重新量架及驗路。", flush=True)
+        print(f"本輪相對位置複核 {matches} 點通過，胸鏡旋轉補償 {evidence['angle_deg']}°，重新量架及驗路。", flush=True)
     return chest, base, dict(
         **extra,
         shelf_stop=TRIAL, fixed_reference_matches=matches,

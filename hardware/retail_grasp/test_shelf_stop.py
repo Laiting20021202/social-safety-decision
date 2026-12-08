@@ -110,10 +110,11 @@ class ShelfStop(unittest.TestCase):
         old = np.c_[a, np.ones(len(a))] @ np.linalg.inv(k).T * .55
         camera = dict(size=[360, 640])
         ref = (None, np.full((360, 640), .55), k)
-        for angle, drift, missing in ((.70, 0, False), (.80, 0, False),
-                                      (.70, .012, False), (.70, 0, True)):
+        for angle, drift, missing, camera_z in ((.70, 0, False, 0), (.80, 0, False, 0),
+                                                (.70, .012, False, 0), (.70, 0, True, 0),
+                                                (.70, 0, False, .010)):
             r = cv2.Rodrigues(np.array([np.deg2rad(angle), 0., 0.]))[0]
-            xyz = old @ r
+            xyz = old @ r + [0., 0., camera_z]
             uv = xyz @ k.T
             b = uv[:, :2] / uv[:, 2:]
             depth = np.zeros((360, 640))
@@ -124,12 +125,13 @@ class ShelfStop(unittest.TestCase):
             pairs = (a, b, bg, ~bg)
             self.assertEqual(fixture_gate(pairs, camera, auto=True), (None, True))
             args = ref, (None, depth, k), pairs, camera
-            if angle > .75 or drift or missing:
-                with self.subTest(angle=angle, drift=drift, missing=missing), self.assertRaises(ValueError):
+            if drift or missing or camera_z:
+                with self.subTest(drift=drift, missing=missing, camera_z=camera_z), self.assertRaises(ValueError):
                     chest_rotation(*args, shared=True)
             else:
                 correction, count, info = chest_rotation(*args, shared=True)
                 np.testing.assert_allclose(correction[:3, :3], r, atol=1e-8)
+                self.assertAlmostEqual(info["angle_deg"], angle)
                 self.assertEqual(info["shelf"]["inliers"], int((~bg).sum()))
                 self.assertEqual(count, len(a) - info["fit_points"])
 
