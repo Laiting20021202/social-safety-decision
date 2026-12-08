@@ -278,14 +278,28 @@ main() {
                 mv -T -- "$run/active-data" "$run/blocked-start-auto"
                 continue
             fi
-            echo '確認雙臂仍停用、獨立支撐穩定、手已撤離且全程淨空。輸入 RECHECK 重測，通過後沿用本輪 READY 繼續啟動。輸入 RED 中止。'
+            if [[ -f $run/active-data/elbow-hold ]]; then
+                echo '等待右肘故障排查，請勿強推或反覆重測。輸入 RED 中止。'
+                if (( attempt == 0 )); then
+                    echo '僅在排除原因、雙臂停用且獨立支撐穩定、手已撤離並淨空後，可輸入 RECHECK，通過後沿用本輪 READY。'
+                fi
+            else
+                echo '確認雙臂仍停用、獨立支撐穩定、手已撤離且全程淨空。輸入 RECHECK 重測，通過後沿用本輪 READY 繼續啟動。輸入 RED 中止。'
+            fi
             answer=
             while still_requested; do
-                if IFS= read -r -t .35 answer; then break; else read_status=$?; fi
-                (( read_status > 128 )) || exit 2
+                if IFS= read -r -t .35 answer; then
+                    case "$answer" in
+                        RECHECK) break ;;
+                        RED) exit 2 ;;
+                        *) echo '仍在等待，驅動未啟動。READY 只用於開場。請依上方提示操作，或輸入 RED 中止。' ;;
+                    esac
+                else
+                    read_status=$?
+                    (( read_status > 128 )) || exit 2
+                fi
             done
             still_requested || { echo '這輪已由 stop-all 取消。'; exit 1; }
-            [[ $answer == RECHECK ]] || exit 2
             attempt=$((attempt + 1))
             mv -T -- "$run/active-data" "$run/blocked-start-$attempt"
             echo '重新讀取本輪停用狀態的編碼器與胸鏡，從實測起姿重算完整取放和回程。'

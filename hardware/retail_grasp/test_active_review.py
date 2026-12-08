@@ -36,6 +36,25 @@ class ReviewTests(unittest.TestCase):
         (self.run / "tracking.jsonl").write_text("not json")
         self.assertIsNone(summarize(self.run)["stalled_elbow"])
 
+    def test_zero_crossing_on_taught_start_is_not_a_successful_elbow_correction(self):
+        (self.run / "nuc-events.log").write_text('{"event":"supported_rest_recovered"}\n')
+        stages = ["supported_rest_recovery"] * 2 + ["taught_start"] * 2
+        (self.run / "tracking.jsonl").write_text("".join(
+            json.dumps(dict(stage=stage, side="right", t=i*2., names=["openarm_right_joint4"],
+                            q=[q], q_ref=[ref])) + "\n"
+            for i, (stage, q, ref) in enumerate(zip(stages, [-.00248, -.002098, -.000191, .00248],
+                                                    [-.00248, 0., .012226, .012338]))))
+        result = summarize(self.run)
+        response = result["right_elbow_recovery"]
+        self.assertEqual(response["samples"], 2)
+        self.assertEqual(response["peak_rad"], -.002098)
+        self.assertEqual(response["first_in_range"]["stage"], "taught_start")
+        self.assertIsNone(result["stalled_elbow"])
+
+    def test_pre_drive_recheck_preserves_reason_without_a_controller_log(self):
+        (self.run / "active-prepare.log").write_text("驅動未啟動。重測右肘 J4 仍在原位。\n")
+        self.assertIn("右肘 J4", summarize(self.run)["reason"])
+
     def test_image_hold_recheck_does_not_imply_motion_or_completion(self):
         events = ["hand_route_hold", "hand_image_gap_hold", "hand_route_recheck",
                   "hand_route_hold", "hand_image_gap_hold", "interrupted"]

@@ -33,7 +33,7 @@ NUC [相機發布者確認](hardware/retail_grasp/active/README.md#相機發布�
 
 胸鏡初始化時，若原三種尺度只留下兩個可靠的印花投影，會在同一張 RGB-D 影像加試 305、390 px 參考圖，仍須通過多幀與單一包裝檢查。12/08 20:33 的[印花比對重播](hardware/retail_grasp/active/README.md#胸鏡印花比對)已通過離線規劃，保留 22／22 個示教點及雙臂回程。
 
-[active 支撐起姿](hardware/retail_grasp/active/README.md#終端指令與現場順序)在停用且獨立支撐時核對雙臂。使用 `shelf-auto` 時，右肘 J4 兩筆起始讀值與校正前實測均在 [−0.0025, 0) rad 時，通過 `GREEN` 與掃掠檢查才可微彎一次。若兩筆均落在上次校正無位移位置的一格內，先保持停用並自動重測，與左腕起姿檢查共用一次機會。仍相同就等待 `RECHECK`，不重複使能。20:42 的 97 筆右肘實測均未變，新增重測流程僅經離線驗證。[支撐位的關節限位修正](hardware/retail_grasp/NOTES.md#支撐位的關節限位修正)
+[active 支撐起姿](hardware/retail_grasp/active/README.md#終端指令與現場順序)在停用且獨立支撐時核對雙臂。使用 `shelf-auto` 時，右肘 J4 兩筆起始讀值與校正前實測均在 [−0.0025, 0) rad 時，通過 `GREEN` 與掃掠檢查才可微彎一次。若兩筆均落在上次校正無位移位置的一格內，先保持停用並自動重測，與左腕起姿檢查共用一次機會。若仍在原位附近，終端列出上次目標、樣本數及本輪兩筆讀值，保持停用等待排查。處理後可輸入 `RECHECK`，故障持續時不再反覆提示。誤輸 `READY` 會留在原輪等待。12/08 20:52 三次取像的六筆右肘讀值相同，驅動未啟動。12/03 的首次過零發生在多軸 `taught_start`，支撐微彎仍未證實能入界。[支撐位的關節限位修正](hardware/retail_grasp/NOTES.md#支撐位的關節限位修正)
 
 工作站的 `./hardware/retail_grasp/openarm-cod-test stop-all` 可辨識 NUC `openarm-dev` 在 domain 4 手動啟動、載入 `fe99c8d3458d` 診斷版外掛的雙臂驅動。雙臂及手中物品的全重在目前高度由獨立支撐承接後，依提示輸入 `SUPPORTED`，再以兩路各 8/8 個停用回報及左右關節紅燈確認卸力。[貨架取放的卸力步驟](hardware/retail_grasp/NOTES.md#結束所有取放任務並確認紅燈)
 

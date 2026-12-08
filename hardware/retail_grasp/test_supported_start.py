@@ -116,7 +116,7 @@ class SupportStartTests(unittest.TestCase):
 
 
 class RecheckTerminalTests(unittest.TestCase):
-    def invoke(self, answers, *, cancel=False, blocked=2, auto=False):
+    def invoke(self, answers, *, cancel=False, blocked=2, auto=False, elbow=False):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         root = Path(directory.name)
@@ -136,6 +136,8 @@ n = len(list(p.parent.glob("blocked-start-*")))
 (p / "marker").write_text(str(n))
 if os.environ["AUTO_RETAKE"] == "1" and n == 0:
     (p / "retry-stationary").touch()
+if os.environ["ELBOW_HOLD"] == "1":
+    (p / "elbow-hold").touch()
 if os.environ["CANCEL"] == "1":
     (Path(os.environ["XDG_STATE_HOME"]) / "openarm-cod-grasp-control/.stop-generation").write_text("stop")
 sys.exit(75 if n < int(os.environ["BLOCKED"]) else 43)
@@ -148,6 +150,7 @@ sys.exit(75 if n < int(os.environ["BLOCKED"]) else 43)
             CANCEL=str(int(cancel)),
             BLOCKED=str(blocked),
             AUTO_RETAKE=str(int(auto)),
+            ELBOW_HOLD=str(int(elbow)),
         )
         master, slave = pty.openpty()
         try:
@@ -230,12 +233,21 @@ sys.exit(75 if n < int(os.environ["BLOCKED"]) else 43)
             self.assertTrue((folder / "retry-stationary").is_file())
             folder.rename(folder.parent / "blocked-start-auto")
             folder.mkdir()
-            with self.assertRaisesRegex(SupportRecheck, "不重送"):
+            with self.assertRaisesRegex(SupportRecheck, r"\+0\.012350 rad，3 筆實測.*不重送"):
                 check_repeated_stall(folder, req)
+            self.assertTrue((folder / "elbow-hold").is_file())
             self.assertFalse((folder / "retry-stationary").exists())
             check_repeated_stall(folder, dict(shelf_auto=True, joints={"openarm_right_joint4": .01}))
             pair.update(before_rad=-.0021, after_rad=-.0021)
             check_repeated_stall(folder, req)
+
+    def test_persistent_elbow_hold_does_not_prompt_repeated_retries(self):
+        proc, markers = self.invoke("RECHECK\nREADY\nRED\n", elbow=True)
+        self.assertEqual(proc.returncode, 2)
+        self.assertEqual(len(markers), 2)
+        self.assertEqual(proc.stdout.count("輸入 RECHECK"), 1)
+        self.assertEqual(proc.stdout.count("等待右肘故障排查"), 2)
+        self.assertIn("仍在等待", proc.stdout)
 
     def test_recheck_archives_every_blocked_scan_and_rescans(self):
         proc, markers = self.invoke("RECHECK\nRECHECK\n")
@@ -246,10 +258,17 @@ sys.exit(75 if n < int(os.environ["BLOCKED"]) else 43)
         )
         self.assertEqual(proc.stdout.count("輸入 RECHECK"), 2)
 
+    def test_ready_at_recheck_keeps_the_same_run_and_never_confirms(self):
+        proc, markers = self.invoke("RECHECK\nREADY\nRECHECK\n")
+        self.assertEqual(proc.returncode, 43, proc.stdout)
+        self.assertIn("READY 只用於開場", proc.stdout)
+        self.assertEqual(markers, {"blocked-start-1": "0", "blocked-start-2": "1", "active-data": "2"})
+
     def test_red_resume_and_stop_all_never_refresh(self):
         for answer, cancel, code in (
             ("RED", False, 2),
-            ("RESUME", False, 2),
+            ("RESUME\nRED", False, 2),
+            ("READY\nRED", False, 2),
             ("RECHECK", True, 1),
         ):
             proc, markers = self.invoke(answer + "\n", cancel=cancel)

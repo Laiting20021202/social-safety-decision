@@ -2,7 +2,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from native import Native, StaleJointFeedback
+from native import Native, StaleJointFeedback, elbow_telemetry
 from route import JOINTS, LEFT_FINGER
 
 
@@ -15,6 +15,20 @@ class StartupFeedbackTests(unittest.TestCase):
         self.node.get_clock.return_value.now.side_effect = lambda: SimpleNamespace(nanoseconds=round(self.now*1e9))
         self.joints(self.now - .945)
         self.node.pump.side_effect = self.advance
+
+    def test_elbow_diagnostics_use_named_recent_joint_state_only(self):
+        msg = SimpleNamespace(header=SimpleNamespace(stamp=SimpleNamespace(sec=10, nanosec=0)),
+                              name=["other", "openarm_right_joint4"], position=[1., -.001335],
+                              velocity=[], effort=[.1, .62])
+        self.assertEqual(elbow_telemetry((0, msg), 10.01),
+                         dict(t=10., position=-.001335, effort=.62))
+        self.assertIsNone(elbow_telemetry((0, msg), 10.2))
+        msg.velocity = [0., .002]
+        msg.effort[1] = float("nan")
+        self.assertEqual(elbow_telemetry((0, msg), 10.01),
+                         dict(t=10., position=-.001335, velocity=.002))
+        msg.name[0] = msg.name[1]
+        self.assertIsNone(elbow_telemetry((0, msg), 10.))
 
     def joints(self, stamp):
         sec, ns = divmod(round(stamp*1e9), 10**9)

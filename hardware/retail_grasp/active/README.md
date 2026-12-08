@@ -64,7 +64,9 @@ active 在雙臂已停用、有獨立支撐且停穩的垂姿下，容許旋轉�
 
 **`shelf-auto` 右肘支撐起姿**僅在右 J4（`openarm_right_joint4`）的 URDF 下限為 0，且取像前後兩筆原始讀值與校正前實測皆在 [−0.0025, 0) rad 時，允許免 `RECHECK` 自動微彎。`GREEN` 後通過掃掠檢查，目標取 0.01235 rad 與當前角度加原行程上限的較小值。只校正一次，全部關節入界停穩且重新驗路通過才可抬臂。掃掠後才跌出下限則中止。
 
-啟動前會查上一次有 `native_started.json` 的回合。若該輪在 `supported_rest_recovery` 中斷，右肘目標由負轉正，且至少 2 秒的實測全為同一負值，回顧會記錄 `stalled_elbow`。本輪兩筆偏低讀值若都與該位置相差不超過一格編碼器，先保持停用並重測。右肘和左腕每輪共用一次自動重測，重測仍相同或已用完機會就等待 `RECHECK`，不使能或重送校正。若前一輪驅動可能仍在出力，維持支撐，勿直接重跑。
+啟動前會查上一次有 `native_started.json` 的回合。若該輪在 `supported_rest_recovery` 中斷，右肘目標由負轉正，且至少 2 秒的實測全為同一負值，回顧會記錄 `stalled_elbow`。本輪兩筆偏低讀值若都與該位置相差不超過一格編碼器，先保持停用並重測。右肘和左腕每輪共用一次自動重測。若前一輪驅動可能仍在出力，維持支撐，勿直接重跑。
+
+若自動重測機會已用完且右肘仍在上述範圍，程式會建立 `active-data/elbow-hold`，列出上次目標、樣本數、實測值與本輪取像前後兩筆讀值，保持停用等待故障排查。勿強推或反覆重測。排除原因、確認雙臂停用且獨立支撐穩定、撤手並淨空後，可輸入 `RECHECK` 重新取像與讀取角度。重測本身不會微彎，通過後沿用本輪 `READY`。若仍在原位附近，終端持續等待，不再反覆提示 `RECHECK`。可輸入 `RED` 中止。
 
 若起始偏差過大或兩筆跨越下限，依 `RECHECK` 提示確認雙臂紅燈停用、獨立支撐完全承重，再檢查支架及線材，讓右肘自然微彎，勿強推。撤手並確認淨空後才輸入 `RECHECK` 重測，無法安全調整請輸入 `RED`。其他模式沿用原有起姿規則。
 
@@ -72,11 +74,13 @@ active 在雙臂已停用、有獨立支撐且停穩的垂姿下，容許旋轉�
 
 先前離線重播 20:21 的起姿，輸入 `READY` 後直接進入規劃，未要求 `RECHECK`。上述三輪及 19:46 回合 `20261208-194609-zIPfsuZB` 的隔離 MoveIt 預檢均保留 22／22 個示教點、4 mm 模型間隙及雙臂回程。20:21 校正掃掠檢查 8 點，兩組通過重新規劃的入界回授均為合成資料。重播三輪實測位置時，缺失的速度以零模擬，均只送一次校正且未誤判成功。
 
-20:42 回合 `20261208-204246-iBEfKsjK` 的右肘目標達 0.012350 rad，97 筆實測均為 −0.001335 rad，後續被動觀察仍未量到位移。離線回顧判定 20:21、20:42 無位移，20:09、20:18 有位移。終端重播以 20:42 起姿觸發一次自動重測，換用 19:46 封存資料後沿用 `READY` 進入規劃。隔離測試 420 項通過，新增重測流程尚未實機驗證。
+20:42 回合 `20261208-204246-iBEfKsjK` 的右肘目標達 0.012350 rad，97 筆實測均為 −0.001335 rad，後續被動觀察仍未量到位移。離線回顧判定 20:21、20:42 無位移，20:09、20:18 有位移。終端重播以 20:42 起姿觸發一次自動重測，換用 19:46 封存資料後沿用 `READY` 進入規劃。12/08 20:52 回合 `20261208-205259-ZF46kolK` 首次取像、自動重測與人工重測共六筆讀值均為 −0.001335 rad，驅動未啟動。
+
+回查 12/03 回合 `20261203-131057-LwpdgTbZ`，支撐校正的 44 筆右肘回授最高為 −0.002098 rad。首次過零發生在後續多軸 `taught_start`，當時目標為 0.012338 rad，實測為 0.002480 rad。這筆紀錄無法證明單獨微彎能入界。
 
 若起姿只出現機身與左腕鏡包絡交疊，且找到可行的支撐位置建議，程式會保持 HOLD，若尚有自動重測機會就重測一次，舊資料保存為 `blocked-start-auto`，期間保持淨空且勿碰手臂。持續失敗才依條件顯示 `support_hint`。僅在驅動尚未啟動、雙臂紅燈停用、有獨立支撐且確認無實體卡碰時，依現場手動示教方式調整左腕支撐，使其維持垂姿並朝機器人自己的左側遠離機身。終端位移量是建議，沒有可執行軌跡，不會自動移臂。支架、線材、架緣須淨空，有卡碰或無法調整時輸入 `RED`。
 
-調整後撤手，依提示輸入 `RECHECK`。舊資料保存為 `blocked-start-N`，程式重新取得一組 t0 與關節，由實測起姿重算觀察、取料、下降及回程，通過後沿用本輪 `READY` 繼續。其他碰撞或一般取像失敗仍結束本輪。支撐建議的靜態檢查將腕鏡包絡各面額外留 10 mm，碰撞模型與檢查持續保留。
+調整後撤手，依提示輸入 `RECHECK`。在此提示輸入 `READY` 或其他無效文字會留在原輪等待，不觸發重測或使能。輸入 `RED` 中止。舊資料保存為 `blocked-start-N`，程式重新取得一組 t0 與關節，由實測起姿重算觀察、取料、下降及回程，通過後沿用本輪 `READY` 繼續。其他碰撞或一般取像失敗仍結束本輪。支撐建議的靜態檢查將腕鏡包絡各面額外留 10 mm，碰撞模型與檢查持續保留。
 
 啟動時若左肩／肘在支撐垂姿附近出現受限變化（左臂第 1、2、4 軸偏差向量長度最多 0.08 rad），程式以新編碼器重算完整路線，包含下降、退爪及兩臂回程。其他關節或夾爪改變超限仍停止。名義觀察終點受阻時可找替代終點，每條路都從實測起姿驗碰，碰撞起點仍保持 HOLD。
 
@@ -164,6 +168,8 @@ RGB 警報會把 `rgb_change` 的時戳、320×180 影格座標下的 `bbox_xywh
 
 等待時約每三秒記錄 `active_hold_status`，含原因、速度、`blocked_samples/moving_samples`、`fresh_pairs`、`fresh_camera_pair`、`stationary_candidate`、`rgb_check` 及 `waiting_for_clear`。`active_region` 約每 0.2 秒更新候選像素框。`chest_alignment` 保存 `raw_px/residual_px/shift_px/corrected/unexplained_px`，`active_swept_volume` 記錄已驗樣本數，`active_change_outside_route` 記錄當時視線體與路線分離的判定。若與路徑可能相交，`potential_overlap` 會記錄連桿或袋體、實測或計畫姿勢及相交的視線區間。該區間不能代表量測到的物體距離。摘要保留 `last_chest_alignment`、`swept_segments`、`last_outside_route` 及每次暫停的 `recovery=clear/obstacle`、`detour_rejected`、`resume_strategy`。障礙模式需同階段 `active_plan` 的 `validate` 通過才記 `resumed` 與 `validated_checks`，不等於整輪完成。
 
+`active-review.json` 的 `right_elbow_recovery` 記錄右肘支撐校正的起點、終點、最高值及首次入界階段 `first_in_range`。舊紀錄的控制器速度欄可能空白。新版在右臂 `startup`、`supported_rest_recovery` 和 `taught_start` 階段，將與控制器時戳相差不超過 50 ms 的 `/joint_states` 另存於 `tracking.jsonl` 的 `right_elbow_joint_state`，包含時戳及可用的位置、速度、力矩回報。缺值不補零，僅供診斷。隔離測試 425 項通過，未更改動作命令或保護條件，新增診斷與終端行為尚未實機驗證。
+
 工作站如突然斷電或程序被強制終止，可在已有檔案的情況下手動重建摘要。下例只讀已存的實機紀錄並更新衍生摘要，沒有硬體命令。
 
 ```bash
@@ -182,7 +188,7 @@ flowchart LR
     CLI["openarm-cod-test / active prepare"]
     REVIEW["active/review.py / offline trial summary"]
     LOG["active-review.json / active-source.sha256 / rgb-holds.png"]
-    CLI -->|"active-prepare.log / capture.log / plan.json / nuc-events.log or events.log / RGB evidence"| REVIEW
+    CLI -->|"active-prepare.log / capture.log / plan.json / tracking.jsonl / nuc-events.log or events.log / RGB evidence"| REVIEW
     CLI -->|"Local source hashes before capture"| LOG
     REVIEW -->|"Trial result / holds / repairs / planning times"| LOG
     PRE["laiting-isaac-verified-control:humble / MoveIt / network none / domain 189"]
@@ -203,7 +209,8 @@ flowchart LR
     ELBOW -->|"Small offset up to 0.0025 rad / no stall match / preview only"| PRE
     PRE -->|"Isolated wrist-body start conflict"| BLOCK
     BLOCK -->|"One shared automatic retake / blocked-start-auto / new t0"| CLI
-    BLOCK -->|"Persistent conflict / supported adjustment / RECHECK / new t0"| CLI
+    BLOCK -->|"Persistent J4 fault / elbow-hold / RECHECK after resolution or RED"| CLI
+    BLOCK -->|"Persistent wrist conflict / supported adjustment / RECHECK / new t0"| CLI
     CLI -->|"active-data / events.log"| DISP
     DISP -->|"single-pouch rviz DIR --live-rgb --active-run"| MAP
     MAP -->|"t0 RGB-D scale anchor / then stamped adjacent chest RGB only"| GPU
@@ -291,7 +298,7 @@ flowchart LR
     RUN -->|"/right_joint_trajectory_controller/joint_trajectory"| JTC
     RUN -->|"/right_gripper_controller/commands"| GRIP
     JTC & GRIP -->|"ros2_control position interfaces"| HW
-    HW -->|"/joint_states"| RUN
+    HW -->|"/joint_states / feedback and timestamped J4 diagnostics"| RUN
   end
   C -->|"SSH / t0 RGB-D + camera_info"| CLI
   CLI -->|"SSH / python3 nuc.py active 2.0"| E

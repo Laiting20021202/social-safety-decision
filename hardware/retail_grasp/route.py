@@ -115,8 +115,8 @@ def active_rest_target(pose, limits, previous=None):
         inset = 2 * REST_ENCODER_BAND
         if name == "openarm_right_joint4" and small_elbow_offset(q, lo):
             # The supported right elbow stayed below zero at +0.005 rad.
-            # A previous trace first crossed zero near a +0.01234 reference.
-            # Keep the one-tick reserve even when that reference is unreachable.
+            # The earlier +0.01234 crossing was during multi-joint taught_start.
+            # This reference alone does not prove motion. Verify the encoder.
             inset = 0.01235
         inset = min(inset, ACTIVE_CORRECTION_TRAVEL - abs(edge - q))
         goal = edge + math.copysign(inset, edge - q)

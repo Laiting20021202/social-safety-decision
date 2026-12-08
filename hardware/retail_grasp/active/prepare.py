@@ -234,11 +234,14 @@ def check_repeated_stall(folder, req):
     stall = summarize(previous)["stalled_elbow"]
     if stall and all(abs(elbow[k] - stall["measured_rad"]) <= ENCODER_TICK + 1e-12
                      for k in ("before_rad", "after_rad")):
+        if (run / "blocked-start-auto").exists():
+            (folder / "elbow-hold").touch(exist_ok=False)
         retry_stationary(
-            folder, f"右肘 J4 與上次校正未動的位置相同（{stall['measured_rad']:.6f} rad）",
-            "驅動未啟動。重測右肘 J4 仍在上次無位移的位置，不重送同一校正。"
-            "確認雙臂紅燈停用且獨立支撐完全承重，再檢查右肘支架、線材及活動空間。"
-            "勿強推，無法安全調整請輸入 RED。",
+            folder, f"右肘 J4 接近上次校正未動的位置（{stall['measured_rad']:.6f} rad）",
+            f"驅動未啟動。右肘 J4 上次目標 {stall['reference_rad']:+.6f} rad，"
+            f"{stall['samples']} 筆實測均為 {stall['measured_rad']:.6f} rad。"
+            f"本次 {elbow['before_rad']:.6f} / {elbow['after_rad']:.6f} rad，"
+            "仍在原位附近，不重送同一校正。重測只讀取角度，不會微彎。",
         )
 
 

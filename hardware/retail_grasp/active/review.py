@@ -14,29 +14,43 @@ def lines(path):
             yield from (line.rstrip() for line in stream)
 
 
-def stalled_elbow(run):
-    """Look for a full inward reference change with no measured J4 displacement."""
+def elbow_response(run):
+    """Distinguish a measured recovery from crossing zero in a later route stage."""
     samples = []
+    crossing = None
     try:
         for line in lines(run / "tracking.jsonl"):
             row = json.loads(line)
-            if row.get("side") != "right" or row.get("stage") != "supported_rest_recovery":
+            if row.get("side") != "right":
+                continue
+            stage = row.get("stage")
+            if stage != "supported_rest_recovery" and not samples:
+                if stage != "startup":
+                    break
                 continue
             i = row["names"].index("openarm_right_joint4")
             sample = row["t"], row["q"][i], row["q_ref"][i]
             if not all(map(math.isfinite, sample)) or (samples and sample[0] <= samples[-1][0]):
                 return None
-            samples.append(sample)
+            if crossing is None and sample[1] >= 0:
+                crossing = dict(stage=stage, measured_rad=sample[1], reference_rad=sample[2])
+            if stage == "supported_rest_recovery":
+                samples.append(sample)
+            elif crossing is not None:
+                break
     except (OSError, ValueError, TypeError, AttributeError, IndexError, KeyError):
         return None
     if not samples:
         return None
     start, angle, initial = samples[0]
     end, _, target = samples[-1]
-    if (end - start >= 2.0 and initial < 0 < target and angle < 0
-            and all(q == angle for _, q, _ in samples)):
-        return dict(samples=len(samples), measured_rad=angle, reference_rad=target)
-    return None
+    if angle >= 0:
+        return None
+    positions = [q for _, q, _ in samples]
+    return dict(samples=len(samples), start_rad=angle, end_rad=positions[-1],
+                peak_rad=max(positions), reference_rad=target, first_in_range=crossing,
+                stalled=(end - start >= 2.0 and initial < 0 < target
+                         and all(q == angle for q in positions)))
 
 
 def preflight_reason(run):
@@ -76,6 +90,7 @@ def preflight_reason(run):
                     "TimeoutError:",
                     "ssh:",
                     "本輪在驅動啟動前停止",
+                    "驅動未啟動。",
                 )
             )
         ),
@@ -212,6 +227,11 @@ def summarize(run):
     )
     if not source.is_file() or not source.stat().st_size:
         stop = preflight_reason(run)
+    elbow = elbow_response(run) if source.is_file() else None
+    stall = None
+    if interrupted == "supported_rest_recovery" and elbow and elbow["stalled"]:
+        stall = dict(samples=elbow["samples"], measured_rad=elbow["start_rad"],
+                     reference_rad=elbow["reference_rad"])
     return {
         "run": run.name,
         "source": source.name if source.is_file() else None,
@@ -234,7 +254,8 @@ def summarize(run):
             and not (stop or interrupted or malformed)
         ),
         "interrupted_at": interrupted,
-        "stalled_elbow": stalled_elbow(run) if interrupted == "supported_rest_recovery" else None,
+        "right_elbow_recovery": elbow,
+        "stalled_elbow": stall,
         "reason": stop,
         "package_contact": contact,
         "lift_reached": lifted,
@@ -259,6 +280,10 @@ def save(run):
         print(f"右肘 J4 控制器目標已到 {stall['reference_rad']:.6f} rad，"
               f"{stall['samples']} 筆實測均為 {stall['measured_rad']:.6f} rad，未量到位移。"
               "驅動可能仍在出力，維持支撐，請勿直接重跑。")
+    elif (elbow := data["right_elbow_recovery"]) and elbow["peak_rad"] < 0:
+        crossing = elbow["first_in_range"]
+        later = f"首次入界發生在 {crossing['stage']}。" if crossing else ""
+        print(f"右肘 J4 在支撐校正段未入界，實測最高 {elbow['peak_rad']:.6f} rad。{later}")
     label = "控制流程完成" if data["cycle_complete"] else "未確認完成"
     if data["observer_returned"]:
         label = "空手抬臂觀察完成，已回支撐位置"

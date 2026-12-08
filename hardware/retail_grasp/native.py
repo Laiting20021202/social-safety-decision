@@ -85,6 +85,25 @@ class BusCheck:
         return traffic
 
 
+def elbow_telemetry(last, stamp):
+    """Keep JointState diagnostics separate from controller feedback and commands."""
+    if last is None:
+        return None
+    _, msg = last
+    name = 'openarm_right_joint4'
+    if msg.name.count(name) != 1:
+        return None
+    i = msg.name.index(name)
+    t = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+    if abs(t - stamp) > .05:
+        return None
+    result = {'t': t}
+    for key, values in (('position', msg.position), ('velocity', msg.velocity), ('effort', msg.effort)):
+        if len(values) == len(msg.name) and math.isfinite(values[i]):
+            result[key] = values[i]
+    return result
+
+
 class Native(Node):
     def __init__(self, mock, check_driver=None, *, observe=False):
         super().__init__(f'cod_grasp_inspect_{os.getpid()}' if observe else 'cod_snack_native_trial')
@@ -155,6 +174,8 @@ class Native(Node):
             row = {'stage': self.stage, 'side': side, 't': stamp, 'names': list(msg.joint_names),
                    'q_ref': list(ref.positions), 'v_ref': list(ref.velocities), 'a_ref': list(ref.accelerations),
                    'q': list(actual.positions), 'v': list(actual.velocities), 'right_finger': self.finger_sample}
+            if side == 'right' and self.stage.rsplit('/', 1)[-1] in ('startup', 'supported_rest_recovery', 'taught_start'):
+                row['right_elbow_joint_state'] = elbow_telemetry(self.last, stamp)
             stream.write(json.dumps(row, separators=(',',':')) + '\n')
         for side in SIDES:
             self.create_subscription(JointTrajectoryControllerState, '/' + CONTROLLER[side] + '/controller_state',
