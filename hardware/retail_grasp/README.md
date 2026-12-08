@@ -1,8 +1,45 @@
 # OpenArm 鱈魚香絲取放測試
 
-目前主要入口是 `auto-pick --verify-led --hand-stop`，只有已核實的 `survey-mount.json` 快取才能轉入 active 取放預檢。沒有快取或證據不合格即退出，不自動抬臂、標定或回退 legacy。需要新標定時，另明確啟動 `survey-lift`。系統仍需現場支撐、工作區與盲區淨空及實體急停，不提供即時煞停或人員防護保證。
+固定工位單包上架請見 [shelf-stop](#shelf-stop-固定工位上架)。雙鏡 RGB 取放使用 `auto-pick --verify-led --hand-stop`，只有已核實的 `survey-mount.json` 快取才能轉入 active 取放預檢。沒有快取或證據不合格即退出，不自動抬臂、標定或回退 legacy。需要新標定時，另明確啟動 `survey-lift`。系統仍需現場支撐、工作區與盲區淨空及實體急停，不提供即時煞停或人員防護保證。
 
 [single-pouch](single/README.md) 維持觀測與候選預覽功能。下列既有座標、路徑與 domain 4／Thor RViz 說明適用於 legacy。執行主動路線時請明確指定 `--route active`，其本機 t0 RViz 使用獨立 domain 188，資料流見其說明。
+
+## shelf-stop 固定工位上架
+
+```bash
+./hardware/retail_grasp/openarm-cod-test shelf-stop --verify-led --hand-stop
+```
+
+1. 確認胸鏡、底座與貨架仍在 12/07 18:54 的位置，雙臂紅燈停用、垂下且獨立支撐。貨架只留後包，第一包放在白桌示教位，長邊著桌、紅封口朝底座正 Y。人員退出雙臂可達範圍，確認盲區、線材及全程淨空，有人守實體急停後輸入 `READY`。
+2. [量測與核對](active/shelf_stop.py)需要本機 `~/.local/state/openarm-cod-grasp/20261207-185415-y5tXk1mO/active-data` 的原始參考檔。程式核對固定工位與機器人模型，沿用胸鏡位姿，以本輪一組對齊 RGB-D 重算架面、後包及支撐區。無須雙鏡外參快取。預檢和夾取前的搬運預測須保留至少 19／22 個第一包示教點，並檢查下降、退爪及回程。依提示核對綠燈後輸入 `GREEN`，確認袋底有支撐、落點空出且人手已離開後才輸入本輪 `PLACE-XXXX`。
+3. 右臂沿已驗證路段行進時，胸鏡預測手框若遠離手臂及持袋路徑可繼續。只與固定觀察臂投影重疊時，還須左臂命令固定、回授靜止且貼近目標。起步、抬左臂或無已驗路徑時偵手，腕鏡偵手無法定位、路徑可能相交或監看失效，都會鎖定停送。**手部風險鎖定後不繞行、不自動續走或開爪。** `RED` 只停止續送，已送短段仍可能移動。危急時用實體急停，禁止伸手測試。
+
+```mermaid
+flowchart TB
+    subgraph WS["Workstation"]
+        CLI["openarm-cod-test shelf-stop"]
+        Plan["active.prepare / fixed chest pose / offline MoveIt"]
+        Watch["single.hand_watch / predicted hand boxes"]
+    end
+    subgraph NUC["OpenArm NUC / openarm-dev / ROS domain 4"]
+        Cams["D415 camera1 + fixed_left"]
+        Scan["single.capture --supported-start --shelf-depth"]
+        Relay["active.hand_stop relay"]
+        Guard["Active / RouteSweep / Guard.stop_only"]
+        JTC["Arm and gripper controllers"]
+    end
+    CLI -->|"SSH / nuc.py shelf-depth"| Scan
+    Cams -->|"/camera/camera1/aligned_depth_to_color/image_raw/compressedDepth + RGB + CameraInfo"| Scan
+    Scan -->|"SSH / data.npz + native.urdf"| Plan
+    Plan -->|"SSH / request.json + plan.json / OPENARM_SHELF_STOP=1"| Guard
+    Cams -->|"/camera/{camera1,fixed_left}/color/image_raw/compressed via SSH"| Watch
+    Watch -->|"SSH / session + stamps + boxes"| Relay
+    Relay -->|"hand-state.json"| Guard
+    Guard -->|"/{left,right}_joint_trajectory_controller/joint_trajectory"| JTC
+    Guard -->|"/right_gripper_controller/commands"| JTC
+```
+
+12/07 的 18:32、18:37、18:54 三筆封存 RGB-D 在隔離 MoveIt 重播均保留 22／22 點，通過下降、退爪和雙臂回程規劃。18:54 搬運路徑的 3,501 個取樣點搭配 12 個合成胸鏡手框，2 個可繼續，10 個觸發停送。這些結果未驗證實機取放、真人偵測率或煞停距離。
 
 ## auto-pick 取放預檢
 

@@ -1,4 +1,4 @@
-"""Construct the dual RGB observation for an attended single-bag run."""
+"""Prepare the selected camera observations for an attended single-bag run."""
 
 import hashlib
 import json
@@ -88,7 +88,7 @@ def supported_observation(data, stamp, xml):
     }
 
 
-def observation(folder, *, observer=False):
+def observation(folder, *, observer=False, shelf_stop=False):
     source = folder / "data.npz"
     with np.load(source, allow_pickle=False) as data:
         stamp = int(data["camera1_stamps"][0])
@@ -113,7 +113,15 @@ def observation(folder, *, observer=False):
                 capture_sha256=station.digest(source),
                 **fixture(folder, data),
             )
-    chest, base, hand, ks, side_size = registered(folder)
+    if shelf_stop:
+        from active.shelf_stop import measure_shelf
+        with np.load(source, allow_pickle=False) as data:
+            chest, base, mode = measure_shelf(folder, data)
+    else:
+        chest, base, hand, ks, side_size = registered(folder)
+        mode = dict(rgb_only=True, wrist_rgb={
+            "hand_from_wrist": hand.tolist(), "K": ks.tolist(), "size": list(side_size),
+        })
     reference = station.ROOT / "research/three_bag_imitation/cod_snack_reference.jpg"
     shutil.copyfile(reference, folder / "reference.jpg")
     with np.load(source, allow_pickle=False) as data:
@@ -131,12 +139,7 @@ def observation(folder, *, observer=False):
         "deck_cells": cells,
         "stamp_ns": stamp,
         "print_inliers": hits,
-        "rgb_only": True,
-        "wrist_rgb": {
-            "hand_from_wrist": hand.tolist(),
-            "K": ks.tolist(),
-            "size": list(side_size),
-        },
+        **mode,
         "capture_sha256": station.digest(source),
         "chest": {
             "print_scale_m": print_scale(chest, poly, reference),
@@ -201,18 +204,19 @@ def main():
     semantic(folder)
     if sys.argv[2:] == ["--mock"]:
         return
+    shelf_stop = sys.argv[2:] == ["--shelf-stop"]
     survey = sys.argv[2:] == ["--survey-rgb"]
     observer = survey or sys.argv[2:] == ["--observer"]
     if (
-        (sys.argv[2:] and not observer)
+        (sys.argv[2:] and not (observer or shelf_stop))
         or not sys.stdin.isatty()
         or os.environ.get("OPENARM_ROUTE") != "active"
     ):
         raise ValueError("run active from an attended terminal")
     cv2.setNumThreads(1)
     os.environ.update(LC_ALL="C.UTF-8", LANG="C.UTF-8")
-    station.acquire(folder, True, 2.0, chest_only=True, supported_start=True)
-    req = observation(folder, observer=observer)
+    station.acquire(folder, True, 2.0, chest_only=True, supported_start=True, shelf_depth=shelf_stop)
+    req = observation(folder, observer=observer, shelf_stop=shelf_stop)
     if survey:
         req["survey_rgb"] = True
     for name, record in req.get("support_recovery", {}).get("joints", {}).items():
@@ -259,6 +263,10 @@ def main():
     if not 0 < time.time_ns() - req["stamp_ns"] < 100e9:
         raise ValueError("station capture expired")
     transfer = result["right_transfer"]
+    if shelf_stop:
+        from active.shelf_stop import check_reference
+        check_reference(transfer)
+        print("第一包示教搬運點保留", transfer["carry_reference"]["kept"], "/ 22")
     if "placement_adjustment" in transfer:
         before = transfer["placement_adjustment"]["initial"]
         after = transfer["final_descent"]

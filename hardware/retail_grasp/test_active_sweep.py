@@ -231,6 +231,20 @@ class ObserverProjection(unittest.TestCase):
         sweep.held_observer = True
         self.assertEqual(sweep.hand_intersection(box, arm)[0], "observer")
         self.assertEqual(sweep.hand_intersection(box, point(0))[:2], ("measured", "openarm_right_hand"))
+        stop = Guard("/tmp/openarm-hand-rgb-12345678")
+        stop.route, stop.pose, stop.stop_only = sweep, tuple(arm), True
+        with self.assertRaises(HandStop):
+            stop.assess(box)
+        stop.observer_still = True
+        stop.assess(box)
+        self.assertFalse(stop.conflict)
+        stop.pose = tuple(arm + at(.006))
+        with self.assertRaisesRegex(HandStop, "drifted"):
+            stop.assess(box)
+        stop.pose = tuple(arm)
+        stop.assess([])
+        with self.assertRaisesRegex(HandStop, "unresolved"):
+            stop.assess([], [[0, [0, [0.] * 16], box]])
         guard = Guard("/tmp/openarm-hand-rgb-12345678")
         guard.route, guard.pose, guard.polling_transit = sweep, tuple(arm), True
         with self.assertRaises(HandStop):

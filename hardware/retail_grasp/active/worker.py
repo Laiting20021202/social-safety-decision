@@ -269,6 +269,9 @@ def checked_transfer(task, rest, start=None, *, bag=None):
 
 def route(task, cmd):
     """Scope controller-order compensation to one planning request."""
+    if (isinstance(getattr(task, "req", None), dict) and "shelf_stop" in task.req
+            and cmd["op"] == "hand_detour"):
+        raise ValueError("No hand detour in shelf-stop mode")
     if isinstance(getattr(task, "req", None), dict) and "attended_observer" in task.req and (
         (cmd["op"] not in ("view", "validate") and not (
             task.req.get("survey_rgb") is True and cmd["op"] == "connect"

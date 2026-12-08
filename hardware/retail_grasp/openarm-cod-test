@@ -11,6 +11,7 @@ openarm-cod-test rehearse-lift RGB_CAPTURE_DIRECTORY [--obstacle]
 openarm-cod-test observe-lift --verify-led --hand-stop
 openarm-cod-test survey-lift --verify-led --hand-stop
 openarm-cod-test auto-pick --verify-led --hand-stop
+openarm-cod-test shelf-stop --verify-led --hand-stop
 openarm-cod-test mount-rgb --live | --seek SECONDS [--collect] | --collect | [--inspect] CAPTURE_DIRECTORY...
 openarm-cod-test check|rviz|feedback
 openarm-cod-test hand-risk --route-data DIR (--pairs 100 | --poses DIR) [--knot INDEX]
@@ -30,7 +31,7 @@ main() {
     mode=${1:-check}
     if (( $# )); then shift; fi
     remote=(env LC_ALL=C.UTF-8 ssh -T -x -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=1 -o ServerAliveCountMax=3 tidybot_openarm)
-    local observer=0 survey=0
+    local observer=0 survey=0 shelf=0
     if [[ $mode == auto-pick ]]; then
         [[ $# == 2 && $1 == --verify-led && $2 == --hand-stop ]] || { usage >&2; exit 2; }
         local mount="$HOME/.local/state/openarm-readiness/survey-mount.json"
@@ -44,7 +45,13 @@ main() {
         return 1
     fi
     local -a prep_opts=()
-    if [[ $mode == observe-lift || $mode == survey-lift ]]; then
+    if [[ $mode == shelf-stop ]]; then
+        [[ $# == 2 && $1 == --verify-led && $2 == --hand-stop ]] || { usage >&2; exit 2; }
+        mode=run
+        shelf=1
+        prep_opts=(--shelf-stop)
+        set -- --route active --payload package --verify-led --hand-stop
+    elif [[ $mode == observe-lift || $mode == survey-lift ]]; then
         if [[ $mode == survey-lift ]]; then survey=1; fi
         [[ $# == 2 && $1 == --verify-led && $2 == --hand-stop ]] || { usage >&2; exit 2; }
         mode=run
@@ -112,7 +119,7 @@ main() {
         [[ ( $payload == package || $observer == 1 ) && $ready == 0 ]] || { echo 'active 需要單包實物與現場確認。' >&2; exit 2; }
         [[ $mode == rehearse || ( $verify == 1 && -t 0 ) ]] || { echo 'active 實機需要互動終端與 --verify-led。' >&2; exit 2; }
     fi
-    if [[ $mode == run && $route == active && $observer == 0 ]]; then
+    if [[ $mode == run && $route == active && $observer == 0 && $shelf == 0 ]]; then
         if [[ ! -v OPENARM_RGB_MOUNT && -f $HOME/.local/state/openarm-readiness/survey-mount.json ]]; then
             export OPENARM_RGB_MOUNT="$HOME/.local/state/openarm-readiness/survey-mount.json"
         fi
@@ -179,7 +186,11 @@ main() {
             if [[ $route == active ]]; then
                 echo '單包。兩臂須停用並由獨立支撐承重，CAN 無其他控制器。白桌取料位沿用第一包，貨架只留後包。'
                 echo '長邊著桌、紅色封口朝底座正 Y，袋面靠邊。手離開後才啟動。左手先抬起找視角，全程監看盲區。'
-                if (( hand )); then
+                if (( shelf )); then
+                    echo '固定工位上架。確認與 12/07 18:54 同一胸鏡、底座與貨架。啟動時以胸鏡深度量測架位，沿第一包示教路線微調。'
+                    echo '胸鏡預測手框可能碰到路徑、腕鏡偵手無法定位或失去監看時鎖定停送，不繞行、不自動續走。'
+                    echo '已送出的短段仍可能移動。全程守實體急停，人員留在可達範圍外，禁止伸手測停。'
+                elif (( hand )); then
                     echo '雙鏡偵手。紅框人手、藍框香絲。左臂留在觀察位，右臂按示範夾取。接近、搬運與右腕回程若人手阻擋前方，暫停並在清空驗路後自動續行。當前重疊、接觸階段風險、位置不明或斷流會鎖定。其他移動物體可能無法偵測，已送軌跡仍會運行一段。人員全程在可達範圍外，禁止伸手測停。'
                 else
                     echo '遇障會停穩並自動重看，清除或繞路檢查通過後可自行恢復。請勿進入工作區。'
@@ -280,7 +291,7 @@ main() {
     fi
     if (( hand )); then
         watch_opts=()
-        if [[ $route == active && $observer == 0 ]]; then
+        if [[ $route == active && $observer == 0 && $shelf == 0 ]]; then
             watch_opts+=(--mount "$OPENARM_RGB_MOUNT")
         fi
         if [[ $route == legacy ]]; then
@@ -340,7 +351,7 @@ main() {
     }
     set +e
     # Keep full RViz coordinates in the log without burying live prompts.
-    heartbeat | "${remote[@]}" "OPENARM_REQUIRE_HAND=$hand OPENARM_ALLOW_LINK_RECOVERY=$repair OPENARM_VERIFY_LED=$verify OPENARM_PAYLOAD=$payload OPENARM_ROUTE=$route bash $dir/run-recorded.sh $mode" 2>&1 |
+    heartbeat | "${remote[@]}" "OPENARM_SHELF_STOP=$shelf OPENARM_REQUIRE_HAND=$hand OPENARM_ALLOW_LINK_RECOVERY=$repair OPENARM_VERIFY_LED=$verify OPENARM_PAYLOAD=$payload OPENARM_ROUTE=$route bash $dir/run-recorded.sh $mode" 2>&1 |
         tee -a "$run/events.log" | sed -u '/^{"time": [0-9.]*, "event": "active_path", /d'
     result=( "${PIPESTATUS[@]}" )
     set -e

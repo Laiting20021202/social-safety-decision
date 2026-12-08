@@ -40,6 +40,33 @@ class HandStopTests(unittest.TestCase):
     def put(self, **updates):
         self.path.write_text(json.dumps({**self.row, **updates}))
 
+    def test_shelf_stop_predicts_entry_and_never_resumes_or_detours(self):
+        from active.sweep import RouteSweep
+        from single.hand_tracks import Tracks
+        from test_active_sweep import SweptVolume, at
+
+        f = SweptVolume()
+        f.setUp()
+        g = self.guard
+        g.stop_only = g.polling_transit = True
+        g.route = RouteSweep(f.project, f.chest, [at(0), at(.39)], False)
+        g.pose = tuple(at(0))
+        track = Tracks()
+        t = self.row["stamps"][1]
+        def hand(x, stamp):
+            return track.update(stamp, [[x, 170, x + 20, 190]], horizon=1.15)[0]["rect"]
+        self.put(hands=[hand(20, t)])
+        g.check()
+        self.assertTrue(g.present and not g.conflict)
+        self.put(hands=[hand(60, t + 100_000_000)])
+        with self.assertRaisesRegex(HandStop, "enters route"):
+            g.check()
+        self.put()
+        with self.assertRaises(HandStop):
+            self.player.finger.publish("blocked")
+        self.assertFalse(g.paused or g.detour_ready())
+        self.player.finger.publisher.publish.assert_not_called()
+
     def test_only_persistent_stereo_conflict_permits_detour(self):
         import numpy as np
         from active.sweep import RouteSweep

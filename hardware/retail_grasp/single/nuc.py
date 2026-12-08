@@ -31,7 +31,7 @@ def snapshot(label, idle):
     return report
 
 
-def capture(encoders, duration, baseline=False, chest_only=False, supported_start=False, rgb_only=False):
+def capture(encoders, duration, baseline=False, chest_only=False, supported_start=False, rgb_only=False, shelf_depth=False):
     record = info(CONTAINER)
     if not record["State"]["Running"] or record["HostConfig"]["NetworkMode"] != "host":
         raise RuntimeError("openarm-dev must be running in the host network")
@@ -76,6 +76,8 @@ xacro "$file" arm_type:=v10 bimanual:=true ros2_control:=true use_fake_hardware:
                     command += " --chest-only"
                 if supported_start:
                     command += " --supported-start"
+                if shelf_depth:
+                    command += " --shelf-depth"
                 if rgb_only:
                     command += " --rgb-only"
                 if baseline:
@@ -102,10 +104,11 @@ if __name__ == "__main__":
     with LOCK.open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         capture(
-            sys.argv[1] in ("encoders", "baseline", "lift", "active", "mount-rgb"),
+            sys.argv[1] in ("encoders", "baseline", "lift", "active", "mount-rgb", "shelf-depth"),
             float(sys.argv[2]),
             sys.argv[1] == "baseline",
-            sys.argv[1] in ("lift", "active"),
-            sys.argv[1] == "active",
+            sys.argv[1] in ("lift", "active", "shelf-depth"),
+            sys.argv[1] in ("active", "shelf-depth"),
             sys.argv[1] == "mount-rgb",
+            sys.argv[1] == "shelf-depth",
         )

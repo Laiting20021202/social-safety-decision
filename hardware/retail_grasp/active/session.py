@@ -154,6 +154,7 @@ class Active:
         self.metric = None
         self.lift_guard = None
         self.observer_trial = False
+        self.shelf_stop = False
         self.hold_observer = False
         self.hand_goal = self.hand_remaining = None
         self.hand_detour = None
@@ -1213,6 +1214,18 @@ class Active:
                 from active.observer_trial import verify_mode
 
                 verify_mode(req, self.observer_trial)
+                self.shelf_stop = os.getenv("OPENARM_SHELF_STOP") == "1"
+                if self.shelf_stop != ("shelf_stop" in req):
+                    raise ValueError("Shelf-stop launch mismatch")
+                if self.shelf_stop:
+                    from active.shelf_stop import verify
+
+                    verify(req, json.loads((self.folder / "plan.json").read_text()))
+                    guard = getattr(self.node, "hand_guard", None)
+                    if guard is None or guard.any_hand or guard.require_3d:
+                        raise ValueError("Shelf stop requires the route hand guard")
+                    guard.stop_only = True
+                    report("shelf_stop_attached", matches=req["fixed_reference_matches"])
                 refresh_start = require_start(
                     req, self.node.startup_pose, time.time_ns()
                 )
@@ -1300,10 +1313,11 @@ class Active:
         # The taught pickup does not require a second search for the print.
         # Keep the raised view if both feeds and the carry forecast are usable.
         if (not self.node.mock and getattr(self.node, "hand_guard", None) is not None
-                and self.vision is not None and isinstance(self.vision.project.wrist_rgb, dict)):
+                and self.vision is not None
+                and (self.shelf_stop or isinstance(self.vision.project.wrist_rgb, dict))):
             observer = self.observation_center(observer)
             self.hold_observer = True
-            self.node.hand_guard.require_3d = True
+            self.node.hand_guard.require_3d = not self.shelf_stop
             self.vision.watch_wrist = self.vision.require_wrist = True
             self.selected = None
             report("hold_observer_for_taught_pickup", left=list(self.anchor[:7]))
@@ -1577,7 +1591,7 @@ class Active:
 
     def check_closure(self):
         """Recheck both measured and commanded finger sweeps in the new scene."""
-        if self.obstacle is None and self.metric is None:
+        if self.obstacle is None and self.metric is None and not self.shelf_stop:
             return
         while True:
             actual, _ = self.player.monitor()
@@ -1600,9 +1614,18 @@ class Active:
         p = self.player
         pickup, plan = self.prepare_pickup(observer)
         if not self.node.mock:
-            from active.raised_check import confirm
+            if self.shelf_stop:
+                from active.shelf_stop import check_reference
 
-            confirm(self, report)
+                check_reference(plan)
+                self.vision.refresh()
+                if not self.vision.fresh_pair(synchronized=True):
+                    raise ValueError("No synchronized raised RGB pair")
+                self.node.hand_guard.check()
+            else:
+                from active.raised_check import confirm
+
+                confirm(self, report)
             report("assisted_taught_pickup", pregrasp_trim=False)
         self.move("taught_start", "right", pickup["entry"][1:])
         approach = self.pickup["right_approach"].targets
@@ -1630,6 +1653,8 @@ class Active:
         try:
             plan = {**plan, "carry": self.refine_carry(plan["carry"])}
         except ValueError:
+            if self.shelf_stop:
+                raise
             # The proposed observation pose itself may now be obstructed.
             plan = self.transfer()
         plan = self.watch_after_lift(observer, plan)

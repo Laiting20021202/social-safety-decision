@@ -65,7 +65,7 @@ def check_owner(node, name, suffix):
     return bytes(keys[0].endpoint_gid)
 
 
-def collect(node, encoders, seconds, *, chest_only=False, supported_start=False, rgb_only=False):
+def collect(node, encoders, seconds, *, chest_only=False, supported_start=False, rgb_only=False, shelf_depth=False):
     import message_filters
     import rclpy
     from rclpy.qos import qos_profile_sensor_data as qos
@@ -73,12 +73,12 @@ def collect(node, encoders, seconds, *, chest_only=False, supported_start=False,
     from chest_depth import camera_owner
 
     cv2.setNumThreads(1)
-    cameras = {"camera1": CAMERAS["camera1"]} if chest_only and not supported_start else CAMERAS
+    cameras = {"camera1": CAMERAS["camera1"]} if chest_only and (shelf_depth or not supported_start) else CAMERAS
     owners = {c: camera_owner(c, s) for c, s in cameras.items()}
     if not all(owners.values()):
         raise RuntimeError("missing serial-verified D415 launch")
-    rgb_only = rgb_only or supported_start
-    # Active and calibration captures never subscribe to RealSense depth.
+    # Only the explicit shelf-stop trial takes one aligned chest depth sample.
+    rgb_only = rgb_only or (supported_start and not shelf_depth)
     channels = [(RGB, CompressedImage), (INFO, CameraInfo)]
     if not rgb_only:
         channels.append((DEPTH, CompressedImage))
@@ -233,9 +233,12 @@ def main():
     p.add_argument("--baseline", action="store_true")
     p.add_argument("--chest-only", action="store_true")
     p.add_argument("--supported-start", action="store_true")
+    p.add_argument("--shelf-depth", action="store_true")
     p.add_argument("--rgb-only", action="store_true")
     p.add_argument("--seconds", type=float, default=2.0)
     args = p.parse_args()
+    if args.shelf_depth and (not args.supported_start or args.rgb_only):
+        p.error("--shelf-depth requires a supported RGB-D start")
     if args.supported_start and (not args.encoders or not args.chest_only or args.baseline):
         p.error("--supported-start requires a chest-only encoder scan")
     if not 0.5 <= args.seconds <= 10:
@@ -252,7 +255,7 @@ def main():
     node = rclpy.create_node("single_pouch_snapshot")
     try:
         values = collect(node, args.encoders, args.seconds, chest_only=args.chest_only,
-                         supported_start=args.supported_start, rgb_only=args.rgb_only)
+                         supported_start=args.supported_start, rgb_only=args.rgb_only, shelf_depth=args.shelf_depth)
         np.savez(binary, **values)
         binary.close()
     finally:

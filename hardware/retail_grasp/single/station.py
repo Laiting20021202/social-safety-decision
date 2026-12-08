@@ -19,7 +19,9 @@ IMAGE = "openarm-single-temporal:local"
 sys.path.insert(0, str(RETAIL))
 
 
-def acquire(folder, encoders, seconds, *, baseline=False, chest_only=False, supported_start=False, mount_rgb=False):
+def acquire(folder, encoders, seconds, *, baseline=False, chest_only=False, supported_start=False, mount_rgb=False, shelf_depth=False):
+    if shelf_depth and not supported_start:
+        raise ValueError("Shelf depth requires a supported start")
     if mount_rgb and (not encoders or baseline or chest_only or supported_start):
         raise ValueError("RGB mount survey needs both cameras and stationary encoders")
     if supported_start and not chest_only:
@@ -70,6 +72,8 @@ def acquire(folder, encoders, seconds, *, baseline=False, chest_only=False, supp
                 "nuc.py",
                 "mount-rgb"
                 if mount_rgb
+                else "shelf-depth"
+                if shelf_depth
                 else "active"
                 if supported_start
                 else "baseline"

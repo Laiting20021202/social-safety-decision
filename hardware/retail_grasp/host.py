@@ -251,6 +251,13 @@ def run(mode):
                   and os.getenv('OPENARM_VERIFY_LED') == '1' and not repair)
     if hand != (HERE / 'active-data/hand-session').exists() or (hand and not (active or fixed_hand)):
         raise RuntimeError('Hand-stop launch/session mismatch')
+    shelf = os.getenv('OPENARM_SHELF_STOP') == '1'
+    if shelf:
+        from active.shelf_stop import verify
+        if not active or not hand or repair or os.getenv('OPENARM_PAYLOAD') != 'package':
+            raise RuntimeError('Shelf stop requires an attended active hand watch')
+        verify(json.loads((HERE / 'active-data/request.json').read_text()),
+               json.loads((HERE / 'active-data/plan.json').read_text()))
     if active and os.environ.get("OPENARM_PAYLOAD") == "empty":
         from active.observer_trial import verify_mode
         if not hand:
@@ -318,6 +325,7 @@ def run(mode):
         preflight('native_started')
         rc = inside(container_id, path, 'export OPENARM_SITE_READY=1; exec python3 -u cycle.py run --payload "$OPENARM_PAYLOAD"',
                  options=['-i','-e','OPENARM_REQUIRE_HAND=' + str(int(hand)), '-e','OPENARM_PAYLOAD=' + os.environ['OPENARM_PAYLOAD'],
+                          '-e','OPENARM_SHELF_STOP=' + str(int(shelf)),
                           '-e','OPENARM_ROUTE=' + os.getenv('OPENARM_ROUTE','legacy'),
                           '-e','OPENARM_VERIFY_LED=' + os.environ.get('OPENARM_VERIFY_LED','0')]).returncode
     finally:

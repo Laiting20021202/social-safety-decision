@@ -86,6 +86,8 @@ def wrist_regions(row):
 class Guard:
     def __init__(self, run, *, any_hand=False):
         self.any_hand = any_hand
+        self.stop_only = False
+        self.stationary_left = None
         self.run = run
         self.path = state_path(run)
         self.failed = None
@@ -134,9 +136,16 @@ class Guard:
             or not all(abs(a - b) <= .005 for a, b in zip(self.pose[:7], self.observer_pause, strict=True))
         ):
             raise HandStop("Observer moved during hand hold")
+        if self.stationary_left is not None:
+            if (not self.observer_still or self.pose is None or
+                    any(abs(a - b) > .005 for a, b in zip(self.pose[:7], self.stationary_left, strict=True))):
+                raise HandStop("Left observer drifted during shelf stop monitoring")
+            if not boxes and not wrist:
+                self.stationary_left = None
         self.evidence = (boxes, wrist)
         self.present = bool(boxes or wrist)
         if not self.present:
+            self.checked = None
             self.conflict = False
             return
         if self.any_hand:
@@ -158,7 +167,18 @@ class Guard:
                 self.interrupt(hit, "Wrist hand enters route or view unresolved")
         overlap = self.route.hand_intersection(boxes, self.pose) if boxes else None
         if overlap is not None:
-            self.interrupt(overlap, f"Hand enters route: {overlap}")
+            # The fixed left wrist can occupy most of the chest image. Only
+            # separate it when every left command is constant, measured still
+            # and on target. The sweep gives every right/payload hit priority.
+            if (self.stop_only and overlap[0] == "observer" and self.route.held_observer
+                    and self.observer_still and all(
+                        abs(a - b) <= .005 for a, b in
+                        zip(self.pose[:7], self.route.joints[0, :7], strict=True)
+                    )):
+                if self.stationary_left is None:
+                    self.stationary_left = tuple(self.pose[:7])
+            else:
+                self.interrupt(overlap, f"Hand enters route: {overlap}")
         if not self.paused:
             self.checked = key
 
@@ -179,6 +199,8 @@ class Guard:
 
     def interrupt(self, hit, reason):
         self.conflict = True
+        if self.stop_only:
+            raise HandStop(reason)
         # The observer cone can contain the optical origin. Keep it stopped,
         # require disappearance in both views and reject any observer drift.
         if (self.polling_transit and isinstance(hit, tuple) and hit[0] == "observer"
