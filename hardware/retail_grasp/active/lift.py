@@ -11,6 +11,10 @@ class LiftStop(RuntimeError):
     pass
 
 
+class ObserverPathRejected(ValueError):
+    """An observer profile failed collision validation before publication."""
+
+
 class Lift:
     def __init__(self, command):
         hold = np.array(command, dtype=float)

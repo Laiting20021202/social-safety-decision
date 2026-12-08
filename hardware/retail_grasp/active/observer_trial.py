@@ -151,7 +151,7 @@ def survey(task, center, report):
             continue
         stationary(i)
         if not task.aim(0, np.asarray(center)):
-            raise RuntimeError("No checked direct survey return")
+            report("survey_center_unavailable", index=i)
 
 
 def observe_and_return(task, view, report, *, survey_rgb=False):
@@ -183,6 +183,14 @@ def observe_and_return(task, view, report, *, survey_rgb=False):
         player.wait(0.04)
     player.lease.resume = None
     task.vision.require_wrist = False
-    back = list(reversed(path[1:-1])) + [list(task.rest[:7])]
-    task.move("left_aim", "left", back)
+    # A previous sweep is only a seed. After an alternate viewpoint the return
+    # must start at this measured pose.
+    import numpy as np
+
+    if survey_rgb:
+        if not task.aim(-1, np.asarray(task.rest[:7])):
+            raise RuntimeError("No checked return from the current observer pose")
+    else:
+        back = list(reversed(path[1:-1])) + [list(task.rest[:7])]
+        task.move("left_aim", "left", back)
     return "observer_returned"

@@ -7,6 +7,9 @@ import numpy as np
 from active.hand_stop import HandStop
 
 
+HAND_TRANSITS = ("taught_start", "right_approach", "carry_to_shelf", "return_wrist")
+
+
 class Clearance:
     def __init__(self):
         self.reset()
@@ -44,6 +47,8 @@ def wait_clear(task, player, guard, report):
     print("人手可能進入後續路段。暫停送出，等待雙鏡重新確認後驗路。", flush=True)
     window = Clearance()
     deadline = time.monotonic() + 30
+    stopped_since = None
+    attempted = False
     while time.monotonic() < deadline:
         task.node.pump(0.02)
         actual, velocity = player.feedback(observe=False)
@@ -58,18 +63,44 @@ def wait_clear(task, player, guard, report):
             or not camera.fresh_pair(synchronized=True)
         ):
             raise HandStop("Camera coverage lost during hand hold")
-        blocked = guard.conflict is True or max(map(abs, velocity[:-1])) > 0.045
-        if not window.update(time.time_ns(), guard.last, guard.sam_stamp, blocked):
-            continue
-        guard.check()
-        if guard.conflict is True:
-            window.reset()
-            continue
+        stopped = max(map(abs, velocity[:-1])) <= 0.045
+        now = time.monotonic()
+        if not stopped:
+            stopped_since = None
+        elif stopped_since is None:
+            stopped_since = now
+        detour = None
+        if (guard.conflict is True and stopped_since is not None
+                and now - stopped_since >= 0.45 and not attempted
+                and task.phase == "carry_to_shelf"
+                and getattr(task, "hand_goal", None) is not None
+                and deadline - now > 9):
+            attempted = True
+            detour = task.plan_hand_detour(actual, guard, deadline)
+            if detour is not None:
+                initial = actual
+                actual, velocity = player.feedback(observe=False)
+                targets, sweep = detour
+                if (max(map(abs, velocity[:-1])) > 0.045
+                        or np.max(abs(np.subtract(initial, actual))) > 0.005
+                        or not camera.fresh_pair(synchronized=True)
+                        or camera.blocked(actual)
+                        or guard.blocks_candidate(sweep, actual)):
+                    detour = None
+        blocked = guard.conflict is True or not stopped
+        if detour is None:
+            if not window.update(time.time_ns(), guard.last, guard.sam_stamp, blocked):
+                continue
+            guard.check()
+            if guard.conflict is True:
+                window.reset()
+                continue
+            if not guard.present:
+                guard.route = None
+        else:
+            task.hand_detour = targets
+            guard.route = sweep
         guard.paused = False
-        # A visible but separated hand still needs a checked volume during
-        # the stationary solve. The next validate() replaces it before send.
-        if not guard.present:
-            guard.route = None
         guard.checked = task.sweep = None
         task.coverage_hint = None
         player.lease.resume = None
@@ -81,6 +112,7 @@ def wait_clear(task, player, guard, report):
             phase=task.phase,
             pairs=window.pairs,
             masks=len(window.semantic),
+            detour=detour is not None,
             epoch=player.scene_resumes,
         )
         return actual, velocity

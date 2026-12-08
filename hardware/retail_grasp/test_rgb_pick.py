@@ -8,6 +8,7 @@ import numpy as np
 
 from active.hand_pause import Clearance, wait_clear
 from active.hand_stop import Guard, GuardedPublisher, HandStop
+from active.lift import ObserverPathRejected
 from active.observer_trial import survey
 from active.raised_check import stereo_support
 from active.worker import route
@@ -22,9 +23,12 @@ class PickChecks(unittest.TestCase):
         self.assertEqual(task.player.wait.call_count, 9)
         for call in task.aim.call_args_list[1::2]:
             np.testing.assert_array_equal(call.args[1], np.zeros(7))
-        task.aim.side_effect = [True, False]
-        with self.assertRaisesRegex(RuntimeError, "return"):
-            survey(task, np.zeros(7), Mock())
+        task.aim.reset_mock()
+        task.aim.side_effect = [True, False] + [True] * 14
+        report = Mock()
+        survey(task, np.zeros(7), report)
+        report.assert_any_call("survey_center_unavailable", index=1)
+        self.assertEqual(task.aim.call_args_list[2].args[0], 2)
 
     def test_survey_never_accepts_pickup_or_right_arm(self):
         task = NS(req={"attended_observer": "fixture", "survey_rgb": True})
@@ -100,6 +104,70 @@ class PickChecks(unittest.TestCase):
         self.assertFalse(guard.paused)
         self.assertEqual(player.command, (*actual[:-1], 0.0))
         player.send_window.assert_not_called()
+
+    def test_physical_survey_discards_only_rejected_observer_profile(self):
+        from active.session import Active
+
+        task = Mock(observer_trial=True, loaded=False, anchor=(0.,) * 15)
+        task.player.trim = [0.] * 15
+        goal = np.ones(7) * 0.01
+        task.request.return_value = {"path": [[0.] * 7, goal.tolist()], "strategy": "REPLAN"}
+        task.move.side_effect = ObserverPathRejected("left_aim collision: observed_0/wrist_camera")
+        self.assertFalse(Active.aim(task, 1, goal))
+        task.rest_after_rejected_view.assert_called_once()
+        task.request.assert_called_once_with("connect", side="left", goal=goal.tolist(),
+                                            replan=True, trim=[0.] * 14)
+
+    def test_observer_in_collision_does_not_skip_to_next_view(self):
+        from active.session import Active
+
+        task = Mock(observer_trial=True, loaded=False, anchor=(0.,) * 15)
+        task.player.trim = [0.] * 15
+        task.request.side_effect = ValueError("observer start collision: measured")
+        with self.assertRaisesRegex(ValueError, "observer start collision"):
+            Active.aim(task, 1, np.ones(7) * 0.01)
+        task.move.assert_not_called()
+
+    def test_stationary_hand_ahead_can_replace_carry_before_clearance(self):
+        sweep = Mock()
+        replacement = Mock()
+        task = Mock(phase="carry_to_shelf", sweep=sweep, hand_goal=(0.1,) * 15)
+        task.vision.blocked.return_value = False
+        targets = [(0.2,) * 15, task.hand_goal]
+        task.plan_hand_detour.return_value = (targets, replacement)
+        guard = Mock(polling_transit=True, route=sweep, present=True,
+                     conflict=True, paused=True)
+        guard.blocks_candidate.return_value = False
+        player = Mock(grip=None, scene_resumes=0, command=(0.0,) * 15)
+        player.feedback.return_value = ((0.,) * 15, (0.,) * 15)
+        now = iter(range(20))
+        with patch("active.hand_pause.time.monotonic", side_effect=lambda: next(now)):
+            wait_clear(task, player, guard, Mock())
+        task.plan_hand_detour.assert_called_once()
+        self.assertIs(guard.route, replacement)
+        self.assertEqual(task.hand_detour, targets)
+        self.assertIsNone(task.sweep)
+        self.assertEqual(player.scene_resumes, 1)
+        player.send_window.assert_not_called()
+
+    def test_blocked_candidate_keeps_held_until_fresh_clearance(self):
+        sweep = Mock()
+        replacement = Mock()
+        task = Mock(phase="carry_to_shelf", sweep=sweep, hand_goal=(0.1,) * 15)
+        task.vision.blocked.return_value = False
+        task.plan_hand_detour.return_value = ([], replacement)
+        guard = Mock(polling_transit=True, route=sweep, present=True,
+                     conflict=True, paused=True, last=(0, 0), sam_stamp=0)
+        guard.blocks_candidate.return_value = True
+        player = Mock(grip=None, scene_resumes=0, command=(0.0,) * 15)
+        player.feedback.return_value = ((0.,) * 15, (0.,) * 15)
+        with patch("active.hand_pause.time.monotonic", side_effect=iter([0, 1, 1.1, 2, 2.1, 31])):
+            with self.assertRaisesRegex(HandStop, "clearance"):
+                wait_clear(task, player, guard, Mock())
+        task.plan_hand_detour.assert_called_once()
+        self.assertTrue(guard.paused)
+        self.assertIs(guard.route, sweep)
+        self.assertEqual(player.scene_resumes, 0)
 
     def test_stereo_gate_preserves_taught_approach_and_holds_on_failure(self):
         from active.session import Active

@@ -12,6 +12,8 @@ import numpy as np
 HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE / "single"))
 from active.client import curve_samples, planning
+from active.hand_pause import HAND_TRANSITS
+from active.lift import ObserverPathRejected
 from active.obstacle import ObservationWindow, Region
 from active.recovery import align
 from kinematics import tip_error
@@ -152,6 +154,8 @@ class Active:
         self.metric = None
         self.lift_guard = None
         self.observer_trial = False
+        self.hand_goal = None
+        self.hand_detour = None
 
     def motion_status(self, actual, desired, velocity, speed_limit):
         if self.vision is None:
@@ -656,13 +660,20 @@ class Active:
             self.sweep = RouteSweep(
                 project, {"base_from_chest": np.eye(4)}, points, self.loaded
             )
-        self.request(
-            "validate",
-            phase=self.phase,
-            loaded=self.loaded,
-            raised=self.raised,
-            points=points,
-        )
+        try:
+            self.request(
+                "validate",
+                phase=self.phase,
+                loaded=self.loaded,
+                raised=self.raised,
+                points=points,
+            )
+        except ValueError as exc:
+            if pending is not None:
+                pending.cancel()
+            if self.observer_trial and self.phase == "left_aim" and str(exc).startswith("left_aim collision:"):
+                raise ObserverPathRejected(str(exc)) from exc
+            raise
         if self.player.scene_resumes != epoch:
             return False
         if pending is not None:
@@ -678,7 +689,21 @@ class Active:
             guard.route = self.sweep
             if self.sweep is not None:
                 self.sweep.times = np.asarray(times)
-            guard.check()
+            # A new hand may enter while initial or replacement waypoints
+            # are being validated. Treat a future collision as a pause here
+            # too, before the first window, while preserving current vetoes.
+            recoverable = self.transit and self.phase in HAND_TRANSITS and self.sweep is not None
+            if recoverable:
+                guard.polling_transit = True
+            try:
+                guard.check()
+                if recoverable and guard.paused is True:
+                    actual, velocity = self.player.feedback(observe=False)
+                    self.checkpoint(self.player, actual, velocity)
+                    return False
+            finally:
+                if recoverable:
+                    guard.polling_transit = False
         if self.capture:
             trace = []
             link = "openarm_left_hand" if self.raised else SHELF["tip_link"]
@@ -705,7 +730,83 @@ class Active:
 
         return True
 
+    def plan_hand_detour(self, actual, guard, deadline):
+        """Try locally rerouted carries while the rolling controller stays held."""
+        from tracking import MAX_LEAD
+        from trajectory_profile import Profile
+
+        goal = self.hand_goal
+        if self.phase != "carry_to_shelf" or goal is None or not self.loaded:
+            return None
+        player = self.player
+        latest = actual
+        admissible = True
+
+        def poll():
+            nonlocal latest, admissible
+            self.node.pump(0.006)
+            latest, speed = player.feedback(observe=False)
+            if player.grip is not None:
+                player.grip.check(self.node.finger_sample)
+            admissible = (admissible and time.monotonic() < deadline
+                          and max(map(abs, speed[:-1])) <= 0.045
+                          and np.max(abs(np.subtract(latest, actual))) <= 0.005
+                          and self.vision.fresh_pair(synchronized=True)
+                          and not self.vision.blocked(latest))
+            return False
+
+        bounded = [max(lo, min(x, hi)) for x, (lo, hi) in zip(actual, self.node.limits)]
+        if np.max(abs(np.subtract(bounded, actual))) > 0.0088:
+            return None
+        answer = self.planner.request(dict(
+            op="hand_detour", q=bounded, goal=list(goal[7:14]), loaded=True,
+            trim=list(player.trim[:-1]), pouch_adjustment=self.pouch_adjustment,
+        ), poll, timeout=9)
+        poll()
+        if not admissible:
+            return None
+
+        # Only preview candidates here. The regular Player still validates
+        # the entire issued profile and checks the live veto before publish.
+        start = (*actual[:-1], player.command[-1])
+        for candidate in answer["candidates"]:
+            if not admissible or deadline - time.monotonic() <= 7:
+                break
+            targets = self.targets("right", candidate, goal[-1])
+            if np.max(abs(np.subtract(player.trimmed(targets[0])[:7], actual[:7]))) > MAX_LEAD:
+                continue
+            profile = Profile(start, [player.trimmed(q) for q in targets], stop_at_knots=True)
+            points = curve_samples(profile)
+            pending = self.vision.prepare_sweep(points)
+            while not pending.done() and admissible:
+                poll()
+            if not admissible:
+                pending.cancel()
+                return None
+            sweep = pending.result()
+            poll()
+            if not admissible or guard.blocks_candidate(sweep, latest):
+                continue
+            try:
+                self.planner.request(dict(
+                    op="validate", q=bounded, phase=self.phase, loaded=True,
+                    raised=False, points=points, pouch_adjustment=self.pouch_adjustment,
+                ), poll, timeout=7)
+            except ValueError as exc:
+                if not str(exc).startswith("carry_to_shelf collision:"):
+                    raise
+                continue
+            poll()
+            if admissible and not guard.blocks_candidate(sweep, latest):
+                report("hand_detour_checked", phase=self.phase, waypoints=len(targets))
+                return targets, sweep
+        report("hand_detour_unavailable", phase=self.phase, candidates=len(answer["candidates"]))
+        return None
+
     def resume(self, remaining, *, correcting=False):
+        if self.hand_detour is not None:
+            path, self.hand_detour = self.hand_detour, None
+            return path
         if not remaining:
             return remaining
         # Unloaded transits and the carry can be reconnected to their goal.
@@ -926,6 +1027,7 @@ class Active:
         finally:
             self.transit = False
             self.sweep = None
+            self.hand_goal = self.hand_detour = None
         if not guarded:
             actual = player.settled(pts[-1], dwell=dwell, precision=precision)
         self.anchor = pts[-1]
@@ -954,22 +1056,51 @@ class Active:
         )
         return score
 
+    def rest_after_rejected_view(self):
+        """Re-use the settled measured pose after rejecting an unsent profile."""
+        player = self.player
+        before, speed = player.feedback()
+        if max(map(abs, speed[:-1])) > 0.045:
+            raise RuntimeError("Rejected observer profile while still moving")
+        player.wait(0.35)
+        actual, speed = player.feedback()
+        if (max(map(abs, speed[:-1])) > 0.045
+                or np.max(abs(np.subtract(before, actual))) > 0.005
+                or np.max(abs(np.subtract(player.command[7:], actual[7:]))) > 0.025):
+            raise RuntimeError("Observer rejection could not establish a stationary pose")
+        self.request("validate", phase="left_aim", loaded=False, raised=True,
+                     points=[list(actual)])
+        player.command = (*actual[:7], *player.command[7:])
+        player.brake_pose = player.command[:-1]
+        self.anchor = (*actual[:7], *self.anchor[7:])
+        self.lift_guard = None
+        self.at_observer_stop = True
+
     def aim(self, index, goal):
         if np.allclose(goal, self.anchor[:7]):
             return True
+        options = {"loaded": True} if self.loaded else {}
+        mode = self.observer_trial
+        if mode:
+            options.update(replan=True, trim=list(self.player.trim[:-1]))
         try:
-            options = {"loaded": True} if self.loaded else {}
             proposal = self.request(
                 "connect", side="left", goal=goal.tolist(), **options
             )
         except ValueError as exc:
+            if mode and not str(exc).startswith("No checked observer connection"):
+                raise
             report("view_rejected", index=index, reason=str(exc))
             return False
-        # An exploratory wrist adjustment must be a short checked span.
-        if proposal["strategy"] != "DIRECT":
+        if proposal["strategy"] != "DIRECT" and not mode:
             report("view_rejected", index=index, reason="indirect search motion")
             return False
-        self.move("left_aim", "left", proposal["path"][1:])
+        try:
+            self.move("left_aim", "left", proposal["path"][1:])
+        except ObserverPathRejected as exc:
+            self.rest_after_rejected_view()
+            report("view_rejected", index=index, reason=str(exc), settled=True)
+            return False
         return True
 
     def confirm_view(self, index):

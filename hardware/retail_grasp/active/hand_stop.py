@@ -99,8 +99,10 @@ class Guard:
         self.present = False
         self.conflict = False
         self.sam_stamp = 0
+        self.evidence = ((), ())
 
     def assess(self, boxes, wrist=()):
+        self.evidence = (boxes, wrist)
         self.present = bool(boxes or wrist)
         if not self.present:
             self.conflict = False
@@ -124,6 +126,14 @@ class Guard:
             self.interrupt(overlap, f"Hand enters route: {overlap}")
         if not self.paused:
             self.checked = key
+
+    def blocks_candidate(self, sweep, pose):
+        boxes, wrist = self.evidence
+        return (
+            sweep.hand_intersection(boxes, pose) is not None
+            or any(sweep.wrist_intersection(regions, pose, sample[1]) is not None
+                   for _, sample, regions in wrist)
+        )
 
     def interrupt(self, hit, reason):
         self.conflict = True

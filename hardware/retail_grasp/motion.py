@@ -14,6 +14,8 @@ from native import TOPICS, report
 from route import FEEDBACK_GUARD, REST_ENCODER_BAND, REST_LIMIT_MARGIN, supported_arm_command
 from trajectory_profile import Profile, ARM_SPEED, FINGER_SPEED, BRAKE, HORIZON, taught_arm_rate
 from tracking import ToolProgress, tool_tolerance, TrackingProgress, ARM_TOL, MAX_LEAD, PAUSE_LEAD, TRIM_STEP, EndpointCorrection
+from active.hand_pause import HAND_TRANSITS
+from active.lift import ObserverPathRejected
 from grip import Grip, GripContactLost, LOAD_BAND, MAX_WIDTH, TAKEUP_BUDGET, PRELOAD, FIRM_LEAD, MAX_CLOSING_SHAFT, CLOSE_SPEED
 from kinematics import ToolCorrection
 from route import PINCH
@@ -415,6 +417,8 @@ class Player:
         slowdowns = active.carry_slowdowns if carrying else 0
         missed_windows = 0
         while remaining:
+            if active is not None and not correcting:
+                active.hand_goal = remaining[-1] if carrying else None
             arm_rate = max(1., nominal_rate * .75**slowdowns)
             velocity_limit = min(speed, .025) if slowdowns and arm_rate == 1. else speed
             options = {}
@@ -441,7 +445,7 @@ class Player:
             while True:
                 guard = getattr(self.node, 'hand_guard', None)
                 recoverable = (guard is not None and active is not None and not correcting
-                               and active.phase in ('taught_start', 'right_approach', 'carry_to_shelf', 'return_wrist')
+                               and active.phase in HAND_TRANSITS
                                and active.transit and active.sweep is not None)
                 if recoverable:
                     guard.polling_transit = True
@@ -622,8 +626,13 @@ class Player:
                 else:
                     offsets = correction.step(target, actual, self.trim, self.node.limits, bool(precision))
                 if offsets != self.trim:
+                    previous_trim = self.trim
                     self.trim = offsets
-                    self.follow([target], .014, FINGER_SPEED, correcting=True)
+                    try:
+                        self.follow([target], .014, FINGER_SPEED, correcting=True)
+                    except ObserverPathRejected:
+                        self.trim = previous_trim
+                        raise
                     report('endpoint_trim', stage=self.node.stage, offsets=self.trim[:-1], error_before_rad=arm,
                            tcp_error_before_mm=round(distance*1000, 2) if precision else None,
                            tcp_error_before_deg=round(degrees(angle), 2) if precision else None)

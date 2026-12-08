@@ -154,7 +154,7 @@ def route(task, cmd):
     if isinstance(getattr(task, "req", None), dict) and "attended_observer" in task.req and (
         (cmd["op"] not in ("view", "validate") and not (
             task.req.get("survey_rgb") is True and cmd["op"] == "connect"
-            and cmd.get("side") == "left" and not cmd.get("replan")
+            and cmd.get("side") == "left"
         )) or cmd.get("loaded") or
         (cmd["op"] == "validate" and (cmd.get("phase") not in ("left_observe", "left_aim")
                                     or not cmd.get("raised")))
@@ -170,7 +170,7 @@ def route(task, cmd):
         from active.obstacle import sync_obstacle
 
         sync_obstacle(task, cmd["rgb_obstacle"])
-    if cmd["op"] not in ("refine", "transfer", "connect", "approach"):
+    if cmd["op"] not in ("refine", "transfer", "connect", "approach", "hand_detour"):
         return solve(task, cmd)
     from tracking import MAX_LEAD
 
@@ -346,6 +346,24 @@ def solve(task, cmd):
             task.req["obstacles"].append(cmd["box"])
         task.update(task.req["scene"])
         return {"placed": True}
+    if op == "hand_detour":
+        goal = np.asarray(cmd["goal"], dtype=float)
+        if (task.req.get("active") is not True or cmd.get("loaded") is not True
+                or goal.shape != (7,) or not np.isfinite(goal).all()):
+            raise ValueError("invalid loaded hand detour")
+        start = q[7:14]
+        lo, hi = task.limits[:7].T
+        candidates = []
+        midpoint = (start + goal) / 2
+        for index, offset in ((0, -0.18), (0, 0.18), (2, -0.17), (2, 0.17), (3, -0.15), (3, 0.15)):
+            via = midpoint.copy()
+            via[index] += offset
+            path = np.array([start, via, goal])
+            if np.any(via < lo) or np.any(via > hi):
+                continue
+            if all(task.valid("right", x, bag, float(q[-1])) for x in dense(path, 0.02)):
+                candidates.append(path[1:].tolist())
+        return {"candidates": candidates}
     if op == "connect":
         side = cmd["side"]
         start = np.array([task.q[n] for n in ARM[side]])
@@ -357,12 +375,33 @@ def solve(task, cmd):
             task.update(task.req["scene"], lift_buffer=0.020)
         try:
             direct = np.array([start, goal])
-            if not cmd.get("replan") and all(
+            observer = "attended_observer" in task.req
+            if (observer or not cmd.get("replan")) and all(
                 task.valid(side, p, carried) for p in dense(direct, 0.01)
             ):
                 return {"strategy": "DIRECT", "path": direct.tolist()}
-            if "attended_observer" in task.req:
-                raise ValueError("No direct observer connection")
+            if observer:
+                # Verify the actual start separately from a candidate command
+                # trim. Only the remaining candidate may be skipped.
+                if not task.valid_state(side, start, carried):
+                    raise ValueError("observer start collision: " + task.failure)
+                if cmd.get("replan") and task.valid(side, goal, carried):
+                    # Nearby wrist/shoulder alternatives stay within the
+                    # survey's local angular envelope. Long returns may use
+                    # the existing checked observer shoulder bypass.
+                    candidate = task.observer_bypass(start, goal)
+                    if candidate is not None:
+                        return {"strategy": "REPLAN", "path": candidate.tolist()}
+                    lo, hi = task.limits[7:14].T
+                    mid = (start + goal) / 2
+                    for index, offset in ((1, -0.09), (1, 0.09), (4, -0.14), (4, 0.14)):
+                        via = mid.copy()
+                        via[index] += offset
+                        candidate = np.array([start, via, goal])
+                        if (np.all(via >= lo) and np.all(via <= hi)
+                                and all(task.valid(side, q, carried) for q in dense(candidate, 0.010))):
+                            return {"strategy": "REPLAN", "path": candidate.tolist()}
+                raise ValueError("No checked observer connection: " + task.failure)
             task.req["force_rrt"] = bool(cmd.get("replan"))
             path = planned_connection(task, side, start, goal, carried)
             return {"strategy": "REPLAN", "path": path.tolist()}

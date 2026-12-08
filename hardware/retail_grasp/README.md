@@ -103,7 +103,7 @@ flowchart LR
 ./hardware/retail_grasp/openarm-cod-test survey-lift --verify-led --hand-stop
 ```
 
-本輪會自動啟動 domain 188 的 RViz，顯示不提供動作授權。 `survey-lift` 最多嘗試八個候選角度，每次移動與返回中心均經 MoveIt 檢查，不可行角度略過；停穩時由 [raised_rgb](single/raised_rgb.py) 以既有 JointState 夾住曝光，保存通過序號、內參、時間與靜止檢查的 RGB 姿態。背景採樣不延後偵手檢查。
+本輪會自動啟動 domain 188 的 RViz，顯示不提供動作授權。`survey-lift` 最多嘗試八個候選角度。若取景或端點補償 profile 在送出前碰撞，不送出該 profile，待實測姿態停穩且 MoveIt 確認當前姿態無碰撞，才略過該候選。下一段從實測姿勢檢查直線或限幅中繼，返回中心不可行時保留當前姿勢，返回支撐位可使用既有且重新驗碰的 shoulder bypass；起點有碰撞仍中止。停穩時由 [raised_rgb](single/raised_rgb.py) 以既有 JointState 夾住曝光，保存通過序號、內參、時間與靜止檢查的 RGB 姿態。背景採樣不延後偵手檢查。
 
 此模式不依賴 `OPENARM_RGB_MOUNT`，只採新雙鏡 RGB 與回授，不讀深度流。[observer_trial](active/observer_trial.py) 核對 `20261207-185415-y5tXk1mO` 原場景檔案 SHA，以新胸鏡 RGB 檢查固定貨架、印花與相機配置，再沿用該回合的固定幾何和加大的袋區禁入範圍。**舊場景當時使用過深度**，新 RGB 一致性不是重新量測三維淨空。一般實物取放仍保留 mount、共視與獨立尺度門檻。
 
@@ -127,9 +127,12 @@ flowchart LR
         Old --> Check
         Check -->|"active/display.sh"| Viewer
     end
-    subgraph NUC["NUC openarm-dev · domain 4 · both arms enabled and taken over"]
+    subgraph NUC["NUC openarm-dev · controllers domain 4 · both arms taken over"]
+        Client["active.client.Planner · local stdin/stdout"]
+        Planner["Same-container active.worker / MoveIt · domain 191 · fixed scene and self collision"]
         Lift["Empty left_observe / left_aim · Lift publication guard"]
-        Angles["survey-lift only · up to eight checked outward / center-return views"]
+        Angles["survey-lift · up to eight candidates / measured-pose connections"]
+        Reject["Unsent observer or trim profile rejected · hold / measured standstill / clear start"]
         Hand["Dual-camera hand-stop · fresh evidence / any hand veto"]
         Decoded["Latest decoded RGB / up to eight stamps per camera"]
         Pair["Newest complete timing pair · skew ≤45 ms / age ≤220 ms"]
@@ -145,6 +148,12 @@ flowchart LR
         Lift -->|"checked short windows · no right or gripper publishes"| Left
         Left -->|"observe-lift"| Wait
         Left -->|"survey-lift / checked candidates only"| Angles
+        Angles -->|"connect / validate"| Client
+        Client <-->|"stdin/stdout"| Planner
+        Client -->|"DIRECT / bounded via / checked shoulder bypass for support return"| Angles
+        Angles -->|"collision before publication"| Reject
+        Reject -->|"clear measured start / skip candidate"| Angles
+        Reject -.->|"moving or colliding start"| Latch
         Angles -->|"stationary capture complete"| Wait
         Wait -->|"this-run code / recheck reverse path"| Lift
         Lift -.->|"failure"| Latch
@@ -173,7 +182,9 @@ auto-pick 的第二階段使用以下 active 命令，操作者依第二次 READ
 
 抬腕後由 [active/raised_check.py](active/raised_check.py) 以三組新曝光核對雙鏡配對、標定重投影與機器人停穩，通過才進入示教取料路徑。夾前不做位置微調，也不改示教取料位；夾取後既有袋姿修正流程保留。任一相機／幾何核對不足即等待或拒絕，不把看不到袋子當作新的抓點估計。
 
-[active/hand_pause.py](active/hand_pause.py) 只在 `taught_start`、`right_approach`、`carry_to_shelf`、`return_wrist` 的特定 transit 中，對尚未執行的未來手路衝突暫停續送。須停穩、至少六組新雙鏡、滿一秒且兩組新 SAM3 證據確認沒有路線衝突，才清除暫停並從實測姿勢重新驗路，最多等待三十秒。當前交會、缺投影、觀察抬臂、接觸階段及健康故障仍中止；已鎖定錯誤不由無手畫面解除。已送出進度與實測姿勢共同排除確實走過的路段，保留未送出的路點、重複姿勢的後續回訪及插補重疊，不只依時間刪路線。手仍可見但已與剩餘路線分離時持續覆核，當前機體相交與未知／健康故障仍為終止型。這是受限的軟體等待條件，非安全級防護，不代表即時煞停或可真人伸手測試。
+[active/hand_pause.py](active/hand_pause.py) 只在 `taught_start`、`right_approach`、`carry_to_shelf`、`return_wrist` 的特定 transit 中，對尚未執行的未來手路衝突暫停續送。第一次送出或替換路點前新出現的未來交會，也進入這個受限暫停流程。原清場分支須停穩、至少六組新雙鏡、滿一秒且兩組新 SAM3 證據確認沒有路線衝突，才從實測姿勢重新驗路，最多等待三十秒。只有帶袋 `carry_to_shelf` 另可在停穩後嘗試一次局部改道，由 [active/worker.py](active/worker.py) 最多產生六個關節中繼候選，保留固定場景、自碰與持袋碰撞檢查，再以雙鏡當前 hand cone 對完整插補 profile 重驗。手框檢查通過後再請 MoveIt 驗完整 profile，發布階段仍二次驗路及檢查偵手閘門，無可行候選回到原清場等待。
+
+動態判定僅使用 hand，沒有恢復一般 RGB 移動前景避障。當前交會、缺投影、觀察抬臂、接觸階段、斷流及健康故障仍鎖定，已鎖定錯誤不由無手畫面解除。已送出進度與實測姿勢共同排除確實走過的路段，保留未送出的路點、重複姿勢的後續回訪及插補重疊，不只依時間刪路線。手仍可見但與重驗後完整路線分離時可繼續覆核。這是受限的軟體等待與候選重規劃，非安全級防護，不代表即時煞停或可真人伸手測試。
 
 ```mermaid
 flowchart LR
@@ -181,10 +192,34 @@ flowchart LR
     Human["Operator preplaces pouch at registered taught feed"] --> Pickup["Existing taught pickup · no pregrasp position adjustment"]
     Raised --> Pickup
     Pickup --> Held["Existing held-pouch correction"]
-    Future["Specific transit · future hand-route conflict only"] --> Hold["No new windows · measured standstill / fresh dual RGB + SAM3 / no remaining-route conflict"]
-    Hold -->|"clearance satisfied"| Recheck["Revalidate remaining current-phase route from actual pose"]
-    Fault["Current contact / unknown projection / observer phase / health fault"] --> Latch["Terminal stop · queued commands remain"]
+    subgraph NUC["NUC openarm-dev · domain 4 · active session"]
+        Future["HAND_TRANSITS · future hand conflict / including before first window"] --> Hold["Stop new windows / measured standstill / fresh paired evidence"]
+        Hold -->|"original clearance conditions"| Recheck["Revalidate remaining phase from actual pose"]
+        Cones["Guard · current chest and wrist hand cones / exposure FK"]
+        Profile["Full profile / both-view hand cones / fresh hand recheck"]
+        Publish["Player · normal validate and live guard before JTC / gripper topics"]
+        Profile -->|"clear"| Recheck
+        Profile -->|"all candidates blocked"| Hold
+        Cones --> Profile
+        Recheck --> Publish
+        Fault["Current intersection / unknown projection / observer phase / stream or health fault"] --> Latch["Terminal stop · queued commands remain"]
+        Client["active.client.Planner · local stdin/stdout"]
+        subgraph Worker["Same openarm-dev container · active.worker / MoveIt · domain 191"]
+            Detour["hand_detour · up to six local vias / fixed scene + self + carried pouch"]
+            Validate["validate · complete sampled profile"]
+        end
+        Hold -->|"loaded carry only / hand_detour"| Client
+        Client <-->|"stdin/stdout"| Detour
+        Detour -->|"candidate joint paths via Planner"| Profile
+        Profile <-->|"hand-clear profile / validate request and result"| Client
+        Client <-->|"stdin/stdout"| Validate
+    end
+    Publish -->|"/left_joint_trajectory_controller/joint_trajectory"| Controllers["Existing NUC controllers"]
+    Publish -->|"/right_joint_trajectory_controller/joint_trajectory"| Controllers
+    Publish -->|"/right_gripper_controller/commands"| Controllers
 ```
+
+本次 284 項原生與 35 項單包測試通過。`~/.local/state/openarm-readiness/replan-20261208-JtN1kZs0/moveit.log` 以 12 月 8 日 13:52 實機資料離線重播，實測起點通過驗碰，中心及八個視角均為 DIRECT，返回支撐位為 REPLAN。後續 `full-profile-clamped.log` 保留當時補償及既有實機限位裁剪，中心 DIRECT 的完整 profile 驗 70 點，返支撐位 REPLAN 含三個路點，求解 2,910 次、完整 profile 再驗 652 點。右臂 `carry-moveit.log` 另以 formal clear 的 sample 3 與合成手框離線重播，六個候選中四條通過固定場景驗碰，但四條都仍與手框投影交會而拒絕。可行候選與無解保持分支有單元測試，沒有成功繞手的物理證據，新版尚未重新實機動作。
 
 本批離線證據在 `~/.local/state/openarm-readiness/rgb-route-20261207/pickup-1796647650580`。以 20:34:05 實測起姿在隔離的 MoveIt 重放抬升與回程，各驗 460 點，另核對八個角度往返。唯讀真資料目前僅 1／6 合格共視姿態，尚未形成可選用的外參。本輪 267 項單元測試與 19 項 pytest 已通過。尚無本批實機取放、停距或多姿態動作驗收。
 
@@ -202,7 +237,7 @@ flowchart LR
 
 [single/hand_watch.py](single/hand_watch.py) 以 MediaPipe 處理每組新 RGB，SAM3 背景補查雙鏡。這是 `HandPipeline` 的語義旁路，沒有與 MASt3R encoder 融合。active 分支只有掛上 `--hand-stop` guard 才跳過一般 RGB 差分告警，相機健康／覆蓋、關節與已知碰撞檢查保留。其他移動物體可能漏掉。NUC `openarm-dev`／domain 4 提供胸鏡 `camera1` 與左夾爪鏡 `fixed_left`，經 SSH 別名 `tidybot_openarm` 配對。SAM3 陰性不更新曝光 freshness，背景工作超過兩秒亦鎖定。
 
-胸鏡手框依影像中心位移估速度，快路徑外推 1.15 秒，慢模型再加上本次處理耗時，形成保守視線範圍。[Guard](active/hand_stop.py) 用本段已驗證取樣路線的 `RouteSweep` 及實測關節姿勢檢查可能交會。只有上節列出的未來路段交會可暫停後重新驗路，實測姿勢交會仍鎖定。看見手卻沒有路線／實測姿勢時即鎖定。腕鏡手框以曝光時關節姿勢和已驗證的腕鏡外參投影到同一段路線。外參未驗證時無法啟動，執行時缺少對應姿勢則鎖定。這是二維視線的保守交會判定，未量測手部三維距離，沒有新增自動繞人或三維放行權限。
+胸鏡手框依影像中心位移估速度，快路徑外推 1.15 秒，慢模型再加上本次處理耗時，形成保守視線範圍。[Guard](active/hand_stop.py) 用本段已驗證取樣路線的 `RouteSweep` 及實測關節姿勢檢查可能交會。只有上節列出的未來路段交會可暫停後重新驗路，實測姿勢交會仍鎖定。看見手卻沒有路線／實測姿勢時即鎖定。腕鏡手框以曝光時關節姿勢和已驗證的腕鏡外參投影到同一段路線。外參未驗證時無法啟動，執行時缺少對應姿勢則鎖定。這是二維視線的保守交會判定，未量測手部三維距離。上節局部改道仍須完整 profile 通過目前 hand cone 檢查，尚無實機繞人或三維淨空驗收。
 
 紅／藍二維框只留在胸鏡與腕鏡各自的 RGB 視窗，不投射成三維空間中的平面框。主三維視窗只顯示有同曝光 MASt3R 點圖支持、且仍與可見標籤對應的胸鏡目標，保留手臂姿態與已檢查路線。袋子 `P` 藍色、手 `H` 紅色。立體框由相鄰同鏡 RGB 估計，並非已校準的雙目公尺框。`active/prepare` 現也使用純 RGB。[rgb_start](single/rgb_start.py) 僅在 `OPENARM_RGB_MOUNT` 的驗證通過後，以雙鏡互配三角化校核尺度、保留獨立點檢查。預覽的固定相對尺度不進入控制，也不能由光流或有框畫面取得運動授權。
 
@@ -212,7 +247,7 @@ flowchart LR
 
 預熱修復針對先前第六筆檢查時 `previous` 已過期的中止。現在只在尚未 ready、當前 pair 仍通過身分／曝光／veto 檢查時，重算連續五組，且須有這段曝光範圍內完成的 SAM3 結果才宣告 `HAND_WATCH_READY`。ready 前不建立可供控制讀取的陰性狀態，最多預取一對 RGB。ready 後 previous 過期仍按 450 ms 鎖定，沒有重試恢復。
 
-[active/hand_stop.py](active/hand_stop.py) 把本輪 session、相機序號、曝光及 veto 綁到 NUC 的 `hand-state.json`。影像差超過 45 ms、曝光超過 450 ms、資料中斷／亂序／重複或偵測失敗都會鎖定。`motion.Player` 在雙臂與右夾爪每次 publish 前再檢查，終止型錯誤停止續送並記錄 `hand_stop_latched`，不自動恢復、回位或開爪。GREEN、RESUME 及後來的無手畫面不能解除終止型鎖定；只有 active 上節限定的未來 transit 衝突可等待清場後重新驗路，legacy 任一偵手仍為終止型鎖定。
+[active/hand_stop.py](active/hand_stop.py) 把本輪 session、相機序號、曝光及 veto 綁到 NUC 的 `hand-state.json`。影像差超過 45 ms、曝光超過 450 ms、資料中斷／亂序／重複或偵測失敗都會鎖定。`motion.Player` 在雙臂與右夾爪每次 publish 前再檢查，終止型錯誤停止續送並記錄 `hand_stop_latched`，不自動恢復、回位或開爪。GREEN、RESUME 及後來的無手畫面不能解除終止型鎖定；只有 active 上節限定的未來 transit 衝突可等待清場或在帶袋 carry 通過局部候選重驗後繼續，legacy 任一偵手仍為終止型鎖定。
 
 **這不是立停。** 已送到控制器的軌跡仍可能繼續執行，實際停臂時間、距離及帶載行為尚未量測。快路徑與背景 SAM3 的處理時間也不同，不能把單組影像 age 當作完整偵測或煞停時間。鎖定後須依[現場急停及支撐程序](NOTES.md)處理，不能由偵測陰性推定三維淨空。
 
