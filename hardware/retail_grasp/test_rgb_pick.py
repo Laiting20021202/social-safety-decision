@@ -15,21 +15,21 @@ from active.worker import route
 
 
 class PickChecks(unittest.TestCase):
-    def test_survey_rechecks_each_return(self):
+    def test_survey_checks_each_connection_and_returns_once(self):
         task = Mock()
         task.aim.return_value = True
         survey(task, np.zeros(7), Mock())
-        self.assertEqual(task.aim.call_count, 16)
+        self.assertEqual(task.aim.call_count, 9)
         self.assertEqual(task.player.wait.call_count, 9)
         self.assertTrue(all(call.args[1][5] == 0. for call in task.aim.call_args_list))
-        for call in task.aim.call_args_list[1::2]:
-            np.testing.assert_array_equal(call.args[1], np.zeros(7))
+        self.assertEqual(sorted(c.args[0] for c in task.aim.call_args_list), list(range(9)))
+        np.testing.assert_array_equal(task.aim.call_args.args[1], np.zeros(7))
         task.aim.reset_mock()
-        task.aim.side_effect = [True, False] + [True] * 14
+        task.aim.side_effect = [False] + [True] * 7 + [False]
         report = Mock()
         survey(task, np.zeros(7), report)
-        report.assert_any_call("survey_center_unavailable", index=1)
-        self.assertEqual(task.aim.call_args_list[2].args[0], 2)
+        report.assert_any_call("survey_center_unavailable", index=0)
+        self.assertEqual(task.player.wait.call_count, 17)
 
     def test_survey_never_accepts_pickup_or_right_arm(self):
         task = NS(req={"attended_observer": "fixture", "survey_rgb": True})

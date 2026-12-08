@@ -7,7 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest.mock import Mock, patch
 
-from active.auto_pick import verified_mount
+from active.auto_pick import cached_mount, verified_mount
 from active.hand_stop import Guard
 from active.session import Active
 
@@ -32,12 +32,15 @@ class AutoPick(unittest.TestCase):
                         held_out=2, anchor_sha256=hashlib.sha256(b'anchor').hexdigest())
             actual.write_text(json.dumps(meta))
             self.assertEqual(verified_mount(run, pointer), actual)
+            self.assertEqual(cached_mount(pointer), actual)
             for captures in (poses[:5], [*poses[:5], poses[0]], [*poses[:5], run]):
                 actual.write_text(json.dumps(dict(meta, captures=list(map(str, captures)))))
                 with self.assertRaises(ValueError):
                     verified_mount(run, pointer)
             actual.write_text(json.dumps(meta))
             (run / "host-exit").write_text("1")
+            with self.assertRaises(ValueError):
+                cached_mount(pointer)
             with self.assertRaises(ValueError):
                 verified_mount(run, pointer)
             (run / "host-exit").write_text("0")

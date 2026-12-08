@@ -94,6 +94,7 @@ class Guard:
         self.pose = None
         self.checked = None
         self.observing = False
+        self.waiting_return = self.return_hit = False
         self.polling_transit = False
         self.paused = False
         self.present = False
@@ -109,6 +110,9 @@ class Guard:
             return
         if self.any_hand:
             raise HandStop("Hand seen on fixed route")
+        if self.observing and self.waiting_return:
+            self.return_hit = True
+            return
         if self.observing:
             raise HandStop("Hand seen during left observation")
         if self.route is None or self.pose is None:
@@ -174,7 +178,7 @@ class GuardedPublisher:
 
     def publish(self, message):
         self.guard.check()
-        if self.guard.paused:
+        if self.guard.paused or self.guard.waiting_return:
             raise HandStop("Publication during hand hold")
         self.publisher.publish(message)
 

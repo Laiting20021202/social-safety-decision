@@ -152,12 +152,54 @@ def survey(task, center, report):
         report("survey_stationary", index=i, pickup=False)
 
     stationary(0)
-    for i, target in enumerate(survey_goals(center), 1):
-        if not task.aim(i, target):
-            continue
-        stationary(i)
-        if not task.aim(0, np.asarray(center)):
-            report("survey_center_unavailable", index=i)
+    goals = list(survey_goals(center))
+    # Adjacent checked stops avoid seven center returns. The last two
+    # exposures for validation are still selected by capture order.
+    for i in (4, 1, 8, 3, 5, 6, 7, 2):
+        if task.aim(i, goals[i - 1]):
+            stationary(i)
+    if not task.aim(0, np.asarray(center)):
+        report("survey_center_unavailable", index=0)
+
+
+def wait_for_return(task, report):
+    from active.hand_pause import Clearance
+
+    player, guard = task.player, task.node.hand_guard
+    clear = Clearance()
+    deadline = time.monotonic() + 120
+    guard.return_hit = False
+    guard.waiting_return = True
+    try:
+        while True:
+            code = "RESUME-" + secrets.token_hex(2).upper()
+            player.lease.resume = None
+            report("observer_raised", return_code=code, pickup=False, dual_rgb=True)
+            print(f"空手觀察完成。確認回程、支撐和線材淨空後輸入 {code} 回垂姿。RED 中止，危急時實體急停。", flush=True)
+            while time.monotonic() < deadline:
+                player.wait(0.04)
+                if guard.return_hit:
+                    report("observer_return_blocked", pickup=False)
+                    print("觀察位偵手，舊回程碼失效。保持原位，等待雙鏡確認清空。", flush=True)
+                    clear.reset()
+                    while time.monotonic() < deadline:
+                        guard.return_hit = False
+                        player.wait(0.04)
+                        _, velocity = player.feedback(observe=False)
+                        if not task.vision.fresh_pair(synchronized=True):
+                            raise RuntimeError("Lost RGB while awaiting return")
+                        if clear.update(time.time_ns(), guard.last, guard.sam_stamp,
+                                        guard.return_hit or guard.present or
+                                        max(map(abs, velocity[:-1])) > 0.045):
+                            break
+                    break
+                if player.lease.resume == code.encode():
+                    return
+            if time.monotonic() >= deadline:
+                raise RuntimeError("Observer return not confirmed. Holding position")
+    finally:
+        guard.waiting_return = False
+        player.lease.resume = None
 
 
 def observe_and_return(task, view, report, *, survey_rgb=False):
@@ -175,19 +217,8 @@ def observe_and_return(task, view, report, *, survey_rgb=False):
         raise RuntimeError("Raised RGB missing or covered. Holding position")
     if survey_rgb:
         survey(task, path[-1], report)
-    code = "RESUME-" + secrets.token_hex(2).upper()
-    player.lease.resume = None
-    report("observer_raised", return_code=code, pickup=False, dual_rgb=True)
-    print(
-        f"觀察位保持。雙鏡偵手中，尚無一般物體 3D 避障。確認回程、支撐和線材淨空後輸入 {code} 回垂姿。RED 中止，危急時實體急停。",
-        flush=True,
-    )
-    deadline = time.monotonic() + 120
-    while player.lease.resume != code.encode():
-        if time.monotonic() > deadline:
-            raise RuntimeError("Observer return not confirmed. Holding position")
-        player.wait(0.04)
-    player.lease.resume = None
+    wait_for_return(task, report)
+    task.node.hand_guard.check()
     task.vision.require_wrist = False
     # A previous sweep is only a seed. After an alternate viewpoint the return
     # must start at this measured pose.

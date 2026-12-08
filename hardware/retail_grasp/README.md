@@ -1,6 +1,6 @@
 # OpenArm 鱈魚香絲取放測試
 
-目前主要入口是 `auto-pick --verify-led --hand-stop`，每次先空手多角度採集，再以本輪回程、資料與釋放紀錄通過檢查後，啟動另一輪 active 單包取放。兩階段各有 READY／GREEN，失敗即結束，沒有 legacy 回退。系統仍需現場支撐、工作區與盲區淨空及實體急停，不提供即時煞停或人員防護保證。
+目前主要入口是 `auto-pick --verify-led --hand-stop`。有可讀的 `survey-mount.json` 符號連結時，核實其原始空手成功回程、採集與釋放紀錄，通過才直接進入 active 取放預檢；沒有外參時先空手多角度採集，回程與標定通過才另啟取放。各動作階段仍有 READY／GREEN，失敗即結束，沒有 legacy 回退。系統仍需現場支撐、工作區與盲區淨空及實體急停，不提供即時煞停或人員防護保證。
 
 [single-pouch](single/README.md) 維持觀測與候選預覽功能。下列既有座標、路徑與 domain 4／Thor RViz 說明適用於 legacy。執行主動路線時請明確指定 `--route active`，其本機 t0 RViz 使用獨立 domain 188，資料流見其說明。
 
@@ -10,25 +10,31 @@
 ./hardware/retail_grasp/openarm-cod-test auto-pick --verify-led --hand-stop
 ```
 
-第一個 READY 執行空手 `survey-lift`，依既有固定場景核對新 RGB，再以左臂多視角採集，觀察期間見手仍停止續送。操作者以本輪 `RESUME-XXXX` 確認回程。回程後 `--finish` 與 [auto_pick.verified_mount](active/auto_pick.py) 只接受本輪至少六組不重複的合格資料、anchor SHA、留出驗證、成功空手回程與釋放紀錄，舊的 `survey-mount.json` 不可代替這次採集。失敗不啟動取料。
+程式先檢查 `~/.local/state/openarm-readiness/survey-mount.json`。有可讀符號連結時，由 [auto_pick.cached_mount](active/auto_pick.py) 解析其原始採集回合，重新核實唯一資料、anchor SHA、兩組留出、成功空手回程及釋放紀錄，再以該固定解析路徑進入 active 預檢；核對失敗即退出。安裝或場景改變須停止並重新 `survey-lift`。
 
-通過後關閉第一輪檢視工作，依提示確認雙臂紅燈停用且有獨立支撐，將第一包放在 **active 白桌示教位**，手撤離後才輸入第二個 READY。程式使用本輪 mount 再跑 `run --route active --payload package --verify-led --hand-stop`，重新預檢並抬起後複核雙鏡幾何，取料沿用人工預放示教位置，沒有預夾微調。純 RGB 的相對尺度預覽不提供運動授權，一般取放仍須標定及尺度檢查。
+沒有可用外參時，第一個 READY 執行空手 `survey-lift`，依既有固定場景核對新 RGB，再採集左臂多視角。操作者以本輪 `RESUME-XXXX` 確認回程。回程後 `--finish` 與 `auto_pick.verified_mount` 只接受本輪至少六組不重複的合格資料及完整回程／釋放證據，通過才啟動取料。
+
+新 survey 通過後關閉第一輪檢視工作，依提示確認雙臂紅燈停用且有獨立支撐，將第一包放在 **active 白桌示教位**，手撤離後才輸入第二個 READY。程式使用本輪 mount 再跑 `run --route active --payload package --verify-led --hand-stop`，重新預檢並抬起後複核雙鏡幾何，取料沿用人工預放示教位置，沒有預夾微調。純 RGB 的相對尺度預覽不提供運動授權，一般取放仍須標定及尺度檢查。
 
 ```mermaid
 flowchart TB
     subgraph WS["Workstation · auto-pick orchestrator"]
         Entry["auto-pick --verify-led --hand-stop"]
+        Cached["Readable survey-mount.json symlink / cached_mount validates original completed empty survey"]
         Verify["--finish + auto_pick.verified_mount · current run / unique captures / SHA / return and release records"]
         Ready["Operator checks red LEDs and support / preplaces white-table pouch / second READY"]
-        Active["New active run · this-run OPENARM_RGB_MOUNT / fresh preflight"]
+        Active["Active run · resolved verified OPENARM_RGB_MOUNT / fresh preflight"]
         Stop["Any failure · stop / no legacy fallback"]
-        Entry -->|"first READY / GREEN"| Survey
+        Entry --> Cached
+        Cached -->|"absent mount / first READY + GREEN"| Survey
+        Cached -->|"validated prior mount / active preflight"| Active
+        Cached -.->|"invalid original evidence"| Stop
         Verify -->|"all checks pass"| Ready
         Ready --> Active
         Verify -.-> Stop
     end
     subgraph NUC["NUC openarm-dev · domain 4 · native dual-arm takeover"]
-        Survey["Empty survey-lift · checked left JTC windows / any hand stops"]
+        Survey["Empty survey-lift · checked left JTC windows / moving-hand veto"]
         Return["Operator RESUME-XXXX / checked return / release"]
         Pickup["Active dual-arm and gripper topics / raised stereo verification / taught pickup"]
         Survey --> Return
@@ -65,6 +71,8 @@ flowchart TB
 標定採集與 `survey-lift` 的 RGB 姿態保存共用腕姿去重條件。最後兩組只作留出檢查，其餘訓練集選共同參考，使 FK 與 RGB 旋轉軸矩陣第二奇異值的較小者最高，雙者仍須達到 0.18。[single/fk_bundle.py](single/fk_bundle.py) 用純 RGB 跨視角共有特徵、內參與實測 FK，聯合求解一組固定胸鏡與腕鏡外參，不逐幀修正 FK。每個訓練視角的重投影 P90 均須 ≤2 px，再通過既有 2° 旋轉、留出與尺度檢查，才可輸出合格外參。
 
 `~/.local/state/openarm-readiness/fk-1458` 的 14:31／14:58 實測資料回放，最差訓練視角 P90 為 12.90／12.66 px，均拒絕，沒有合格外參。`tests.log` 的 284 項原生與 37 項單包測試通過。這些是求解與拒絕分支驗證，尚未完成標定或本批實體取放驗收。
+
+最新 `~/.local/state/openarm-readiness/fk-1524/replay.log` 對 15:24 實體資料事後求解，最差訓練視角 P90 為 2.056 px，仍超過 2 px，沒有合格外參。本批只有離線修改與重播，沒有新實體動作。
 
 ```mermaid
 flowchart LR
@@ -121,17 +129,17 @@ flowchart LR
 
 本輪會自動啟動 domain 188 的 RViz，顯示不提供動作授權。`survey-lift` 最多嘗試八個候選角度。若取景或端點補償 profile 在送出前碰撞，不送出該 profile，待實測姿態停穩且 MoveIt 確認當前姿態無碰撞，才略過該候選。下一段從實測姿勢檢查直線或限幅中繼，返回中心不可行時保留當前姿勢，返回支撐位可使用既有且重新驗碰的 shoulder bypass；起點有碰撞仍中止。停穩時由 [raised_rgb](single/raised_rgb.py) 以既有 JointState 夾住曝光，保存通過序號、內參、時間與靜止檢查的 RGB 姿態。背景採樣不延後偵手檢查。
 
-新版八個 survey 候選只改左 J2／J5／J7，J6 保持中心角。`fk-1458/views.log` 的封存場景在零 trim 下，八個角度去回共 16／16 條 MoveIt 連線為 DIRECT。這只驗證該固定場景的離線路徑，不代表新角度已實機採集或能完成標定。
+八個 survey 候選只改左 J2／J5／J7，J6 保持中心角。新版依 `4,1,8,3,5,6,7,2` 相鄰逐段驗路，最後回中心，正常路線共九段，取代逐角回中心的十六段。`fk-1524/views.log` 以 15:24 固定場景、零 trim 驗證 9／9 條連線為 DIRECT。這只驗證該場景的離線路徑，不代表已執行新版實機掃視或完成標定。
 
 此模式不依賴 `OPENARM_RGB_MOUNT`，只採新雙鏡 RGB 與回授，不讀深度流。[observer_trial.check_fixture](active/observer_trial.py) 不呼叫印花模型，以既有胸鏡三維外參將保留袋區與包裝代理投影至影像，排除袋區後，分別要求保留區投影外固定背景、投影內但袋區外固定貨架皆有足量、分布足夠且位移穩定的 RGB 匹配。原始 RGB、相機 K／解析度及 `20261207-185415-y5tXk1mO` 參考檔案 SHA 檢查保留，沿用該回合的固定碰撞盒與加大的袋區禁入範圍。**舊場景當時使用過深度**，新 RGB 一致性不是重新量測三維淨空。一般實物取放仍保留印花嚴檢、mount、共視與獨立尺度門檻。
 
 操作者須確認仍是 12 月 7 日 18:54 的同一貨架、底座、支架及走線，並現場確認抬升盲區、整段去程及回程淨空。雙臂停用且有獨立支撐時，依 READY／GREEN 及既有預檢啟動。**雙臂皆會使能並接管**，只有空手 `left_observe`／`left_aim` 的後續短段發給左 JTC，右臂及夾爪不續送指令。沒有一般物體三維避障，不能從垂姿、可見畫面或離線成功推定本次可啟動。
 
-[active/lift.py](active/lift.py) 在每次 publish 前核對回授、已驗證掃掠、雙鏡 freshness、左臂限定及短段零速終點。觀察期間任一鏡見手即鎖定後續短段，不自動恢復。這不能取消已送 JTC 段，也不代表立即煞停或停穩，停距尚未驗證。`observe-lift`／`survey-lift` 固定使用 `--hand-stop`，沒有 `--temporal-3d`；兩旗標仍互斥，純 RGB 不授權一般物體三維放行。
+[active/lift.py](active/lift.py) 在每次 publish 前核對回授、已驗證掃掠、雙鏡 freshness、左臂限定及短段零速終點。觀察動作中任一鏡見手仍鎖定後續短段。只有到位靜止、等待回程碼時的偵手改為禁止發布並註銷舊碼，清場後另發新碼，沒有自動送出回程。這不能取消已送 JTC 段，也不代表立即煞停或停穩，停距尚未驗證。`observe-lift`／`survey-lift` 固定使用 `--hand-stop`，沒有 `--temporal-3d`；兩旗標仍互斥，純 RGB 不授權一般物體三維放行。
 
 20:26:19 的失敗紀錄沒有保存當下兩鏡時差。後續實測重現兩鏡「最新一張」回呼交錯導致的時間差誤判。修正後，各鏡保留最多八筆已成功解碼曝光戳，時間閘門從同一份快照挑最新完整配對，差不超過 45 ms、年齡不超過 220 ms，啟動也會等待配對。只有時間檢查可用仍新鮮的較早配對，警報與覆蓋仍看最新影像；斷流、解碼錯誤及來源健康失敗不會被歷史配對掩蓋。
 
-單點觀察或多角度採集完成後持續偵手，終端提供本輪 `RESUME-XXXX`。操作者重新確認回程、支撐與線材淨空後，須在 120 秒內輸入該碼，才重新檢查並送出左臂回程。逾時不自動回位。`RED` 中止續送，危急使用實體急停，禁止真人伸手測試。
+單點觀察或多角度採集完成後持續偵手，終端提供本輪 `RESUME-XXXX`。靜止等待時若偵手，禁止發布、舊碼立即失效；停穩且六組新雙鏡、滿一秒與兩組新 SAM3 證據確認清空後，才重新發碼。操作者重新確認回程、支撐與線材淨空後輸入新碼，重新驗路才可回程，原本 120 秒總期限不因重新發碼延長。逾時不自動回位，動作中的偵手仍鎖定。`RED` 中止續送，危急使用實體急停，禁止真人伸手測試。
 
 ```mermaid
 flowchart LR
@@ -155,14 +163,15 @@ flowchart LR
         Client["active.client.Planner · local stdin/stdout"]
         Planner["Same-container active.worker / MoveIt · domain 191 · fixed scene and self collision"]
         Lift["Empty left_observe / left_aim · Lift publication guard"]
-        Angles["survey-lift · up to eight candidates / measured-pose connections"]
+        Angles["survey-lift · 4,1,8,3,5,6,7,2 then center / nine checked spans"]
         Reject["Unsent observer or trim profile rejected · hold / measured standstill / clear start"]
         Hand["Dual-camera hand-stop · fresh evidence / any hand veto"]
         Decoded["Latest decoded RGB / up to eight stamps per camera"]
         Pair["Newest complete timing pair · skew ≤45 ms / age ≤220 ms"]
         Health["Latest-image alarms / coverage / stream and decode health"]
         Left["/left_joint_trajectory_controller/joint_trajectory only"]
-        Wait["Raised RGB check / operator RESUME-XXXX · 120 s"]
+        Wait["Stationary return wait / RESUME-XXXX / total 120 s / publication forbidden"]
+        ReturnHold["Hand while waiting · revoke code / new clear evidence / issue NEW code"]
         Latch["RED / timeout / veto · no more windows · queued motion remains"]
         Decoded --> Pair
         Decoded --> Health
@@ -179,7 +188,9 @@ flowchart LR
         Reject -->|"clear measured start / skip candidate"| Angles
         Reject -.->|"moving or colliding start"| Latch
         Angles -->|"stationary capture complete"| Wait
-        Wait -->|"this-run code / recheck reverse path"| Lift
+        Wait -->|"stationary hand detection"| ReturnHold
+        ReturnHold -->|"six pairs / two SAM3 / ≥1 second clear / still before deadline"| Wait
+        Wait -->|"current code / checked return"| Lift
         Lift -.->|"failure"| Latch
         Wait -.->|"not confirmed"| Latch
         Latch -.->|"after watcher stops / same live viewer and session only"| Preview
@@ -200,7 +211,7 @@ flowchart LR
 
 ## 單包取料與手部暫停限制
 
-auto-pick 的第二階段使用以下 active 命令，操作者依第二次 READY 提示先放好第一包並撤手，獨立呼叫此命令仍須有通過驗證的 mount。
+auto-pick 通過既有外參核對，或新 survey 標定及回程通過後，使用以下 active 命令。操作者依該取放回合的 READY 提示先放好第一包並撤手，獨立呼叫此命令同樣須有通過驗證的 mount。
 
 ```bash
 ./hardware/retail_grasp/openarm-cod-test run --route active --payload package --verify-led --hand-stop

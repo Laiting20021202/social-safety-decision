@@ -32,6 +32,15 @@ main() {
     local observer=0 survey=0
     auto_pick=0
     if [[ $mode == auto-pick ]]; then
+        [[ $# == 2 && $1 == --verify-led && $2 == --hand-stop ]] || { usage >&2; exit 2; }
+        local mount="$HOME/.local/state/openarm-readiness/survey-mount.json"
+        if [[ -L $mount && -r $mount && -s $mount ]]; then
+            echo '沿用上次通過核對的雙鏡外參，直接進入單包取放預檢。若安裝或貨架改變，停止並重新 survey-lift。'
+            OPENARM_RGB_MOUNT=$(python3 "$here/active/auto_pick.py" --cached)
+            export OPENARM_RGB_MOUNT
+            exec "$here/openarm-cod-test" run --route active --payload package --verify-led --hand-stop
+        fi
+        echo '尚無已驗證雙鏡外參。本輪先空手掃描並回程，核對通過才另行提示放入取料包。'
         auto_pick=1
         mode=survey-lift
         unset OPENARM_RGB_MOUNT
@@ -155,7 +164,7 @@ main() {
         echo '請確認關節馬達已通電、急停已釋放、雙臂垂下有支撐、路線淨空，人在急停旁。'
         if (( observer )); then
             if (( survey )); then
-                echo '純 RGB 標定。左腕抬起後以左肩和腕部第 5、7 軸換角度，第 6 軸保留中心目標，最多八次，每次回到中心。確認完整掃視範圍、支架和線材淨空。右臂保持，禁止放入取料包。'
+                echo '純 RGB 標定。左腕抬起後以左肩和腕部第 5、7 軸換角度，第 6 軸保留中心目標，最多八次，相鄰視角逐段驗路，最後回中心。確認完整掃視範圍、支架和線材淨空。右臂保持，禁止放入取料包。'
             fi
             echo '空手左臂觀察。雙臂皆使能，右臂保持。確認與 12/07 18:54 同一貨架、底座、支架及走線。'
             echo '抬升盲區由現場監看，確認全程和回程淨空、雙臂停用有支撐、人員在工作範圍外、急停可及。'

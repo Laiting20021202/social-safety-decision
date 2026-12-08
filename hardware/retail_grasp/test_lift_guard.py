@@ -205,6 +205,39 @@ class EmptyTrialTests(unittest.TestCase):
                 observe_and_return(task, view, Mock())
             task.move.assert_called_once()
 
+    def test_hand_while_parked_invalidates_code_and_blocks_publication(self):
+        from active.observer_trial import wait_for_return
+        from active.hand_stop import GuardedPublisher
+
+        task, _ = self.trial()
+        guard = task.node.hand_guard = Guard("/tmp/openarm-hand-rgb-12345678")
+        guard.observing = True
+        guard.check = Mock()
+        raw = Mock()
+        task.player.feedback = Mock(return_value=((0.,)*15, (0.,)*15))
+        codes = []
+        def on_report(name, **kw):
+            if name == "observer_raised":
+                codes.append(kw["return_code"])
+        def step(_):
+            t = task.player.wait.call_count * 250_000_000
+            self.assertLess(task.player.wait.call_count, 20)
+            guard.last, guard.sam_stamp = [t, t], t - 1
+            guard.assess([[1, 1, 5, 5]] if t <= 500_000_000 else [])
+            with self.assertRaises(HandStop):
+                GuardedPublisher(guard, raw).publish(None)
+            task.player.lease.resume = codes[-1].encode()
+        task.player.wait.side_effect = step
+        with patch("active.observer_trial.time.time_ns", side_effect=lambda: guard.last[0]), \
+             patch("active.observer_trial.secrets.token_hex", side_effect=["1234", "abcd"]):
+            wait_for_return(task, on_report)
+        self.assertEqual(codes, ["RESUME-1234", "RESUME-ABCD"])
+        self.assertFalse(guard.waiting_return)
+        self.assertIsNone(task.player.lease.resume)
+        raw.publish.assert_not_called()
+        with self.assertRaises(HandStop):
+            guard.assess([[1, 1, 5, 5]])
+
     def test_no_right_phase_or_contact(self):
         t = Active(NS(mock=False), (0.0,) * 15, [])
         t.observer_trial = True

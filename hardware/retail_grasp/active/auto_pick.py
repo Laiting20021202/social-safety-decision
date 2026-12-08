@@ -31,8 +31,18 @@ def verified_mount(run, pointer):
     return path
 
 
+def cached_mount(pointer):
+    # Pin a single resolved file and its original completed, empty survey.
+    path = pointer.resolve(strict=True)
+    first = Path(json.loads(path.read_text())["captures"][0]).resolve(strict=True)
+    if verified_mount(first.parents[2], pointer) != path:
+        raise ValueError("外參在驗證期間變更")
+    return path
+
+
 if __name__ == "__main__":
     try:
-        print(verified_mount(Path(sys.argv[1]), Path.home() / ".local/state/openarm-readiness/survey-mount.json"))
-    except (OSError, KeyError, ValueError, TypeError) as exc:
+        pointer = Path.home() / ".local/state/openarm-readiness/survey-mount.json"
+        print(cached_mount(pointer) if sys.argv[1] == "--cached" else verified_mount(Path(sys.argv[1]), pointer))
+    except (OSError, KeyError, IndexError, ValueError, TypeError) as exc:
         raise SystemExit(f"本輪不啟動右臂取料。{exc}") from exc
