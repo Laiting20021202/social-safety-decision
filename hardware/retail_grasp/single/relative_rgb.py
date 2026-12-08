@@ -83,13 +83,22 @@ def check(row, base, hand):
                                 and np.ptp(row["a"][keep], axis=0).min() >= 65))
 
 
-def replay(folder, external=None):
+def replay(folder, external=None, *, wrist_map=False):
     rows = [record(p) for p in sorted(folder.glob("pose-*"))]
-    base, hand, initial = seed(rows)
     train = rows[:-2]
+    if wrist_map:
+        from wrist_map import localize, measured_seed, reference_map
+        base, hand = measured_seed()
+        initial = dict(chest=base.tolist(), wrist=hand.tolist(), source="nominal_mount")
+        if len(train) < 4:
+            raise ValueError("Need at least six exposures")
+    else:
+        base, hand, initial = seed(rows)
     base, hand = refine(train, base, hand, wrist_pairs(train))
     report = dict(motion_authority=False, method="relative_rgb_audit", initial=initial,
                   chest_candidate=base.tolist(), wrist_candidate=hand.tolist())
+    if wrist_map:
+        refs = reference_map(train, hand)
     groups = {"fit": train, "held_out": rows[-2:]}
     if external is not None:
         if external.samefile(folder):
@@ -101,20 +110,37 @@ def replay(folder, external=None):
                             for r in group):
             raise ValueError(f"Missing or incompatible {label} data")
         report[label] = [check(r, base, hand) for r in group]
+        if wrist_map and label != "fit":
+            if {r["stamp"] for r in train} & {r["stamp"] for r in group}:
+                raise ValueError("Training exposure in query set")
+            for r, item in zip(group, report[label], strict=True):
+                try:
+                    corrected, stats = localize(r, refs, hand)
+                    item["wrist_map"] = dict(**stats, stereo_check=check(r, base, corrected))
+                except ValueError as exc:
+                    item["wrist_map"] = dict(failure=str(exc))
     return report
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
+    parser.add_argument("--wrist-map", action="store_true")
     parser.add_argument("--external", type=Path)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     cv2.setNumThreads(1)
-    result = replay(args.folder, args.external)
+    result = replay(args.folder, args.external, wrist_map=args.wrist_map)
     with args.out.open("x") as output:
         json.dump(result, output, indent=2, allow_nan=False)
     for key in ("fit", "held_out", "external"):
         if key in result:
-            print(key, sum(v["consistent"] for v in result[key]), "/", len(result[key]))
+            group = result[key]
+            print(key, "fixed", sum(v["consistent"] for v in group), "/", len(group))
+            if args.wrist_map and key != "fit":
+                attempts = [v["wrist_map"] for v in group]
+                print(key, "relocalized", sum(
+                    a.get("stereo_check", {}).get("consistent", False) for a in attempts
+                ), "/", len(group), "depth spread >= 10 mm",
+                      sum(a.get("depth_spread_mm", 0) >= 10 for a in attempts))
     print("僅限相對幾何回放，未驗證實機距離或安裝外參。")

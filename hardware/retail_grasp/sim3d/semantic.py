@@ -571,6 +571,8 @@ def _worker():
         runtime = Sam3ImageRuntime()
         started = time.perf_counter()
         runtime.load()
+        # Only immutable text encodings are shared. Image and prompt state stay local.
+        text_cache = {}
         torch.cuda.synchronize()
         load_ms = (time.perf_counter() - started) * 1000
     print(
@@ -629,9 +631,14 @@ def _worker():
                     for prompt in prompts:
                         begin = time.perf_counter()
                         try:
-                            output = processor.set_text_prompt(
-                                state=state, prompt=prompt
-                            )
+                            if prompt not in text_cache:
+                                text_cache[prompt] = processor.model.backbone.forward_text(
+                                    [prompt], device=processor.device
+                                )
+                            state["backbone_out"].update(text_cache[prompt])
+                            if "geometric_prompt" not in state:
+                                state["geometric_prompt"] = processor.model._get_dummy_prompt()
+                            output = processor._forward_grounding(state)
                             torch.cuda.synchronize()
                             concepts.append(
                                 _native_concept(

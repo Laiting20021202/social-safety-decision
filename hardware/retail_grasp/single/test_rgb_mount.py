@@ -232,3 +232,21 @@ def test_hardware_timing_gate_rejects_late_and_resets_warmup(tmp_path):
                 assert pipeline.infer.call_count == 4
                 pipeline.temporal.reset.assert_called_once_with("archive_to_live")
                 assert pipeline.policy.hands == [] and pipeline.policy.stamp is None
+
+
+def test_wrist_map_uses_query_wrist_only_and_recovers_known_pose(monkeypatch):
+    import numpy as np
+    import wrist_map
+    rows, _, hand = bundle_rows()
+    train, query = rows[:-2], rows[-1]
+    desc = np.random.default_rng(3).normal(size=(120, 32)).astype("f4")
+    monkeypatch.setattr(wrist_map, "image_features", lambda r: (r["b"], desc))
+    refs = wrist_map.reference_map(train, hand)
+    query.pop("a")
+    shifted = hand.copy()
+    shifted[0, 3] += .004
+    recovered, stats = wrist_map.localize(query, refs, shifted)
+    np.testing.assert_allclose(recovered, hand, atol=1e-5)
+    assert stats["correction_mm"] == pytest.approx(4, abs=.01)
+    with pytest.raises(ValueError, match="Insufficient"):
+        wrist_map.localize(query, [], shifted)

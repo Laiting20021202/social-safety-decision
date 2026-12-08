@@ -18,6 +18,16 @@ from hand_tracks import Tracks, components
 from rgb_matches import RGBMatcher
 
 
+def crop_hands(lite, rgb):
+    """Return full-image pixel coordinates, including hands cut off by a crop."""
+    h, w = rgb.shape[:2]
+    windows = [(0, w)] + ([(w - h, w), (0, h)] if w > h else [])
+    for x0, x1 in windows:
+        result = lite.process(np.ascontiguousarray(rgb[:, x0:x1]))
+        for hand in result.multi_hand_landmarks or ():
+            yield [(x0 + p.x * (x1 - x0), p.y * h) for p in hand.landmark]
+
+
 def detect(detector, views, boxes=None):
     hit = False
     for i, view in enumerate(views):
@@ -58,15 +68,30 @@ def wrist_regions(view, tracks):
     return [[view["stamp_ns"], sample, [t["rect"] for t in tracks]]]
 
 
+def detect_crops(lite, view):
+    image = cv2.imdecode(np.frombuffer(view["jpeg"], np.uint8), 1)
+    return list(crop_hands(lite, cv2.cvtColor(image, cv2.COLOR_BGR2RGB)))
+
+
 def dual_detect(detectors, views, boxes, pool):
     # Separate static-image graphs. Both exposures must finish before any ACK.
+    crops = []
+    if isinstance(detectors[0], tuple):
+        detectors, lite = zip(*detectors, strict=True)
+        crops = [pool.submit(detect_crops, d, v) for d, v in zip(lite, views, strict=True)]
     wrist_boxes = {}
     wrist = pool.submit(detect, detectors[1], [views[1]], wrist_boxes)
     chest = detect(detectors[0], [views[0]], boxes)
     wrist_hit = wrist.result()
     if 0 in wrist_boxes:
         boxes[1] = wrist_boxes[0]
-    return wrist_hit or chest
+    hit = wrist_hit or chest
+    for i, job in enumerate(crops):
+        points = job.result()
+        if points:
+            boxes.setdefault(i, []).extend(points)
+            hit = "MediaPipe " + views[i]["camera_id"]
+    return hit
 
 
 def segment(pipeline, views, result=None):
@@ -371,6 +396,12 @@ def main():
         mp.solutions.hands.Hands(
             static_image_mode=True, max_num_hands=2, min_detection_confidence=0.5
         ) as wrist,
+        mp.solutions.hands.Hands(
+            static_image_mode=True, model_complexity=0, max_num_hands=3
+        ) as chest_lite,
+        mp.solutions.hands.Hands(
+            static_image_mode=True, model_complexity=0, max_num_hands=3
+        ) as wrist_lite,
         HandPipeline() as pipeline,
         source() as feed,
         # The active viewer already runs the full Temporal pointmap. Avoid a
@@ -378,10 +409,11 @@ def main():
         RGBMatcher() if args.preview and not (args.preview / "hand-display").exists()
         else nullcontext() as matcher,
     ):
+        detectors = ((chest, chest_lite), (wrist, wrist_lite))
         args.matcher = matcher
         if args.preview:
-            with ThreadPoolExecutor(max_workers=4) as pool:
-                watch(feed, pipeline, (chest, wrist), pool, None, args)
+            with ThreadPoolExecutor(max_workers=6) as pool:
+                watch(feed, pipeline, detectors, pool, None, args)
             return
         mode = "relay-any" if args.any_hand else "relay"
         cmd = f"docker exec -i -w {feed.staged} openarm-dev python3 -u active/hand_stop.py {mode}"
@@ -389,10 +421,10 @@ def main():
             subprocess.Popen(
                 [*station.SSH, cmd], stdin=subprocess.PIPE, stdout=subprocess.PIPE
             ) as sink,
-            ThreadPoolExecutor(max_workers=4) as pool,
+            ThreadPoolExecutor(max_workers=6) as pool,
         ):
             try:
-                watch(feed, pipeline, (chest, wrist), pool, sink, args)
+                watch(feed, pipeline, detectors, pool, sink, args)
             finally:
                 sink.stdin.close()
     print("HAND_WATCH_FINISHED", flush=True)

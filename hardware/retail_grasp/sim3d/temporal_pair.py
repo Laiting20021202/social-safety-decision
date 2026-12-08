@@ -242,6 +242,14 @@ def validate_arrays(arrays, frames):
         arrays["evidence"], _evidence(arrays["geometry"], arrays["classes"])
     ):
         raise TemporalError("Temporal geometry/evidence mismatch")
+    validate_cameras(arrays, frames)
+
+
+def validate_cameras(arrays, frames):
+    for name, size in (("K", 3), ("T", 4)):
+        a = arrays[name]
+        if a.shape != (2, size, size) or a.dtype != np.float64 or not np.isfinite(a).all():
+            raise TemporalError("Invalid camera arrays")
     if not np.array_equal(
         arrays["T"], np.stack([f["base_from_optical"] for f in frames])
     ):
@@ -272,11 +280,11 @@ def _decode_arrays(payload, *, features=False):
     if not isinstance(payload, str) or len(payload) > MAX_OUTPUT:
         raise TemporalError("Oversized Temporal arrays")
     raw = base64.b64decode(payload, validate=True)
-    extra = 3 if features == "rgbd" else len(FEATURE_ARRAYS) if features else 0
+    extra = 3 if features in ("rgbd", "hand") else len(FEATURE_ARRAYS) if features else 0
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
         members = archive.infolist()
         if (
-            len(members) != 6 + extra
+            len(members) != (2 if features == "hand" else 6) + extra
             or sum(f.file_size for f in members)
             > MAX_ARRAY_BYTES + int(bool(features)) * 512 * 1024
         ):
@@ -519,7 +527,7 @@ class TemporalPair(SemanticPair):
                 raise
 
     def infer(self, views, q, *, features=False):
-        if features not in (False, True, "rgbd"):
+        if features not in (False, True, "rgbd", "hand"):
             raise TemporalError("Invalid Temporal output profile")
         with self._lock:
             try:
@@ -603,11 +611,16 @@ class TemporalPair(SemanticPair):
                     raise TemporalError("Temporal metric scale invalid or fallback")
                 arrays = _decode_arrays(result.pop("arrays_npz"), features=features)
                 feature_arrays = (
-                    shared_features(arrays, geometry_only=features == "rgbd")
+                    shared_features(arrays, geometry_only=features in ("rgbd", "hand"))
                     if features
                     else {}
                 )
-                validate_arrays(arrays, frames)
+                if features == "hand":
+                    if set(arrays) != {"K", "T"}:
+                        raise TemporalError("Unexpected hand camera fields")
+                    validate_cameras(arrays, frames)
+                else:
+                    validate_arrays(arrays, frames)
                 self._state.success()
                 return {
                     **result,
@@ -765,7 +778,7 @@ def _worker():
         }
         try:
             output_profile = request.get("features", False)
-            if output_profile not in (False, True, "rgbd"):
+            if output_profile not in (False, True, "rgbd", "hand"):
                 raise TemporalError("Invalid Temporal output profile")
             frames = validate_pair(
                 [
@@ -857,11 +870,16 @@ def _worker():
                                     [dense[i]["conf"] for i in (1, 2)]
                                 ).astype("f2"),
                             },
-                            geometry_only=output_profile == "rgbd",
+                            geometry_only=output_profile in ("rgbd", "hand"),
                         )
                     )
                 buffer = io.BytesIO()
-                np.savez_compressed(buffer, **arrays)
+                if output_profile == "hand":
+                    # The full volume was checked above. Preserve every hand input losslessly.
+                    np.savez(buffer, **{k: arrays[k] for k in
+                             ("K", "T", "image_uv", "pointmap_base", "point_confidence")})
+                else:
+                    np.savez_compressed(buffer, **arrays)
             result = dict(
                 **response,
                 processed=True,

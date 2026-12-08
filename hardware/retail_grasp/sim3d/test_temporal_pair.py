@@ -72,6 +72,9 @@ for line in sys.stdin:
   arrays=arrays_for(r["views"])
   if {mode!r}=="stale_T":arrays["T"][0,0,3]+=1
   if {mode!r}=="bad_evidence":arrays["evidence"][0,0,0]=1
+  if r.get("features")=="hand":
+   arrays=dict(T=arrays["T"],K=arrays["K"],image_uv=np.zeros((2,60,80,2),"f4"),
+               pointmap_base=np.zeros((2,60,80,3),"f4"),point_confidence=np.ones((2,60,80),"f2"))
   buffer=io.BytesIO();np.savez_compressed(buffer,**arrays)
   result.update(processed=True,failure=None,metric_scale=dict(scale=1.2,valid_points=100,fallback=False),arrays_npz=base64.b64encode(buffer.getvalue()).decode())
   state.success()
@@ -97,6 +100,16 @@ def next_packets(delta=100_000_000):
 
 
 class TemporalTests(unittest.TestCase):
+    def test_hand_only_round_trip_still_rejects_stale_pose(self):
+        with TemporalPair(worker_command=worker_command()) as model:
+            g = model.infer(packets(), np.zeros(16), features="hand")
+            self.assertNotIn("probability", g)
+            self.assertFalse(g["clearance_claim"])
+            self.assertEqual(g["pointmap_base"].shape, (2, 60, 80, 3))
+        with TemporalPair(worker_command=worker_command("stale_T")) as model:
+            with self.assertRaisesRegex(TemporalError, "stale camera"):
+                model.infer(packets(), np.zeros(16), features="hand")
+
     def test_q16_names_hash_and_shape_are_explicit(self):
         q = np.arange(16) / 10
         packet = joint_packet(q)

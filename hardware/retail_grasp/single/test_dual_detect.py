@@ -31,3 +31,21 @@ class DualDetectTest(unittest.TestCase):
         with patch.object(hand_watch, "detect", process), ThreadPoolExecutor(1) as pool:
             with self.assertRaisesRegex(RuntimeError, "wrist fault"):
                 hand_watch.dual_detect([0, 1], [0, 1], {}, pool)
+
+    def test_right_crop_restores_full_image_offset(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        import numpy as np
+        lite = Mock()
+        empty = SimpleNamespace(multi_hand_landmarks=None)
+        hand = SimpleNamespace(landmark=[SimpleNamespace(x=.25, y=.5)])
+        lite.process.side_effect = [empty, SimpleNamespace(multi_hand_landmarks=[hand]), empty]
+        self.assertEqual(list(hand_watch.crop_hands(lite, np.zeros((360, 640, 3)))),
+                         [[(370., 180.)]])
+
+    def test_crop_failure_cannot_become_clear(self):
+        with patch.object(hand_watch, "detect", return_value=False), \
+             patch.object(hand_watch, "detect_crops", side_effect=RuntimeError("crop fault")), \
+             ThreadPoolExecutor(3) as pool:
+            with self.assertRaisesRegex(RuntimeError, "crop fault"):
+                hand_watch.dual_detect([(1, 2), (3, 4)], [{}, {}], {}, pool)

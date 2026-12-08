@@ -54,7 +54,7 @@ class HandPipeline:
             if self.temporal is None:
                 self.temporal = TemporalPair()
                 self.stack.callback(self.temporal.close)
-            geometry = self.pool.submit(self.temporal.infer, views, q, features="rgbd")
+            geometry = self.pool.submit(self.temporal.infer, views, q, features="hand")
         try:
             semantics = self.semantic.infer(views, hand_pouch=True)
         finally:

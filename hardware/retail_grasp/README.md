@@ -119,8 +119,11 @@ flowchart LR
 [single/relative_rgb.py](single/relative_rgb.py) 是純離線相對幾何診斷，將前九組雙鏡約束與腕鏡跨視角約束依觀測數平衡，最後兩組只作留出，僅輸出候選 JSON，沒有寫入 mount 或動作授權。
 
 ```bash
-python3 hardware/retail_grasp/single/relative_rgb.py SURVEY_POSE_DIRECTORY --external OTHER_SURVEY_POSE_DIRECTORY --out NEW_DIAGNOSTIC.json
+PYTHONPATH=hardware/retail_grasp python3 hardware/retail_grasp/single/relative_rgb.py \
+  SURVEY_POSE_DIRECTORY --external OTHER_SURVEY_POSE_DIRECTORY --wrist-map --out NEW_DIAGNOSTIC.json
 ```
+
+加入 `--wrist-map` 後，[腕鏡重定位](single/wrist_map.py) 以中柱胸鏡高約 60 cm、下俯 45°，以及夾爪馬達上方約 10 cm、朝前的腕鏡作為估計初值。胸鏡前偏 45 mm 沿用舊估計。15:24 的九組訓練影像建立腕鏡特徵地圖，查詢時僅用腕鏡做 PnP，再以雙鏡核對投影。`dual1602/map.json` 的同輪留出 2／2 通過，14:58 跨輪從固定外參 0／12 改善到逐幀重定位 12／12。跨輪定位點沿最薄方向的分布僅 7.03–8.83 mm，未達 10 mm，最大角度修正 3.64°。此結果僅供離線檢查，`auto-pick` 沒有採用這些修正。
 
 `~/.local/state/openarm-readiness/dual1524/geometric.json` 的 15:24 留出兩組各有 64／71、135／136 立體內點，另輪 14:58 資料則 0／12 組一致。這是單回合內相對幾何支持，跨回合失敗，沒有合格外參。`static.log`、`replay.log` 是封存投影檢查，沒有新實體動作或安全證明。 `final-tests.log` 的 288 項原生與 37 項單包測試通過；`live-budget.log` 的舊 Isaac 105 筆觀測全部超過 450 ms，若套用 live 時限皆為 HOLD，不能將該暫停模擬的三維判定當成實機即時能力。
 
@@ -131,8 +134,12 @@ flowchart LR
         Train["First nine paired views + wrist-to-wrist tracks / observation-count balancing"]
         Candidate["Relative fixed-transform candidates"]
         Held["Two untouched heldouts / separate recording counterexample"]
-        JSON["geometric.json / motion_authority=false / no mount output"]
+        JSON["Diagnostic JSON / motion_authority=false / no mount output"]
         Saved --> Train --> Candidate --> Held --> JSON
+        Train -->|"--wrist-map / training views only"| Map["Triangulated wrist landmarks"]
+        Map --> PnP["Query wrist PnP / stereo reprojection and depth spread"]
+        Saved -->|"held-out or external wrist RGB"| PnP
+        PnP -->|"diagnostics only"| JSON
     end
 ```
 
@@ -294,11 +301,19 @@ active `--hand-stop` 現在於驅動啟動前，由 [single/hand_geometry.qualif
 
 有曝光對齊關節及已驗證外參時，工作站與 Isaac 共用 `HandPipeline.infer(views, q)`、`update_tracks` 與 [active.hand_forecast.forecast](active/hand_forecast.py)。同曝光 3D 手盒、支持點、速度或未知狀態以 `hand3d` 加入現有 relay，NUC 在右臂取料前設 `require_3d`，逐次核對時間、曝光及已驗路線的時間掃掠；原雙鏡投影 veto 仍保留。缺關節、缺 3D、過期或不一致均不能放行，未知手不當淨空。這是新增的停止條件，未驗證真實三維手速精度或實體停距。
 
-`~/.local/state/openarm-readiness/dual1524` 的 `live-can.json`／`live-ros.log` 保留唯讀狀態。`live-guard.log` 完成 80 對無手 RGB，屬二維 guard 測試；`live.jsonl` 的八組胸鏡全有袋遮罩、腕鏡朝桌且袋遮罩為零，兩鏡未檢出手，八組皆無關節資料。SAM 暖機後中位約 1,398 ms；A/B 測試暫停上一輪純顯示 GPU 後，`idle-map/live.jsonl` 另八組中位降至約 805 ms，仍超過 450 ms，之後已恢復顯示。兩組共十六次胸鏡皆見袋、未檢出人手且無關節資料。`gpu.log` 的十一組歷史實錄亦不合 450 ms 時限，均不能證明 3D 啟動條件通過。`physical-final.log` 的 75 項選定測試、290 項原生與 37 項單包測試通過。本次停止模擬，沒有新模擬成績或實機動作驗收。
+本輪紀錄在 `~/.local/state/openarm-readiness/dual1602`。以下時間分屬不同環節，不能推算實體停距。
+
+| 測試與證據 | 結果 |
+|---|---|
+| 工作站 MediaPipe，`results.txt` | 舊固定側鏡與胸鏡回放 1,221 對，全圖與裁切串行、並行輸出相同，中位 79.0 → 48.1 ms。調整裁切用過的側鏡樣本中，12／12 張有手畫面檢出手，7 張無手畫面零誤報。未逐幀標註或獨立驗收。 |
+| Thor，`bench.log` | `features="hand"` 在容器內驗證完整體素後只傳五個陣列。11／11 組與先前實錄的完整輸出逐值相同。首組後十組往返中位 387.64 ms。 |
+| NUC，`guard-final.log` 與 `live/live.jsonl` | 雙鏡唯讀 80 對 ACK 的影像年齡中位 147.7 ms、最大 197.2 ms。另測本機 SAM3 暖機後中位 1,361 ms，超過 450 ms。現場無關節回授，未驗證人手阻擋、實體停臂或續行。 |
+
+`tests.log` 記錄工作站及隔離 Humble 容器的兩組 pytest（49、76 項，有重疊）與兩組 unittest（290、39 項）均通過。前輪 `dual1524/idle-map/live.jsonl` 暫停顯示 GPU 後 SAM3 仍約 805 ms。
 
 實物取放的 `--hand-stop` 可用互動式 `run --route active` 或 `run --route legacy`，兩者都須明確指定路線、`--payload package --verify-led --hand-stop`，空手觀察另用 `observe-lift`。不能與 `--temporal-3d` 混用。各路線原有 READY／GREEN、active 的 PLACE 與現場支撐／淨空條件持續適用。執行期間工作區及手臂可達範圍禁人，不可伸手測停，實體急停仍由現場人員掌握。
 
-[single/hand_watch.py](single/hand_watch.py) 對胸鏡與腕鏡各用獨立 MediaPipe static-image graph，並行處理同一組新 RGB，兩鏡都完成後才傳送該組判定並等待 NUC ACK，SAM3 仍在背景補查雙鏡。可選即時繪圖只有一項待完成工作，忙碌時略過顯示幀，不排隊累積舊畫面，也不在偵手主迴圈等待繪圖；繪圖錯誤仍會回報。這次調整不放寬 450 ms freshness，不將舊畫面當成新偵測，也未完成新版整體 live 或實機停臂驗收。SAM3 的語義遮罩維持獨立，沒有與 MASt3R encoder 融合；滿足外參與關節條件才另接共用 Temporal 3D 手部資料，並保留原二維閘門。active 分支只有掛上 `--hand-stop` guard 才跳過一般 RGB 差分告警，相機健康／覆蓋、關節與已知碰撞檢查保留。其他移動物體可能漏掉。NUC `openarm-dev`／domain 4 提供胸鏡 `camera1` 與左夾爪鏡 `fixed_left`，經 SSH 別名 `tidybot_openarm` 配對。SAM3 陰性不更新曝光 freshness，背景工作超過兩秒亦鎖定。
+[single/hand_watch.py](single/hand_watch.py) 對胸鏡與腕鏡各用獨立 MediaPipe 完整版與 Lite，並行處理同一組新 RGB。完整版保留全圖及旋轉檢查，Lite 檢查全圖與左右正方形裁切，將座標還原至原圖，兩鏡都完成後才傳送該組判定並等待 NUC ACK，SAM3 仍在背景補查雙鏡。可選即時繪圖只有一項待完成工作，忙碌時略過顯示幀，不排隊累積舊畫面，也不在偵手主迴圈等待繪圖；繪圖錯誤仍會回報。這次調整不放寬 450 ms freshness，不將舊畫面當成新偵測，也未完成新版整體 live 或實機停臂驗收。SAM3 的語義遮罩維持獨立，沒有與 MASt3R encoder 融合；滿足外參與關節條件才另接共用 Temporal 3D 手部資料，並保留原二維閘門。active 分支只有掛上 `--hand-stop` guard 才跳過一般 RGB 差分告警，相機健康／覆蓋、關節與已知碰撞檢查保留。其他移動物體可能漏掉。NUC `openarm-dev`／domain 4 提供胸鏡 `camera1` 與左夾爪鏡 `fixed_left`，經 SSH 別名 `tidybot_openarm` 配對。SAM3 陰性不更新曝光 freshness，背景工作超過兩秒亦鎖定。
 
 胸鏡手框依影像中心位移估速度，快路徑外推 1.15 秒，慢模型再加上本次處理耗時，形成保守視線範圍。[Guard](active/hand_stop.py) 用本段已驗證取樣路線的 `RouteSweep` 及實測關節姿勢檢查可能交會。只有上節列出的未來路段交會及固定觀察臂例外可暫停後重驗，右臂當前交會仍鎖定。看見手卻沒有路線／實測姿勢時即鎖定。腕鏡手框以曝光時關節姿勢和已驗證的腕鏡外參投影到同一段路線。外參未驗證時無法啟動，執行時缺少對應姿勢則鎖定。這是二維視線的保守交會判定，未量測手部三維距離。上節保持觀察位的流程只等待人手離開路線並重驗，尚無實機繞人或三維淨空驗收。
 
@@ -346,7 +361,7 @@ flowchart TB
         Guard -->|"/right_gripper_controller/commands"| JTC
     end
     subgraph Workstation["Local workstation"]
-        Watch["hand_watch · independent chest / wrist MediaPipe in parallel / await both before ACK"]
+        Watch["hand_watch · parallel chest / wrist MediaPipe full + Lite crops / await all before ACK"]
         Draw["Optional link.show · one pending render / skip busy display frames / no main-loop wait"]
         Launch["openarm-cod-test · check-hand-stop or run --hand-stop"]
         Prepare["active/prepare · RGB only / verified mount and independent scale required"]
@@ -377,9 +392,10 @@ flowchart TB
     Watch -->|"existing SSH stdin · session / stamps / rectangles / wrist q / hand3d"| Relay
     Init -->|"SSH capture bundle / data.npz"| Prepare
     subgraph TemporalGPU["Thor · existing Temporal Docker worker · verified geometry and q required"]
-        Temporal["TemporalPair RGBD pointmap · RGB input only"]
+        Temporal["TemporalPair · RGB only / validate full volume"]
     end
-    Pipeline <-->|"paired RGB / K / exposure q / pointmap receipt"| Temporal
+    Pipeline -->|"SSH · paired RGB / K / exposure q / features=hand"| Temporal
+    Temporal -->|"NPZ · K / T / image_uv / pointmap_base / point_confidence"| Pipeline
     subgraph MatchGPU["Local openarm-single-temporal:local GPU containers · network none"]
         Match["rgb_matches · shared encoder + temporal embedding · DPT skipped"]
         Relative["--rgb-stream · same-camera consecutive RGB pointmaps / relative scale only"]
