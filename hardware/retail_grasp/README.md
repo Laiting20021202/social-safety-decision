@@ -243,7 +243,7 @@ flowchart LR
 
 實物取放的 `--hand-stop` 可用互動式 `run --route active` 或 `run --route legacy`，兩者都須明確指定路線、`--payload package --verify-led --hand-stop`，空手觀察另用 `observe-lift`。不能與 `--temporal-3d` 混用。各路線原有 READY／GREEN、active 的 PLACE 與現場支撐／淨空條件持續適用。執行期間工作區及手臂可達範圍禁人，不可伸手測停，實體急停仍由現場人員掌握。
 
-[single/hand_watch.py](single/hand_watch.py) 以 MediaPipe 處理每組新 RGB，SAM3 背景補查雙鏡。這是 `HandPipeline` 的語義旁路，沒有與 MASt3R encoder 融合。active 分支只有掛上 `--hand-stop` guard 才跳過一般 RGB 差分告警，相機健康／覆蓋、關節與已知碰撞檢查保留。其他移動物體可能漏掉。NUC `openarm-dev`／domain 4 提供胸鏡 `camera1` 與左夾爪鏡 `fixed_left`，經 SSH 別名 `tidybot_openarm` 配對。SAM3 陰性不更新曝光 freshness，背景工作超過兩秒亦鎖定。
+[single/hand_watch.py](single/hand_watch.py) 對胸鏡與腕鏡各用獨立 MediaPipe static-image graph，並行處理同一組新 RGB，兩鏡都完成後才傳送該組判定並等待 NUC ACK，SAM3 仍在背景補查雙鏡。可選即時繪圖只有一項待完成工作，忙碌時略過顯示幀，不排隊累積舊畫面，也不在偵手主迴圈等待繪圖；繪圖錯誤仍會回報。這次調整不放寬 450 ms freshness，不將舊畫面當成新偵測，也未完成新版整體 live 或實機停臂驗收。這是 `HandPipeline` 的語義旁路，沒有與 MASt3R encoder 融合。active 分支只有掛上 `--hand-stop` guard 才跳過一般 RGB 差分告警，相機健康／覆蓋、關節與已知碰撞檢查保留。其他移動物體可能漏掉。NUC `openarm-dev`／domain 4 提供胸鏡 `camera1` 與左夾爪鏡 `fixed_left`，經 SSH 別名 `tidybot_openarm` 配對。SAM3 陰性不更新曝光 freshness，背景工作超過兩秒亦鎖定。
 
 胸鏡手框依影像中心位移估速度，快路徑外推 1.15 秒，慢模型再加上本次處理耗時，形成保守視線範圍。[Guard](active/hand_stop.py) 用本段已驗證取樣路線的 `RouteSweep` 及實測關節姿勢檢查可能交會。只有上節列出的未來路段交會可暫停後重新驗路，實測姿勢交會仍鎖定。看見手卻沒有路線／實測姿勢時即鎖定。腕鏡手框以曝光時關節姿勢和已驗證的腕鏡外參投影到同一段路線。外參未驗證時無法啟動，執行時缺少對應姿勢則鎖定。這是二維視線的保守交會判定，未量測手部三維距離。上節局部改道仍須完整 profile 通過目前 hand cone 檢查，尚無實機繞人或三維淨空驗收。
 
@@ -289,7 +289,8 @@ flowchart TB
         Guard -->|"/right_gripper_controller/commands"| JTC
     end
     subgraph Workstation["Local workstation"]
-        Watch["hand_watch · MediaPipe + SAM3 semantic side channel / image velocity and forecast"]
+        Watch["hand_watch · independent chest / wrist MediaPipe in parallel / await both before ACK"]
+        Draw["Optional link.show · one pending render / skip busy display frames / no main-loop wait"]
         Launch["openarm-cod-test · check-hand-stop or run --hand-stop"]
         Prepare["active/prepare · RGB only / verified mount and independent scale required"]
         Mount["OPENARM_RGB_MOUNT · camera serials / URDF SHA / calibrated transforms"]
@@ -321,7 +322,8 @@ flowchart TB
     end
     Watch -->|"same-camera seeded RGB pair · binary stdin · no depth / K / q"| Match
     Match -->|"RGB_MATCH source / target stamps / reciprocal patch pairs"| Verify
-    Watch -->|"in-memory self.latest / boxes · SAM3 / MediaPipe seeds"| Verify
+    Watch -->|"nonblocking submit · no old render queue"| Draw
+    Draw -->|"in-memory self.latest / boxes · SAM3 / MediaPipe seeds"| Verify
     Verify -->|"verified current masks / printed-face recovery"| Labels
     Labels -->|"tracked.npz · current RGB / masks / stamps"| Viewer
     Viewer -->|"OnlineMap · exact annotation JPEG and stamp"| Relative

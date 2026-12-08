@@ -58,6 +58,17 @@ def wrist_regions(view, tracks):
     return [[view["stamp_ns"], sample, [t["rect"] for t in tracks]]]
 
 
+def dual_detect(detectors, views, boxes, pool):
+    # Separate static-image graphs. Both exposures must finish before any ACK.
+    wrist_boxes = {}
+    wrist = pool.submit(detect, detectors[1], [views[1]], wrist_boxes)
+    chest = detect(detectors[0], [views[0]], boxes)
+    wrist_hit = wrist.result()
+    if 0 in wrist_boxes:
+        boxes[1] = wrist_boxes[0]
+    return wrist_hit or chest
+
+
 def segment(pipeline, views, result=None):
     _, response, masks, pouch = pipeline.infer(views)
     if result is not None:
@@ -230,7 +241,7 @@ def watch(feed, pipeline, detector, pool, sink, args):
     # Warm both models before opening a session. An old negative never renews it.
     boxes, result = {}, {}
     if not args.preview and (
-        hit := detect(detector, views, boxes) or segment(pipeline, views, result)
+        hit := dual_detect(detector, views, boxes, pool) or segment(pipeline, views, result)
     ):
         display.save(folder, views, fast=boxes, **result)
         raise RuntimeError("Startup hand veto: " + hit)
@@ -244,6 +255,7 @@ def watch(feed, pipeline, detector, pool, sink, args):
     count = 0
     fast_track = [Tracks(), Tracks()]
     sam_stamp = 0
+    drawing = None
     announced = False
     # Overlap one new capture with CPU detection and the relay round trip.
     capture = pool.submit(next_rgb, feed, last)
@@ -261,7 +273,7 @@ def watch(feed, pipeline, detector, pool, sink, args):
         if not args.pairs or count + 1 < args.pairs or not announced:
             capture = pool.submit(next_rgb, feed, last)
         boxes = {}
-        hit = detect(detector, views, boxes)
+        hit = dual_detect(detector, views, boxes, pool)
         predicted = []
         for i in (0, 1):
             fast = []
@@ -288,16 +300,18 @@ def watch(feed, pipeline, detector, pool, sink, args):
         if keyframe:
             submitted = time.monotonic()
             pending = pool.submit(link.semantic, pipeline, views)
-        try:
-            ready = link.send(
-                last,
-                hit,
-                sam_stamp,
-                hands=[track["rect"] for track in predicted[0]],
-                wrist=wrist,
-            )
-        finally:
-            link.show(views, boxes)
+        ready = link.send(
+            last,
+            hit,
+            sam_stamp,
+            hands=[track["rect"] for track in predicted[0]],
+            wrist=wrist,
+        )
+        # Only the optional overlay may skip frames. Never queue old renders.
+        if folder is not None and (drawing is None or drawing.done()):
+            if drawing is not None:
+                drawing.result()
+            drawing = pool.submit(link.show, views, boxes)
         count += 1
         if ready and not announced:
             announced = True
@@ -308,6 +322,8 @@ def watch(feed, pipeline, detector, pool, sink, args):
                 tmp.replace(args.ready)
     if pending:
         pending.result()
+    if drawing is not None:
+        drawing.result()
     if not announced:
         raise RuntimeError("Hand warmup incomplete. Check more pairs before motion.")
 
@@ -332,7 +348,10 @@ def main():
     with (
         mp.solutions.hands.Hands(
             static_image_mode=True, max_num_hands=2, min_detection_confidence=0.5
-        ) as detector,
+        ) as chest,
+        mp.solutions.hands.Hands(
+            static_image_mode=True, max_num_hands=2, min_detection_confidence=0.5
+        ) as wrist,
         HandPipeline() as pipeline,
         source() as feed,
         # The active viewer already runs the full Temporal pointmap. Avoid a
@@ -342,8 +361,8 @@ def main():
     ):
         args.matcher = matcher
         if args.preview:
-            with ThreadPoolExecutor(max_workers=2) as pool:
-                watch(feed, pipeline, detector, pool, None, args)
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                watch(feed, pipeline, (chest, wrist), pool, None, args)
             return
         mode = "relay-any" if args.any_hand else "relay"
         cmd = f"docker exec -i -w {feed.staged} openarm-dev python3 -u active/hand_stop.py {mode}"
@@ -351,10 +370,10 @@ def main():
             subprocess.Popen(
                 [*station.SSH, cmd], stdin=subprocess.PIPE, stdout=subprocess.PIPE
             ) as sink,
-            ThreadPoolExecutor(max_workers=2) as pool,
+            ThreadPoolExecutor(max_workers=4) as pool,
         ):
             try:
-                watch(feed, pipeline, detector, pool, sink, args)
+                watch(feed, pipeline, (chest, wrist), pool, sink, args)
             finally:
                 sink.stdin.close()
     print("HAND_WATCH_FINISHED", flush=True)
