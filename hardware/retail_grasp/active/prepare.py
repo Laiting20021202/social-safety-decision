@@ -20,7 +20,7 @@ from rgb_start import registered
 from scene import stationary_print, rgb_guard, shelf, support_map
 
 from active.pouch import print_scale
-from route import JOINTS, active_rest_target, joint_limits
+from route import JOINTS, active_rest_target, joint_limits, small_elbow_offset
 
 SRDF = "dba73d593eb3e8fd0f2a6eb3ffac360000e61fa38a8b6edb63fffef9e6755816"
 
@@ -62,15 +62,15 @@ def supported_observation(data, stamp, xml, *, shelf_auto=False):
         projected = active_rest_target([measured[n] for n in axes], limits)
     except RuntimeError as exc:
         raise ValueError(str(exc)) from exc
-    # An interpolated exposure can hide a below-limit sample. The supported
-    # elbow remained below zero even at the maximum checked correction.
+    # Require both raw samples to agree before previewing an inward move.
     if shelf_auto:
         elbow = "openarm_right_joint4"
         lo = limits[axes.index(elbow)][0]
-        if min(first[elbow], last[elbow]) < lo:
+        pair = first[elbow], last[elbow]
+        if min(pair) < lo and not all(small_elbow_offset(q, lo) for q in pair):
             raise SupportRecheck(
                 f"驅動未啟動。右肘 J4 兩筆實測 {first[elbow]:.6f} / {last[elbow]:.6f} rad，"
-                f"至少一筆低於下限 {lo:.6f} rad。"
+                "兩筆未同時落在可自動微彎的範圍內。"
                 "確認雙臂紅燈停用且獨立支撐完全承重後，檢查支架和線材，"
                 "讓右肘自然微彎，勿強推。無法安全調整請輸入 RED。"
             )
@@ -237,6 +237,8 @@ def main():
     if survey:
         req["survey_rgb"] = True
     for name, record in req.get("support_recovery", {}).get("joints", {}).items():
+        if shelf_auto and name == "openarm_right_joint4":
+            print("右肘輕微低於下限。GREEN 後驗路通過才自動微彎一次，未入界不抬臂。", flush=True)
         print(
             f"{name} 兩筆實測 {record['before_rad']:.6f} / {record['after_rad']:.6f} rad，"
             f"預檢採 {record['preview_rad']:.6f} rad。啟動後須確認實測已回到範圍內並重算全程。",

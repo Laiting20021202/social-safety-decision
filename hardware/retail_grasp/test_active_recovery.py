@@ -146,17 +146,23 @@ class ActiveRecoveryTests(unittest.TestCase):
         self.assertAlmostEqual(f.player.command[11], HI - 0.005)
         self.assertEqual(f.player.command[-1], f.raw[-1])
 
-    def test_shelf_auto_requires_two_in_range_elbow_samples_before_planning(self):
+    def test_shelf_auto_only_previews_two_small_negative_elbow_samples(self):
         model = ElementTree.fromstring(XML)
         model.find(f"./joint[@name='{J4}']/limit").set("lower", "0")
         xml = ElementTree.tostring(model, encoding="unicode")
         data = scan(1.55, 1.55)
         i = list(data["names"]).index(J4)
-        for a, b in ((ELBOW_SCAN, ELBOW_SCAN), (-.0002, .0006), (.0006, -.0002)):
+        for a, b in ((-.002501, ELBOW_SCAN), (-.0002, .0006), (.0006, -.0002)):
             data["before"][i, 1], data["after"][i, 1] = a, b
             with self.assertRaisesRegex(SupportRecheck, f"右肘 J4.*{a:.6f} / {b:.6f}"):
                 supported_observation(data, STAMP, xml, shelf_auto=True)
             self.assertIn(J4, supported_observation(data, STAMP, xml)["support_recovery"]["joints"])
+        for a, b in ((ELBOW_SCAN, ELBOW_SCAN), (-.0025, ELBOW_LIVE), (-.001335, -.001335)):
+            data["before"][i, 1], data["after"][i, 1] = a, b
+            start = supported_observation(data, STAMP, xml, shelf_auto=True)
+            self.assertLess(start["measured_joints"][J4], 0)
+            self.assertGreater(start["joints"][J4], 0)
+            self.assertIs(start["support_recovery"]["motion_authority"], False)
         for q in (0., .010109102006561344):
             data["before"][i, 1] = data["after"][i, 1] = q
             start = supported_observation(data, STAMP, xml, shelf_auto=True)
@@ -180,10 +186,39 @@ class ActiveRecoveryTests(unittest.TestCase):
         f.planner.request.assert_not_called()
         f.no_commands()
 
+    def test_shelf_auto_revalidates_both_samples_and_live_elbow_before_enable(self):
+        from startup_feedback import check_startup
+
+        f = SupportedFixture(1.55, 1.56, ELBOW_SCAN)
+        f.req["shelf_auto"] = True
+        samples = {n: (time.time(), v, 0, None) for n, v in f.req["measured_joints"].items()}
+        samples[J4] = (time.time(), ELBOW_LIVE, 0, None)
+        check_startup(samples, f.node.limits, f.req)
+        record = f.req["support_recovery"]["joints"][J4]
+        for key, value in (("before_rad", 0.), ("after_rad", -.003), ("after_rad", float("nan"))):
+            with patch.dict(record, {key: value}), self.assertRaisesRegex(RuntimeError, "右肘 J4"):
+                check_startup(samples, f.node.limits, f.req)
+        samples[J4] = (time.time(), -.0026, 0, None)
+        with self.assertRaisesRegex(RuntimeError, "右肘 J4"):
+            check_startup(samples, f.node.limits, f.req)
+
+    def test_shelf_auto_logged_stall_holds_after_one_command(self):
+        f = SupportedFixture(1.55, 1.56, -.0013351644159609322)
+        f.req["shelf_auto"] = True
+        f.respond = False
+        with self.assertRaisesRegex(RuntimeError, "右肘仍低於下限"):
+            f.run()
+        f.player.arm["right"].publish.assert_called_once()
+        f.player.arm["left"].publish.assert_not_called()
+        f.player.finger.publish.assert_not_called()
+        self.assertNotIn("supported_rest_recovered", f.events)
+
     def test_shelf_auto_elbow_dips_one_tick_during_other_joint_sweep(self):
-        f = SupportedFixture(1.55)
+        f = SupportedFixture(1.55, elbow=ELBOW_SCAN)
         f.req["shelf_auto"] = True
         i = JOINTS.index(J4)
+        # Already in range when the sweep for J5 begins, then dips below again.
+        f.positions = (*f.raw[:i], 0., *f.raw[i+1:])
 
         def drift(*args):
             f.positions = (*f.raw[:i], -ENCODER_TICK, *f.raw[i+1:])
@@ -196,6 +231,7 @@ class ActiveRecoveryTests(unittest.TestCase):
 
     def test_right_elbow_goal_is_recomputed_at_handover_with_one_tick_reserved(self):
         f = SupportedFixture(1.55, 1.56, ELBOW_SCAN)
+        f.req["shelf_auto"] = True
         i = JOINTS.index(J4)
         self.assertEqual(f.raw[i], ELBOW_SCAN)
         self.assertAlmostEqual(f.goal[i], .01235)

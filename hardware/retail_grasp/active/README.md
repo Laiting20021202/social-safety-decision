@@ -62,11 +62,13 @@ active 在雙臂已停用、有獨立支撐且停穩的垂姿下，容許旋轉�
 
 工作站先檢查校正路徑，GREEN 後再以當前雙臂角度呼叫 `support_sweep`。用 [MoveIt Humble 的狀態檢查服務](https://github.com/moveit/moveit2/blob/humble/moveit_ros/move_group/src/default_capabilities/state_validation_service_capability.cpp) 檢查實測幾何、界內目標和雙臂不同步時的碰撞。程式另驗證指令目標嚴格在界內，保留 0.015 rad 回授保護。控制器只收到一次 2 秒校正，夾爪不動。必須確認 ROS 和 16 路 CAN 持續更新、全部轉軸入界且穩定 0.30 秒，才會出現 `supported_rest_recovered`。5 秒內仍未到位會停止，維持支撐並依[啟動筆記](../NOTES.md)交接。
 
-**`shelf-auto` 右肘支撐起姿**要求取像前後兩筆右 J4（`openarm_right_joint4`）原始讀值皆不低於 URDF 下限。任一筆偏低即阻擋啟動，不採用曝光時的插值放行。若終端提示 `RECHECK`，先確認雙臂紅燈停用、獨立支撐完全承重，再檢查支架及線材，讓右肘自然微彎，勿強推。撤手並確認淨空後才輸入 `RECHECK` 重測，無法安全調整請輸入 `RED`。右肘不自動重測或送出校正。若驅動交接、`GREEN` 後或其他關節校正掃掠檢查後右肘降到下限以下，程式中止並禁止送出校正，須維持支撐並確認停用。其他模式沿用原有起姿規則。
+**`shelf-auto` 右肘支撐起姿**僅在右 J4（`openarm_right_joint4`）的 URDF 下限為 0，且取像前後兩筆原始讀值與校正前實測皆在 [−0.0025, 0) rad 時，允許免 `RECHECK` 自動微彎。`GREEN` 後通過掃掠檢查，目標取 0.01235 rad 與當前角度加原行程上限的較小值。只校正一次，全部關節入界停穩且重新驗路通過才可抬臂。掃掠後才跌出下限則中止。
+
+若起始偏差過大或兩筆跨越下限，依 `RECHECK` 提示確認雙臂紅燈停用、獨立支撐完全承重，再檢查支架及線材，讓右肘自然微彎，勿強推。撤手並確認淨空後才輸入 `RECHECK` 重測，無法安全調整請輸入 `RED`。其他模式沿用原有起姿規則。
 
 12/08 20:09 回合 `20261208-200917-c1FYq7kI` 的右肘目標為 0.005 rad，實測從 −0.002480 到 −0.002098 rad。20:18 回合 `20261208-201810-MwhmdDCp` 改用 0.012139 rad 目標，實測從 −0.002480 到 −0.001335 rad。20:21 回合 `20261208-202146-TMlF65Aw` 的目標為 0.012350 rad，校正前後均為 −0.001335 rad。三輪均未入界、未抬臂。
 
-新版離線重播三筆資料均在驅動啟動前要求人工重測。終端另以 20:09 和 20:18 的資料連續觸發兩次 `RECHECK`，同輪第三筆改用 19:46 回合 `20261208-194609-zIPfsuZB` 的封存資料（右肘 0.010109 rad），確認可沿用原 `READY` 進入規劃。該筆隔離 MoveIt 預檢 8,493 個狀態，保留 22／22 個示教點、4 mm 模型間隙及雙臂回程。隔離測試 411 項通過，新流程尚未實機重測。
+離線重播 20:21 的起姿，輸入 `READY` 後直接進入規劃，未要求 `RECHECK`。上述三輪及 19:46 回合 `20261208-194609-zIPfsuZB` 的隔離 MoveIt 預檢均保留 22／22 個示教點、4 mm 模型間隙及雙臂回程。20:21 校正掃掠檢查 8 點，兩組通過重新規劃的入界回授均為合成資料。重播三輪實測位置時，缺失的速度以零模擬，均只送一次校正且未誤判成功。隔離測試 413 項通過。新流程尚未實機重測，無法保證克服現場阻力。
 
 若起姿只出現機身與左腕鏡包絡交疊，且找到可行的支撐位置建議，程式會保持 HOLD 並自動重測一次，舊資料保存為 `blocked-start-auto`，期間保持淨空且勿碰手臂。持續失敗才依條件顯示 `support_hint`。僅在驅動尚未啟動、雙臂紅燈停用、有獨立支撐且確認無實體卡碰時，依現場手動示教方式調整左腕支撐，使其維持垂姿並朝機器人自己的左側遠離機身。終端位移量是建議，沒有可執行軌跡，不會自動移臂。支架、線材、架緣須淨空，有卡碰或無法調整時輸入 `RED`。
 
@@ -177,9 +179,10 @@ flowchart LR
     RV["Active RViz / domain 188"]
     CLI -->|"request.json / measured_joints + preview joints + support_recovery / t0 print_scale_m"| PRE
     PRE -->|"Accepted plan.json / lift + pickup + descent + withdrawal + both returns"| CLI
-    ELBOW["shelf-auto / either raw right J4 sample below URDF limit / no drive"]
+    ELBOW["shelf-auto / verify both raw right J4 samples"]
     CLI -->|"Before MoveIt / supported_observation"| ELBOW
-    ELBOW -->|"Manual support check / RECHECK / new t0 only"| CLI
+    ELBOW -->|"Larger offset or samples across zero / manual RECHECK"| CLI
+    ELBOW -->|"Both below zero by at most 0.0025 rad / preview only"| PRE
     PRE -->|"Isolated wrist-body start conflict"| BLOCK
     BLOCK -->|"Wrist only / one automatic retake / blocked-start-auto / new t0"| CLI
     BLOCK -->|"Persistent conflict / supported adjustment / RECHECK / new t0"| CLI
@@ -205,7 +208,7 @@ flowchart LR
     SWEEP["RouteSweep / checked both-arm curve + wrist camera + carried pouch"]
     RELAY["rgb_stream.py --joints / read-only relay / domain 4"]
     OBS["ObservationWindow / fresh chest and wrist timestamps / clear or stable ROI"]
-    ALIGN["GREEN / supported-rest correction / measured URDF-bound gate"]
+    ALIGN["GREEN / recheck live J4 / one checked correction / verify settled in range"]
     RGB["active_rgb_reader / subscription executor thread / domain 4"]
     VIEW["Capture-bound visibility hint / stopped shoulder and wrist search"]
     FK["Fresh encoder FK monitor / bounded joint trim"]

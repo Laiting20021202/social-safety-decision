@@ -143,7 +143,7 @@ def align(player, planner, req, axes):
             raise RuntimeError("missing correction collision checks")
         node.pump(0.025)
         live, speed = _sample(player)
-        require_shelf_elbow(live, limits, req)
+        require_shelf_elbow(live, limits, req, swept_from=raw)
         updated = _stamps(player)
         if (
             epoch == player.scene_resumes

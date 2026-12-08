@@ -84,6 +84,10 @@ def supported_arm_command(pose, limits, previous=None):
     return tuple(target)
 
 
+def small_elbow_offset(q, lo):
+    return lo == 0 and -REST_ENCODER_BAND <= q < lo
+
+
 def active_rest_target(pose, limits, previous=None):
     """Legal inward-only goal for the attended, stationary active start."""
     names = JOINTS[:-1]
@@ -109,7 +113,7 @@ def active_rest_target(pose, limits, previous=None):
         # The observed right J5 can stay one encoder count outside a goal
         # exactly on the limit. Reserve at least four counts inside it.
         inset = 2 * REST_ENCODER_BAND
-        if name == "openarm_right_joint4" and lo == 0 and -REST_ENCODER_BAND <= q < 0:
+        if name == "openarm_right_joint4" and small_elbow_offset(q, lo):
             # The supported right elbow stayed below zero at +0.005 rad.
             # A previous trace first crossed zero near a +0.01234 reference.
             # Keep the one-tick reserve even when that reference is unreachable.
@@ -122,11 +126,21 @@ def active_rest_target(pose, limits, previous=None):
     return tuple(result)
 
 
-def require_shelf_elbow(pose, limits, request):
-    """A shelf-auto elbow below its limit needs a new supported scan."""
-    i = JOINTS.index('openarm_right_joint4')
-    if request.get('shelf_auto') is True and pose[i] < limits[i][0]:
-        raise RuntimeError(f'右肘 J4 實測 {pose[i]:.6f} rad 低於下限 {limits[i][0]:.6f} rad，未送出校正。'
+def require_shelf_elbow(pose, limits, request, *, swept_from=None):
+    """Only a small deficit observed on both sides of the exposure may be corrected."""
+    name = 'openarm_right_joint4'
+    i = JOINTS.index(name)
+    q, lo = pose[i], limits[i][0]
+    if request.get('shelf_auto') is not True or q >= lo:
+        return
+    recovery = request.get('support_recovery', {})
+    record = recovery.get('joints', {}).get(name, {})
+    if (request.get('active') is not True or recovery.get('motion_authority') is not False
+            or not small_elbow_offset(q, lo)
+            or not all(small_elbow_offset(record.get(key, math.nan), lo)
+                       for key in ('before_rad', 'after_rad'))
+            or (swept_from is not None and swept_from[i] >= lo)):
+        raise RuntimeError(f'右肘 J4 實測 {q:.6f} rad 未通過本輪微彎條件，未送出校正。'
                            '維持支撐，確認雙臂停用後再檢查支架和線材。')
 
 

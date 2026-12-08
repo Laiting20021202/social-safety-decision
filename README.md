@@ -29,7 +29,7 @@
 
 ### 貨架取放的感知與回授
 
-[active 支撐起姿](hardware/retail_grasp/active/README.md#終端指令與現場順序)在停用且獨立支撐時核對雙臂。使用 `shelf-auto` 時，右肘 J4 任一筆起始讀值低於下限即阻擋啟動。依提示確認支撐、撤手後輸入 `RECHECK` 重測，右肘不自動校正。左腕鏡與機身的單獨起姿衝突仍可自動重測一次。四輪起點紀錄已用示教及舊版路線離線重播。[支撐位的關節限位修正](hardware/retail_grasp/NOTES.md#支撐位的關節限位修正)
+[active 支撐起姿](hardware/retail_grasp/active/README.md#終端指令與現場順序)在停用且獨立支撐時核對雙臂。使用 `shelf-auto` 時，若右肘 J4 兩筆起始讀值與校正前實測均在 [−0.0025, 0) rad，免手動 `RECHECK`。`GREEN` 後通過掃掠檢查才自動微彎一次，未入界停穩或重新驗路失敗均不抬臂。三輪歷史實測均未入界，新流程尚未實機驗證。左腕鏡與機身的單獨起姿衝突仍可自動重測一次。四輪起點紀錄已用示教及舊版路線離線重播。[支撐位的關節限位修正](hardware/retail_grasp/NOTES.md#支撐位的關節限位修正)
 
 工作站的 `./hardware/retail_grasp/openarm-cod-test stop-all` 可辨識 NUC `openarm-dev` 在 domain 4 手動啟動、載入 `fe99c8d3458d` 診斷版外掛的雙臂驅動。雙臂及手中物品的全重在目前高度由獨立支撐承接後，依提示輸入 `SUPPORTED`，再以兩路各 8/8 個停用回報及左右關節紅燈確認卸力。[貨架取放的卸力步驟](hardware/retail_grasp/NOTES.md#結束所有取放任務並確認紅燈)
 
