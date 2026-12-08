@@ -10,7 +10,7 @@ from station import ROOT
 from rgb_check import change
 
 
-def print_candidates(image, photo=None):
+def print_candidates(image, photo=None, *, widths=(270, 340, 440)):
     path = photo or os.environ.get(
         "POUCH_REFERENCE", ROOT / "research/three_bag_imitation/cod_snack_reference.jpg"
     )
@@ -20,7 +20,7 @@ def print_candidates(image, photo=None):
     h, w = template.shape[:2]
     current, d = features(image)
     accepted = []
-    for width in (270, 340, 440):
+    for width in widths:
         ref = cv2.resize(template, (width, round(h * width / w)), interpolation=cv2.INTER_AREA)
         try:
             accepted.append(match_print(current, d, ref, image.shape))
@@ -232,7 +232,11 @@ def stationary_print(image, data, photo=None):
         if str(exc) != "inconsistent pouch candidates" or rgb_guard(data, "camera1")["hold"]:
             raise
     proposals = print_candidates(image, photo)
-    if len(proposals) != 3 or min(n for _, n in proposals) < 40:
+    if len(proposals) == 2 and min(n for _, n in proposals) >= 40:
+        # One reference scale failed. Keep both original projections and
+        # test the two intermediate widths on the same depth-paired frame.
+        proposals = proposals + print_candidates(image, photo, widths=(305, 390))
+    if len(proposals) < 3 or min(n for _, n in proposals) < 40:
         raise ValueError("insufficient print consensus")
     # Never transfer a later image's coordinates into the pointmap.
     # A second well-supported instance from match_print is a hard RuntimeError.

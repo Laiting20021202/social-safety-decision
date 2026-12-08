@@ -87,6 +87,44 @@ class AutoPick(unittest.TestCase):
         self.assertEqual(sum(c.args[0] == 'endpoint_trim' for c in log.call_args_list), 1)
         self.assertAlmostEqual(player.trim[6], -.02)
 
+    def test_stationary_print_recovers_one_missing_scale_only_with_strict_support(self):
+        import cv2
+        import numpy as np
+        from single import scene
+
+        image = np.zeros((240, 240, 3), np.uint8)
+        frame = cv2.imencode(".jpg", image)[1]
+        data = dict(camera1_K=np.eye(3), camera1_D=np.zeros(5), camera1_rgb_ns=np.arange(8))
+        data.update({f"camera1_rgb_{i}": frame for i in range(8)})
+        poly = np.float32([[5, 5], [155, 5], [155, 205], [5, 205]])
+        initial = [(poly, 83), (poly + np.float32([4, 17]), 78)]
+        follow = [(poly + 6, 93)] * 8
+
+        def detect(extra, *, first=initial, later=follow, moving=False):
+            err = ValueError("inconsistent pouch candidates")
+            with patch.object(scene, "rgb_guard", return_value=dict(hold=moving)), \
+                 patch.object(scene, "print_candidates", side_effect=[first, extra]) as candidates, \
+                 patch.object(scene, "printed_face", side_effect=[err, *later]):
+                found, count = scene.stationary_print(image, data)
+                candidates.assert_called_with(image, None, widths=(305, 390))
+                return found, count
+
+        found, count = detect([(poly + 2, 80)])
+        self.assertIs(found, poly)
+        self.assertEqual(count, 83)
+        with self.assertRaisesRegex(ValueError, "insufficient"):
+            detect([(poly, 39)])
+        with self.assertRaisesRegex(ValueError, "insufficient"):
+            detect([(poly, 80)], first=[initial[0], (poly + 17, 39)])
+        with self.assertRaisesRegex(ValueError, "multiple stationary"):
+            detect([(poly + 70, 81)])
+        with self.assertRaisesRegex(ValueError, "no repeated"):
+            detect([(poly, 80)], later=follow[:2] + [ValueError("occluded")] * 6)
+        with self.assertRaisesRegex(ValueError, "inconsistent"):
+            detect([(poly, 80)], moving=True)
+        with self.assertRaisesRegex(RuntimeError, "multiple chest prints"):
+            detect(RuntimeError("multiple chest prints"))
+
     def test_consensus_keeps_original_coordinates_and_rejects_a_second_instance(self):
         import cv2
         import numpy as np
