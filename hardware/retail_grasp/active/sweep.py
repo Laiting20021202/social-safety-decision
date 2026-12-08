@@ -143,6 +143,13 @@ class RouteSweep:
         start = max(0, int(nearby[0]) - 1) if nearby.size else 0
         return tuple(component[start:] for component in self.parts)
 
+    def stationary_intersection(self, hand):
+        """Check the entire candidate, including the suffix beyond the forecast."""
+        corners = np.array(list(product(*zip(*hand["box"]))))
+        points = (corners @ self.optical[:3, :3].T + self.optical[:3, 3]) @ AXES.T
+        lo, hi = points.min(0) - .035, points.max(0) + .035
+        return bool(((self.bounds[0] <= hi) & (self.bounds[1] >= lo)).all(axis=1).any())
+
     def temporal_intersection(self, hands, q, age):
         """Base-frame 3D veto in addition to both camera projections."""
         from active.hand_forecast import HORIZON, forecast

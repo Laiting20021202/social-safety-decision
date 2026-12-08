@@ -40,6 +40,7 @@ PROMPT = "human hand"
 PROMPTS = (PROMPT, "human arm", "person")
 POUCH_PROMPT = "snack bag"
 TASK_PROMPTS = (PROMPT, POUCH_PROMPT)
+PROFILES = {None: PROMPTS, "hand_pouch": TASK_PROMPTS, "hand_only": (PROMPT,)}
 MAX_LINE = 32 * 1024 * 1024
 MAX_JPEG = 8 * 1024 * 1024
 MAX_PIXELS = 4 * 1024 * 1024
@@ -408,8 +409,10 @@ class SemanticPair:
                     f"Cannot start semantic worker: {exc}\n{detail}"
                 ) from exc
 
-    def infer(self, views, *, hand_pouch=False):
+    def infer(self, views, *, profile=None):
         """Process exactly two distinct camera packets, preserving original stamps."""
+        if profile not in PROFILES:
+            raise SemanticError("Unknown semantic profile")
         if len(views) != 2:
             raise SemanticError("Exactly two camera packets are required")
         packets, shapes = [], []
@@ -431,7 +434,7 @@ class SemanticPair:
                         "op": "infer",
                         "request_id": request_id,
                         "views": packets,
-                        **({"profile": "hand_pouch"} if hand_pouch else {}),
+                        "profile": profile,
                     }
                 ).encode()
                 + b"\n"
@@ -463,7 +466,7 @@ class SemanticPair:
                     ):
                         raise SemanticError("Invalid semantic latency")
                     decoded = _decode_concepts(
-                        row, shape, TASK_PROMPTS if hand_pouch else PROMPTS
+                        row, shape, PROFILES[profile]
                     )
                     embedding = row.get("embedding_ms")
                     if (
@@ -602,9 +605,9 @@ def _worker():
         if request.get("op") != "infer" or len(request.get("views", [])) != 2:
             raise SemanticError("Invalid semantic request")
         profile = request.get("profile")
-        if profile not in (None, "hand_pouch"):
+        if profile not in PROFILES:
             raise SemanticError("Unknown semantic profile")
-        prompts = TASK_PROMPTS if profile == "hand_pouch" else PROMPTS
+        prompts = PROFILES[profile]
         results = []
         for frame in request["views"]:
             identity = _identity(frame)

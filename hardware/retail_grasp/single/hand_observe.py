@@ -25,7 +25,6 @@ from geometry import rigid, wrist_pose
 from kinematics import Model
 from route import JOINTS, LEFT_FINGER
 from sim3d.hand_pipeline import HandPipeline, live_decision
-from sim3d.semantic import POUCH_PROMPT
 from sim3d.stereo import RAW_HW
 
 
@@ -248,7 +247,7 @@ def observation(out, feed, pipeline, index, last, calibration):
         matched_joint_states=raw["joints"] is not None,
         motion_authority=False,
         hand_pixels=None if hand is None else [int(m.sum()) for m in hand],
-        pouch_prompt=POUCH_PROMPT,
+        pouch_prompt=None,
         pouch_pixels=None if pouch is None else [int(m.sum()) for m in pouch],
         views=[
             dict(
@@ -302,7 +301,7 @@ def main():
         out = Path(tempfile.mkdtemp(dir=state, prefix="real-"))
     print(f"HAND_OBSERVE {out}", flush=True)
     cv2.setNumThreads(1)
-    with source() as feed, HandPipeline() as pipeline:
+    with source() as feed, HandPipeline(hand_only=True) as pipeline:
         stamps = (0, 0)
         for index in range(1, args.pairs + 1):
             stamps = observation(out, feed, pipeline, index, stamps, cal)

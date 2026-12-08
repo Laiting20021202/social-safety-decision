@@ -155,7 +155,7 @@ class Active:
         self.lift_guard = None
         self.observer_trial = False
         self.hold_observer = False
-        self.hand_goal = None
+        self.hand_goal = self.hand_remaining = None
         self.hand_detour = None
 
     def motion_status(self, actual, desired, velocity, speed_limit):
@@ -740,8 +740,13 @@ class Active:
         from tracking import MAX_LEAD
         from trajectory_profile import Profile
 
-        goal = self.hand_goal
-        if self.phase != "carry_to_shelf" or goal is None or not self.loaded:
+        if self.phase != "carry_to_shelf" or not self.hand_remaining or not self.loaded:
+            return None
+        # Replace only a short prefix, then rejoin the unissued demonstration.
+        join = min(3, len(self.hand_remaining)) - 1
+        goal = self.hand_remaining[join]
+        suffix = self.hand_remaining[join + 1:]
+        if not guard.detour_ready():
             return None
         player = self.player
         latest = actual
@@ -757,7 +762,8 @@ class Active:
                           and max(map(abs, speed[:-1])) <= 0.045
                           and np.max(abs(np.subtract(latest, actual))) <= 0.005
                           and self.vision.fresh_pair(synchronized=True)
-                          and not self.vision.blocked(latest))
+                          and not self.vision.blocked(latest)
+                          and guard.detour_ready())
             return False
 
         bounded = [max(lo, min(x, hi)) for x, (lo, hi) in zip(actual, self.node.limits)]
@@ -777,11 +783,20 @@ class Active:
         for candidate in answer["candidates"]:
             if not admissible or deadline - time.monotonic() <= 7:
                 break
-            targets = self.targets("right", candidate, goal[-1])
+            targets = self.targets("right", candidate, goal[-1]) + suffix
             if np.max(abs(np.subtract(player.trimmed(targets[0])[:7], actual[:7]))) > MAX_LEAD:
                 continue
-            profile = Profile(start, [player.trimmed(q) for q in targets], stop_at_knots=True)
-            points = curve_samples(profile)
+            if self.hold_observer:
+                # Pin the observation arm to the measured brake pose, including trim.
+                left = tuple(np.subtract(actual[:7], player.trim[:7]))
+                targets = [left + tuple(q[7:]) for q in targets]
+            commands = [player.trimmed(q) for q in targets]
+            if self.hold_observer and np.max(abs(np.asarray(commands)[:, :7] - actual[:7])) > 1e-6:
+                continue
+            speed, finger_speed, rate = self.hand_rates
+            profile = Profile(start, commands, speed, finger_speed, arm_rate=rate, stop_at_knots=True)
+            times = []
+            points = curve_samples(profile, times=times)
             pending = self.vision.prepare_sweep(points)
             while not pending.done() and admissible:
                 poll()
@@ -789,6 +804,8 @@ class Active:
                 pending.cancel()
                 return None
             sweep = pending.result()
+            sweep.times = np.asarray(times)
+            sweep.held_observer = self.hold_observer
             poll()
             if not admissible or guard.blocks_candidate(sweep, latest):
                 continue
@@ -1041,7 +1058,7 @@ class Active:
         finally:
             self.transit = False
             self.sweep = None
-            self.hand_goal = self.hand_detour = None
+            self.hand_goal = self.hand_detour = self.hand_remaining = None
         if not guarded:
             actual = player.settled(pts[-1], dwell=dwell, precision=precision)
         self.anchor = pts[-1]

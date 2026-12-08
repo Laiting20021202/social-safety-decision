@@ -163,10 +163,12 @@ class PickChecks(unittest.TestCase):
         replacement = Mock()
         task = Mock(phase="carry_to_shelf", sweep=sweep, hand_goal=(0.1,) * 15)
         task.vision.blocked.return_value = False
+        task.hold_observer = True
         targets = [(0.2,) * 15, task.hand_goal]
         task.plan_hand_detour.return_value = (targets, replacement)
         guard = Mock(polling_transit=True, route=sweep, present=True,
                      conflict=True, paused=True)
+        guard.detour_ready.return_value = True
         guard.blocks_candidate.return_value = False
         player = Mock(grip=None, scene_resumes=0, command=(0.0,) * 15)
         player.feedback.return_value = ((0.,) * 15, (0.,) * 15)
@@ -188,6 +190,7 @@ class PickChecks(unittest.TestCase):
         task.plan_hand_detour.return_value = ([], replacement)
         guard = Mock(polling_transit=True, route=sweep, present=True,
                      conflict=True, paused=True, last=(0, 0), sam_stamp=0)
+        guard.detour_ready.return_value = True
         guard.blocks_candidate.return_value = True
         player = Mock(grip=None, scene_resumes=0, command=(0.0,) * 15)
         player.feedback.return_value = ((0.,) * 15, (0.,) * 15)
@@ -221,6 +224,42 @@ class PickChecks(unittest.TestCase):
         task.vision.fresh_pair.return_value = None
         with self.assertRaisesRegex(ValueError, "lost coverage"):
             task.watch_after_lift(rest[:7], "checked")
+
+    def test_hand_detour_rejoins_unissued_knots_and_pins_observer(self):
+        import time
+        from active.session import Active
+        q = (0.,) * 15
+        node = Mock(mock=False, limits=[(-2., 2.)] * 15)
+        task = Active(node, q, [])
+        task.phase = "carry_to_shelf"
+        task.loaded = task.hold_observer = True
+        task.anchor = q
+        task.hand_rates = (.1, .01, 1.)
+        task.hand_remaining = [(0.,) * 7 + (i / 100.,) + (0.,) * 7 for i in range(1, 6)]
+        task.player = Mock(grip=None, command=q, trim=(.002,) * 7 + (0.,) * 8)
+        task.player.trimmed.side_effect = lambda v: tuple(np.add(v, task.player.trim))
+        task.player.feedback.return_value = (q, q)
+        task.vision = Mock()
+        task.vision.blocked.return_value = False
+        task.vision.prepare_sweep.return_value.done.return_value = True
+        task.planner = Mock()
+        task.planner.request.side_effect = [
+            {"candidates": [[[.01, .1, 0., 0., 0., 0., 0.], list(task.hand_remaining[2][7:14])]]},
+            {"checked": 1}]
+        guard = Mock()
+        guard.detour_ready.return_value = True
+        guard.blocks_candidate.return_value = False
+        targets, sweep = task.plan_hand_detour(q, guard, time.monotonic() + 30.)
+        self.assertEqual(task.planner.request.call_args_list[0].args[0]["goal"],
+                         list(task.hand_remaining[2][7:14]))
+        self.assertEqual([t[7:] for t in targets[1:]], [t[7:] for t in task.hand_remaining[2:]])
+        points = task.planner.request.call_args.args[0]["points"]
+        self.assertEqual(len(points), len(sweep.times))
+        self.assertTrue(sweep.held_observer)
+        np.testing.assert_allclose(np.array(points)[:, :7], 0., atol=1e-10)
+        guard.detour_ready.side_effect = [True, False]
+        task.planner.request.side_effect = [{"candidates": []}]
+        self.assertIsNone(task.plan_hand_detour(q, guard, time.monotonic() + 30.))
 
     def test_held_observer_waits_out_interference_without_detouring(self):
         task = Mock(phase="carry_to_shelf", hold_observer=True)

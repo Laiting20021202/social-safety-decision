@@ -34,7 +34,8 @@ def masks_from(views, name):
 
 
 class HandPipeline:
-    def __init__(self):
+    def __init__(self, *, hand_only=False):
+        self.profile = "hand_only" if hand_only else "hand_pouch"
         self.policy = HandPolicy()
         self.temporal = None
         self.semantic = SemanticPair()
@@ -56,7 +57,7 @@ class HandPipeline:
                 self.stack.callback(self.temporal.close)
             geometry = self.pool.submit(self.temporal.infer, views, q, features="hand")
         try:
-            semantics = self.semantic.infer(views, hand_pouch=True)
+            semantics = self.semantic.infer(views, profile=self.profile)
         finally:
             if geometry is not None:
                 geometry_result = geometry.result()

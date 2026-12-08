@@ -265,11 +265,13 @@ active `--hand-stop` 在有效標定後抬臂，由 `observation_center` 選擇�
 
 初次提袋搬運使用 [taught-route.json](taught-route.json) 第一包的 22 個 `carry` 節點作參考。前包或現場幾何擋住舊末段時，從最後可用節點接到本輪依槽位求出的架前姿勢，架高不寫死。人手暫停解除後，帶袋的 `carry_to_shelf` 從實測姿勢依序重驗未送出的節點，不重播已走過的路段。詳見[離線重播與限制](active/README.md#示教搬運與中斷重播)。
 
-[active/hand_pause.py](active/hand_pause.py) 在 `taught_start`、`right_approach`、`carry_to_shelf`、`return_wrist` 四段特定 transit，對未執行路段的人手交會停止續送，包含第一次送出或替換路點前的新交會。這個保持觀察位的流程不嘗試繞手，須停穩、至少六組新雙鏡、滿一秒及兩組新 SAM3 證據確認手已離開剩餘路線，才從實測姿勢重驗並續行，最多等待三十秒。
+[active/hand_pause.py](active/hand_pause.py) 在 `taught_start`、`right_approach`、`carry_to_shelf`、`return_wrist` 四段特定 transit，對未執行路段的人手交會停止續送，包含第一次送出或替換路點前的新交會。沿原路續行須停穩、至少六組新雙鏡、滿一秒及兩組新 SAM3 證據確認手已離開剩餘路線，才從實測姿勢重驗並續行，最多等待三十秒。
+
+只有帶袋 `carry_to_shelf` 停穩後，雙鏡持續確認一隻近乎靜止、仍擋路的手，才會嘗試一次局部繞行。最多替換前三個未送出的節點，接回剩餘路線。候選須通過雙鏡投影、三維手盒、時序預測與整條指令曲線驗碰。無可用候選則繼續等待清場，逾時或故障仍中止。詳見[繞行條件與重播範圍](active/README.md#示教搬運與中斷重播)。
 
 僅在 `hold_observer` 左臂保持不動、右臂處於上述可恢復 transit 時，固定觀察臂的手框視線重疊可轉為暫停，不直接推定實體接觸。此時左臂各軸速度須 ≤0.045 rad/s，暫停姿勢漂移須 ≤0.005 rad，兩鏡都清空後仍須重新驗路。右臂當前重疊、觀察臂漂移、缺姿勢或健康故障仍鎖停，不套用這項暫停例外。
 
-動態判定僅使用 hand，沒有恢復一般 RGB 移動前景避障。右臂當前交會及不符固定觀察臂例外的重疊、缺投影、觀察抬臂、接觸階段、斷流及健康故障仍鎖定，已鎖定錯誤不由無手畫面解除。已送出進度與實測姿勢共同排除確實走過的路段，保留未送出的路點、重複姿勢的後續回訪及插補重疊，不只依時間刪路線。手仍可見但與重驗後完整路線分離時可繼續覆核。這是受限的二維投影等待與原路重驗，非安全級防護，不代表即時煞停或可真人伸手測試。
+動態判定僅使用 hand，沒有恢復一般 RGB 移動前景避障。右臂當前交會及不符固定觀察臂例外的重疊、缺投影、觀察抬臂、接觸階段、斷流及健康故障仍鎖定，已鎖定錯誤不由無手畫面解除。已送出進度與實測姿勢共同排除確實走過的路段，保留未送出的路點、重複姿勢的後續回訪及插補重疊，不只依時間刪路線。手仍可見但與重驗後完整路線分離時可繼續覆核。此為研究功能，未驗證實體停距，不可伸手測試。
 
 ```mermaid
 flowchart LR
@@ -297,7 +299,11 @@ flowchart LR
             Client -->|"refine / measured q + unissued carry suffix"| Rejoin["follow_knots / rejoin clear successor"]
             Rejoin --> Validate
         end
-        Recheck <-->|"existing planner requests / no hand detour"| Client
+        Hold -->|"loaded carry / one stable stereo hand / one attempt"| Detour["hand_detour / replace up to three unissued knots"]
+        Detour <-->|"checked prefix plus remaining route"| Client
+        Detour -->|"fresh projections and 3D sweep pass"| Recheck
+        Detour -.->|"no valid candidate / wait for clearance"| Hold
+        Recheck <-->|"refine and validate"| Client
         Client <-->|"stdin/stdout"| Validate
     end
     Publish -->|"/left_joint_trajectory_controller/joint_trajectory"| Controllers["Existing NUC controllers"]
@@ -305,7 +311,7 @@ flowchart LR
     Publish -->|"/right_gripper_controller/commands"| Controllers
 ```
 
-先前局部重規劃批次的 284 項原生與 35 項單包測試通過。`~/.local/state/openarm-readiness/replan-20261208-JtN1kZs0/moveit.log` 以 12 月 8 日 13:52 實機資料離線重播，實測起點通過驗碰，中心及八個視角均為 DIRECT，返回支撐位為 REPLAN。後續 `full-profile-clamped.log` 保留當時補償及既有實機限位裁剪，中心 DIRECT 的完整 profile 驗 70 點，返支撐位 REPLAN 含三個路點，求解 2,910 次、完整 profile 再驗 652 點。右臂 `carry-moveit.log` 另以 formal clear 的 sample 3 與合成手框離線重播，六個候選中四條通過固定場景驗碰，但四條都仍與手框投影交會而拒絕。可行候選與無解保持分支有單元測試，沒有成功繞手的物理證據。目前保持觀察位的實機流程不啟用這項繞手嘗試，本批尚未實體取放驗收。
+先前局部重規劃批次的 284 項原生與 35 項單包測試通過。`~/.local/state/openarm-readiness/replan-20261208-JtN1kZs0/moveit.log` 以 12 月 8 日 13:52 實機資料離線重播，實測起點通過驗碰，中心及八個視角均為 DIRECT，返回支撐位為 REPLAN。後續 `full-profile-clamped.log` 保留當時補償及既有實機限位裁剪，中心 DIRECT 的完整 profile 驗 70 點，返支撐位 REPLAN 含三個路點，求解 2,910 次、完整 profile 再驗 652 點。右臂 `carry-moveit.log` 另以 formal clear 的 sample 3 與合成手框離線重播，六個候選中四條通過固定場景驗碰，但四條都仍與手框投影交會而拒絕。可行候選與無解保持分支有單元測試，沒有成功繞手的物理證據。該批未驗收實體取放。
 
 本批離線證據在 `~/.local/state/openarm-readiness/rgb-route-20261207/pickup-1796647650580`。以 20:34:05 實測起姿在隔離的 MoveIt 重放抬升與回程，各驗 460 點，另核對八個角度往返。唯讀真資料目前僅 1／6 合格共視姿態，尚未形成可選用的外參。本輪 267 項單元測試與 19 項 pytest 已通過。尚無本批實機取放、停距或多姿態動作驗收。
 
@@ -337,15 +343,15 @@ active 的前測及即時三維判定使用 [Relations.update](single/hand_relat
 
 實物取放的 `--hand-stop` 可用互動式 `run --route active` 或 `run --route legacy`，兩者都須明確指定路線、`--payload package --verify-led --hand-stop`，空手觀察另用 `observe-lift`。不能與 `--temporal-3d` 混用。各路線原有 READY／GREEN、active 的 PLACE 與現場支撐／淨空條件持續適用。執行期間工作區及手臂可達範圍禁人，不可伸手測停，實體急停仍由現場人員掌握。
 
-[single/hand_watch.py](single/hand_watch.py) 對胸鏡與腕鏡各用獨立 MediaPipe 完整版與 Lite，並行處理同一組新 RGB。完整版保留全圖及旋轉檢查，Lite 檢查全圖與左右正方形裁切，將座標還原至原圖，兩鏡都完成後才傳送該組判定並等待 NUC ACK，SAM3 仍在背景補查雙鏡。可選即時繪圖只有一項待完成工作，忙碌時略過顯示幀，不排隊累積舊畫面，也不在偵手主迴圈等待繪圖；繪圖錯誤仍會回報。這次調整不放寬 450 ms freshness，不將舊畫面當成新偵測，也未完成新版整體 live 或實機停臂驗收。SAM3 的語義遮罩維持獨立，沒有與 MASt3R encoder 融合；滿足外參與關節條件才另接雙鏡關鍵點三維資料，並保留原二維閘門。active 分支只有掛上 `--hand-stop` guard 才跳過一般 RGB 差分告警，相機健康／覆蓋、關節與已知碰撞檢查保留。其他移動物體可能漏掉。NUC `openarm-dev`／domain 4 提供胸鏡 `camera1` 與左夾爪鏡 `fixed_left`，經 SSH 別名 `tidybot_openarm` 配對。SAM3 陰性不更新曝光 freshness，背景工作超過兩秒亦鎖定。
+[single/hand_watch.py](single/hand_watch.py) 對胸鏡與腕鏡各用獨立 MediaPipe 完整版與 Lite，並行處理同一組新 RGB。完整版保留全圖及旋轉檢查，Lite 檢查全圖與左右正方形裁切，將座標還原至原圖，兩鏡都完成後才傳送該組判定並等待 NUC ACK，背景 SAM3 透過 `HandPipeline(hand_only=True)` 僅送出 `human hand`，不查包裝、整個人或手臂。袋面定位與放置修正由獨立任務處理。可選即時繪圖只有一項待完成工作，忙碌時略過顯示幀，不排隊累積舊畫面，也不在偵手主迴圈等待繪圖；繪圖錯誤仍會回報。這次調整不放寬 450 ms freshness，不將舊畫面當成新偵測，也未完成新版整體 live 或實機停臂驗收。SAM3 的語義遮罩維持獨立，沒有與 MASt3R encoder 融合；滿足外參與關節條件才另接雙鏡關鍵點三維資料，並保留原二維閘門。active 分支只有掛上 `--hand-stop` guard 才跳過一般 RGB 差分告警，相機健康／覆蓋、關節與已知碰撞檢查保留。其他移動物體可能漏掉。NUC `openarm-dev`／domain 4 提供胸鏡 `camera1` 與左夾爪鏡 `fixed_left`，經 SSH 別名 `tidybot_openarm` 配對。SAM3 陰性不更新曝光 freshness，背景工作超過兩秒亦鎖定。
 
-胸鏡手框依影像中心位移估速度，快路徑外推 1.15 秒，慢模型再加上本次處理耗時，形成保守視線範圍。[Guard](active/hand_stop.py) 用本段已驗證取樣路線的 `RouteSweep` 及實測關節姿勢檢查可能交會。只有上節列出的未來路段交會及固定觀察臂例外可暫停後重驗，右臂當前交會仍鎖定。看見手卻沒有路線／實測姿勢時即鎖定。腕鏡手框以曝光時關節姿勢和已驗證的腕鏡外參投影到同一段路線。外參未驗證時無法啟動，執行時缺少對應姿勢則鎖定。視線投影與關鍵點三維判定並行，未量測手部三維定位精度。上節保持觀察位的流程只等待人手離開路線並重驗，尚無實機繞人或三維淨空驗收。
+胸鏡手框依影像中心位移估速度，快路徑外推 1.15 秒，慢模型再加上本次處理耗時，形成保守視線範圍。[Guard](active/hand_stop.py) 用本段已驗證取樣路線的 `RouteSweep` 及實測關節姿勢檢查可能交會。只有上節列出的未來路段交會及固定觀察臂例外可暫停後重驗，右臂當前交會仍鎖定。看見手卻沒有路線／實測姿勢時即鎖定。腕鏡手框以曝光時關節姿勢和已驗證的腕鏡外參投影到同一段路線。外參未驗證時無法啟動，執行時缺少對應姿勢則鎖定。視線投影與關鍵點三維判定並行，未量測手部三維定位精度。局部繞行僅限上節所列條件，尚無實機繞手或三維淨空驗收。
 
-紅／藍二維框只留在胸鏡與腕鏡各自的 RGB 視窗，不投射成三維空間中的平面框。主三維視窗只顯示有同曝光 MASt3R 點圖支持、且仍與可見標籤對應的胸鏡目標，保留手臂姿態與已檢查路線。袋子 `P` 藍色、手 `H` 紅色。立體框由相鄰同鏡 RGB 估計，並非已校準的雙目公尺框。`active/prepare` 現也使用純 RGB。[rgb_start](single/rgb_start.py) 僅在 `OPENARM_RGB_MOUNT` 的驗證通過後，以雙鏡互配三角化校核尺度、保留獨立點檢查。預覽的固定相對尺度不進入控制，也不能由光流或有框畫面取得運動授權。
+`hand_watch` 與唯讀 `observe-hands` 僅查人手。偵手預覽不再載入包裝 SIFT 補框或 `RGBMatcher`，`observe-hands` 的 `pouch_prompt` 與 `pouch_pixels` 均為 `null`。以下袋框說明只適用於另有包裝遮罩的顯示流程。紅／藍二維框只留在胸鏡與腕鏡各自的 RGB 視窗，不投射成三維空間中的平面框。主三維視窗只顯示有同曝光 MASt3R 點圖支持、且仍與可見標籤對應的胸鏡目標，保留手臂姿態與已檢查路線。袋子 `P` 藍色、手 `H` 紅色。立體框由相鄰同鏡 RGB 估計，並非已校準的雙目公尺框。`active/prepare` 現也使用純 RGB。[rgb_start](single/rgb_start.py) 僅在 `OPENARM_RGB_MOUNT` 的驗證通過後，以雙鏡互配三角化校核尺度、保留獨立點檢查。預覽的固定相對尺度不進入控制，也不能由光流或有框畫面取得運動授權。
 
 兩鏡各僅有一個袋目標時，`same_print` 以印花 ORB 匹配和 RANSAC 確認後才共享胸鏡 P ID，未通過時腕鏡標成獨立 `W-P`，不以相同局部編號推定同一袋。手部 ID 沒有跨鏡共享聲稱。
 
-[single/rgb_matches.py](single/rgb_matches.py) 對有袋子種子的每個相機，分別比較同鏡前後 RGB。本機 MASt3R shared encoder 特徵加上 trained temporal embedding，經雙向互相最佳匹配與 RANSAC 產生二維仿射提案，再由 `VisualTracks` 在當前畫面重驗紋理，配合印花補漏。這條二維匹配支線不在相機間互配、不執行 DPT／深度頭，也沒有 learned voxel memory。相對點圖預覽另由 RGB streaming 分支計算，不可混為已驗證的三維位置。SAM3 與這條 MASt3R 匹配支線維持獨立，匹配結果僅供顯示，不解除控制鎖定。`check-hand-stop --pairs` 不啟動此 RGB matcher，不能用其串流測試宣稱這條支線驗收。
+舊版 [single/rgb_matches.py](single/rgb_matches.py) 對有袋子種子的每個相機，分別比較同鏡前後 RGB。本機 MASt3R shared encoder 特徵加上 trained temporal embedding，經雙向互相最佳匹配與 RANSAC 產生二維仿射提案，再由 `VisualTracks` 在當前畫面重驗紋理，配合印花補漏。這條二維匹配支線不在相機間互配、不執行 DPT／深度頭，也沒有 learned voxel memory。相對點圖預覽另由 RGB streaming 分支計算，不可混為已驗證的三維位置。SAM3 與這條 MASt3R 匹配支線維持獨立，匹配結果僅供顯示，不解除控制鎖定。`check-hand-stop --pairs` 不啟動此 RGB matcher，不能用其串流測試宣稱這條支線驗收。
 
 預熱修復針對先前第六筆檢查時 `previous` 已過期的中止。現在只在尚未 ready、當前 pair 仍通過身分／曝光／veto 檢查時，重算連續五組，且須有這段曝光範圍內完成的 SAM3 結果才宣告 `HAND_WATCH_READY`。ready 前不建立可供控制讀取的陰性狀態，最多預取一對 RGB。ready 後 previous 過期仍按 450 ms 鎖定，沒有重試恢復。
 
@@ -393,8 +399,8 @@ flowchart TB
         Block["Missing mount / scale / failed 3D qualification · no motion"]
         Qualify["hand_geometry.qualify · verified archive / one warmup + three tests ≤450 ms"]
         Pipeline["Relations.update / paired 21-point hands / triangulate and track"]
-        Verify["VisualTracks inside hand_watch · RANSAC / current texture verification"]
-        Labels["display.save · P blue / H red · print-confirmed shared pouch ID"]
+        Verify["VisualTracks inside hand_watch / hand flow"]
+        Labels["display.save / red hand tracks"]
         Launch -->|"warmup / bind this run"| Watch
         Watch -->|"HAND_WATCH_READY after NUC ready ACK"| Launch
         Mount --> Prepare
@@ -408,15 +414,14 @@ flowchart TB
         Prepare -.->|"registration unavailable"| Block
     end
     subgraph GPU["Owned local SAM3 GPU container"]
-        SAM["HandPipeline · dual-view hand / pouch masks · no MASt3R encoder fusion"]
+        SAM["HandPipeline hand_only / human hand masks only"]
     end
-    Watch <-->|"background paired RGB / masks"| SAM
+    Watch <-->|"background paired RGB / human hand only"| SAM
     Pipeline -->|"hand3d / stereo_landmarks / stamps / boxes / velocity or unknown"| Watch
     Source -->|"SSH tidybot_openarm · paired JPEG / K / source stamps / nearest joint feedback"| Watch
     Watch -->|"existing SSH stdin · session / stamps / rectangles / wrist q / hand3d"| Relay
     Init -->|"SSH capture bundle / data.npz"| Prepare
     subgraph MatchGPU["Local openarm-single-temporal:local GPU containers · network none"]
-        Match["rgb_matches · shared encoder + temporal embedding · DPT skipped"]
         Relative["--rgb-stream · same-camera consecutive RGB pointmaps / relative scale only"]
     end
     subgraph Display["Local RViz service · loopback domain 188 · display only"]
@@ -425,11 +430,9 @@ flowchart TB
         Viewer -->|"/single_pouch/rgb/{camera1,fixed_left}"| RViz
         Viewer -->|"/single_pouch/preview · supported chest objects + URDF / TF"| RViz
     end
-    Watch -->|"same-camera seeded RGB pair · binary stdin · no depth / K / q"| Match
-    Match -->|"RGB_MATCH source / target stamps / reciprocal patch pairs"| Verify
     Watch -->|"nonblocking submit · no old render queue"| Draw
     Draw -->|"in-memory self.latest / boxes · SAM3 / MediaPipe seeds"| Verify
-    Verify -->|"verified current masks / printed-face recovery"| Labels
+    Verify -->|"current hand masks"| Labels
     Labels -->|"tracked.npz · current RGB / masks / stamps"| Viewer
     Viewer -->|"OnlineMap · exact annotation JPEG and stamp"| Relative
     Relative -->|"same-exposure pointmap / source UV · display only"| Viewer

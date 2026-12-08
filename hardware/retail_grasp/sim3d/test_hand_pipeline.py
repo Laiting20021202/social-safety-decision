@@ -25,3 +25,17 @@ def test_live_age_never_grants_an_expired_action():
         assert verdict["action"] == "hold"
         assert verdict["resumed"] is False
         assert verdict["clock_hold"]
+
+
+def test_hardware_prompt_is_only_human_hand():
+    from unittest.mock import Mock
+    from sim3d.semantic import PROFILES
+    pipeline = HandPipeline(hand_only=True)
+    assert PROFILES[pipeline.profile] == ("human hand",)
+    pipeline.semantic = Mock()
+    pipeline.semantic.infer.return_value = {"views": [
+        {"concept_masks": {"human hand": i}} for i in (1, 2)
+    ]}
+    _, _, hands, pouch = pipeline.infer(["chest", "wrist"])
+    pipeline.semantic.infer.assert_called_once_with(["chest", "wrist"], profile="hand_only")
+    assert hands == (1, 2) and pouch is None

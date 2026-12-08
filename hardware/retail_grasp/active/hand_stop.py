@@ -105,6 +105,28 @@ class Guard:
         self.conflict = False
         self.sam_stamp = 0
         self.evidence = ((), ())
+        self.stable_since = None
+        self.stable_hand = None
+
+    def track_conflict(self, packet, hands, times):
+        # Repeated polls of one stereo pair cannot establish persistence.
+        if (packet.get("source") != "stereo_landmarks" or any(packet["unresolved"])
+                or not self.conflict or not self.paused or self.observer_pause is not None
+                or len(hands) != 1 or hands[0]["velocity"] is None
+                or math.hypot(*hands[0]["velocity"]) > .05):
+            self.stable_since = self.stable_hand = None
+            return
+        center = hands[0]["box"].mean(0)
+        if (self.stable_since is None or times[0] - self.last_3d[0] > 350_000_000
+                or math.dist(center, self.stable_center) > .02):
+            self.stable_since, self.stable_center = times[0], center
+        self.stable_hand = hands[0]
+
+    def detour_ready(self):
+        return (self.require_3d and self.paused and self.conflict and self.observer_still
+                and self.observer_pause is None and self.stable_since is not None
+                and self.last_3d[0] - self.stable_since >= 450_000_000
+                and 0 <= time.time_ns() - min(self.last_3d) <= FRESH_NS)
 
     def assess(self, boxes, wrist=()):
         if self.observer_pause is not None and (
@@ -141,6 +163,13 @@ class Guard:
             self.checked = key
 
     def blocks_candidate(self, sweep, pose):
+        if self.require_3d:
+            if not self.detour_ready():
+                return True
+            age = (time.time_ns() - min(self.last_3d)) * 1e-9
+            if (sweep.stationary_intersection(self.stable_hand)
+                    or sweep.temporal_intersection([self.stable_hand], pose, age) is not None):
+                return True
         boxes, wrist = self.evidence
         return (
             sweep.hand_intersection(boxes, pose) is not None
@@ -194,7 +223,6 @@ class Guard:
                     raise HandStop("Unlocalized hand lost its image evidence")
                 if times != self.last_3d and any(a <= b for a, b in zip(times, self.last_3d)):
                     raise HandStop("Reordered 3D hand observation")
-                self.last_3d = times
                 if hands:
                     if self.route is None or self.pose is None:
                         raise HandStop("3D hand without checked route")
@@ -202,6 +230,8 @@ class Guard:
                     if hit is not None:
                         self.interrupt(hit, f"Temporal hand enters route: {hit}")
                 verified(packet, stamps, time.time_ns())
+                self.track_conflict(packet, hands, times)
+                self.last_3d = times
             if time.time_ns() - min(stamps) > FRESH_NS:
                 raise HandStop("Hand observation expired during route check")
             self.last = stamps

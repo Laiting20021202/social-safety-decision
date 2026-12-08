@@ -7,7 +7,6 @@ import subprocess
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import nullcontext
 from pathlib import Path
 
 import cv2
@@ -15,7 +14,6 @@ import numpy as np
 import semantic_display as display
 from hand_observe import CAMERAS, HandPipeline, next_rgb, read, source, station
 from hand_tracks import Tracks, components
-from rgb_matches import RGBMatcher
 
 
 def crop_hands(lite, rgb):
@@ -220,23 +218,6 @@ class Link:
         finally:
             if result.get("hand") is not None and any(m.any() for m in result["hand"]):
                 display.save(self.folder, views, hand=result["hand"], event=True)
-            # The optional SIFT display fallback must never occupy the veto worker.
-            if isinstance(self, Preview) and result.get("pouch") is not None:
-                from scene import printed_face
-
-                masks = np.asarray(result["pouch"]).copy()
-                for i, v in enumerate(views):
-                    if masks[i].any():
-                        continue
-                    try:
-                        image = cv2.imdecode(np.frombuffer(v["jpeg"], "u1"), 1)
-                        poly, _ = printed_face(image)
-                        mask = np.zeros(image.shape[:2], "u1")
-                        cv2.fillConvexPoly(mask, np.rint(poly).astype("i4"), 1)
-                        masks[i] = mask
-                    except (ValueError, RuntimeError, cv2.error):
-                        pass
-                result["pouch"] = masks
             self.latest = views, result
             display.save(self.folder, views, **result)
         print(
@@ -269,7 +250,6 @@ class Preview(Link):
 def watch(feed, pipeline, detector, pool, sink, args):
     folder = args.ready.parent if args.ready else args.preview
     link = (Preview if args.preview else Link)(sink, feed.staged, folder)
-    link.visual.matcher = getattr(args, "matcher", None)
     calibration = None
     if getattr(args, "mount", None):
         from hand_geometry import qualify
@@ -415,15 +395,10 @@ def main():
         mp.solutions.hands.Hands(
             static_image_mode=True, model_complexity=0, max_num_hands=3
         ) as wrist_lite,
-        HandPipeline() as pipeline,
+        HandPipeline(hand_only=True) as pipeline,
         source() as feed,
-        # The active viewer already runs the full Temporal pointmap. Avoid a
-        # second display-only GPU encoder competing with dual-camera SAM3.
-        RGBMatcher() if args.preview and not (args.preview / "hand-display").exists()
-        else nullcontext() as matcher,
     ):
         detectors = ((chest, chest_lite), (wrist, wrist_lite))
-        args.matcher = matcher
         if args.preview:
             with ThreadPoolExecutor(max_workers=6) as pool:
                 watch(feed, pipeline, detectors, pool, None, args)

@@ -40,6 +40,49 @@ class HandStopTests(unittest.TestCase):
     def put(self, **updates):
         self.path.write_text(json.dumps({**self.row, **updates}))
 
+    def test_only_persistent_stereo_conflict_permits_detour(self):
+        import numpy as np
+        from active.sweep import RouteSweep
+        from test_active_sweep import SweptVolume, at, pose
+        f = SweptVolume()
+        f.setUp()
+        f.project.wrist_rgb = {**f.chest, "hand_from_wrist": pose(.42, -1.)}
+        direct = RouteSweep(f.project, f.chest, [at(0), at(.02), at(.55)], False)
+        direct.times = np.array([0., .5, 3.])
+        f.still.times = np.array([0.])
+        g = self.guard
+        g.route, g.pose = direct, tuple(at(0))
+        g.polling_transit = g.require_3d = g.observer_still = True
+        box = [[281, 85, 10, 10]]
+        hand = dict(box=[[.53, -.02, .98], [.57, .02, 1.02]], support=21,
+                    velocity=[0., 0., 0.])
+        with patch("active.hand_stop.time.time_ns") as clock:
+            def sample(ms, unresolved=False):
+                t = 10**12 + ms * 10**6
+                clock.return_value = t + 10**7
+                packet = dict(source="stereo_landmarks", processed=True, stamps=[t, t],
+                              hands=[hand], unresolved=[False, unresolved])
+                self.put(stamps=[t, t], hand3d=packet, hands=box,
+                         wrist=[[t, [t, [0.] * 16], box]])
+                g.check()
+            for ms in [0, 0, 0, 200, 400]:
+                sample(ms)
+                self.assertTrue(g.paused)
+                self.assertFalse(g.detour_ready())
+            sample(500)
+            self.assertTrue(g.detour_ready())
+            self.assertTrue(direct.stationary_intersection(g.stable_hand))
+            self.assertTrue(g.blocks_candidate(direct, at(0)))
+            self.assertFalse(g.blocks_candidate(f.still, at(0)))
+            clock.return_value += 500_000_000
+            self.assertTrue(g.blocks_candidate(f.still, at(0)))
+            sample(1100, unresolved=True)
+            self.assertFalse(g.detour_ready())
+            for speed in (None, [.3, 0., 0.]):
+                hand["velocity"] = speed
+                sample(1200 if speed is None else 1400)
+                self.assertFalse(g.detour_ready())
+
     def test_fixed_route_requires_bound_policy_and_latches_on_either_camera(self):
         t = self.row["stamps"][1]
         box = [[10, 10, 12, 25]]

@@ -75,7 +75,7 @@ def wait_clear(task, player, guard, report):
         detour = None
         if (guard.conflict is True and stopped_since is not None
                 and now - stopped_since >= 0.45 and not attempted
-                and getattr(task, "hold_observer", False) is not True
+                and guard.detour_ready() is True
                 and task.phase == "carry_to_shelf"
                 and getattr(task, "hand_goal", None) is not None
                 and deadline - now > 9):

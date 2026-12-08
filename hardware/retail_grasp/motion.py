@@ -430,6 +430,9 @@ class Player:
                 options = {'stop_at_knots': True}
             path = Profile(self.command, [self.trimmed(q) for q in remaining], velocity_limit, finger_speed,
                            rate=4. if self.node.mock else 1., arm_rate=arm_rate, **options)
+            if carrying:
+                active.hand_remaining = remaining
+                active.hand_rates = (velocity_limit, finger_speed, arm_rate)
             if getattr(self, 'active', None) is not None:
                 if not self.active.validate(path):
                     remaining = self.active.resume(remaining, correcting=correcting)
@@ -450,6 +453,9 @@ class Player:
                                and active.phase in HAND_TRANSITS
                                and active.transit and active.sweep is not None)
                 if recoverable:
+                    if carrying:
+                        active.hand_remaining = [q for knot, q in zip(path.knots[1:], remaining)
+                                                 if knot > (covered or 0.) + 1e-8]
                     guard.polling_transit = True
                 try:
                     actual, velocity = self.monitor()

@@ -98,6 +98,10 @@ active 在雙臂已停用、有獨立支撐且停穩的垂姿下，容許旋轉�
 
 [single/planner.py](../single/planner.py) 在 active 初次提袋預測時讀取 [taught-route.json](../taught-route.json) 第一包的 22 個搬運節點。舊末段若與前包等物件衝突，便從最後可用節點銜接本輪槽位上方的架前姿勢。後續求解沿用實測起點。帶袋搬運因人手暫停後，[session.py](session.py) 以 `REJOIN` 記錄恢復，[worker.follow_knots](worker.py) 依序核對尚未送出的節點。受阻區間才嘗試局部重接，最終目標必須保留，無解則停止續送。查 `active_plan` 的 `carry_reference`、`repaired_spans` 及 `active_resume` 可追溯實際採用的路段。
 
+啟用 `--hand-stop` 時，`hand_watch` 的 SAM3 只查 `human hand`，包裝對齊另行處理。搬運已停穩 0.45 秒、左臂穩定、僅一隻手經雙鏡確認持續擋路至少 0.45 秒，且估速 ≤0.05 m/s、中心偏移 ≤20 mm，才可嘗試一次 `hand_detour`。單鏡未解、觀察臂重疊或手仍快速移動時不嘗試。候選接回最遠第三個未送出節點，保留後續路線與原速率，固定觀察臂時鎖定其實測停姿。
+
+`~/.local/state/openarm-readiness/detour-718CZrDM/real.log` 的舊固定左鏡 19 張標註抽幀，12 張有手均檢出、7 張無手均未報手，首組後雙鏡 SAM3 中位 1,152 ms。同一批 `fast.log` 雙鏡 CPU 偵手中位 52 ms，左鏡有手 12／12 命中、無手 7／7 未報手，胸鏡均未檢出，無法驗證雙鏡定位。兩組時間均不含現場通訊與制動。`focus.log` 的 59 項測試通過，`final0.hand`、`finalactive-data.hand` 僅驗證合成手盒觸發暫停及清場後重驗，沒有持續擋路時成功繞手的實機證據。
+
 從倉庫根目錄執行以下離線重播。工作站使用 `laiting-isaac-verified-control:humble`、domain 189、無網 Docker，封存輸入唯讀，無 CAN。
 
 ```bash
@@ -197,11 +201,15 @@ flowchart LR
     POUCH["Chest held-print registration / bag-frame dy, dz, roll"]
     EVID["RGB hold cache / up to eight diagnostic panels"]
     PNG["Private rgb-holds.png / write on camera exit"]
+    CheckHand["Both projections / 3D stationary and timed sweeps / full profile"]
     subgraph PLAN["Localhost domain 191 / planning only"]
       WK["active worker"]
       Ref["taught-route.json / packet 1 / carry"] -->|"22 knots / initial transfer only"| WK
       WK -->|"follow_knots / checked prefix + current shelf standoff"| RUN
       RUN -->|"refine / measured q + unissued suffix after hand clearance"| WK
+      RUN -->|"hand_detour / one stable stereo hand / loaded carry only"| WK
+      WK -->|"local candidates / session appends retained suffix"| CheckHand
+      CheckHand -->|"recheck or wait"| RUN
       MG["MoveIt move_group"]
       ROI["sync_obstacle / chest_rgb_obstacle / 0-2 m ray slabs"]
       TMPL["sync_scene / temporal_workspace / registered metric boxes"]
