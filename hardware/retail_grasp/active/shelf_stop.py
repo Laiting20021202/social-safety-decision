@@ -3,10 +3,71 @@
 import json
 from pathlib import Path
 
-from active.observer_trial import FILES, TRIAL, check_fixture
+from active.observer_trial import FILES, TRIAL, fixture_pairs, zone_count
 
 
-def measure_shelf(folder, data):
+def chest_rotation(reference, current, pairs, chest):
+    """Fit only ray rotation on depth-backed background. Never move the camera origin."""
+    import cv2
+    import numpy as np
+    from geometry import points, rigid
+
+    a, b, background, shelf = pairs
+    k = current[2]
+    if not np.allclose(reference[2], k, atol=.1):
+        raise ValueError("基準深度內參不符")
+    old, new = points(reference, a), points(current, b)
+    z = np.c_[old[:, 2], new[:, 2]]
+    depth = np.all((z > .16) & (z < 1.2), axis=1)
+
+    def distinct(zone):
+        ids = np.flatnonzero(zone & depth)
+        return ids[np.unique(np.rint(old[ids] / .006), axis=0, return_index=True)[1]]
+
+    fit = distinct(background & (np.linalg.norm(a - b, axis=1) <= 7))
+    # Reserve independent background features even when depth is dense.
+    if len(fit) > 24:
+        fit = fit[np.linspace(0, len(fit) - 1, 24, dtype=int)]
+    if len(fit) < 18 or np.any(np.ptp(a[fit], axis=0) < np.array(chest["size"][::-1]) * .15):
+        raise ValueError("胸鏡背景缺少分散的深度配對，無法複核小角度偏移")
+
+    def rays(uv):
+        p = np.c_[uv, np.ones(len(uv))] @ np.linalg.inv(k).T
+        return p / np.linalg.norm(p, axis=1, keepdims=True)
+
+    # Map current optical rays into the pinned reference camera frame.
+    u, _, vt = np.linalg.svd(rays(b[fit]).T @ rays(a[fit]))
+    correction = np.eye(4)
+    correction[:3, :3] = vt.T @ u.T
+    rotation = rigid(correction)[:3, :3]
+    angle = float(np.degrees(np.linalg.norm(cv2.Rodrigues(rotation)[0])))
+    if angle > .75:
+        raise ValueError(f"胸鏡偏轉 {angle:.3f}° 超過 0.75°，請保持停用")
+    projected = rays(b) @ rotation.T @ k.T
+    aligned = projected[:, :2] / projected[:, 2:]
+    # No training pixels count toward the original background gate. The
+    # shelf must pass in both its original and corrected coordinates.
+    separation = np.linalg.norm(a[:, None] - a[fit], axis=2).min(axis=1)
+    held = background & (separation > 6)
+    count = zone_count(a, aligned, held, chest)
+    count += zone_count(a, aligned, shelf, chest, shelf=True)
+    evidence = dict(angle_deg=round(angle, 4), fit_points=len(fit),
+                    reference_from_current=correction.tolist())
+    for key, zone, check in (("background", background, held), ("shelf", shelf, shelf)):
+        ids = distinct(zone)
+        name = "胸鏡背景" if key == "background" else "固定貨架"
+        if len(ids) < 18:
+            raise ValueError(f"{name}深度配對不足，無法複核胸鏡偏轉")
+        px = np.percentile(np.linalg.norm(aligned[check] - a[check], axis=1), 80)
+        mm = 1000 * np.percentile(np.linalg.norm(new[ids] @ rotation.T - old[ids], axis=1), 80)
+        if not (px <= 2 and mm <= 4):
+            raise ValueError(f"{name}偏轉複核不符，P80 {px:.2f} px、{mm:.2f} mm，請保持停用")
+        evidence[key] = dict(p80_px=round(float(px), 3), p80_mm=round(float(mm), 3),
+                             depth_points=len(ids))
+    return correction, count, evidence
+
+
+def measure_shelf(folder, data, *, auto=False):
     import cv2
     import station
     from geometry import decode, rigid
@@ -21,9 +82,31 @@ def measure_shelf(folder, data):
         raise ValueError("Changed V10 robot description")
     prior = json.loads((old / "request.json").read_text())
     chest = decode(data, "camera1", paired=False)
-    matches = check_fixture(chest[0], chest[2], cv2.imread(str(old / "initial.jpg")),
-                            prior["chest"], prior["scene"])
-    return chest, rigid(prior["chest"]["base_from_chest"]), dict(
+    camera = prior["chest"]
+    base = rigid(camera["base_from_chest"])
+    pairs = fixture_pairs(chest[0], chest[2], cv2.imread(str(old / "initial.jpg")),
+                          camera, prior["scene"])
+    a, b, background, shelf = pairs
+    rim = zone_count(a, b, shelf, camera, shelf=True)
+    extra = {}
+    try:
+        matches = zone_count(a, b, background, camera) + rim
+    except ValueError:
+        if not auto:
+            raise
+        import numpy as np
+
+        archive = old / "data.npz"
+        if station.digest(archive) != prior["capture_sha256"]:
+            raise ValueError("基準深度指紋不符，請保持停用")
+        with np.load(archive, allow_pickle=False) as source:
+            reference = decode(source, "camera1", paired=False)
+        correction, matches, evidence = chest_rotation(reference, chest, pairs, camera)
+        base = rigid(base @ correction)
+        extra["chest_rotation_check"] = evidence
+        print(f"本輪胸鏡旋轉補償 {evidence['angle_deg']}°，固定區複核 {matches} 點，重新量架及驗路。", flush=True)
+    return chest, base, dict(
+        **extra,
         shelf_stop=TRIAL, fixed_reference_matches=matches,
         depth_stamp_ns=int(data["camera1_stamps"][2]),
     )
@@ -39,6 +122,8 @@ def check_reference(plan):
 def verify(req, plan, *, auto=False):
     if req.get('shelf_auto', False) is not auto:
         raise ValueError('Automatic release policy mismatch')
+    if "chest_rotation_check" in req and not auto:
+        raise ValueError("Chest rotation correction requires shelf-auto")
     if (req.get("shelf_stop") != TRIAL or req.get("active") is not True
             or req.get("fixed_reference_matches", 0) < 90
             or not req.get("slots") or not req.get("deck_cells")

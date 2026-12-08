@@ -88,7 +88,7 @@ def supported_observation(data, stamp, xml):
     }
 
 
-def observation(folder, *, observer=False, shelf_stop=False):
+def observation(folder, *, observer=False, shelf_stop=False, shelf_auto=False):
     source = folder / "data.npz"
     with np.load(source, allow_pickle=False) as data:
         stamp = int(data["camera1_stamps"][0])
@@ -116,7 +116,7 @@ def observation(folder, *, observer=False, shelf_stop=False):
     if shelf_stop:
         from active.shelf_stop import measure_shelf
         with np.load(source, allow_pickle=False) as data:
-            chest, base, mode = measure_shelf(folder, data)
+            chest, base, mode = measure_shelf(folder, data, auto=shelf_auto)
     else:
         chest, base, hand, ks, side_size = registered(folder)
         mode = dict(rgb_only=True, wrist_rgb={
@@ -217,7 +217,7 @@ def main():
     cv2.setNumThreads(1)
     os.environ.update(LC_ALL="C.UTF-8", LANG="C.UTF-8")
     station.acquire(folder, True, 2.0, chest_only=True, supported_start=True, shelf_depth=shelf_stop)
-    req = observation(folder, observer=observer, shelf_stop=shelf_stop)
+    req = observation(folder, observer=observer, shelf_stop=shelf_stop, shelf_auto=shelf_auto)
     if shelf_auto:
         req["shelf_auto"] = True
     if survey:

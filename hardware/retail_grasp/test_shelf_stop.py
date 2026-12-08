@@ -10,6 +10,49 @@ from active.worker import route
 
 
 class ShelfStop(unittest.TestCase):
+    def test_chest_rotation_uses_separate_background_and_shelf_evidence(self):
+        import cv2
+        import numpy as np
+        from active.shelf_stop import chest_rotation
+        from active.observer_trial import zone_count
+
+        k = np.array([[400., 0, 320], [0, 400., 180], [0, 0, 1]])
+        chest = dict(size=[360, 640])
+        bg = [(x, y) for x in (*range(20, 140, 16), *range(500, 622, 16))
+              for y in range(25, 340, 22)]
+        rim = [(x, y) for x in range(210, 440, 18) for y in range(80, 290, 24)]
+        a = np.array(bg + rim, float)
+        background = np.arange(len(a)) < len(bg)
+        reference = (None, np.full((360, 640), .55), k)
+        old = np.c_[a, np.ones(len(a))] @ np.linalg.inv(k).T * .55
+        def sample(degrees, *, shelf_px=0., depth_error=0., missing=False):
+            r = cv2.Rodrigues(np.array([0., np.deg2rad(degrees), 0.]))[0]
+            xyz = old @ r
+            uv = xyz @ k.T
+            b = uv[:, :2] / uv[:, 2:]
+            b[~background, 1] += shelf_px
+            depth = np.zeros((360, 640))
+            x, y = np.rint(b).astype(int).T
+            if not missing:
+                depth[y, x] = xyz[:, 2] + (~background) * depth_error
+            return (None, depth, k), (a, b, background, ~background), r
+
+        current, pairs, expected = sample(.61)
+        with self.assertRaisesRegex(ValueError, "胸鏡背景"):
+            zone_count(a, pairs[1], background, chest)
+        zone_count(a, pairs[1], ~background, chest, shelf=True)
+        correction, count, info = chest_rotation(reference, current, pairs, chest)
+        np.testing.assert_allclose(correction[:3, :3], expected, atol=1e-8)
+        np.testing.assert_array_equal(correction[:3, 3], 0.)
+        self.assertGreaterEqual(count, 90)
+        self.assertLess(count, len(a))
+        self.assertAlmostEqual(info["angle_deg"], .61)
+        for angle, change in ((1.2, {}), (.61, dict(shelf_px=12)),
+                              (.61, dict(depth_error=.012)), (.61, dict(missing=True))):
+            with self.subTest(angle=angle, change=change), self.assertRaises(ValueError):
+                current, pairs, _ = sample(angle, **change)
+                chest_rotation(reference, current, pairs, chest)
+
     def test_requires_a_bound_current_depth_scan_and_packet_one(self):
         req = dict(active=True, shelf_stop=TRIAL, fixed_reference_matches=201,
                    slots=[[.30, -.08, .21]], deck_cells=[[30, -8]],

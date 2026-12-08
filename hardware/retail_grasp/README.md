@@ -12,12 +12,15 @@
 
 沿用下節的固定工位、白桌取料、單次胸鏡 RGB-D 量架及 `READY`、`GREEN` 現場確認。**此模式會自行續走和張爪，不等待放袋碼。** 全程清空可達範圍並守實體急停。禁止伸手測試，`RED` 只能中止後續指令。
 
+- **啟動量架**先核對固定貨架。只有貨架通過而背景未通過原有 5 px 檢查時，`shelf-auto` 才以 SHA-256 核實的 12/07 參考 RGB-D 和本輪 RGB-D 背景光線估算胸鏡旋轉。僅本輪補償，最多 0.75°，相機原點不變。另取未參與擬合的背景特徵，與貨架分區重驗原有條件。兩區各自的像素及三維殘差 P80 須分別 ≤2 px、≤4 mm，通過後才重新量架並由 MoveIt 驗路。`shelf-stop` 和純 RGB 模式的接受條件不變。
 - **偵手與續走**適用於空載左臂抬升、轉向，以及右臂到示教起點、接近、搬運和右腕回程。若手仍可見，但投影與當前姿勢及剩餘路徑均無衝突，可以繼續。前方預測衝突、腕鏡手框無法定位或影像短暫延遲時先停送，不繞手。空載左臂同段驗路、終點微調及停穩期間也適用。每次送出仍要求雙鏡曝光在 450 ms 內。單對影像晚到或投影計算中超過 450 ms 時只可暫停等待，超過 1 秒或資料無效仍鎖定。
 - **暫停後**，手移出路線或消失，且雙臂停穩、路線連續至少 1 秒無衝突，取得至少 6 對新影像及 2 次新語意辨識結果後，才從實測位置重驗剩餘路點並續走。空載左臂只續走未送路點，不發右臂或夾爪指令。無法定位的腕鏡手框不算淨空。當前動臂或持袋重疊、缺少有效路徑時偵手仍會鎖定。回合摘要 `active-review.json` 的 `hand_image_holds` 會記錄影像延遲暫停的階段、時間與後續重驗時間（若有）。
 - **階段交接與放袋**會核對兩臂靜止時的實測及命令姿勢、夾爪全行程和持袋投影。放袋前用三張新的靜止胸鏡影像重估袋姿。只有手部無衝突、夾持穩定、落點與層板支撐區通過檢查，且袋底包絡估算高於層板 2–6 mm 時，才自動張爪。袋身納入檢查直到開爪回授通過。高度估算無法證明袋底接觸層板。
 - **RViz 顯示**保留兩路辨識、起始與即時點雲。跨推論顯示的三維框須符合相同鏡頭與追蹤 ID、中心相距小於 18 px 的新二維偵測（最多 480 ms），自原始結果起最多保留 2.4 秒。這只影響顯示，控制仍用 450 ms。工作站 domain 188 各 13 秒的唯讀觀測中，帶包裝框的更新從 66／227 增至 219／219。此比例衡量顯示連續性，未量測辨識準確率。
 
-本批在隔離 ROS 2 Humble 環境執行 `pytest test_*.py single/test_*.py`，393 項通過。四筆封存規劃均保留 22 點，模型間隙均為 4 mm。修正後尚未實機重跑，續走、放袋及煞停距離待驗收。
+本批在隔離 ROS 2 Humble 環境執行 `pytest test_*.py single/test_*.py`，394 項通過。本批未移動實機，續走、放袋及煞停距離待驗收。
+
+12/08 18:29 回合 `20261208-182915-d3ThsjDM` 的背景原有 17／136 點在 5 px 內。離線補償 0.6043° 後，獨立背景與貨架共 191 點通過複核，同輪 30／30 張 RGB 通過，另三筆原已通過的回合結果不變。隔離 MoveIt 檢查 7,901 個狀態，保留 22／22 個示教搬運點，模型間隙 4 mm，雙臂回程均有解。
 
 12/08 18:17 的 `shelf-auto` 回合 `20261208-181729-wFgRrFUq` 在 `left_observe` 終點微調（規劃上限 0.014 rad/s）因影像已達 455.5 ms 鎖定，雙鏡曝光相差 35.0 ms。下一組到達時前一組已達 464.607 ms。[離線回歸測試](test_hand_stop.py)使用原始兩組曝光時間戳及失敗時刻重現問題，修正後以模擬清場資料確認停穩和重驗前未送出指令。
 
@@ -37,7 +40,9 @@
 flowchart TB
     subgraph WS["Workstation"]
         CLI["openarm-cod-test shelf-stop or shelf-auto"]
-        Plan["active.prepare / fixed chest pose / offline MoveIt"]
+        Fixture["active.prepare / verify shelf and background"]
+        Rotation["shelf-auto / SHA-256 checked RGB-D / rotation up to 0.75 degrees / fixed origin"]
+        Plan["Measure shelf from current RGB-D / offline MoveIt"]
         Watch["single.hand_watch / predicted hand boxes"]
         Viewer["single.map_viewer / ROS domain 188"]
         Boxes["relative_boxes.preview_objects / matched 2D tracks / 2.4 s display limit"]
@@ -58,7 +63,10 @@ flowchart TB
     end
     CLI -->|"SSH / nuc.py shelf-depth"| Scan
     Cams -->|"/camera/camera1/aligned_depth_to_color/image_raw/compressedDepth + RGB + CameraInfo"| Scan
-    Scan -->|"SSH / data.npz + native.urdf"| Plan
+    Scan -->|"SSH / data.npz + native.urdf"| Fixture
+    Fixture -->|"both pass / original chest pose"| Plan
+    Fixture -->|"shelf passes and background fails / shelf-auto only"| Rotation
+    Rotation -->|"held-out background and shelf pass / P80 at most 2 px and 4 mm"| Plan
     Plan -->|"SSH / request.json + plan.json / OPENARM_SHELF_STOP=1"| Guard
     Cams -->|"/camera/{camera1,fixed_left}/color/image_raw/compressed via SSH"| Watch
     Watch -->|"SSH / session + stamps + boxes"| Relay

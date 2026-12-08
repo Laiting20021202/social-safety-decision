@@ -38,7 +38,7 @@ def image_hull(bounds, intrinsics, optical_from_base):
     return cv2.convexHull((projected[:, :2] / projected[:, 2:]).astype("f4"))
 
 
-def check_fixture(rgb, k, reference, chest, scene):
+def fixture_pairs(rgb, k, reference, chest, scene):
     """Check fixed camera and shelf texture while excluding the pouch region."""
     import cv2
     import numpy as np
@@ -66,17 +66,25 @@ def check_fixture(rgb, k, reference, chest, scene):
     background = (da < -12) & (db < -12)
     shelf = ((da >= 0) & (db >= 0)
              & (distance(pouch_hull, a) < -6) & (distance(pouch_hull, b) < -6))
-    aligned = np.linalg.norm(a - b, axis=1) <= 5.0
-    image_size = np.array(chest["size"][::-1])
-    for name, zone, minimum, spread in (
-        ("胸鏡背景", background, 60, 0.45),
-        ("固定貨架", shelf, 30, 0.15),
-    ):
-        stable = a[zone & aligned]
-        if (len(stable) < max(minimum, 0.6 * zone.sum())
-                or np.any(np.ptp(stable, axis=0) < image_size * spread)):
-            raise ValueError(f"無法核對{name}位置。請保持停用。")
-    return int(((background | shelf) & aligned).sum())
+    return a, b, background, shelf
+
+
+def zone_count(a, b, zone, chest, *, shelf=False):
+    import numpy as np
+
+    name, minimum, spread = ("固定貨架", 30, .15) if shelf else ("胸鏡背景", 60, .45)
+    distance = np.linalg.norm(a - b, axis=1)
+    stable = a[zone & (distance <= 5.0)]
+    if (len(stable) < max(minimum, .6 * zone.sum())
+            or np.any(np.ptp(stable, axis=0) < np.array(chest["size"][::-1]) * spread)):
+        raise ValueError(f"無法核對{name}位置。5 px 內 {len(stable)}/{zone.sum()} 點，"
+                         f"需至少 {minimum} 點、60% 且分布足夠。請保持停用。")
+    return len(stable)
+
+
+def check_fixture(rgb, k, reference, chest, scene):
+    a, b, background, shelf = fixture_pairs(rgb, k, reference, chest, scene)
+    return zone_count(a, b, background, chest) + zone_count(a, b, shelf, chest, shelf=True)
 
 
 def fixture(folder, data):
