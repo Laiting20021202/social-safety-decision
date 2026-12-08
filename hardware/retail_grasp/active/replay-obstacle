@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Use only archived data. Network and hardware interfaces remain unavailable.
 set -euo pipefail
-[[ $# == 1 || ( $# == 2 && $2 == --hand-clear ) ]] || { echo 'usage: active/replay-obstacle RUN/active-data [--hand-clear]' >&2; exit 2; }
+[[ $# == 1 || ( $# == 2 && ( $2 == --hand-clear || $2 == --hand-detour ) ) ]] || { echo 'usage: active/replay-obstacle RUN/active-data [--hand-clear|--hand-detour]' >&2; exit 2; }
 here=$(cd "$(dirname "$0")/.." && pwd)
 scan=$(realpath -- "$1")
 for item in native.urdf request.json plan.json data.npz; do test -f "$scan/$item"; done

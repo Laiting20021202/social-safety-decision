@@ -69,6 +69,63 @@ def hand_clear(task, folder, q, carry, bag):
           join_knot=i, remaining=len(targets), **checked)), flush=True)
 
 
+def hand_detour(task, folder, q, carry, *, near):
+    """Geometric planner regression only. No camera veto or hardware clearance."""
+    from types import SimpleNamespace
+    from active.client import curve_samples
+    from active.sweep import RouteSweep
+    from active.vision import Projection
+    from trajectory_profile import Profile, taught_arm_rate
+
+    arm = SimpleNamespace(model=task.model, xml=(folder / "native.urdf").read_text())
+    project = Projection(arm, task.req)
+
+    def curve(path):
+        targets = [[*q[:7], *p, q[-1]] for p in path]
+        profile = Profile(q, targets, arm_rate=taught_arm_rate("carry_to_shelf"), stop_at_knots=True)
+        times = []
+        points = curve_samples(profile, times=times)
+        sweep = RouteSweep(project, task.req["chest"], points, True)
+        sweep.times = np.asarray(times)
+        return points, sweep
+
+    # Both fixtures were selected on final0 during development, not held out.
+    # The second challenges the forecast near the end of the first time window.
+    center = np.array([.320, -.334, .507] if near else [.738, -.313, .353])
+    hand = dict(box=np.stack((center - .04, center + .04)), velocity=np.zeros(3))
+    _, original = curve(carry[1:])
+    hit = original.temporal_intersection([hand], q, .15)
+    if hit is None or hit[0] != "planned" or (near and not original.stationary_intersection(hand)):
+        raise ValueError(f"expected predicted conflict before rerouting, got {hit}")
+    print("HAND_CONFLICT", center.tolist(), hit, flush=True)
+    started = time.monotonic()
+    answer = route(task, dict(op="hand_detour", phase="carry_to_shelf", loaded=True, q=q,
+                              goal=carry[3], suffix=carry[4:], hand_bounds=hand["box"]))
+    print("HAND_CANDIDATES", len(answer["candidates"]), answer.get("reason"),
+          "elapsed", round(time.monotonic()-started, 3), flush=True)
+    for candidate in answer["candidates"]:
+        rejoin = 3 + answer["advance"]
+        if not np.array_equal(candidate[-1], carry[rejoin]):
+            raise ValueError("hand rejoin moved the target")
+        points, sweep = curve([*candidate, *carry[rejoin+1:]])
+        if sweep.stationary_intersection(hand) or sweep.temporal_intersection([hand], q, .15) is not None:
+            continue
+        if near:
+            raise ValueError("unexpected clearance for near hand")
+        if not np.allclose(points[-1][7:14], carry[-1]):
+            raise ValueError("lost placement endpoint")
+        checked = route(task, dict(op="validate", q=q, points=points, loaded=True,
+                                   raised=False, phase="carry_to_shelf"))
+        print("HAND_DETOUR", json.dumps(dict(motion_authority=False, synthetic_hand=True,
+              projections_tested=False, timed_forecast_tested=True, rejoin=rejoin,
+              suffix=len(carry)-1-rejoin, waypoint_count=len(candidate),
+              elapsed_s=round(time.monotonic() - started, 3), **checked)), flush=True)
+        return
+    if not near:
+        raise ValueError("no stationary-hand detour survived the sweep")
+    print("HAND_HOLD no admissible path for near hand", flush=True)
+
+
 def compare(node, folder):
     req = json.loads((folder / "request.json").read_text())
     plan = json.loads((folder / "plan.json").read_text())
@@ -85,6 +142,9 @@ def compare(node, folder):
     samples = list(dense(carry, 0.012))
     if not all(task.valid("right", p, bag, q[-1]) for p in samples):
         raise ValueError("nominal path already blocked")
+    if os.getenv("REPLAY_MODE") == "--hand-detour":
+        hand_detour(task, folder, q, carry, near=True)
+        return hand_detour(task, folder, q, carry, near=False)
     if os.getenv("REPLAY_MODE") == "--hand-clear":
         return hand_clear(task, folder, q, carry, bag)
     centers = np.array([(task.fk("right", p, TIP) @ bag)[:3, 3] for p in samples])

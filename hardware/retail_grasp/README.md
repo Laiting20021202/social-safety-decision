@@ -267,7 +267,7 @@ active `--hand-stop` 在有效標定後抬臂，由 `observation_center` 選擇�
 
 [active/hand_pause.py](active/hand_pause.py) 在 `taught_start`、`right_approach`、`carry_to_shelf`、`return_wrist` 四段特定 transit，對未執行路段的人手交會停止續送，包含第一次送出或替換路點前的新交會。沿原路續行須停穩、至少六組新雙鏡、滿一秒及兩組新 SAM3 證據確認手已離開剩餘路線，才從實測姿勢重驗並續行，最多等待三十秒。
 
-只有帶袋 `carry_to_shelf` 停穩後，雙鏡持續確認一隻近乎靜止、仍擋路的手，才會嘗試一次局部繞行。最多替換前三個未送出的節點，接回剩餘路線。候選須通過雙鏡投影、三維手盒、時序預測與整條指令曲線驗碰。無可用候選則繼續等待清場，逾時或故障仍中止。詳見[繞行條件與重播範圍](active/README.md#示教搬運與中斷重播)。
+右臂停穩後，雙鏡持續確認一隻近乎靜止的手擋路時，規劃器才將手盒暫加到 MoveIt 嘗試一次繞行。空爪 `right_approach` 保留所有未送出的節點，帶袋 `carry_to_shelf` 可延後重接，但須保留終點。候選須通過雙鏡投影、三維手盒、時序預測與整條指令曲線驗碰。無可用候選則繼續等待清場，逾時或故障仍中止。離線合成手盒重播有一例停等、一例繞行，僅查首個預測窗與全段靜態掃掠。詳見[繞行條件與重播範圍](active/README.md#示教搬運與中斷重播)。
 
 僅在 `hold_observer` 左臂保持不動、右臂處於上述可恢復 transit 時，固定觀察臂的手框視線重疊可轉為暫停，不直接推定實體接觸。此時左臂各軸速度須 ≤0.045 rad/s，暫停姿勢漂移須 ≤0.005 rad，兩鏡都清空後仍須重新驗路。右臂當前重疊、觀察臂漂移、缺姿勢或健康故障仍鎖停，不套用這項暫停例外。
 
@@ -299,7 +299,7 @@ flowchart LR
             Client -->|"refine / measured q + unissued carry suffix"| Rejoin["follow_knots / rejoin clear successor"]
             Rejoin --> Validate
         end
-        Hold -->|"loaded carry / one stable stereo hand / one attempt"| Detour["hand_detour / replace up to three unissued knots"]
+        Hold -->|"one stable stereo hand / one attempt"| Detour["hand_detour / keep approach knots or rejoin carry later"]
         Detour <-->|"checked prefix plus remaining route"| Client
         Detour -->|"fresh projections and 3D sweep pass"| Recheck
         Detour -.->|"no valid candidate / wait for clearance"| Hold

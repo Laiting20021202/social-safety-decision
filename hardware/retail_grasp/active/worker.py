@@ -3,6 +3,7 @@
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -94,6 +95,91 @@ def follow_knots(task, start, targets, bag, finger=None):
     if np.linalg.norm(np.diff(path, axis=0), axis=1).sum() > 6.0:
         raise ValueError("excessive carry repair")
     return path, repairs
+
+
+def hand_detour(task, q, cmd, bag):
+    """Plan against a snapshot of a persistent hand in the private MoveIt scene."""
+    from moveit_msgs.msg import CollisionObject
+    from moveit_msgs.srv import ApplyPlanningScene
+    from planner import box
+
+    goal = np.asarray(cmd["goal"], dtype=float)
+    suffix = np.asarray(cmd["suffix"], dtype=float)
+    bounds = np.asarray(cmd["hand_bounds"], dtype=float)
+    phase = cmd["phase"]
+    if (task.req.get("active") is not True or phase not in ("right_approach", "carry_to_shelf")
+            or cmd["loaded"] is not (phase == "carry_to_shelf")
+            or goal.shape != (7,) or not np.isfinite(goal).all()
+            or (suffix.size and (suffix.ndim != 2 or suffix.shape[1] != 7
+                                 or len(suffix) > 250 or not np.isfinite(suffix).all()))
+            or bounds.shape != (2, 3) or not np.isfinite(bounds).all()
+            or np.any(bounds[1] <= bounds[0]) or np.max(abs(bounds)) > 2):
+        raise ValueError("invalid hand detour")
+    payload = bag if cmd["loaded"] else None
+    start, finger = q[7:14], float(q[-1])
+
+    def apply(obj):
+        req = ApplyPlanningScene.Request()
+        req.scene.is_diff = req.scene.robot_state.is_diff = True
+        req.scene.world.collision_objects = [obj]
+        if not task.call(ApplyPlanningScene, req).success:
+            raise RuntimeError("cannot update hand in planning scene")
+
+    def valid(point):
+        return task.valid("right", point, payload, finger)
+
+    # Match the sweep's interpolation allowance plus stationary hand padding.
+    from active.sweep import SAMPLE_MARGIN
+    margin = .035 + SAMPLE_MARGIN
+    obj = box("active_stereo_hand", bounds.mean(0), bounds[1] - bounds[0] + 2 * margin)
+    started = time.monotonic()
+    apply(obj)
+    try:
+        if not valid(start):
+            return {"candidates": [], "reason": "blocked_start"}
+        # A hand can cover more than three carry knots. Never use an occupied
+        # rejoin goal, skip pickup knots, or replace a blocked final endpoint.
+        advance = 0
+        if payload is not None:
+            previous = goal
+            for i, target in enumerate(suffix):
+                if not all(valid(x) for x in dense([previous, target], .01)):
+                    advance, goal = i + 1, target
+                previous = target
+        if not valid(goal):
+            return {"candidates": [], "reason": "blocked_endpoint"}
+        candidates = []
+        midpoint = (start + goal) / 2
+        # Keep the small joint offsets as alternatives for projection conflicts.
+        for index, offset in ((0, -.18), (0, .18), (2, -.17), (2, .17), (3, -.15), (3, .15)):
+            via = midpoint.copy()
+            via[index] += offset
+            if not task.limits[index, 0] <= via[index] <= task.limits[index, 1]:
+                continue
+            path = np.array([start, via, goal])
+            if all(valid(x) for x in dense(path, .01)):
+                candidates.append(path[1:].tolist())
+        # OMPL may return a sparse candidate that fails the dense recheck.
+        # Bound the search inside the RPC budget and keep polling on the client.
+        for _ in range(4):
+            if time.monotonic() - started >= 4.5:
+                break
+            try:
+                path = task.plan("right", start, goal, payload)
+            except ValueError as exc:
+                if not str(exc).startswith(("OMPL ", "interpolated collision ")):
+                    raise
+                continue
+            if len(path) == 2 and not advance:
+                break
+            if (np.linalg.norm(np.diff(path, axis=0), axis=1).sum() <= 6.
+                    and all(valid(x) for x in dense(path, .01))):
+                candidates.insert(0, path[1:].tolist())
+                if len(path) == 2 or len(candidates) >= 2:
+                    break
+        return {"candidates": candidates, "advance": advance}
+    finally:
+        apply(CollisionObject(id=obj.id, operation=CollisionObject.REMOVE))
 
 
 def check_return(task, q, rest, placed):
@@ -351,23 +437,7 @@ def solve(task, cmd):
         task.update(task.req["scene"])
         return {"placed": True}
     if op == "hand_detour":
-        goal = np.asarray(cmd["goal"], dtype=float)
-        if (task.req.get("active") is not True or cmd.get("loaded") is not True
-                or goal.shape != (7,) or not np.isfinite(goal).all()):
-            raise ValueError("invalid loaded hand detour")
-        start = q[7:14]
-        lo, hi = task.limits[:7].T
-        candidates = []
-        midpoint = (start + goal) / 2
-        for index, offset in ((0, -0.18), (0, 0.18), (2, -0.17), (2, 0.17), (3, -0.15), (3, 0.15)):
-            via = midpoint.copy()
-            via[index] += offset
-            path = np.array([start, via, goal])
-            if np.any(via < lo) or np.any(via > hi):
-                continue
-            if all(task.valid("right", x, bag, float(q[-1])) for x in dense(path, 0.02)):
-                candidates.append(path[1:].tolist())
-        return {"candidates": candidates}
+        return hand_detour(task, q, cmd, bag)
     if op == "connect":
         side = cmd["side"]
         start = np.array([task.q[n] for n in ARM[side]])

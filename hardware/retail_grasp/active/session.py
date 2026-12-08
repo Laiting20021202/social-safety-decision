@@ -736,14 +736,16 @@ class Active:
         return True
 
     def plan_hand_detour(self, actual, guard, deadline):
-        """Try locally rerouted carries while the rolling controller stays held."""
+        """Try local right-arm detours while the rolling controller stays held."""
         from tracking import MAX_LEAD
         from trajectory_profile import Profile
 
-        if self.phase != "carry_to_shelf" or not self.hand_remaining or not self.loaded:
+        if (not self.hand_remaining or self.phase not in ("carry_to_shelf", "right_approach")
+                or self.loaded != (self.phase == "carry_to_shelf")):
             return None
         # Replace only a short prefix, then rejoin the unissued demonstration.
-        join = min(3, len(self.hand_remaining)) - 1
+        # The empty approach retains every pickup knot, including the descent.
+        join = min(3, len(self.hand_remaining)) - 1 if self.loaded else 0
         goal = self.hand_remaining[join]
         suffix = self.hand_remaining[join + 1:]
         if not guard.detour_ready():
@@ -770,19 +772,28 @@ class Active:
         if np.max(abs(np.subtract(bounded, actual))) > 0.0088:
             return None
         answer = self.planner.request(dict(
-            op="hand_detour", q=bounded, goal=list(goal[7:14]), loaded=True,
+            op="hand_detour", q=bounded, goal=list(goal[7:14]), loaded=self.loaded,
+            phase=self.phase, hand_bounds=guard.stable_hand["box"].tolist(),
+            suffix=[list(q[7:14]) for q in suffix],
             trim=list(player.trim[:-1]), pouch_adjustment=self.pouch_adjustment,
         ), poll, timeout=9)
         poll()
         if not admissible:
             return None
 
+        advance = answer.get("advance", 0)
+        if type(advance) is not int or not 0 <= advance <= len(suffix) or (advance and not self.loaded):
+            raise ValueError("invalid hand rejoin index")
+        if advance:
+            goal, suffix = suffix[advance-1], suffix[advance:]
         # Only preview candidates here. The regular Player still validates
         # the entire issued profile and checks the live veto before publish.
         start = (*actual[:-1], player.command[-1])
         for candidate in answer["candidates"]:
             if not admissible or deadline - time.monotonic() <= 7:
                 break
+            if not candidate or not np.array_equal(candidate[-1], goal[7:14]):
+                raise ValueError("hand detour changed the requested endpoint")
             targets = self.targets("right", candidate, goal[-1]) + suffix
             if np.max(abs(np.subtract(player.trimmed(targets[0])[:7], actual[:7]))) > MAX_LEAD:
                 continue
@@ -794,7 +805,8 @@ class Active:
             if self.hold_observer and np.max(abs(np.asarray(commands)[:, :7] - actual[:7])) > 1e-6:
                 continue
             speed, finger_speed, rate = self.hand_rates
-            profile = Profile(start, commands, speed, finger_speed, arm_rate=rate, stop_at_knots=True)
+            profile = Profile(start, commands, speed, finger_speed, arm_rate=rate,
+                              stop_at_knots=self.phase == "carry_to_shelf")
             times = []
             points = curve_samples(profile, times=times)
             pending = self.vision.prepare_sweep(points)
@@ -811,16 +823,17 @@ class Active:
                 continue
             try:
                 self.planner.request(dict(
-                    op="validate", q=bounded, phase=self.phase, loaded=True,
+                    op="validate", q=bounded, phase=self.phase, loaded=self.loaded,
                     raised=False, points=points, pouch_adjustment=self.pouch_adjustment,
                 ), poll, timeout=7)
             except ValueError as exc:
-                if not str(exc).startswith("carry_to_shelf collision:"):
+                if not str(exc).startswith(f"{self.phase} collision:"):
                     raise
                 continue
             poll()
             if admissible and not guard.blocks_candidate(sweep, latest):
-                report("hand_detour_checked", phase=self.phase, waypoints=len(targets))
+                report("hand_detour_checked", phase=self.phase, waypoints=len(targets),
+                       rejoin=join + advance, retained=len(suffix))
                 return targets, sweep
         report("hand_detour_unavailable", phase=self.phase, candidates=len(answer["candidates"]))
         return None

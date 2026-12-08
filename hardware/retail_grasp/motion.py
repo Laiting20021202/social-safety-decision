@@ -416,11 +416,13 @@ class Player:
             nominal_rate = taught_arm_rate(phase)
         active = getattr(self, 'active', None)
         carrying = active is not None and active.phase == 'carry_to_shelf' and not correcting
+        detour_phase = carrying or (active is not None and active.phase == 'right_approach'
+                                     and not correcting)
         slowdowns = active.carry_slowdowns if carrying else 0
         missed_windows = 0
         while remaining:
             if active is not None and not correcting:
-                active.hand_goal = remaining[-1] if carrying else None
+                active.hand_goal = remaining[-1] if detour_phase else None
             arm_rate = max(1., nominal_rate * .75**slowdowns)
             velocity_limit = min(speed, .025) if slowdowns and arm_rate == 1. else speed
             options = {}
@@ -430,7 +432,7 @@ class Player:
                 options = {'stop_at_knots': True}
             path = Profile(self.command, [self.trimmed(q) for q in remaining], velocity_limit, finger_speed,
                            rate=4. if self.node.mock else 1., arm_rate=arm_rate, **options)
-            if carrying:
+            if detour_phase:
                 active.hand_remaining = remaining
                 active.hand_rates = (velocity_limit, finger_speed, arm_rate)
             if getattr(self, 'active', None) is not None:
@@ -453,7 +455,7 @@ class Player:
                                and active.phase in HAND_TRANSITS
                                and active.transit and active.sweep is not None)
                 if recoverable:
-                    if carrying:
+                    if detour_phase:
                         active.hand_remaining = [q for knot, q in zip(path.knots[1:], remaining)
                                                  if knot > (covered or 0.) + 1e-8]
                     guard.polling_transit = True

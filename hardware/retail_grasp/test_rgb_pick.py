@@ -246,7 +246,7 @@ class PickChecks(unittest.TestCase):
         task.planner.request.side_effect = [
             {"candidates": [[[.01, .1, 0., 0., 0., 0., 0.], list(task.hand_remaining[2][7:14])]]},
             {"checked": 1}]
-        guard = Mock()
+        guard = Mock(stable_hand={"box": np.array([[.2, .1, .3], [.3, .2, .4]])})
         guard.detour_ready.return_value = True
         guard.blocks_candidate.return_value = False
         targets, sweep = task.plan_hand_detour(q, guard, time.monotonic() + 30.)
@@ -257,9 +257,73 @@ class PickChecks(unittest.TestCase):
         self.assertEqual(len(points), len(sweep.times))
         self.assertTrue(sweep.held_observer)
         np.testing.assert_allclose(np.array(points)[:, :7], 0., atol=1e-10)
+        request = task.planner.request.call_args_list[0].args[0]
+        self.assertEqual(request["hand_bounds"], guard.stable_hand["box"].tolist())
+        for phase, loaded, join, advance in (("carry_to_shelf", True, 3, 1),
+                                              ("right_approach", False, 0, 0)):
+            task.phase, task.loaded = phase, loaded
+            end = list(task.hand_remaining[join][7:14])
+            task.planner.request.side_effect = [
+                {"candidates": [[[.01, .1, 0., 0., 0., 0., 0.], end]], "advance": advance},
+                {"checked": 1}]
+            targets, _ = task.plan_hand_detour(q, guard, time.monotonic() + 30.)
+            request = task.planner.request.call_args_list[-2].args[0]
+            self.assertEqual((request["phase"], request["loaded"]), (phase, loaded))
+            self.assertEqual(request["suffix"], [list(t[7:14]) for t in task.hand_remaining[join-advance+1:]])
+            self.assertEqual([t[7:] for t in targets[1:]], [t[7:] for t in task.hand_remaining[join:]])
+        for answer in ({"advance": 1, "candidates": []}, {"candidates": [[[0.] * 7]]}):
+            task.planner.request.side_effect = [answer]
+            with self.assertRaises(ValueError):
+                task.plan_hand_detour(q, guard, time.monotonic() + 30.)
         guard.detour_ready.side_effect = [True, False]
         task.planner.request.side_effect = [{"candidates": []}]
         self.assertIsNone(task.plan_hand_detour(q, guard, time.monotonic() + 30.))
+
+    def test_unavailable_detour_waits_for_fresh_clearance(self):
+        task = Mock(phase="right_approach", hold_observer=True)
+        task.vision.blocked.return_value = False
+        task.plan_hand_detour.return_value = None
+        guard = Mock(polling_transit=True, route=task.sweep, paused=True,
+                     observer_pause=None, present=True, conflict=True, last=(0, 0), sam_stamp=0)
+        guard.detour_ready.return_value = True
+        player = Mock(grip=None, scene_resumes=0, command=(0.,) * 15)
+        player.feedback.return_value = ((0.,) * 15, (0.,) * 15)
+        ticks = iter(range(1, 200))
+
+        def sample():
+            t = next(ticks) * 100_000_000
+            guard.last = (t, t)
+            guard.sam_stamp = t - 1
+            guard.present = guard.conflict = t < 3_000_000_000
+            return t
+
+        with patch("active.hand_pause.time.monotonic", side_effect=lambda: next(ticks) * .1), \
+             patch("active.hand_pause.time.time_ns", side_effect=sample):
+            wait_clear(task, player, guard, Mock())
+        task.plan_hand_detour.assert_called_once()
+        self.assertFalse(guard.paused)
+        self.assertIsNone(guard.route)
+        self.assertEqual(player.scene_resumes, 1)
+        player.send_window.assert_not_called()
+
+    def test_detour_removes_hand_even_on_rejection_or_planner_failure(self):
+        from active.worker import hand_detour
+        from moveit_msgs.msg import CollisionObject
+        task = Mock(req={"active": True}, limits=np.tile([-2., 2.], (7, 1)))
+        task.call.return_value.success = True
+        cmd = dict(goal=[.1]*7, suffix=[], phase="right_approach", loaded=False,
+                   hand_bounds=[[.1, .2, .3], [.2, .3, .4]])
+        for checks, reason in (([False], "blocked_start"), ([True, False], "blocked_endpoint"),
+                               ([RuntimeError("planner offline")], None)):
+            task.valid.side_effect = checks
+            if reason:
+                result = hand_detour(task, np.zeros(15), cmd, None)
+                self.assertEqual(result, {"candidates": [], "reason": reason})
+            else:
+                with self.assertRaisesRegex(RuntimeError, "planner offline"):
+                    hand_detour(task, np.zeros(15), cmd, None)
+            obj = task.call.call_args.args[1].scene.world.collision_objects[0]
+            self.assertEqual((obj.id, obj.operation), ("active_stereo_hand", CollisionObject.REMOVE))
 
     def test_held_observer_waits_out_interference_without_detouring(self):
         task = Mock(phase="carry_to_shelf", hold_observer=True)

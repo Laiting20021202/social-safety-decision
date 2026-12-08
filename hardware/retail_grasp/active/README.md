@@ -98,7 +98,7 @@ active 在雙臂已停用、有獨立支撐且停穩的垂姿下，容許旋轉�
 
 [single/planner.py](../single/planner.py) 在 active 初次提袋預測時讀取 [taught-route.json](../taught-route.json) 第一包的 22 個搬運節點。舊末段若與前包等物件衝突，便從最後可用節點銜接本輪槽位上方的架前姿勢。後續求解沿用實測起點。帶袋搬運因人手暫停後，[session.py](session.py) 以 `REJOIN` 記錄恢復，[worker.follow_knots](worker.py) 依序核對尚未送出的節點。受阻區間才嘗試局部重接，最終目標必須保留，無解則停止續送。查 `active_plan` 的 `carry_reference`、`repaired_spans` 及 `active_resume` 可追溯實際採用的路段。
 
-啟用 `--hand-stop` 時，`hand_watch` 的 SAM3 只查 `human hand`，包裝對齊另行處理。搬運已停穩 0.45 秒、左臂穩定、僅一隻手經雙鏡確認持續擋路至少 0.45 秒，且估速 ≤0.05 m/s、中心偏移 ≤20 mm，才可嘗試一次 `hand_detour`。單鏡未解、觀察臂重疊或手仍快速移動時不嘗試。候選接回最遠第三個未送出節點，保留後續路線與原速率，固定觀察臂時鎖定其實測停姿。
+啟用 `--hand-stop` 時，`hand_watch` 的 SAM3 只查 `human hand`，包裝對齊另行處理。取料接近或搬運已停穩 0.45 秒、左臂穩定、僅一隻手經雙鏡確認持續擋路至少 0.45 秒，且估速 ≤0.05 m/s、中心偏移 ≤20 mm，才可嘗試一次 `hand_detour`。單鏡未解、觀察臂重疊或手仍快速移動時不嘗試。MoveIt 暫時加入 `active_stereo_hand`。空爪 `right_approach` 必須接回第一個未送出節點，保留後續取料與下降動作。帶袋 `carry_to_shelf` 最初選前三個未送出節點中的最後一個，後段仍受阻時可延後重接，保留原終點。無解時保持暫停等待清場。
 
 `~/.local/state/openarm-readiness/detour-718CZrDM/real.log` 的舊固定左鏡 19 張標註抽幀，12 張有手均檢出、7 張無手均未報手，首組後雙鏡 SAM3 中位 1,152 ms。同一批 `fast.log` 雙鏡 CPU 偵手中位 52 ms，左鏡有手 12／12 命中、無手 7／7 未報手，胸鏡均未檢出，無法驗證雙鏡定位。兩組時間均不含現場通訊與制動。`focus.log` 的 59 項測試通過，`final0.hand`、`finalactive-data.hand` 僅驗證合成手盒觸發暫停及清場後重驗，沒有持續擋路時成功繞手的實機證據。
 
@@ -109,7 +109,10 @@ r="$HOME/.local/state/openarm-readiness/route-7Dn099mZ"
 for scene in final0 finalactive-data; do
   bash hardware/retail_grasp/active/replay-obstacle "$r/$scene" --hand-clear
 done
+bash hardware/retail_grasp/active/replay-obstacle "$r/final0" --hand-detour
 ```
+
+`--hand-detour` 在 `final0` 依序測兩個開發時選定的靜態合成手盒。中心在 (0.320, −0.334, 0.507) m 時立即衝突，保持暫停。移至 (0.738, −0.313, 0.353) m 時原路線在 0.478 秒處預測衝突，繞行後接回索引 3，保留後續 17 個節點。見 `~/.local/state/openarm-readiness/rejoin-kIGuyQn7/both.log`。手盒時齡設為 0.15 秒，僅首個預測窗檢查時序交會，全段另做靜態掃掠。重播未測取料繞行、真人動態或線上雙鏡投影，亦未取得已驗證外參或實機制動證據。
 
 `final.log` 的兩組資料分別保留 19、22 個示教節點。`hand.log` 使用合成三維手盒及合成清場時戳。手盒遠離時無交會，逼近時觸發暫停。清場後兩組均在第 26 個時間步通過續行條件，分別重驗剩餘 10、11 個節點。移除 `--hand-clear` 可重跑持續阻擋的 40 mm 方塊，兩組 `obstacle.log` 均未找到通過驗碰的繞路。`tests.log` 記錄 78 項 pytest 及 294、41 項 unittest 通過。這些結果未驗證真人辨識、實體制動、續行或移動底座上的取放。
 
@@ -207,10 +210,11 @@ flowchart LR
       Ref["taught-route.json / packet 1 / carry"] -->|"22 knots / initial transfer only"| WK
       WK -->|"follow_knots / checked prefix + current shelf standoff"| RUN
       RUN -->|"refine / measured q + unissued suffix after hand clearance"| WK
-      RUN -->|"hand_detour / one stable stereo hand / loaded carry only"| WK
+      RUN -->|"hand_detour / right_approach or carry_to_shelf"| WK
       WK -->|"local candidates / session appends retained suffix"| CheckHand
       CheckHand -->|"recheck or wait"| RUN
       MG["MoveIt move_group"]
+      WK -->|"/apply_planning_scene / add then remove active_stereo_hand"| MG
       ROI["sync_obstacle / chest_rgb_obstacle / 0-2 m ray slabs"]
       TMPL["sync_scene / temporal_workspace / registered metric boxes"]
       WK -->|"Opt-in temporal_scene / retain body and pouch collision"| TMPL
