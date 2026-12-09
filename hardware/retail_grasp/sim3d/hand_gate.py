@@ -36,6 +36,7 @@ class HandGate(Gate):
         self.launch_tick = None
         self.pouch_prior = None
         self.stop_events = []
+        self.retiming = []
         self.receipt_gap = False
         self.carry_width = None
         self.observer = None
@@ -250,6 +251,10 @@ class HandGate(Gate):
                 and not (self.folder / "semantic-veto").exists())
 
     def command(self, profile):
+        from tracking import TRANSIT_RATE, TransitLag
+
+        pace = TransitLag()
+        dynamic = self.ros and os.environ.get("SIM_REBUILD_CLOCK", "immediate") == "immediate"
         if self.launch_tick is None and self.scenario != "clear":
             self.launch_tick = self.trial.tick + round(0.25 * self.lab.HZ)
         last = -1.0
@@ -277,6 +282,21 @@ class HandGate(Gate):
                 last = now
                 if self.pending is not None:
                     return self.trial.q[self.trial.ri].copy()
+            if dynamic and profile.slow_knot is None and self.drive.issued is not None:
+                issued_profile, covered = self.drive.issued
+                if issued_profile is profile and now < covered:
+                    q = self.trial.robot.get_joint_positions()[self.trial.ri]
+                    dq = self.trial.robot.get_joint_velocities()[self.trial.ri]
+                    want, speed, _ = profile.sample(now)
+                    stamp = round(self.trial.tick * 1e9 / self.lab.HZ)
+                    lag = pace.update(stamp, q, want[:7], dq, speed[:7])
+                    if lag is not None and profile.slow_after(max(covered, now + profile.horizon) + profile.brake):
+                        axis, error = lag
+                        self.retiming.append(dict(tick=self.trial.tick, joint=axis + 1,
+                                                  error_rad=error, rate_scale=TRANSIT_RATE,
+                                                  start_s=profile.slow_knot))
+                        # Rebuild the timed hand forecast on the next exposure.
+                        last = -1.
             if self.ros:
                 self.drive.follow(profile, now, self.fresh if self.strict else None)
             return profile.curve(now)[:7]

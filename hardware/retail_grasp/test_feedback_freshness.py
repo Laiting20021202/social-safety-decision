@@ -145,6 +145,23 @@ class StartupFeedbackTests(unittest.TestCase):
                 else:
                     self.fail('dedicated joint reader did not advance while the motion executor was idle')
 
+    def test_timed_retiming_sample_and_can_safety_positions_are_distinct(self):
+        self.node.stage = 'bag1/carry_to_shelf'
+        self.joints(self.now)
+        self.node.last[1].position[8] = .060
+        self.node.last[1].velocity[8] = .041
+        self.node.wire = Mock()
+        arm = {n: (self.now - .06, .057 if i == 8 else 0., 1, .0)
+               for i, n in enumerate((*JOINTS, LEFT_FINGER))}
+        self.node.wire.current.return_value = arm
+        stamp, q, v = self.read()
+        self.assertEqual(q[8], .057)
+        self.assertEqual(v[8], .041)
+        timed_stamp, timed_q, timed_v = self.node.encoder_sample
+        self.assertEqual(timed_stamp, stamp)
+        self.assertEqual(timed_q[8], .060)
+        self.assertEqual(timed_v[8], .041)
+
     def test_wire_fault_and_future_stamps_are_immediate(self):
         self.node.wire = Mock()
         self.node.wire.current.side_effect = RuntimeError('drive fault')

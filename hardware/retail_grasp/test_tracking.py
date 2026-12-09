@@ -8,7 +8,7 @@ import numpy as np
 from scipy.interpolate import BPoly
 
 from motion import Player, TrackingLag
-from tracking import ARM_TOL, MAX_LEAD, TrackingProgress
+from tracking import ARM_TOL, MAX_LEAD, TransitLag, TrackingProgress
 from route import JOINTS
 
 
@@ -67,6 +67,47 @@ class Plant:
 
 
 class NativeTrackingTests(unittest.TestCase):
+    def test_moderate_moving_lag_requires_advancing_aligned_feedback(self):
+        pace = TransitLag()
+        for ms, expected in [(0, None), (20, None), (20, None), (180, None),
+                             (220, None), (280, (0, .042))]:
+            result = pace.update(ms * 1_000_000, [.0], [.042], [.04], [.06])
+            self.assertEqual(result, expected)
+        for ms in (300, 360, 420):
+            self.assertIsNone(pace.update(ms * 1_000_000, [.0], [.042], [0.], [.06]))
+        self.assertIsNone(pace.update(440_000_000, [0.], [.070], [.02], [.06]))
+        self.assertIsNone(pace.update(460_000_000, [0.], [.042], [.02], [-.06]))
+
+    def test_retimed_windows_preserve_issued_commands_and_checked_geometry(self):
+        from active.client import curve_samples
+        from trajectory_profile import Profile, TRANSIT_RATE
+
+        stops = [(0., 0., .01), (.32, .23, .01), (.05, .55, .01), (.44, .25, .01)]
+        profile = Profile(stops[0], stops[1:], arm_rate=5.25, stop_at_knots=True)
+        before_curve = profile.curve
+        before_knots = profile.knots.copy()
+        before_window, _ = profile.window(.14)
+        before_samples = curve_samples(profile)
+        assert profile.slow_after(.7)
+        assert profile.slow_knot == before_knots[1]
+        assert not profile.slow_after(profile.knots[1])
+        window, _ = profile.window(.14)
+        np.testing.assert_allclose([row[0] for row in window], [row[0] for row in before_window])
+        np.testing.assert_allclose([row[1:] for row in window], [row[1:] for row in before_window])
+        # Sample the exact retimed spline at the original joint-space coordinates.
+        t = np.linspace(0, before_knots[-1], 300)
+        warped = profile.retimed(t)
+        np.testing.assert_allclose(profile.curve(warped), before_curve(t), atol=1e-10)
+        np.testing.assert_allclose(profile.sample(profile.slow_knot)[1:], 0., atol=1e-9)
+        for k in (1, 2, 3):
+            use = t > profile.slow_knot + 1e-8
+            np.testing.assert_allclose(profile.curve.derivative(k)(warped[use]),
+                                       before_curve.derivative(k)(t[use]) * TRANSIT_RATE**k,
+                                       atol=1e-9)
+        self.assertLessEqual(len(curve_samples(profile)), len(before_samples) + len(profile.curve.x))
+        assert not Profile(stops[0], stops[1:]).slow_after(.7)
+        assert not Profile(stops[0], [stops[1], (.40, .20, .03)], stop_at_knots=True).slow_after(.7)
+
     def test_responsive_encoder_may_follow_through_a_transient_lag(self):
         progress = TrackingProgress()
         self.assertFalse(progress.lagging(0., [0.], [.084]))

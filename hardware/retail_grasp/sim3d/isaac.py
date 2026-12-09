@@ -19,7 +19,13 @@ def interruptible_carry(definitions):
         raise ValueError("Expected one pinned study motion loop")
     return definitions.replace(
         marker,
-        marker
+        b"                nominal_steps = round(HZ * duration)\n"
+        + b'                max_steps = self.carry_steps(nominal_steps) if name == "carry" else nominal_steps\n'
+        + b"                for k in range(1, max_steps + 1):\n"
+        + b'                    if name == "carry":\n'
+        + b"                        duration = self.carry_duration(duration)\n"
+        + b"                        if k > round(HZ * duration):\n"
+        + b"                            break\n"
         + b'                    if name == "carry" and self.carry_replaced():\n'
         + b"                        break\n",
     )
@@ -194,6 +200,10 @@ def run(lab):
         write(args.out / "model", trial.fixture, trial.nominal[0].centre, lab.SOURCE_Z)
         gate = HandGate(lab, trial)
         trial.carry_replaced = lambda: gate.pending is not None
+        from tracking import TRANSIT_RATE
+
+        trial.carry_steps = lambda n: round((n + 0.5) / TRANSIT_RATE) if gate.ros else n
+        trial.carry_duration = lambda duration: active["profile"].duration if gate.ros else duration
         observer = Stock(lab, trial, gate)
         mount_path = Path("/wrist-mount-input.json")
         observer.approve_views(
@@ -212,11 +222,12 @@ def run(lab):
         film.semantic_observer = gate.measure_pouch
     original, reference = lab.phases, lab.reference
     timings = {}
-    stress = {}
+    stress, applied = {}, {}
     if Path("/tracking.jsonl").is_file():
         from residuals import install
 
-        stress = install(lab, trial, timings, Path("/tracking.jsonl"))
+        drive = gate.drive if mode == "hand-route" and gate.ros else None
+        stress, applied = install(lab, trial, timings, Path("/tracking.jsonl"), drive=drive)
     active = {}
     phase_ticks = []
     clock = (
@@ -495,6 +506,9 @@ def run(lab):
             ),
             "observations": gate.events,
             "stops": getattr(gate, "stop_events", []),
+            "tracking_retiming": getattr(gate, "retiming", []),
+            "replay_error_rad": stress,
+            "applied_error_rad": applied,
             "hand_scenario": getattr(gate, "scenario", None),
             "segments": timings,
             "phase_ticks": phase_ticks,
@@ -576,8 +590,10 @@ def run(lab):
         "placement_inspections": film.inspections,
         "robot_authorized": False,
         "replay_error_rad": stress,
+        "applied_error_rad": applied,
         "observations": gate.events if gate else [],
         "stops": getattr(gate, "stop_events", []),
+        "tracking_retiming": getattr(gate, "retiming", []),
         "hand_scenario": getattr(gate, "scenario", None),
     }
     if ok and film.teach:

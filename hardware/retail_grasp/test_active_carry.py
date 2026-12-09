@@ -93,6 +93,40 @@ class CarryRecoveryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "goal collision"):
             follow_knots(worker, point(0), [point(.2), point(.4)], bag, .012)
 
+    def test_following_lag_retimes_the_checked_carry_without_a_hold(self):
+        plant, task, p = self.plant, self.t, self.p
+        plant.state = lambda: (max(1, plant.get_clock().now().nanoseconds),
+                               tuple(plant.q), tuple(plant.v))
+        task.request = Mock(return_value={"state_checks": 1})
+        pump = plant.pump
+        samples = []
+
+        def sluggish(dt):
+            before = plant.q.copy()
+            pump(dt)
+            # Model a motor that keeps moving but follows its command slowly.
+            plant.q = before + (plant.source - before) * min(1., 4.0 * dt)
+            plant.v = (plant.q - before) / dt
+            samples.append((plant.clock.t, plant.q[8], float(plant.source[8] - plant.q[8])))
+
+        plant.pump = sluggish
+        targets = [(*self.q[:8], x, *self.q[9:]) for x in (.32, .66, 1.0)]
+        with patch("motion.report") as log:
+            p.follow(targets)
+            actual = p.settled(targets[-1])
+        events = [call for call in log.call_args_list if call.args[0] == "tracking_retimed"]
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0].kwargs["joint"], "openarm_right_joint2")
+        self.assertFalse(any(call.args[0] == "tracking_catch_up" for call in log.call_args_list))
+        self.assertAlmostEqual(actual[8], targets[-1][8], delta=.030)
+        self.assertLess(max(error for _, _, error in samples), .066)
+        self.assertEqual(task.request.call_count, 1)
+        end = events[0].kwargs["start_s"]
+        peak_before = max(error for seconds, _, error in samples if seconds < end)
+        peak_after = max(error for seconds, _, error in samples if seconds > end + .4)
+        self.assertLess(peak_after, peak_before * .88)
+        self.assertTrue(all(x[1] <= y[1] for x, y in zip(samples, samples[1:])))
+
     def test_three_moving_offsets_repair_before_inspection_without_replacing_the_slot(
         self,
     ):

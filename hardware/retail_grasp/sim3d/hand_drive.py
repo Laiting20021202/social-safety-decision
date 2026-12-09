@@ -35,6 +35,8 @@ class Drive:
         self.braking = False
         self.stop_ns = 0
         self.dispatch_gap = False
+        self.issued = None
+        self.disturbance = None
 
         def ready():
             self.advance()
@@ -61,6 +63,7 @@ class Drive:
     def dispatch(self, target):
         if self.braking:
             return
+        issued = None
         if self.reference is not None:
             profile, elapsed, check = self.reference
             self.reference = None
@@ -70,7 +73,8 @@ class Drive:
                 self.refresh = 0
             if self.ns < self.refresh:
                 return
-            points, _ = profile.window(elapsed)
+            points, covered = profile.window(elapsed)
+            issued = profile, covered
             # Isaac's shelf planner returns the seven moving axes and aperture.
             # The observer stays at its checked position for the entire window.
             left = target[:7]
@@ -106,6 +110,7 @@ class Drive:
             sent = True
         self.stop_ns = origin + round(points[-1][0] * 1e9)
         self.windows += 1
+        self.issued = issued
 
     def receive(self, msg):
         if len(msg.name) != len(self.names) or set(msg.name) != set(self.names):
@@ -156,6 +161,8 @@ class Drive:
                 feedback(trial.robot.get_joint_velocities()),
                 target[indices],
             )
+            if self.disturbance is not None:
+                self.disturbance(command)
             target[indices] = command
             target[trial.grip] = command[14]
             target[trial.lgrip] = command[15]

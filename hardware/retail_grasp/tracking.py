@@ -6,6 +6,7 @@ PAUSE_LEAD = .066
 MAX_LEAD = .105
 TRIM_STEP = .020
 MIN_RESPONSE = .002
+TRANSIT_RATE = .75
 
 
 class TrackingProgress:
@@ -32,6 +33,39 @@ class TrackingProgress:
         progress = direction * (measured[index] - origin)
         return (elapsed >= .12 and (progress < MIN_RESPONSE or error - first_error >= .012)
                 or elapsed >= .50 and error >= first_error - .004)
+
+
+class TransitLag:
+    """Detect a moderate lag on an axis that is still following the reference."""
+
+    def __init__(self):
+        self.last = None
+        self.motion = None
+        self.since = None
+
+    def update(self, stamp, actual, reference, speed, reference_speed):
+        if self.last is not None and stamp <= self.last:
+            return None
+        separate = self.last is None or stamp - self.last > 120_000_000
+        self.last = stamp
+        candidates = []
+        for index, (q, target, v, want_v) in enumerate(
+            zip(actual, reference, speed, reference_speed, strict=True)
+        ):
+            delta = target - q
+            direction = copysign(1., delta)
+            if ARM_TOL < abs(delta) < PAUSE_LEAD and direction * v >= .01 and direction * want_v >= .02:
+                candidates.append((abs(delta), index, direction))
+        if not candidates:
+            self.motion = None
+            return None
+        error, index, direction = max(candidates)
+        motion = index, direction
+        if separate or motion != self.motion:
+            self.motion, self.since = motion, stamp
+        if stamp - self.since >= 100_000_000:
+            return index, error
+        return None
 
 
 class EndpointCorrection:

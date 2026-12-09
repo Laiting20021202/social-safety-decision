@@ -281,7 +281,7 @@ ACCEPT_EULA=Y ./hardware/retail_grasp/sim3d/run.sh 3 83911 detour
 
 既存 USD 預設取 `$OPENARM_SIM_SITE/outputs/isaac_retail/usd/*/openarm_v10_bimanual.usd`，多份時以 `ISAAC_ROBOT_USD` 指定。示範運動學使用 `DEMO_URDF`，預設為 `$HOME/openarm-demos/20261201-201708-tubt5d21/robot.urdf`。MoveIt 使用 `SIM_URDF`，預設為歷史 18:53 回合 `$HOME/.local/state/openarm-cod-grasp/20261206-185316-ky6OQHgG/active-data/native.urdf`，並讀取同目錄的 `request.json`、`robot.srdf`。模型資產、示範 URDF、場景與歷史回合保持唯讀，規劃使用輸出目錄中的副本。
 
-Temporal 權重、固定版本 runtime 與 V10 mesh 的依賴沿用[單包本機設定](../single/README.md#本機依賴與證據)。`OPENARM_DESCRIPTION_ROOT` 與 `MAST3R_WEIGHTS` 可覆寫其預設素材位置。需要重播實機誤差時另設 `SIM_TRACKING` 指向已有的 `tracking.jsonl`，只把量測 `q-q_ref` 作為模擬關節目標擾動，沒有馬達輸出。
+Temporal 權重、固定版本 runtime 與 V10 mesh 的依賴沿用[單包本機設定](../single/README.md#本機依賴與證據)。`OPENARM_DESCRIPTION_ROOT` 與 `MAST3R_WEIGHTS` 可覆寫其預設素材位置。需要重播實機誤差時另設 `SIM_TRACKING` 指向已有的 `tracking.jsonl`。在 `hand-route` 的 ROS 模式，先接收 JTC 命令，再將封存的 `q-q_ref` 誤差施加到 PhysX 致動器目標。煞車期間凍結擾動的進度，同一搬運的替代路徑沿用已走過的擾動時間。報告分別保存輸入峰值 `replay_error_rad` 和實際施加峰值 `applied_error_rad`。即時搬運與實機共用 [TransitLag](../tracking.py) 和 [Profile](../trajectory_profile.py) 的時序調整，保留原路點及視窗制動。降速事件記在 `tracking_retiming`。完整影像回合使用上一版 [11／11 實驗紀錄](#單包鱈魚香絲驗證12-月-9-日)。
 
 第一個參數僅接受 1、3、4，用於 `approach` 和 `carry` 的名義指令時間。有固定障礙時，放後空手整理袋底與返回的兩段新連接也以 `Profile` 套用此倍率。夾持、下降、釋放、其餘回程和感知等待不隨此參數一起縮短，整個週期沒有三倍或四倍加速結論。`withdraw` 在未來搬運路段插入物體再移走，`clear` 保持空景，`detour` 要求改道並另外通過物理計分。實驗失敗時保留輸出並以非零狀態退出。
 

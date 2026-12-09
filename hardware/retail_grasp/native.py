@@ -122,6 +122,7 @@ class Native(Node):
             self.create_timer(.1, self.publish_encoders)
         self.manager_clients = {}
         self.last = None
+        self.encoder_sample = None
         self.goals = {}
         self.xml = None
         self.create_subscription(String, '/robot_description', self._model,
@@ -174,6 +175,10 @@ class Native(Node):
             row = {'stage': self.stage, 'side': side, 't': stamp, 'names': list(msg.joint_names),
                    'q_ref': list(ref.positions), 'v_ref': list(ref.velocities), 'a_ref': list(ref.accelerations),
                    'q': list(actual.positions), 'v': list(actual.velocities), 'right_finger': self.finger_sample}
+            sample = self.encoder_sample
+            if sample is not None and abs(sample[0] * 1e-9 - stamp) <= .05:
+                group = slice(0, 7) if side == 'left' else slice(7, 14)
+                row['encoder'] = {'t_ns': sample[0], 'q': sample[1][group], 'v': sample[2][group]}
             if side == 'right' and self.stage.rsplit('/', 1)[-1] in ('startup', 'supported_rest_recovery', 'taught_start'):
                 row['right_elbow_joint_state'] = elbow_telemetry(self.last, stamp)
             stream.write(json.dumps(row, separators=(',',':')) + '\n')
@@ -349,6 +354,7 @@ class Native(Node):
             raise RuntimeError('missing/nonfinite position for one of 16 encoders')
         if not all(math.isfinite(vel.get(n, math.nan)) for n in JOINTS):
             raise RuntimeError('missing/nonfinite velocity from driver')
+        ros_position = tuple(pos[n] for n in JOINTS)
         if self.wire:
             raw = self.wire.current(enabled=True)
             for n in (*JOINTS, LEFT_FINGER):
@@ -368,7 +374,10 @@ class Native(Node):
                 pos[FINGER] = max(width, self.fixture_width)
                 torque = (pos[FINGER] - width) * 5. * 1.0472 / .044
             self.finger_sample = stamp * 1e-9, pos[FINGER], torque
-        return stamp, tuple(pos[n] for n in JOINTS), tuple(vel[n] for n in JOINTS)
+        # Keep position and velocity from the same stamped ROS exposure for
+        # retiming. Independent CAN positions still drive the hard envelope.
+        self.encoder_sample = stamp, ros_position, tuple(vel[n] for n in JOINTS)
+        return stamp, tuple(pos[n] for n in JOINTS), self.encoder_sample[2]
 
 
     def ready(self, held=True):

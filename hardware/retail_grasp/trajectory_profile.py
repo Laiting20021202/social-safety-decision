@@ -2,6 +2,8 @@
 import numpy as np
 from scipy.interpolate import BPoly
 
+from tracking import TRANSIT_RATE
+
 ARM_SPEED, ARM_ACCEL, ARM_JERK = .035, .014, .025  # rad and seconds
 FINGER_SPEED, FINGER_ACCEL, FINGER_JERK = .005, .010, .035  # metres and seconds
 HORIZON, BRAKE = .32, .36
@@ -137,6 +139,8 @@ class Profile:
         curve, waypoints = retime_straight_spans(BPoly(curve.c, times * stretch.max()), limits)
         self.knots = waypoints / rate
         self.duration = float(self.knots[-1])
+        self.stop_at_knots = stop_at_knots
+        self.slow_knot = None
         self.curve = BPoly(curve.c, curve.x / rate)
         self.velocity = self.curve.derivative()
         self.acceleration = self.velocity.derivative()
@@ -145,6 +149,27 @@ class Profile:
         self.window_scale = max(1., arm_speed * arm_rate / (ARM_SPEED * CONTACT_RATE))
         self.horizon = HORIZON / self.window_scale
         self.brake = BRAKE / self.window_scale
+
+    def retimed(self, times):
+        return times + np.maximum(0., times - self.slow_knot) * (1 / TRANSIT_RATE - 1)
+
+    def slow_after(self, committed):
+        """Stretch the unsent suffix after a waypoint with zero speed and acceleration."""
+        if not self.stop_at_knots or self.slow_knot is not None:
+            return False
+        if np.ptp(self.curve.c[..., -1]) > 1e-9:
+            return False
+        cuts = self.knots[1:-1]
+        cuts = cuts[cuts >= committed]
+        if not len(cuts):
+            return False
+        self.slow_knot = float(cuts[0])
+        self.curve = BPoly(self.curve.c, self.retimed(self.curve.x))
+        self.velocity = self.curve.derivative()
+        self.acceleration = self.velocity.derivative()
+        self.knots = self.retimed(self.knots)
+        self.duration = float(self.knots[-1])
+        return True
 
     def sample(self, t):
         t = float(np.clip(t, 0., self.duration))

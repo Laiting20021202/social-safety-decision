@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <mxfile host="app.diagrams.net" compressed="false">
   <diagram id="openarm-visual" name="Visual perception">
-    <mxGraphModel grid="1" gridSize="10" page="1" pageWidth="1500" pageHeight="1095" pageScale="1" background="#FFFFFF" adaptiveColors="none" arrows="1">
+    <mxGraphModel grid="1" gridSize="10" page="1" pageWidth="1500" pageHeight="1305" pageScale="1" background="#FFFFFF" adaptiveColors="none" arrows="1">
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
@@ -195,35 +195,68 @@
         <mxCell id="veto_label" value="SAM 3 · semantic veto" vertex="1" parent="1" style="html=1;whiteSpace=wrap;fontFamily=Helvetica;verticalAlign=middle;fillColor=none;strokeColor=none;fontColor=#236850;fontSize=14;align=left;spacing=0;">
           <mxGeometry as="geometry" x="685" y="435" width="146" height="24" />
         </mxCell>
+        <mxCell id="carry_feedback" value="CARRY FEEDBACK   •   Shared timing logic on the NUC and in Isaac Sim" style="html=1;whiteSpace=wrap;fontFamily=Helvetica;verticalAlign=middle;fillColor=none;strokeColor=none;fontColor=#14273A;fontSize=17;shape=text;align=left;spacing=0;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="24" y="824" width="990" height="27" as="geometry" />
+        </mxCell>
+        <mxCell id="nuc_feedback" value="&lt;b&gt;NUC · Native.state → motion.Player&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:14px&quot;&gt;/joint_states · ROS timestamp and velocity&lt;br&gt;Arm positions checked against CAN-FD&lt;/span&gt;" style="html=1;whiteSpace=wrap;fontFamily=Helvetica;verticalAlign=middle;fillColor=#FFFFFF;strokeColor=#C7D3DF;fontColor=#14273A;fontSize=17;rounded=1;arcSize=11;absoluteArcSize=1;strokeWidth=1.25;spacing=4;" vertex="1" parent="1">
+          <mxGeometry x="24" y="860" width="382" height="73" as="geometry" />
+        </mxCell>
+        <mxCell id="physx_feedback" value="&lt;b&gt;Isaac Sim · PhysX → HandGate&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:14px&quot;&gt;Right arm position and velocity · 120 Hz ticks&lt;br&gt;Drive → /robot_joint_states and /clock&lt;/span&gt;" style="html=1;whiteSpace=wrap;fontFamily=Helvetica;verticalAlign=middle;fillColor=#FFF4DF;strokeColor=#D8BD87;fontColor=#754D12;fontSize=17;rounded=1;arcSize=11;absoluteArcSize=1;strokeWidth=1.25;spacing=4;" vertex="1" parent="1">
+          <mxGeometry x="24" y="945" width="382" height="73" as="geometry" />
+        </mxCell>
+        <mxCell id="lag" value="&lt;b&gt;TransitLag&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:14px&quot;&gt;Same right arm axis for ≥ 100 ms&lt;br&gt;0.030 &amp;lt; |error| &amp;lt; 0.066 rad&lt;br&gt;Measured and commanded motion&lt;br&gt;both approach the target&lt;/span&gt;" style="html=1;whiteSpace=wrap;fontFamily=Helvetica;verticalAlign=middle;fillColor=#EAF2FC;strokeColor=#A2BBDD;fontColor=#254E80;fontSize=17;rounded=1;arcSize=11;absoluteArcSize=1;strokeWidth=1.25;spacing=4;" vertex="1" parent="1">
+          <mxGeometry x="459" y="880" width="284" height="118" as="geometry" />
+        </mxCell>
+        <mxCell id="profile" value="&lt;b&gt;Profile.slow_after&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:14px&quot;&gt;Keep the next window and brake tail.&lt;br&gt;At the first eligible zero-speed knot,&lt;br&gt;stretch the remaining time to run at&lt;br&gt;75% speed along the same path.&lt;/span&gt;" style="html=1;whiteSpace=wrap;fontFamily=Helvetica;verticalAlign=middle;fillColor=#E9F5EF;strokeColor=#A2C9B9;fontColor=#1F6048;fontSize=17;rounded=1;arcSize=11;absoluteArcSize=1;strokeWidth=1.25;spacing=4;" vertex="1" parent="1">
+          <mxGeometry x="794" y="880" width="303" height="118" as="geometry" />
+        </mxCell>
+        <mxCell id="gated_send" value="&lt;b&gt;arm_window → arm JTCs&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:14px&quot;&gt;NUC · operator and hand interlocks&lt;br&gt;Isaac · HandGate.fresh at dispatch&lt;br&gt;HOLD stops new carry windows.&lt;br&gt;Issued windows retain their brake tails.&lt;/span&gt;" style="html=1;whiteSpace=wrap;fontFamily=Helvetica;verticalAlign=middle;fillColor=#EAF2FC;strokeColor=#A2BBDD;fontColor=#254E80;fontSize=17;rounded=1;arcSize=11;absoluteArcSize=1;strokeWidth=1.25;spacing=4;" vertex="1" parent="1">
+          <mxGeometry x="1149" y="880" width="325" height="118" as="geometry" />
+        </mxCell>
+        <mxCell id="native_to_lag" value="" style="edgeStyle=segmentEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeWidth=1.7;strokeColor=#44596E;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.25;entryDx=0;entryDy=0;" edge="1" parent="1" source="nuc_feedback" target="lag">
+          <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="432" y="897" /><mxPoint x="432" y="910" /></Array></mxGeometry>
+        </mxCell>
+        <mxCell id="sim_to_lag" value="" style="edgeStyle=segmentEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeWidth=1.7;strokeColor=#44596E;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.75;entryDx=0;entryDy=0;" edge="1" parent="1" source="physx_feedback" target="lag">
+          <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="432" y="982" /><mxPoint x="432" y="969" /></Array></mxGeometry>
+        </mxCell>
+        <mxCell id="lag_to_profile" value="" style="edgeStyle=segmentEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeWidth=1.7;strokeColor=#44596E;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="lag" target="profile">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="profile_to_gate" value="" style="edgeStyle=segmentEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeWidth=1.7;strokeColor=#44596E;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="profile" target="gated_send">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="gated_to_jtc" value="" style="edgeStyle=segmentEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeWidth=1.7;strokeColor=#44596E;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.8;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="gated_send" target="drivers">
+          <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="1312" y="806" /><mxPoint x="969" y="806" /></Array></mxGeometry>
+        </mxCell>
         <mxCell id="io" value="&lt;b&gt;ROS 2 INTERFACES&lt;/b&gt;" vertex="1" parent="1" style="html=1;whiteSpace=wrap;fontFamily=Helvetica;verticalAlign=middle;fillColor=none;strokeColor=none;fontColor=#14273A;fontSize=16;align=left;spacing=0;">
-          <mxGeometry as="geometry" x="24" y="830" width="220" height="24" />
+          <mxGeometry as="geometry" x="24" y="1040" width="220" height="24" />
         </mxCell>
         <mxCell id="inputs_io" value="&lt;b&gt;Cameras → policy&lt;/b&gt;" vertex="1" parent="1" style="html=1;whiteSpace=wrap;fontFamily=Helvetica;verticalAlign=middle;fillColor=none;strokeColor=none;fontColor=#254E80;fontSize=15;align=left;spacing=0;">
-          <mxGeometry as="geometry" x="24" y="859" width="200" height="22" />
+          <mxGeometry as="geometry" x="24" y="1069" width="200" height="22" />
         </mxCell>
         <mxCell id="inputs_names" value="/camera/{camera1,fixed_left}/color/image_raw/compressed   •   /camera/{camera1,fixed_left}/color/camera_info   •   /joint_states" vertex="1" parent="1" style="html=1;whiteSpace=wrap;fontFamily=Helvetica;verticalAlign=middle;fillColor=none;strokeColor=none;fontColor=#34516B;fontSize=15;align=left;spacing=0;">
-          <mxGeometry as="geometry" x="224" y="859" width="1250" height="22" />
+          <mxGeometry as="geometry" x="224" y="1069" width="1250" height="22" />
         </mxCell>
         <mxCell id="motion_io" value="&lt;b&gt;Commands → drivers&lt;/b&gt;" vertex="1" parent="1" style="html=1;whiteSpace=wrap;fontFamily=Helvetica;verticalAlign=middle;fillColor=none;strokeColor=none;fontColor=#254E80;fontSize=15;align=left;spacing=0;">
-          <mxGeometry as="geometry" x="24" y="888" width="200" height="22" />
+          <mxGeometry as="geometry" x="24" y="1098" width="200" height="22" />
         </mxCell>
         <mxCell id="motion_names" value="/{left,right}_joint_trajectory_controller/joint_trajectory   •   /{left,right}_gripper_controller/commands" vertex="1" parent="1" style="html=1;whiteSpace=wrap;fontFamily=Helvetica;verticalAlign=middle;fillColor=none;strokeColor=none;fontColor=#34516B;fontSize=15;align=left;spacing=0;">
-          <mxGeometry as="geometry" x="224" y="888" width="1250" height="22" />
+          <mxGeometry as="geometry" x="224" y="1098" width="1250" height="22" />
         </mxCell>
         <mxCell id="viewer_io" value="&lt;b&gt;Viewers → RViz&lt;/b&gt;" vertex="1" parent="1" style="html=1;whiteSpace=wrap;fontFamily=Helvetica;verticalAlign=middle;fillColor=none;strokeColor=none;fontColor=#254E80;fontSize=15;align=left;spacing=0;">
-          <mxGeometry as="geometry" x="24" y="917" width="200" height="22" />
+          <mxGeometry as="geometry" x="24" y="1127" width="200" height="22" />
         </mxCell>
         <mxCell id="viewer_names" value="/single_pouch/t0/surface   •   /single_pouch/live/surface   •   /single_pouch/preview   •   /openarm_sim/{camera,wrist,routes,status,executed}" vertex="1" parent="1" style="html=1;whiteSpace=wrap;fontFamily=Helvetica;verticalAlign=middle;fillColor=none;strokeColor=none;fontColor=#34516B;fontSize=15;align=left;spacing=0;">
-          <mxGeometry as="geometry" x="224" y="917" width="1250" height="22" />
+          <mxGeometry as="geometry" x="224" y="1127" width="1250" height="22" />
         </mxCell>
         <mxCell id="native_limits" value="&lt;b&gt;NUC · shelf-auto&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:14px&quot;&gt;Chest RGB-D → verify pose against shelf and background&lt;br&gt;After confirmed rest, 2D overlap keeps both arms on hold.&lt;br&gt;Stereo hand depth is optional. Arm drift latches the stop.&lt;/span&gt;" vertex="1" parent="1" style="html=1;whiteSpace=wrap;fontFamily=Helvetica;verticalAlign=middle;fillColor=#F2F6FA;strokeColor=#C7D3DF;fontColor=#254E80;fontSize=17;align=left;spacingLeft=12;rounded=1;arcSize=9;">
-          <mxGeometry x="24" y="963" width="458" height="109" as="geometry" />
+          <mxGeometry x="24" y="1173" width="458" height="109" as="geometry" />
         </mxCell>
         <mxCell id="isaac_limits" value="&lt;b&gt;Isaac · strict hand-route&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:14px&quot;&gt;Two jaw positions → half aperture · 120 Hz control loop&lt;br&gt;Resume after rest, six clear RGB pairs and two SAM 3 results.&lt;br&gt;Temporal points guide print search and RViz, never clearance.&lt;/span&gt;" vertex="1" parent="1" style="html=1;whiteSpace=wrap;fontFamily=Helvetica;verticalAlign=middle;fillColor=#F2F6FA;strokeColor=#C7D3DF;fontColor=#254E80;fontSize=17;align=left;spacingLeft=12;rounded=1;arcSize=9;">
-          <mxGeometry x="500" y="963" width="470" height="109" as="geometry" />
+          <mxGeometry x="500" y="1173" width="470" height="109" as="geometry" />
         </mxCell>
         <mxCell id="row_limits" value="&lt;b&gt;Separate experiments&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:14px&quot;&gt;Temporal registration · partial views cannot certify clearance.&lt;br&gt;Three-pouch trial · log bag-to-bag contact separately.&lt;br&gt;Check deck load, stability, alignment and collision history.&lt;/span&gt;" vertex="1" parent="1" style="html=1;whiteSpace=wrap;fontFamily=Helvetica;verticalAlign=middle;fillColor=#F2F6FA;strokeColor=#C7D3DF;fontColor=#254E80;fontSize=17;align=left;spacingLeft=12;rounded=1;arcSize=9;">
-          <mxGeometry x="988" y="963" width="486" height="109" as="geometry" />
+          <mxGeometry x="988" y="1173" width="486" height="109" as="geometry" />
         </mxCell>
       </root>
     </mxGraphModel>

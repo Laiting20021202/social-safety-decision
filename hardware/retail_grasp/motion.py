@@ -13,7 +13,7 @@ from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 from native import TOPICS, report
 from route import FEEDBACK_GUARD, REST_ENCODER_BAND, REST_LIMIT_MARGIN, supported_arm_command
 from trajectory_profile import arm_window, Profile, ARM_SPEED, FINGER_SPEED, BRAKE, HORIZON, taught_arm_rate
-from tracking import ToolProgress, tool_tolerance, TrackingProgress, ARM_TOL, MAX_LEAD, PAUSE_LEAD, TRIM_STEP, EndpointCorrection
+from tracking import ToolProgress, tool_tolerance, TransitLag, TrackingProgress, ARM_TOL, MAX_LEAD, PAUSE_LEAD, TRANSIT_RATE, TRIM_STEP, EndpointCorrection
 from active.hand_pause import LiftEndpoint, hand_transit
 from active.hand_stop import LiftHold
 from active.lift import ObserverPathRejected
@@ -119,6 +119,7 @@ class Player:
         self.startup_deadline = None
         self.next_check = 0.
         self.last_stamp = 0
+        self.feedback_stamp = 0
         self.last_stamp_change = time.monotonic()
 
     def align_supported_start(self, measured_rest, fresh):
@@ -210,6 +211,7 @@ class Player:
         else:
             stamp, actual, velocity = self.node.state(startup_deadline=self.startup_deadline, poll=self.startup_interlock)
         now = time.monotonic()
+        self.feedback_stamp = stamp
         if stamp > self.last_stamp:
             self.last_stamp_change = now
             self.last_stamp = stamp
@@ -448,6 +450,7 @@ class Player:
             next_send = next_progress = 0.
             covered = None
             response = TrackingProgress()
+            pace = TransitLag() if carrying and self.taught else None
             tool = None
             if not correcting and getattr(self, 'active', None) is not None and self.active.phase in (
                     'right_approach', 'lift', 'carry_to_shelf', 'seat_on_shelf'):
@@ -475,7 +478,8 @@ class Player:
                 finally:
                     if recoverable:
                         guard.polling_transit = False
-                elapsed = (self.node.get_clock().now().nanoseconds - origin)*1e-9
+                now_ns = self.node.get_clock().now().nanoseconds
+                elapsed = (now_ns - origin) * 1e-9
                 if elapsed < 0.:
                     raise RuntimeError('ROS clock moved backward')
                 if self.scene_resumes != scene_epoch:
@@ -566,7 +570,25 @@ class Player:
                           f'左肘 {degrees(actual[3]):.1f}°／右肘 {degrees(actual[10]):.1f}°  '
                           f'最大關節偏差 {degrees(lag):.1f}°{status}', flush=True)
                     next_progress = elapsed + (1. if active is not None else 10.)
+                slowdown = None
+                if pace is not None and covered is not None and path.slow_knot is None:
+                    stamp, q, v = (vars(self.node).get('encoder_sample')
+                                   or (self.feedback_stamp, actual, velocity))
+                    if (origin <= stamp == self.feedback_stamp == self.last_stamp
+                            and -.025 <= (now_ns - stamp) * 1e-9 <= .08):
+                        position, speed_ref, _ = path.sample((stamp - origin) * 1e-9)
+                        slowdown = pace.update(stamp, q[7:14], position[7:14], v[7:14], speed_ref[7:14])
                 if elapsed >= next_send and t < path.duration:
+                    if slowdown is not None and path.slow_after(max(covered, t + path.horizon) + path.brake):
+                        # Identical checked geometry. Update the time axis used
+                        # by hand forecasts before sending the first new window.
+                        if active.sweep is not None and active.sweep.times is not None:
+                            active.sweep.times = path.retimed(active.sweep.times)
+                        if guard is not None:
+                            guard.checked = None
+                        axis, error = slowdown
+                        report('tracking_retimed', stage=self.node.stage, joint=ARM['right'][axis],
+                               error_rad=error, rate_scale=TRANSIT_RATE, start_s=path.slow_knot)
                     if covered is not None and covered < path.duration:
                         overlap = covered - elapsed
                         missed_windows = 0
