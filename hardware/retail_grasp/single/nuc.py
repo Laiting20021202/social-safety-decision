@@ -2,11 +2,12 @@
 
 import fcntl
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 
-from host import CONTAINER, ENV, LOCK, check_snapshot, info, owners
+from host import CONTAINER, ENV, LOCK, check_snapshot, info, owners, stage_candump
 from can_preflight import collect, run
 
 
@@ -38,6 +39,8 @@ def capture(encoders, duration, baseline=False, chest_only=False, supported_star
     cid = record["Id"]
     current = owners()
     existing = encoders and supported_start and current == [CONTAINER]
+    if os.getenv('OPENARM_DIRECT_START') == '1' and not existing:
+        raise RuntimeError('直接啟動需要已運行的 openarm-dev 原生控制器。')
     if encoders and current and not existing:
         raise RuntimeError("取像需要唯一的 openarm-dev 原生控制器，或閒置 CAN。")
     remote = subprocess.check_output(
@@ -59,6 +62,8 @@ def capture(encoders, duration, baseline=False, chest_only=False, supported_star
             "shelf-route.json",
         ):
             subprocess.run(["docker", "cp", name, cid + ":" + remote + "/"], check=True)
+        if existing:
+            stage_candump(cid, remote)
         exec_here = ["docker", "exec", "-w", remote, cid, "bash", "-ec"]
         subprocess.run(
             [

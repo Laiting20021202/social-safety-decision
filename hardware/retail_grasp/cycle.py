@@ -20,6 +20,9 @@ def main():
     opts = parser.parse_args()
     mock = opts.mode == 'rehearse'
     existing = opts.mode in ('run-existing', 'check-existing')
+    direct = os.getenv('OPENARM_DIRECT_START') == '1'
+    if direct and not existing:
+        parser.error('direct start requires the existing native driver')
     if mock and (os.getenv('ROS_DOMAIN_ID'), os.getenv('ROS_LOCALHOST_ONLY')) != ('189', '1'):
         parser.error('rehearse needs the isolated loopback ROS graph')
     domain = Path(__file__).with_name('ros-domain-id').read_text().strip()
@@ -32,6 +35,7 @@ def main():
         rclpy.init(domain_id=check_driver.identity['domain'] if existing else None)
         resources.callback(rclpy.try_shutdown)
         node = Native(mock, check_driver=check_driver, observe=opts.mode in ('check', 'check-existing'))
+        node.direct_start = direct
         resources.callback(node.destroy_node)
         if node.wire:
             resources.callback(node.wire.close)

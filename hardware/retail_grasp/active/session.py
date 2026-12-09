@@ -105,7 +105,7 @@ def require_start(req, rest, now_ns):
 def begin(node, rest, payload, *, keep_driver=False):
     observer = payload == "empty" and not node.mock and getattr(node, "hand_guard", None) is not None
     if (payload != "package" and not observer) or (
-        not node.mock and os.getenv("OPENARM_VERIFY_LED") != "1"
+        not node.mock and os.getenv("OPENARM_VERIFY_LED") != "1" and not vars(node).get("direct_start")
     ):
         raise ValueError("active requires one package and attended lamp confirmation")
     taught = load_route()

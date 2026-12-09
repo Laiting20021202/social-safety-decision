@@ -4,6 +4,10 @@
 
 NUC 開機、馬達電源開啟後，保留常駐的 `openarm-dev`。若容器已停止，可從工作站執行 `ssh tidybot_openarm docker start openarm-dev`。相機固定使用 ROS domain 4。取放可沿用已手動啟動的唯一原生 V10 實機控制器，從 `/proc` 讀其實際 domain（未設定視為 0）並釘住 PID／啟動時間／外掛；若閒置時由工作站新啟動驅動，仍使用 4。active RViz 維持 domain 188，接入既有控制器不要求重啟到 4。
 
+已由操作者啟動原生控制器時，在工作站互動終端執行 `./hardware/retail_grasp/openarm-cod-test shelf-auto --start` 即授權本輪，直接以原控制器及現有回授取像／驗路，不再輸入 `READY`／`GREEN`。沒有控制器時在取像前退出。雙鏡偵手、Temporal、回授／碰撞檢查和 450 ms 時限仍生效；保留終端與連線，`RED`／Ctrl+C 停止續送，原控制器保留。此批被動取像與接入核對、完整準備驗路通過，尚未實測取放。[直接啟動驗證](../../results/shelf_restock/20261209-manual-start/README.md)
+
+以下為舊 `--verify-led --hand-stop` 或一般 `run --verify-led` 的互動流程。
+
 1. 將雙臂安置在自然垂下的支撐位。若前一輪中止在半途並仍出力，先由現場承接雙臂與袋子的重量，依實機交接流程卸力並托回。保持通道淨空、急停可及。
 2. 將第一包放在登錄的收貨位置，收貨盤與架面對齊，雙手離開。於工作站專案目錄執行下方指令。選 `package` 時以實測開度、正向負載與持續時間確認夾住物品，搬運中持續檢查是否滑脫。選 `empty` 時爪間和取物位都要留空。
 3. 核對現場後輸入 `READY`。看到 `awaiting_lamp` 且雙臂所有關節實際亮綠燈，再輸入 `GREEN`。保留這個終端與 Wi-Fi 連線直到 `cycle_complete`。

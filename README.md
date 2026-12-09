@@ -30,9 +30,11 @@
 
 ### 貨架取放的感知與回授
 
-`shelf-auto --verify-led --hand-stop` 可沿用操作者在 NUC `openarm-dev` 手動啟動的唯一原生 V10 實機控制器。由 `/proc` 讀取其實際 ROS domain（未設定視為 0），以 PID、啟動時間、domain、外掛及同輪起點綁定；取像被動讀取已使能的 16 軸回授，回位後由原驅動保持支撐。相機維持 domain 4，關節訂閱與控制命令使用該驅動的 domain；新啟動驅動仍為 4，active viewer／planner 為 188／189、191。此入口以固定版本的 thin-chest Temporal MASt3R 和雙鏡偵手並行監看，場景經 `ControlFeed → MetricLane` 參與驗路。程式無個人設定時為 Thor 優先；本工作站依即時時效實測已選本機 GPU，啟動前會釋放 Isaac Kit。
+`shelf-auto --start` 直接沿用操作者在 NUC `openarm-dev` 手動啟動的唯一原生 V10 實機控制器；執行命令即本輪授權，預設雙鏡偵手與 Temporal，通過即時檢查後開始，不再輸入 `READY`／`GREEN`。互動終端仍可用 `RED`／Ctrl+C 停止續送；沒有現有控制器時在取像前退出。舊 `--verify-led --hand-stop` 保留 `READY`／`GREEN` 流程。由 `/proc` 讀取其實際 ROS domain（未設定視為 0），以 PID、啟動時間、domain、外掛及同輪起點綁定；取像被動讀取已使能的 16 軸回授，回位後由原驅動保持支撐。相機維持 domain 4，關節訂閱與控制命令使用該驅動的 domain；舊互動入口自行新啟動驅動時仍為 4，active viewer／planner 為 188／189、191。此入口以固定版本的 thin-chest Temporal MASt3R 和雙鏡偵手並行監看，場景經 `ControlFeed → MetricLane` 參與驗路。程式無個人設定時為 Thor 優先；本工作站依即時時效實測已選本機 GPU，啟動前會釋放 Isaac Kit。
 
-本次 domain 接線修正以 461 項隔離 Humble 測試驗證，含 control domain 0 下的相機 context 4、domain 0／4 關節訂閱與未設定 domain 的 `stop-all` 身分票證。實機唯讀曾確認 domain 0 的五個 active 控制器與 16 軸遞增回授；操作者退出驅動後，後續取像走閒置狀態的兩筆編碼器查詢，尚未完成新的控制器接管或運動驗收。[本批接線與證據](results/shelf_restock/20261209-manual-domain/README.md)
+直接啟動這批的 471 項隔離 Humble 測試通過。現有 domain 0 驅動的被動 16 軸取像與 `Native check-existing` 通過；新鮮完整預檢核對 353 個固定點、8,038 個狀態，保留 22／22 個示教搬運點及完整退爪、雙臂回程，未送運動或電源命令。補齊私有取像目錄缺少的 `candump`；左爪小幅閉合殘差只正規化私有規劃幾何，原始回授保留。[直接啟動與精選驗證](results/shelf_restock/20261209-manual-start/README.md)
+
+前批 domain 接線修正以 461 項隔離 Humble 測試驗證，含 control domain 0 下的相機 context 4、domain 0／4 關節訂閱與未設定 domain 的 `stop-all` 身分票證。實機唯讀曾確認 domain 0 的五個 active 控制器與 16 軸遞增回授；操作者退出驅動後，後續取像走閒置狀態的兩筆編碼器查詢，尚未完成新的控制器接管或運動驗收。[本批接線與證據](results/shelf_restock/20261209-manual-domain/README.md)
 
 工作站、NUC 與 Thor 的本機憑證查找方式見 [Secret Service 鑰匙圈](hardware/retail_grasp/LOCAL_ACCESS.md)，專案檔案不保存密碼。
 

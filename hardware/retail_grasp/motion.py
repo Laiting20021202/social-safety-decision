@@ -830,6 +830,9 @@ def finish_at_rest(node, rest, *, keep_driver=False):
 
 
 def execute(node, rest, stages, payload, *, keep_driver=False, initial_command=None):
+    direct = vars(node).get('direct_start', False)
+    if direct and not keep_driver:
+        raise RuntimeError('direct start requires retaining the existing driver')
     # The operator confirms this stationary hanging position. Elbow/shoulder bounds
     # prevent a raised pose or a prior hold from being saved as natural rest.
     for offset in (0, 7):
@@ -857,7 +860,7 @@ def execute(node, rest, stages, payload, *, keep_driver=False, initial_command=N
         # Let the gravity compensation ramp at the original measured hold.
         player.startup_deadline = time.monotonic() + 120.
         player.wait(1.55)
-        if not node.mock and os.environ.get('OPENARM_VERIFY_LED') == '1':
+        if not node.mock and os.environ.get('OPENARM_VERIFY_LED') == '1' and not direct:
             player.wait_for_lamp()
             if player.lease.lamp != b'GREEN':
                 if keep_driver:
@@ -870,6 +873,8 @@ def execute(node, rest, stages, payload, *, keep_driver=False, initial_command=N
         if keep_driver:
             node.existing_hold(rest)
             player.lease.check()
+        if direct:
+            report('direct_existing_start', authorization='shelf-auto --start')
         confirmed = player.confirm_supported_start(rest)
         motion_started = True
         player.lease.in_motion = True

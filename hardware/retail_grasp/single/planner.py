@@ -117,6 +117,11 @@ class Planning:
                 for n in NAMES
             ]
         )
+        # The idle left gripper may report the existing 2 mm closed-stop residual.
+        # Normalize its planning geometry only; keep the request and feedback raw.
+        left_lower = self.limits[NAMES.index(LEFT_FINGER), 0]
+        if request.get('active') is True and left_lower == 0 and -.002 <= self.q[LEFT_FINGER] < left_lower:
+            self.q[LEFT_FINGER] = left_lower
         self.count = 0
         self.failure = ""
         self.req = request

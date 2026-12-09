@@ -166,15 +166,18 @@ def receive_rest():
                 raise RuntimeError(names[slot] + ' is away from supported rest')
 
 
-def stage_files(container_id, *, driver):
-    path = output('docker','exec',container_id,'mktemp','-d','/tmp/cod-native-XXXXXXXX')
-    subprocess.run(['docker','cp',str(HERE) + '/.',container_id + ':' + path], check=True)
-    if not driver:
-        return path
+def stage_candump(container_id, path):
     binary = shutil.which('candump')
     if not binary:
         raise RuntimeError('NUC can-utils candump is missing')
     subprocess.run(['docker','cp',binary,container_id + ':' + path + '/candump'],check=True)
+
+
+def stage_files(container_id, *, driver):
+    path = output('docker','exec',container_id,'mktemp','-d','/tmp/cod-native-XXXXXXXX')
+    subprocess.run(['docker','cp',str(HERE) + '/.',container_id + ':' + path], check=True)
+    if driver:
+        stage_candump(container_id, path)
     return path
 
 
@@ -240,8 +243,9 @@ def select_container():
 
 def use_running_driver(container_id, *, hand, shelf, auto, check_only=False):
     path = stage_files(container_id, driver=True)
-    inside(container_id, path, 'python3 image/verify_runtime.py', check=True)
-    preflight('existing_native')
+    if os.getenv('OPENARM_DIRECT_START') != '1':
+        inside(container_id, path, 'python3 image/verify_runtime.py', check=True)
+        preflight('existing_native')
     if owners() != [CONTAINER]:
         raise RuntimeError('CAN 控制權已變動，請重新檢查目前的驅動。')
     mode = 'check-existing' if check_only else 'run-existing'
@@ -251,6 +255,7 @@ def use_running_driver(container_id, *, hand, shelf, auto, check_only=False):
     try:
         return inside(container_id, path, f'exec python3 -u cycle.py {mode} --payload "$OPENARM_PAYLOAD"',
                       options=['-i', '-e', 'OPENARM_SITE_READY=1',
+                               '-e', 'OPENARM_DIRECT_START=' + os.getenv('OPENARM_DIRECT_START', '0'),
                                '-e', 'OPENARM_PAYLOAD=' + os.getenv('OPENARM_PAYLOAD', 'empty'),
                                '-e', 'OPENARM_ROUTE=' + os.getenv('OPENARM_ROUTE', 'legacy'),
                                '-e', 'OPENARM_VERIFY_LED=' + os.getenv('OPENARM_VERIFY_LED', '0'),
@@ -281,6 +286,10 @@ def run(mode):
         raise RuntimeError('Hand-stop launch/session mismatch')
     shelf = os.getenv('OPENARM_SHELF_STOP') == '1'
     auto = os.getenv('OPENARM_SHELF_AUTO') == '1'
+    direct = os.getenv('OPENARM_DIRECT_START') == '1'
+    if direct and not (active and hand and auto and shelf and not repair
+                       and os.getenv('OPENARM_PAYLOAD') == 'package'):
+        raise RuntimeError('直接啟動只適用於沿用現有控制器的 shelf-auto。')
     if auto and not shelf:
         raise RuntimeError('Automatic release requires shelf mode')
     if shelf:
@@ -295,13 +304,16 @@ def run(mode):
             raise RuntimeError("Empty observer requires dual hand watch")
         verify_mode(json.loads((HERE / "active-data/request.json").read_text()), True)
     if active:
-        if os.environ.get('OPENARM_VERIFY_LED') != '1':
+        if os.environ.get('OPENARM_VERIFY_LED') != '1' and not direct:
             raise RuntimeError('active requires attended LED verification')
-        inside(container_id, '/', "ros2 pkg prefix moveit_ros_move_group; ros2 pkg prefix moveit_planners_ompl; "
-               "python3 -c 'import cv2, scipy, moveit_msgs; cv2.SIFT_create()'", check=True)
+        if not direct:
+            inside(container_id, '/', "ros2 pkg prefix moveit_ros_move_group; ros2 pkg prefix moveit_planners_ompl; "
+                   "python3 -c 'import cv2, scipy, moveit_msgs; cv2.SIFT_create()'", check=True)
     if check_snapshot(initial, 'initial', allow_repair=repair):
         recover_idle_links(container_id)
     current = owners()
+    if direct and current != [CONTAINER]:
+        raise RuntimeError('直接啟動時原生控制器已退出，未啟動其他驅動。')
     if (active or fixed_hand) and current and current != [CONTAINER]:
         raise RuntimeError('another controller acquired CAN since t0')
     print('CAN host', os.uname().nodename, 'control owners', current, flush=True)

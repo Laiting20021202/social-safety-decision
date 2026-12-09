@@ -69,7 +69,7 @@ def check_sweep(task, measured, goal):
 def _sample(player):
     q, velocity = player.monitor()
     player.startup_interlock()
-    if player.lease.lamp != b"GREEN":
+    if player.lease.lamp == b"RED" or (player.lease.lamp != b"GREEN" and not vars(player.node).get("direct_start")):
         raise RuntimeError("missing operator confirmation for active recovery")
     if not np.isfinite([q, velocity]).all() or max(map(abs, velocity[:-1])) > 0.12:
         raise RuntimeError("invalid or moving supported feedback")

@@ -1,0 +1,145 @@
+"""Direct entry removes typed authorizations while retaining live control guards."""
+
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace as NS
+from unittest.mock import Mock, mock_open, patch
+
+import numpy as np
+import host
+import motion
+from active.recovery import _sample
+from active.worker import validate
+from planner import LEFT_FINGER, FINGER, NAMES, Planning
+from single import nuc
+
+
+class DirectStart(unittest.TestCase):
+    def planning(self, left, *, active=True, right=.02):
+        request = dict(active=active, scene={}, joints=dict.fromkeys(NAMES, 0.))
+        request['joints'].update({LEFT_FINGER:left, FINGER:right})
+        xml = '<robot>' + ''.join(
+            f'<joint name="{n}"><limit lower="{0 if "finger" in n else -3}" upper="{.044 if "finger" in n else 3}"/></joint>'
+            for n in NAMES) + '</robot>'
+        with patch('planner.Model'), patch.object(Planning, 'update'):
+            return Planning(Mock(), request, xml=xml)
+
+    def test_closed_left_gripper_residual_keeps_raw_feedback_and_plans_without_moving_it(self):
+        for raw in (-.0004650101, -.002, 0., .012):
+            task = self.planning(raw)
+            self.assertEqual(task.req['joints'][LEFT_FINGER], raw)
+            state = task.state('right', np.zeros(7))
+            self.assertEqual(state.joint_state.position[NAMES.index(LEFT_FINGER)], max(0.,raw))
+            task.valid = lambda side,q,bag,finger: bool(task.state(side,q,bag,finger))
+            points = np.zeros((2,15))
+            points[:,-1] = .02
+            self.assertEqual(validate(task,points,'return',None), {'checked':2})
+            self.assertEqual(task.q[LEFT_FINGER], max(0.,raw))
+            self.assertEqual(task.req['joints'][LEFT_FINGER], raw)
+
+    def test_left_normalization_keeps_larger_nonfinite_right_and_route_bound_errors(self):
+        for left, active, right in ((-.00201,True,.02), (float('nan'),True,.02),
+                                    (-.000465,False,.02), (.045,True,.02), (0.,True,-.000465)):
+            task = self.planning(left, active=active, right=right)
+            with self.assertRaisesRegex(ValueError, 'V10 bounds'):
+                task.state('right', np.zeros(7))
+
+    def test_existing_capture_stages_candump_before_starting_its_reader(self):
+        with patch.object(nuc, 'info', return_value={'Id':'lab', 'State':{'Running':True}, 'HostConfig':{'NetworkMode':'host'}}), \
+                patch.object(nuc, 'owners', return_value=['openarm-dev']), \
+                patch.object(nuc.subprocess, 'check_output', return_value='/tmp/one-bag-12345678'), \
+                patch.object(nuc.subprocess, 'run') as command, \
+                patch.object(nuc, 'snapshot'), patch.object(nuc, 'check_snapshot'), \
+                patch.object(nuc, 'stage_candump') as stage, patch('builtins.open', mock_open()):
+            nuc.capture(True, 2, chest_only=True, supported_start=True, shelf_depth=True)
+        stage.assert_called_once_with('lab', '/tmp/one-bag-12345678')
+        self.assertTrue(any('--existing-driver' in str(call.args) for call in command.call_args_list))
+        with patch('host.shutil.which', return_value='/usr/bin/candump'), patch('host.subprocess.run') as copy:
+            host.stage_candump('lab', '/tmp/one-bag-12345678')
+        self.assertEqual(copy.call_args.args[0], ['docker','cp','/usr/bin/candump','lab:/tmp/one-bag-12345678/candump'])
+
+    def test_direct_capture_cannot_fall_back_to_active_encoder_queries(self):
+        with patch.dict(os.environ, OPENARM_DIRECT_START='1'), \
+                patch.object(nuc, 'info', return_value={'Id':'lab', 'State':{'Running':True}, 'HostConfig':{'NetworkMode':'host'}}), \
+                patch.object(nuc, 'owners', return_value=[]), \
+                patch.object(nuc.subprocess, 'check_output') as stage, \
+                patch.object(nuc.subprocess, 'run') as command:
+            with self.assertRaisesRegex(RuntimeError, '已運行'):
+                nuc.capture(True, 2, chest_only=True, supported_start=True)
+        stage.assert_not_called()
+        command.assert_not_called()
+
+    def test_direct_host_keeps_existing_owner_and_never_starts_another_driver(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root/'active-data').mkdir()
+            for name in ('request.json', 'plan.json'):
+                (root/'active-data'/name).write_text('{}')
+            (root/'active-data/hand-session').write_text('this-session')
+            with patch.dict(os.environ, OPENARM_DIRECT_START='1', OPENARM_ROUTE='active', OPENARM_PAYLOAD='package',
+                            OPENARM_VERIFY_LED='0', OPENARM_REQUIRE_HAND='1', OPENARM_SHELF_STOP='1',
+                            OPENARM_SHELF_AUTO='1', OPENARM_ALLOW_LINK_RECOVERY='0'), \
+                    patch.object(host, 'HERE', root), patch.object(host, 'claim_run'), patch.object(host, 'require_heartbeat'), \
+                    patch.object(host, 'snapshot'), patch.object(host, 'select_container', return_value='lab'), \
+                    patch.object(host, 'check_snapshot', return_value=[]), patch('active.shelf_stop.verify'), \
+                    patch.object(host, 'owners', return_value=[]) as owners, \
+                    patch.object(host, 'use_running_driver', return_value=0) as attach, \
+                    patch.object(host, 'verify_startup_feedback') as query, patch.object(host, 'inside') as command:
+                with self.assertRaisesRegex(RuntimeError, '已退出'):
+                    host.run('run')
+                attach.assert_not_called()
+                owners.return_value = ['openarm-dev']
+                self.assertEqual(host.run('run'), 0)
+                attach.assert_called_once_with('lab', hand=True, shelf=True, auto=True)
+                query.assert_not_called()
+                command.assert_not_called()
+
+    def test_direct_motion_skips_green_wait_and_still_confirms_the_live_hold(self):
+        q = (0.,)*15
+        node = Mock(mock=False, direct_start=True, startup_pose=q, active_control=Mock())
+        node.active_control.run.return_value = 'observer_returned'
+        node.get_subscriptions_info_by_topic.side_effect = lambda topic: [NS(node_name=topic.split('/')[1], node_namespace='/')]
+        with patch('motion.Player') as factory, patch('motion.finish_at_rest', return_value=(q,0.)), \
+                patch('motion.report'), patch.dict(os.environ, OPENARM_VERIFY_LED='1'):
+            player = factory.return_value
+            player.confirm_supported_start.return_value = q
+            motion.execute(node, q, [], 'package', keep_driver=True)
+            player.wait_for_lamp.assert_not_called()
+            player.confirm_supported_start.assert_called_once_with(q)
+            node.existing_hold.assert_called_once_with(q)
+            with self.assertRaisesRegex(RuntimeError, 'retaining'):
+                motion.execute(node, q, [], 'package', keep_driver=False)
+
+    def test_direct_recovery_never_overrides_red_or_moving_feedback(self):
+        q = (0.,)*15
+        player = NS(node=NS(direct_start=True, startup_pose=q), lease=NS(lamp=None),
+                    monitor=Mock(return_value=(q,q)), startup_interlock=Mock())
+        self.assertEqual(_sample(player), (q,0.))
+        player.lease.lamp = b'RED'
+        with self.assertRaisesRegex(RuntimeError, 'confirmation'):
+            _sample(player)
+        player.lease.lamp = None
+        player.monitor.return_value = (q, (.2,)+q[1:])
+        with self.assertRaisesRegex(RuntimeError, 'moving'):
+            _sample(player)
+
+    def test_direct_heartbeat_still_sends_red_and_temporal_scene(self):
+        source = Path(__file__).with_name('openarm-cod-test').read_text()
+        function = source[source.index('    heartbeat() {'):source.index('    set +e\n', source.index('    heartbeat() {'))]
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)/'active-data'
+            folder.mkdir()
+            (folder/'control-scene.json').write_text('{"stamp_ns":42}')
+            script = 'verify=0; direct=1; metric=1; run=$DIRECT_TEST_RUN; still_requested() { return 0; };\n' + function + '\nheartbeat\n'
+            result = subprocess.run(['bash','-ec',script], input='RED\n', text=True, capture_output=True,
+                                    env=dict(os.environ, DIRECT_TEST_RUN=tmp), timeout=3)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('RED\n', result.stdout)
+        self.assertIn('TEMPORAL {"stamp_ns":42}\n', result.stdout)
+
+
+if __name__ == '__main__':
+    unittest.main()

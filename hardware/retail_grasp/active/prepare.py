@@ -279,7 +279,8 @@ def main():
         req["survey_rgb"] = True
     for name, record in req.get("support_recovery", {}).get("joints", {}).items():
         if shelf_auto and name == "openarm_right_joint4":
-            print("右肘輕微低於下限。GREEN 後驗路通過才自動微彎一次，未入界不抬臂。", flush=True)
+            authorized = "直接啟動授權" if os.getenv('OPENARM_DIRECT_START') == '1' else "GREEN"
+            print(f"右肘輕微低於下限。{authorized}後驗路通過才自動微彎一次，未入界不抬臂。", flush=True)
         print(
             f"{name} 兩筆實測 {record['before_rad']:.6f} / {record['after_rad']:.6f} rad，"
             f"預檢採 {record['preview_rad']:.6f} rad。啟動後須確認實測已回到範圍內並重算全程。",

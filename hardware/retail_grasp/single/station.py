@@ -71,6 +71,8 @@ def acquire(folder, encoders, seconds, *, baseline=False, chest_only=False, supp
         buf.seek(0)
         command = shlex.join(
             [
+                "env",
+                "OPENARM_DIRECT_START=" + str(int(os.getenv("OPENARM_DIRECT_START") == "1")),
                 "python3",
                 "nuc.py",
                 "mount-rgb"

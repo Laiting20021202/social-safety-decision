@@ -4,23 +4,29 @@
 
 ## 手動控制器與 Thor 感知
 
-`shelf-auto --verify-led --hand-stop` 接受 NUC `openarm-dev` 內由操作者啟動的唯一原生 V10 實機控制器。從 `/proc` 讀取該 manager 的實際 ROS domain（`ROS_DOMAIN_ID` 未設定視為 0），釘住 PID、啟動時間、domain 與 stock／已驗證 `fe99c8d3458d` 外掛，`Native` 明確在此 domain 接入。取像只被動讀取其 16 軸已使能回授；送命令前比對同一程序、靜止參考值及本輪起點，成功回位後由原驅動保持。既有啟動終端可直接沿用；[manual-driver-env.sh](../manual-driver-env.sh) 與 `source /root/openarm/environment.sh 4` 可供新 shell 選擇 domain 4，並非接入既有程序的必要步驟。
+在工作站互動終端執行 `shelf-auto --start`，直接接入 NUC `openarm-dev` 內已運行的唯一原生 V10 實機控制器。命令本身即本輪授權，預設雙鏡偵手、Temporal 與自動上架，通過即時檢查後開始，不再要求 `READY`／`GREEN`。沒有現有控制器時在取像前退出；此入口只使用現有回授，保留原驅動。`RED`／Ctrl+C、STOP 與操作／Temporal 心跳持續有效。舊的 `shelf-auto --verify-led --hand-stop` 仍保留 `READY`／`GREEN` 確認。
 
-相機仍在 domain 4：`RGBReader` 使用獨立的 4 context；`rgb_stream.py`、`hand_camera_source.py` 以實際控制 domain 的唯讀 context 訂閱 `/joint_states`。這些訂閱只輸出影像／關節資料，控制命令直接發至原驅動，沒有跨 domain 控制橋。由此入口新啟動的驅動仍為 4，active viewer 保持 188，預檢與規劃保持 189、191。`stop-all` 也辨識實際控制 domain，仍須現場支撐並輸入 `SUPPORTED` 才送 SIGINT；指定舊回合的 `stop-supported` 只結束該回合自行啟動的驅動。
+從 `/proc` 讀取該 manager 的實際 ROS domain（`ROS_DOMAIN_ID` 未設定視為 0），釘住 PID、啟動時間、domain 與 stock／已驗證 `fe99c8d3458d` 外掛，`Native` 明確在此 domain 接入。取像只被動讀取其 16 軸已使能回授；送命令前比對同一程序、靜止參考值及本輪起點，成功回位後由原驅動保持。既有啟動終端可直接沿用；[manual-driver-env.sh](../manual-driver-env.sh) 與 `source /root/openarm/environment.sh 4` 可供新 shell 選擇 domain 4，並非接入既有程序的必要步驟。
+
+相機仍在 domain 4：`RGBReader` 使用獨立的 4 context；`rgb_stream.py`、`hand_camera_source.py` 以實際控制 domain 的唯讀 context 訂閱 `/joint_states`。這些訂閱只輸出影像／關節資料，控制命令直接發至原驅動，沒有跨 domain 控制橋。舊互動入口新啟動的驅動仍為 4，active viewer 保持 188，預檢與規劃保持 189、191。`stop-all` 也辨識實際控制 domain，仍須現場支撐並輸入 `SUPPORTED` 才送 SIGINT；指定舊回合的 `stop-supported` 只結束該回合自行啟動的驅動。
 
 此入口預設啟用固定版本的 thin-chest Temporal 3D。後端選擇依序讀取 `OPENARM_TEMPORAL_BACKEND`、`$XDG_CONFIG_HOME/openarm/temporal-backend`（未設 XDG 時為 `~/.config/openarm/temporal-backend`），都未設定時採 `auto`、優先 Thor。可明確指定 `thor` 或 `local`；本工作站已依下列時效實測將設定檔寫為 `local`。自動模式只在 Thor 啟動失敗時改用本機，本機啟動前會正常結束同使用者的 Isaac Kit 程序；本次原本沒有 Kit 程序。串流開始後出錯會停止續送，不在移動中切換後端。
 
-Temporal 使用原始胸鏡 JPEG 與曝光時戳，初始化尺度與修正後外參綁定本輪 `capture_sha256`。雙鏡偵手獨立運行，語意顯示圖不作控制輸入。`TEMPORAL_REFERENCE/LIVE → World → ControlFeed → control-scene.json → MetricLane` 提供上架場景；450 ms 控制資料期限、曝光配對、清場及重新驗路仍各自生效。起步要先取得新鮮 `inference-ready.json`，之後依原提示輸入 `GREEN`。手動驅動的起姿使用當輪回授，原始超限值保留；需要校正時仍只有一次已驗掃掠的向內命令，須量到入界及停穩才抬臂。
+Temporal 使用原始胸鏡 JPEG 與曝光時戳，初始化尺度與修正後外參綁定本輪 `capture_sha256`。雙鏡偵手獨立運行，語意顯示圖不作控制輸入。`TEMPORAL_REFERENCE/LIVE → World → ControlFeed → control-scene.json → MetricLane` 提供上架場景；450 ms 控制資料期限、曝光配對、清場及重新驗路仍各自生效。起步要先取得新鮮 `inference-ready.json`；`--start` 直接沿用已啟動驅動，舊互動入口才再要求 `GREEN`。手動驅動的起姿使用當輪回授，原始超限值保留；需要校正時仍只有一次已驗掃掠的向內命令，須量到入界及停穩才抬臂。
 
 ```bash
-./hardware/retail_grasp/openarm-cod-test shelf-auto --verify-led --hand-stop
+./hardware/retail_grasp/openarm-cod-test shelf-auto --start
 # Only read live images and inference; CAPTURE contains data.npz and native.urdf.
 python3 hardware/retail_grasp/single/verify_inference.py "$CAPTURE" --seconds 30
 ```
 
-12/09 修復工作站時鐘後，`systemd-timesyncd` 回報已同步；同一 SSH 連線五次量測相對 NUC 為 7.8–8.8 ms、Thor 為 11.15–11.20 ms。Thor 即時 312 幀推論 P50／P95 為 277.2／287.1 ms，曝光至結果為 446.4／513.7 ms，162／312 幀在 450 ms 內；本機 151 幀分別為 236.6／248.5 ms、396.1／457.1 ms。因此當前選本機，450 ms 期限保持，較晚資料仍停止續送。兩個後端皆收到真實胸鏡並產生場景結果，但無運行中的手臂控制器，`matched_joints=false`，不代表已接管實機。前批隔離 Humble 測試 458 項通過（兩項既有警告）。[精選數據與重跑入口](../../../results/shelf_restock/20261209-manual-thor/README.md)，原始證據在 `~/.local/state/openarm-manual-thor-20261209/`；完整接管、實機運動、取放及停止距離尚未實測。
+此批修正取像私有目錄缺少 `candump` 的問題：共享 `host.stage_candump` 將 NUC 主機上的可執行檔放入 `one-bag` 目錄，被動接收現有驅動的 CAN 回覆。完整準備另量到左爪約 −0.47 mm 的閉爪殘差；active `Planning` 僅在左爪下限為 0、原值在 [−0.002, 0) m 時，把私有 `self.q` 幾何設為 0，`request.joints`／`measured_joints` 保留原值，沒有左爪動作命令。
 
-12/09 唯讀檢查曾確認原生 manager PID 2550698 在 domain 0，五個控制器為 active，16 軸 `/joint_states` 持續遞增；12:44:26 的 launch 紀錄顯示操作者 Ctrl+C 後正常退出。後續取像實際走閒置 CAN 的兩筆編碼器查詢，影像 relay 沒有關節資料是驅動已退出的狀態；這些證據沒有完成新的實機接管或運動驗收。domain 接線修正的 461 項隔離 Humble 測試通過，包含 control context 0 與獨立相機 context 4 的收圖／關閉、domain 0／4 關節訂閱及未設定 domain 的停用票證。[本批精選結果](../../../results/shelf_restock/20261209-manual-domain/README.md)
+PID 2600764、domain 0 的被動取像含 16 軸；`Native check-existing`、五個 active 控制器及 `existing_hold` 核對通過。雙鏡來源的曝光／關節差最多 4.52 ms，relay 留有 32 筆關節歷史。新鮮 `prepare --shelf-auto` 核對 353 個固定點、胸鏡修正 0.7468°、8,038 個狀態，保留 22／22 示教點，退爪及雙臂回程完整驗路。471 項隔離 Humble 測試通過（兩項既有警告）；本批未送運動或電源命令，實機取放仍待驗收。[直接啟動精選結果](../../../results/shelf_restock/20261209-manual-start/README.md)
+
+前批 12/09 修復工作站時鐘後，`systemd-timesyncd` 回報已同步；同一 SSH 連線五次量測相對 NUC 為 7.8–8.8 ms、Thor 為 11.15–11.20 ms。Thor 即時 312 幀推論 P50／P95 為 277.2／287.1 ms，曝光至結果為 446.4／513.7 ms，162／312 幀在 450 ms 內；本機 151 幀分別為 236.6／248.5 ms、396.1／457.1 ms。因此當前選本機，450 ms 期限保持，較晚資料仍停止續送。兩個後端皆收到真實胸鏡並產生場景結果，但無運行中的手臂控制器，`matched_joints=false`，不代表已接管實機。前批隔離 Humble 測試 458 項通過（兩項既有警告）。[精選數據與重跑入口](../../../results/shelf_restock/20261209-manual-thor/README.md)，原始證據在 `~/.local/state/openarm-manual-thor-20261209/`；完整接管、實機運動、取放及停止距離尚未實測。
+
+前批 12/09 唯讀檢查曾確認原生 manager PID 2550698 在 domain 0，五個控制器為 active，16 軸 `/joint_states` 持續遞增；12:44:26 的 launch 紀錄顯示操作者 Ctrl+C 後正常退出。後續取像實際走閒置 CAN 的兩筆編碼器查詢，影像 relay 沒有關節資料是驅動已退出的狀態；這些證據沒有完成新的實機接管或運動驗收。domain 接線修正的 461 項隔離 Humble 測試通過，包含 control context 0 與獨立相機 context 4 的收圖／關閉、domain 0／4 關節訂閱及未設定 domain 的停用票證。[本批精選結果](../../../results/shelf_restock/20261209-manual-domain/README.md)
 
 `MetricLane.wait` 遇到短暫地圖過期時仍停送，保留由新鮮關節與相機證明的停穩；來源曝光間距超過 450 ms、倒退、相機失效或關節仍在動時重置。恢復時仍需當下新鮮場景、至少兩個曝光及 0.30 秒停穩，再重新驗路。測試包含短空窗及 1.8 秒斷流，模型與權重未改。唯讀暖機服務 `openarm-shelf-temporal-preview` 現在使用本機；`shelf-auto` 會先停止該服務，再建立本輪 capture 綁定的推論程序。
 
@@ -30,10 +36,12 @@ flowchart LR
     CAM["camera1 + fixed_left / domain 4"]
     JTC["Operator-owned bimanual ros2_control / domain D from proc / unset = 0"]
     RUN["cycle.py run-existing / Native context D / MetricLane + hand guard"]
+    CAPTURE["capture.py / private one-bag / staged NUC-host candump"]
     RELAY["rgb_stream.py / camera context 4 + read-only joint context D"]
     SOURCE["hand_camera_source.py / camera context 4 + read-only joint context D"]
     CAM -->|"/camera/{camera1,fixed_left}/color/image_raw/compressed"| RELAY
     CAM -->|"Compressed RGB + CameraInfo"| SOURCE
+    JTC -->|"Passive can0 + can1 replies / 16 raw axes"| CAPTURE
     JTC -->|"/joint_states / domain D"| SOURCE
     JTC -->|"/joint_states"| RELAY
     JTC -->|"/joint_states + passive can0/can1 feedback"| RUN
@@ -61,7 +69,8 @@ flowchart LR
   SELECT -->|"thor or auto first / t0 RGB-D then chest JPEG over SSH"| MODEL
   MODEL -->|"TEMPORAL_REFERENCE / TEMPORAL_LIVE over SSH"| MAP
   MAP -->|"control-scene.json / TEMPORAL + independent heartbeat over SSH"| RUN
-  CLIENT -->|"Attach existing PID / READY + GREEN"| RUN
+  CAPTURE -->|"Driver identity + original encoder samples over SSH"| CLIENT
+  CLIENT -->|"--start authorization / existing PID / or interactive READY + GREEN"| RUN
 ```
 
 以下保留較早回合與其他 active 模式的規則及證據。
@@ -257,7 +266,7 @@ flowchart LR
     CLI -->|"active-prepare.log / capture.log / plan.json / tracking.jsonl / nuc-events.log or events.log / RGB evidence"| REVIEW
     CLI -->|"Local source hashes before capture"| LOG
     REVIEW -->|"Trial result / holds / repairs / planning times"| LOG
-    PRE["laiting-isaac-verified-control:humble / MoveIt / network none / domain 189"]
+    PRE["laiting-isaac-verified-control:humble / MoveIt / network none / domain 189 / private left closed gripper geometry"]
     BLOCK["Pre-drive HOLD / no trajectory"]
     DISP["display.sh / user systemd service"]
     SELECT["single/inference.py / env then per-user config then auto Thor-first"]
@@ -299,14 +308,14 @@ flowchart LR
   subgraph NUC["OpenArm NUC / openarm-dev"]
     C["Chest D415 / camera1 / domain 4"]
     W["Left wrist D415 / fixed_left / domain 4"]
-    E["capture.py --supported-start / camera GIDs / two passive enabled-driver samples or disabled-arm queries"]
+    E["capture.py --supported-start / staged host candump / --start requires existing passive driver replies"]
     RUN["Native active session / actual driver domain D / new driver defaults to 4"]
     METRIC["MetricLane / payload context + capture + exposure / packet age <=450 ms"]
     BG["background.chest_change / bounded translation of original reference"]
     SWEEP["RouteSweep / checked both-arm curve + wrist camera + carried pouch"]
     RELAY["rgb_stream.py --joints / camera context 4 + read-only joint context D"]
     OBS["ObservationWindow / fresh chest and wrist timestamps / clear or stable ROI"]
-    ALIGN["GREEN / recheck live J4 / one checked correction / verify settled in range"]
+    ALIGN["--start authorization or GREEN / recheck J4 / checked correction / verify settled in range"]
     RGB["active_rgb_reader / separate context 4 / subscription executor thread"]
     VIEW["Capture-bound visibility hint / stopped shoulder and wrist search"]
     FK["Fresh encoder FK monitor / bounded joint trim"]

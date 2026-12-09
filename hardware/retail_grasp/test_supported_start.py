@@ -116,7 +116,7 @@ class SupportStartTests(unittest.TestCase):
 
 
 class RecheckTerminalTests(unittest.TestCase):
-    def invoke(self, answers, *, cancel=False, blocked=2, auto=False, elbow=False):
+    def invoke(self, answers, *, cancel=False, blocked=2, auto=False, elbow=False, direct=False):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         root = Path(directory.name)
@@ -154,17 +154,11 @@ sys.exit(75 if n < int(os.environ["BLOCKED"]) else 43)
         )
         master, slave = pty.openpty()
         try:
-            os.write(master, ("READY\n" + answers).encode())
+            if not direct:
+                os.write(master, ("READY\n" + answers).encode())
+            arguments = ["shelf-auto", "--start"] if direct else ["run", "--route", "active", "--payload", "package", "--verify-led"]
             proc = subprocess.run(
-                [
-                    str(cli),
-                    "run",
-                    "--route",
-                    "active",
-                    "--payload",
-                    "package",
-                    "--verify-led",
-                ],
+                [str(cli), *arguments],
                 check=False,
                 stdin=slave,
                 stdout=subprocess.PIPE,
@@ -185,6 +179,19 @@ sys.exit(75 if n < int(os.environ["BLOCKED"]) else 43)
         self.assertTrue((run / "active-review.json").is_file(), proc.stdout)
         self.assertTrue((run / "active-source.partial").is_file())
         return proc, markers
+
+    def test_direct_start_reaches_capture_without_any_terminal_answer(self):
+        proc, markers = self.invoke('', blocked=0, direct=True)
+        self.assertEqual(proc.returncode, 43, proc.stdout)
+        self.assertEqual(markers, {'active-data': '0'})
+        self.assertNotIn('輸入 READY', proc.stdout)
+        self.assertNotIn('awaiting_lamp', proc.stdout)
+
+    def test_direct_start_exits_instead_of_waiting_for_a_recheck_answer(self):
+        proc, markers = self.invoke('', direct=True, auto=True)
+        self.assertEqual(proc.returncode, 75, proc.stdout)
+        self.assertEqual(markers, {'active-data': '0'})
+        self.assertNotIn('輸入 RECHECK', proc.stdout)
 
     def test_missing_mount_exits_before_ready_and_encoder_access(self):
         cli = Path(__file__).with_name("openarm-cod-test")

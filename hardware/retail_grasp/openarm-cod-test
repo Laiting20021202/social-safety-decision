@@ -13,6 +13,7 @@ openarm-cod-test survey-lift --verify-led --hand-stop
 openarm-cod-test auto-pick --verify-led --hand-stop
 openarm-cod-test shelf-stop --verify-led --hand-stop
 openarm-cod-test shelf-auto --verify-led --hand-stop
+openarm-cod-test shelf-auto --start
 openarm-cod-test mount-rgb --live | --seek SECONDS [--collect] | --collect | [--inspect] CAPTURE_DIRECTORY...
 openarm-cod-test check|rviz|feedback
 openarm-cod-test hand-risk --route-data DIR (--pairs 100 | --poses DIR) [--knot INDEX]
@@ -32,7 +33,7 @@ main() {
     mode=${1:-check}
     if (( $# )); then shift; fi
     remote=(env LC_ALL=C.UTF-8 ssh -T -x -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=1 -o ServerAliveCountMax=3 tidybot_openarm)
-    local observer=0 survey=0 shelf=0 auto=0
+    local observer=0 survey=0 shelf=0 auto=0 direct=0
     if [[ $mode == auto-pick ]]; then
         [[ $# == 2 && $1 == --verify-led && $2 == --hand-stop ]] || { usage >&2; exit 2; }
         local mount="$HOME/.local/state/openarm-readiness/survey-mount.json"
@@ -47,12 +48,20 @@ main() {
     fi
     local -a prep_opts=()
     if [[ $mode == shelf-stop || $mode == shelf-auto ]]; then
-        [[ $# == 2 && $1 == --verify-led && $2 == --hand-stop ]] || { usage >&2; exit 2; }
+        if [[ $mode == shelf-auto && $# == 1 && $1 == --start ]]; then
+            direct=1
+        else
+            [[ $# == 2 && $1 == --verify-led && $2 == --hand-stop ]] || { usage >&2; exit 2; }
+        fi
         if [[ $mode == shelf-auto ]]; then auto=1; fi
         prep_opts=("--$mode")
         mode=run
         shelf=1
-        set -- --route active --payload package --verify-led --hand-stop
+        if (( direct )); then
+            set -- --route active --payload package --hand-stop
+        else
+            set -- --route active --payload package --verify-led --hand-stop
+        fi
     elif [[ $mode == observe-lift || $mode == survey-lift ]]; then
         if [[ $mode == survey-lift ]]; then survey=1; fi
         [[ $# == 2 && $1 == --verify-led && $2 == --hand-stop ]] || { usage >&2; exit 2; }
@@ -113,13 +122,13 @@ main() {
             *) usage >&2; exit 2 ;;
         esac
     done
-    if (( hand )) && [[ $mode != run || $explicit_route != 1 || $verify != 1 || $ready != 0 || ( $metric != 0 && $route != active ) ]]; then
+    if (( hand )) && [[ $mode != run || $explicit_route != 1 || ( $verify != 1 && $direct != 1 ) || $ready != 0 || ( $metric != 0 && $route != active ) ]]; then
         echo '--hand-stop 需要互動式 run --route active 或 legacy 與 --verify-led。' >&2
         exit 2
     fi
     if [[ $route == active ]]; then
         [[ ( $payload == package || $observer == 1 ) && $ready == 0 ]] || { echo 'active 需要單包實物與現場確認。' >&2; exit 2; }
-        [[ $mode == rehearse || ( $verify == 1 && -t 0 ) ]] || { echo 'active 實機需要互動終端與 --verify-led。' >&2; exit 2; }
+        [[ $mode == rehearse || ( ( $verify == 1 || $direct == 1 ) && -t 0 ) ]] || { echo 'active 實機需要互動終端；shelf-auto 可使用 --start。' >&2; exit 2; }
     fi
     if [[ $mode == run && $route == active && $observer == 0 && $shelf == 0 ]]; then
         if [[ ! -v OPENARM_RGB_MOUNT && -f $HOME/.local/state/openarm-readiness/survey-mount.json ]]; then
@@ -132,6 +141,7 @@ main() {
         fi
     fi
     export OPENARM_ROUTE=$route
+    export OPENARM_DIRECT_START=$direct
     if (( metric )) && [[ ( $mode != run && $mode != rehearse ) || $route != active ]]; then
         echo '--temporal-3d 需要 active 路線。' >&2
         exit 2
@@ -150,6 +160,7 @@ main() {
         echo '舊參數 --backend project 已改用 openarm-dev。'
     fi
     echo '實機端使用 NUC 常駐容器 openarm-dev。'
+    if (( direct )); then echo '直接沿用已啟動的控制器開始本輪上架。RED 停止續送，Ctrl+C 結束本輪。'; fi
     if [[ $mode == rviz ]]; then exec "$here/rviz.sh"; fi
     if (( verify )) && [[ ! -t 0 ]]; then echo '燈號核對需要互動終端。' >&2; exit 2; fi
     data=${XDG_STATE_HOME:-$HOME/.local/state}/openarm-cod-grasp
@@ -168,7 +179,7 @@ main() {
             [[ -f $control_dir/.stop-generation && $(<"$control_dir/.stop-generation") == "$generation" ]]
     }
     repair=0
-    if [[ $mode == run || $mode == feedback ]] && (( ! ready )); then
+    if [[ $mode == run || $mode == feedback ]] && (( ! ready && ! direct )); then
         echo '請確認關節馬達已通電、急停已釋放、雙臂垂下有支撐、路線淨空，人在急停旁。'
         if (( observer )); then
             if (( survey )); then
@@ -262,7 +273,11 @@ main() {
             mv "$run/active-source.sha256" "$run/active-source.partial" || true
             echo '本輪程式指紋不完整。' >&2
         fi
-        echo '讀取本輪編碼器與胸鏡，檢查路徑。啟動驅動後請等 awaiting_lamp 再核對綠燈。'
+        if (( direct )); then
+            echo '接入現有控制器、胸鏡與即時感知，取得本輪路徑後開始。'
+        else
+            echo '讀取本輪編碼器與胸鏡，檢查路徑。啟動驅動後請等 awaiting_lamp 再核對綠燈。'
+        fi
         local attempt=0 rc answer read_status
         while true; do
             still_requested || { echo '這輪已由 stop-all 取消。'; exit 1; }
@@ -273,6 +288,10 @@ main() {
             fi
             # Only a pre-drive support recheck may request one stationary retake.
             (( rc == 75 )) || exit "$rc"
+            if (( direct )); then
+                echo '本輪起姿資料不足，已結束本輪；現有控制器保持運行。' >&2
+                exit "$rc"
+            fi
             if [[ -f $run/active-data/retry-stationary && ! -e $run/blocked-start-auto ]]; then
                 still_requested || { echo '這輪已由 stop-all 取消。'; exit 1; }
                 # Any pending operator input cancels an automatic retake.
@@ -351,7 +370,11 @@ PY
             watch_opts=(--any-hand)
             files+=(active/hand_stop.py)
         fi
-        echo '啟動胸鏡與腕鏡偵手。等待 NUC 確認，尚未啟動驅動。'
+        if (( direct )); then
+            echo '連接胸鏡、腕鏡與雙鏡偵手，沿用現有驅動。'
+        else
+            echo '啟動胸鏡與腕鏡偵手。等待 NUC 確認，尚未啟動驅動。'
+        fi
         python3 -u "$here/single/hand_watch.py" "${watch_opts[@]}" --ready "$run/active-data/hand-session" </dev/null >"$run/hand-watch.log" 2>&1 &
         hand_pid=$!
         deadline=$((SECONDS + 150))
@@ -381,7 +404,7 @@ PY
         local previous_map= current_map timeout=.35
         if (( metric )); then timeout=.06; fi
         still_requested || { printf 'STOP\n'; return; }
-        if (( verify )); then
+        if (( verify || direct )); then
             while still_requested; do
                 if IFS= read -r -t "$timeout" key; then
                     case "$key" in GREEN|RED|PLACE-[0-9A-F][0-9A-F][0-9A-F][0-9A-F]|RESUME-[0-9A-F][0-9A-F][0-9A-F][0-9A-F]) printf '%s\n' "$key" ;; esac
@@ -402,7 +425,7 @@ PY
     }
     set +e
     # Keep full RViz coordinates in the log without burying live prompts.
-    heartbeat | "${remote[@]}" "OPENARM_SHELF_AUTO=$auto OPENARM_SHELF_STOP=$shelf OPENARM_REQUIRE_HAND=$hand OPENARM_ALLOW_LINK_RECOVERY=$repair OPENARM_VERIFY_LED=$verify OPENARM_PAYLOAD=$payload OPENARM_ROUTE=$route bash $dir/run-recorded.sh $mode" 2>&1 |
+    heartbeat | "${remote[@]}" "OPENARM_DIRECT_START=$direct OPENARM_SHELF_AUTO=$auto OPENARM_SHELF_STOP=$shelf OPENARM_REQUIRE_HAND=$hand OPENARM_ALLOW_LINK_RECOVERY=$repair OPENARM_VERIFY_LED=$verify OPENARM_PAYLOAD=$payload OPENARM_ROUTE=$route bash $dir/run-recorded.sh $mode" 2>&1 |
         tee -a "$run/events.log" | sed -u '/^{"time": [0-9.]*, "event": "active_path", /d'
     result=( "${PIPESTATUS[@]}" )
     set -e
