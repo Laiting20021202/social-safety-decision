@@ -138,6 +138,39 @@ class TrialTests(unittest.TestCase):
                 self.assertGreaterEqual(stopped[-1][0] - stopped[0][0], .40)
                 self.assertEqual(len({command for _, command in stopped}), 1)
 
+    def test_workstation_hand_hold_at_finger_publication_resumes_same_grasp(self):
+        from active.hand_stop import LiftHold
+
+        player = Player.__new__(Player)
+        player.packet, player.scene_resumes, player.grip = 1, 0, None
+        player.command = (0.,) * 14 + (.0225,)
+        player.node, player.finger = NS(ros_only=True, mock=False), Mock()
+        clock, waiting = 1., False
+        def pump(dt):
+            nonlocal clock
+            clock += dt
+        def measure():
+            nonlocal waiting
+            if waiting:
+                pump(40.)
+                waiting = False
+                player.scene_resumes += 1
+            width = max(player.command[-1], .009)
+            player.node.finger_sample = (clock, width, 0.)
+            return (*player.command[:-1], width), (0.,) * 15
+        def send(msg):
+            nonlocal waiting
+            if player.scene_resumes == 0:
+                waiting = True
+                raise LiftHold("hand at closing fingers")
+        player.node.pump, player.monitor = pump, measure
+        player.finger.publish.side_effect = send
+        with patch("motion.time.monotonic", side_effect=lambda: clock), patch("motion.report"):
+            hold = player.close_at_pickup("package")
+        self.assertEqual(player.scene_resumes, 1)
+        self.assertEqual(player.grip.width, .009)
+        self.assertEqual(hold, player.command[-1])
+
     def test_taught_pouch_rejects_the_operator_confirmed_missed_pickup(self):
         contact = Grip([-.1245], min_width=.0045, closing_from=.0215)
         self.assertFalse(any(contact.acquire((20 + i*.05, .02113, .1734), .019596) for i in range(40)))

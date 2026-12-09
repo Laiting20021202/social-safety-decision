@@ -150,16 +150,24 @@ class Guard:
                 and self.last_3d[0] - self.stable_since >= 450_000_000
                 and 0 <= time.time_ns() - min(self.last_3d) <= FRESH_NS)
 
+    @property
+    def workstation(self):
+        return self.grasp_test and self.read_pair is not None
+
     def confirm_hold(self, stopped):
         """Only the stop loop may establish rest, never an image prediction."""
         if not self.paused:
             self.stopped_pose = None
-        elif self.stopped_pose is not None:
-            if (not stopped or self.pose is None or
-                    not all(abs(x - y) <= .005 for x, y in
-                            zip(self.pose[:14], self.stopped_pose, strict=True))):
+            return
+        if self.stopped_pose is not None:
+            if (stopped and self.pose is not None and
+                    all(abs(x - y) <= .005 for x, y in
+                        zip(self.pose[:14], self.stopped_pose, strict=True))):
+                return
+            if not self.workstation:
                 raise HandStop("Arm drift during stationary projection recheck")
-        elif stopped and self.pose is not None and len(self.pose) >= 14:
+            self.stopped_pose = None
+        if stopped and self.pose is not None and len(self.pose) >= 14:
             self.stopped_pose = tuple(self.pose[:14])
 
     def assess(self, boxes, wrist=(), shapes=None, *, unlocated_wrist=False):
@@ -171,7 +179,10 @@ class Guard:
         if self.stationary_left is not None:
             if (not self.observer_still or self.pose is None or
                     any(abs(a - b) > .005 for a, b in zip(self.pose[:7], self.stationary_left, strict=True))):
-                raise HandStop("Left observer drifted during shelf stop monitoring")
+                if not self.workstation:
+                    raise HandStop("Left observer drifted during shelf stop monitoring")
+                # The fixed-observer exemption expired. Project both arms again.
+                self.stationary_left = self.checked = None
             if not boxes and not wrist:
                 self.stationary_left = None
         self.evidence = (boxes, wrist)
@@ -189,6 +200,11 @@ class Guard:
         if self.observing and not (self.stop_only and self.auto_resume):
             raise HandStop("Hand seen during left observation")
         if self.route is None or self.pose is None:
+            if self.workstation:
+                # Startup observations precede the first sweep. No command can use them.
+                self.conflict = False
+                self.checked = None
+                return
             raise HandStop("Hand observed without a checked route")
         key = (self.route, getattr(self.route, "sent_time", 0), self.pose, boxes, wrist, self.shapes)
         self.conflict = False
@@ -319,7 +335,7 @@ class Guard:
             )
             # A delayed pair can only request a hold. The original age
             # limit remains mandatory for every arm and gripper publication.
-            workstation_hold = self.grasp_test and self.read_pair is not None and (recover or self.route is not None)
+            workstation_hold = self.workstation and (recover or self.route is not None)
             if self.grasp_test:
                 recover = workstation_hold
             max_age = None if workstation_hold else MAX_GAP_NS if recover else FRESH_NS
@@ -396,6 +412,8 @@ class GuardedPublisher:
 
     def publish(self, message):
         self.guard.check()
+        if self.guard.workstation and (self.guard.route is None or self.guard.pose is None):
+            raise HandStop("No checked workstation sweep for publication")
         if (self.guard.paused and self.guard.observing and self.guard.polling_transit
                 and self.guard.stop_only and self.guard.auto_resume and not self.guard.waiting_return):
             raise LiftHold("Observer publication withheld")

@@ -277,6 +277,126 @@ class HandStopTests(unittest.TestCase):
         g.hand_status.assert_called_once_with(True)
         self.player.finger.publisher.publish.assert_not_called()
 
+    def test_workstation_two_hand_holds_rebuild_right_approach_from_rest(self):
+        from active.session import Active
+        from test_active_sweep import SweptVolume
+
+        p, g = self.player, self.guard
+        node = p.node
+        task = p.active = Active(node, p.command, [])
+        task.player, task.anchor = p, tuple(p.command)
+        g.grasp_test = task.grasp_test = g.auto_resume = g.stop_only = True
+        task.stage("right_approach")
+        task.transit = g.polling_transit = True
+        scene = SweptVolume()
+        scene.setUp()
+        task.sweep = g.route = scene.still
+        task.vision = Mock(enabled=True)
+        task.vision.blocked.return_value = False
+        task.vision.prepare_sweep.return_value.result.return_value = scene.still
+        def plan(op, **data):
+            if op == "approach":
+                return {"path": [list(p.command[7:14]), *data["path"]], "strategy": "REBUILD"}
+            self.assertEqual(op, "validate")
+        task.request = Mock(side_effect=plan)
+        clock = SimpleNamespace(nanoseconds=10_000_000_000)
+        node.get_clock = lambda: SimpleNamespace(now=lambda: clock)
+        node.limits = [(-3., 3.)] * 15
+        p.next_check, p.finger_command = float("inf"), 0.
+        outside, inside = [[5, 5, 9, 12]], [[155, 85, 10, 10]]
+        row = dict(self.row, stamps=[clock.nanoseconds] * 2, hands=outside)
+        g.read_pair = lambda: row
+        g.pose = p.command
+        changes, sends, clear_pairs, reissued = [], [], [], []
+        g.hand_status = changes.append
+        held_at, speed, offset = 0, 0., 0.
+        node.state = lambda: (clock.nanoseconds, (offset / 2,) + (0.,) * 6 + (offset,) + (0.,) * 7,
+                              (0.,) * 7 + (speed,) + (0.,) * 7)
+
+        def pump(dt):
+            nonlocal offset, speed
+            clock.nanoseconds += round(dt * 1e9)
+            age = (clock.nanoseconds - held_at) / 1e9
+            if g.paused:
+                if p.scene_resumes == 1 and .10 <= age < .14:
+                    speed, offset = .06, .006
+                elif p.scene_resumes == 1 and age >= .14:
+                    speed, offset = 0., .014 if age >= .23 else .006
+                if age > .30 and row["hands"] == inside:
+                    if p.scene_resumes == 1:
+                        clock.nanoseconds += 35_000_000_000
+                    row["hands"] = outside if p.scene_resumes == 0 else []
+                    clear_pairs.append(clock.nanoseconds)
+                self.assertLess(age, 40.)
+            row["stamps"] = [clock.nanoseconds - 2_000_000, clock.nanoseconds]
+        node.pump = pump
+
+        right = p.arm["right"]
+        guarded_publish = right.publish
+        def publish(msg):
+            nonlocal held_at
+            if not g.hand_stopped and len(sends) in (1, 3):
+                clock.nanoseconds += 3_000_000
+                held_at = clock.nanoseconds
+                row.update(stamps=[held_at - 2_000_000, held_at], hands=inside)
+            guarded_publish(msg)
+        def accepted(msg):
+            self.assertFalse(g.paused)
+            self.assertNotEqual(row["hands"], inside)
+            sends.append(msg)
+            if g.hand_stopped:
+                reissued.append((p.scene_resumes, p.command[7]))
+        right.publish, right.publisher.publish.side_effect = publish, accepted
+        def report(event, **details):
+            if event == "hand_route_recheck":
+                self.assertEqual(clock.nanoseconds, clear_pairs[-1])
+                self.assertEqual(details["pairs"], 1)
+                self.assertEqual(details["hand_outside_route"], details["epoch"] == 1)
+        with patch("time.time_ns", side_effect=lambda: clock.nanoseconds), \
+             patch("time.monotonic", side_effect=lambda: clock.nanoseconds / 1e9), \
+             patch("active.session.report", side_effect=report):
+            p.follow_grasp_waypoints([(0.,) * 7 + (.16,) + (0.,) * 7], "right")
+        self.assertEqual(changes, [True, False, True, False])
+        self.assertEqual(len(clear_pairs), 2)
+        self.assertEqual(reissued, [(1, 0.), (2, .014)])
+        self.assertEqual([c.args[0] for c in task.request.call_args_list],
+                         ["validate", "approach", "validate", "approach", "validate"])
+        for q in task.request.call_args.kwargs["points"]:
+            self.assertAlmostEqual(q[0], .007)
+            self.assertEqual(q[1:7], [0.] * 6)
+        self.assertFalse(g.paused or g.failed)
+        p.arm["left"].publisher.publish.assert_not_called()
+        p.finger.publisher.publish.assert_not_called()
+
+    def test_workstation_observer_motion_reprojects_visible_hand(self):
+        g = self.guard
+        g.grasp_test = g.stop_only = g.auto_resume = g.observer_still = True
+        g.read_pair = lambda: self.row
+        g.pose, g.route = (0.,) * 15, Mock(held_observer=True)
+        import numpy as np
+        g.route.joints = np.zeros((1, 14))
+        g.route.hand_intersection.return_value = ("observer", "openarm_left_hand")
+        g.assess([[2, 3, 5, 6]])
+        self.assertTrue(g.visible_clear(g.route))
+        g.observer_still = False
+        g.assess([[2, 3, 5, 6]])
+        self.assertTrue(g.paused and g.conflict)
+        self.assertIsNone(g.stationary_left)
+        g.route.hand_intersection.return_value = None
+        g.assess([[10, 10, 5, 6]])
+        self.assertTrue(g.paused and g.visible_clear(g.route))
+
+    def test_workstation_observes_hand_before_first_sweep_without_sending(self):
+        g = self.guard
+        g.grasp_test = True
+        g.read_pair = lambda: dict(self.row, hands=[[1, 2, 5, 5]])
+        g.check()
+        self.assertTrue(g.present)
+        self.assertFalse(g.failed or g.paused)
+        with self.assertRaisesRegex(HandStop, "No checked workstation sweep"):
+            self.player.arm["right"].publish("unplanned")
+        self.player.arm["right"].publisher.publish.assert_not_called()
+
     def test_workstation_gap_at_rest_before_right_pickup(self):
         from active.hand_pause import wait_clear
         from active.hand_stop import LiftHold
@@ -312,6 +432,47 @@ class HandStopTests(unittest.TestCase):
             p.arm["right"].publisher.publish.assert_not_called()
             p.arm["right"].publish("next checked pickup command")
         g.hand_status.assert_not_called()
+
+    def test_workstation_camera_gap_during_hand_hold_requires_recovered_pairs(self):
+        from active.hand_pause import wait_clear
+        from active.hand_stop import LiftHold
+
+        p, g = self.player, self.guard
+        g.grasp_test = g.stop_only = g.auto_resume = g.polling_transit = True
+        g.route, g.pose, g.hand_status = Mock(), tuple(p.command), Mock()
+        g.route.hand_intersection.return_value = ("planned", "openarm_right_hand")
+        clock = self.row["stamps"][1]
+        row = dict(self.row, hands=[[10, 10, 15, 15]])
+        g.read_pair = lambda: row
+        task = SimpleNamespace(node=p.node, phase="right_approach", transit=True,
+                               sweep=g.route, vision=Mock(enabled=True))
+        task.vision.blocked.return_value = False
+        fresh = 0
+        def pump(dt):
+            nonlocal clock, fresh
+            if not g.gap_hold:
+                clock += 600_000_000
+            else:
+                clock += round(dt * 1e9)
+                row.update(stamps=[clock - 2_000_000, clock], hands=[])
+                fresh += 1
+                self.assertLess(fresh, 12)
+            p.last_stamp = clock
+        def feedback(**kwargs):
+            g.check()
+            return p.command, (0.,) * 15
+        p.node.pump, p.feedback = pump, feedback
+        emitted = Mock()
+        with patch("time.time_ns", side_effect=lambda: clock):
+            with self.assertRaises(LiftHold):
+                p.finger.publish("blocked")
+            wait_clear(task, p, g, emitted)
+            g.hand_status.assert_called_once_with(True)
+            p.finger.publisher.publish.assert_not_called()
+            p.finger.publish("reissued")
+        self.assertEqual(emitted.call_args.kwargs["pairs"], 6)
+        self.assertGreaterEqual(fresh, 6)
+        self.assertFalse(g.hand_stopped)
 
     @patch("active.session.report")
     def test_carry_trim_rechecks_forecast_before_reissuing(self, report):

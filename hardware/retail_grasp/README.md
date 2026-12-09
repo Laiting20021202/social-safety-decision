@@ -30,7 +30,9 @@
 
 隔離回放沿用該輪左手已抬升 80.588 mm 的實測姿勢，以模擬的新鮮雙鏡及手部淨空條件通過 776 次 MoveIt 取料狀態檢查，驗到首段右臂 `taught_start` 入口。回放未送出實機指令。
 
-胸鏡和左腕 RGB 的手部觀測與當前姿勢及剩餘路徑比對。工作站直連測試遇雙鏡曝光過期時先暫停送出，待手臂停穩且有新的雙鏡淨空證據後，重驗並沿原示教路點接續。只有新鮮手部觀測有路徑威脅時，`/cod_grasp/hand_stop`（`std_msgs/msg/Bool`）才切為 `true`。威脅解除並續送後切回 `false`。腕鏡看到手但無法排除路徑交會時視為威脅。RViz 開啟即從 transient-local 的 `/cod_grasp/status` 取得現值。燈號與文字依暫停值及雙鏡時效顯示紅燈 `HAND STOP`、綠燈 `HAND CLEAR` 或灰燈等待。工作站由同一 `/joint_states` 產生 `/cod_grasp/tf` 和 `/cod_grasp/tf_static` 供 RViz 顯示雙臂。已送的短段仍可能移動，現場請勿伸手測停。
+胸鏡和左腕 RGB 的手部觀測與當前姿勢及剩餘路徑比對。手可確認在路外時繼續，手擋路時停止送出。停穩後，第一對新鮮影像提供淨空證據即重驗並沿原示教路點接續。此流程可反覆執行，停穩期間姿勢漂移會重新累計停穩取樣。若等待期間又遇雙鏡影像空窗，恢復須連續六對新鮮淨空影像。右臂續走重驗以左臂最新實測姿勢為固定姿勢。支撐校正前若因長時間暫停使原曝光過期，會重取工位影像與實測姿勢再驗路。只有新鮮手部觀測有路徑威脅時，`/cod_grasp/hand_stop`（`std_msgs/msg/Bool`）才切為 `true`。威脅解除並續送後切回 `false`。腕鏡看到手但無法排除路徑交會時視為威脅。RViz 開啟即從 transient-local 的 `/cod_grasp/status` 取得現值。燈號與文字依暫停值及雙鏡時效顯示紅燈 `HAND STOP`、綠燈 `HAND CLEAR` 或灰燈等待。工作站由同一 `/joint_states` 產生 `/cod_grasp/tf` 和 `/cod_grasp/tf_static` 供 RViz 顯示雙臂。已送的短段仍可能移動，現場請勿伸手測停。
+
+實機回合 `direct-grasp-1t81oist` 第一次暫停後已續行，第二次在右臂進場時因工作站的停穩漂移檢查中止。當輪手框與實際手部影像未錄存。離線用該輪兩個實測姿勢及注入手框，沿原示教點重驗 39 與 136 個軌跡取樣。回歸另涵蓋同一次人手暫停遇影像空窗後須取得六對影像的情況。完整實機夾取待現場驗證。證據見本機 `~/.local/state/openarm-guarded-grasp-artifacts/repeated-hand-vtMIkk12/recorded-approach.json`。
 
 工作站將兩鏡 JPEG、`CameraInfo` 及時間配對的 `/joint_states` 傳到 Thor GPU，以雙視角 Temporal MASt3R 的 `rgb` 模式和 `mast3r_joint_rgb.pt` 推論。胸鏡採已鎖定工位外參，腕鏡名義安裝與實測正運動學僅供視覺顯示。RViz 每次顯示最新一組曝光的點雲。胸鏡沿用既有包裝印花辨識，從同曝光的 MASt3R RGB 點圖取對應三維點，發布 `/cod_grasp/pouch_cloud` 與 `/cod_grasp/recognition` 的藍色 Pouch 線框及文字。點雲、三維標記及過時的 RGB 辨識顯示會清空。雙鏡 RGB 與手框持續更新。RViz 中央 3D 視窗可按住左鍵拖曳旋轉。
 
@@ -46,7 +48,7 @@ flowchart LR
         Temporal["Dual-view Temporal MASt3R / rgb / mast3r_joint_rgb.pt"]
     end
     subgraph Station["Workstation"]
-        Test["grasp_test.py / hand guard and waypoint recheck"]
+        Test["grasp_test.py / repeated hand holds and waypoint recheck"]
         Pair["grasp_cloud.py / exposure pairing and chest print recognition"]
         Display["RViz publisher"]
         RViz["RViz"]

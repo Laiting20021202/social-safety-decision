@@ -88,13 +88,32 @@ class Clearance:
             and (self.semantic_pairs == 0 or now - semantic <= 2_000_000_000)
         )
 
+    def hand_clear_at_rest(self, guard, stopped, encoder_stamp, blocked):
+        previous = guard.stopped_pose
+        guard.confirm_hold(stopped)
+        if guard.stopped_pose is None:
+            self.reset()
+            return False
+        if previous is not guard.stopped_pose or self.since is None:
+            self.since = encoder_stamp
+        if blocked:
+            self.last = tuple(guard.last)
+            return False
+        # Both exposures must follow measured rest and each view's last threat.
+        settled = self.since + 50_000_000
+        if (encoder_stamp < settled or min(guard.last) <= settled
+                or any(t <= old for t, old in zip(guard.last, self.last))):
+            return False
+        self.last, self.pairs = tuple(guard.last), 1
+        return True
+
 
 def wait_clear(task, player, guard, report, *, feedback=None):
     gap = getattr(guard, "gap_hold", False) is True
     grasp_test = getattr(guard, "grasp_test", False) is True
     local = grasp_test and getattr(guard, "read_pair", None) is not None
-    # Between two taught moves the previous window has settled and its sweep is still observed.
-    stationary = local and not task.transit and task.sweep is None and guard.route is not None
+    # Keep checking the held boundary while the next sweep is being built.
+    stationary = local and task.sweep is None and guard.route is not None
     endpoint = getattr(guard, "lift_endpoint", None)
     if isinstance(endpoint, LiftEndpoint):
         if (task.phase != "lift" or task.transit
@@ -109,9 +128,11 @@ def wait_clear(task, player, guard, report, *, feedback=None):
     if gap:
         if not guard.auto_resume or not (stationary or hand_transit(task, guard)):
             raise HandStop("Image hold outside transit")
-    elif not stationary and endpoint is None and (not guard.polling_transit or task.sweep is None or guard.route is not task.sweep):
+    elif not stationary and endpoint is None and (
+        (not local and not guard.polling_transit) or task.sweep is None or guard.route is not task.sweep
+    ):
         raise HandStop("Hand hold outside validated transit")
-    lift = None
+    lift = getattr(task, "lift_guard", None) if stationary else None
     if not stationary and task.phase in ("left_observe", "left_aim"):
         # A short gap can arrive during a stationary validation or dwell.
         # No path can be issued here. A changed scene epoch invalidates
@@ -180,7 +201,7 @@ def wait_clear(task, player, guard, report, *, feedback=None):
             stopped_since = None
         elif stopped_since is None:
             stopped_since = now
-        if (guard.auto_resume is True and getattr(guard, "stop_only", False) is True
+        if (not local and guard.auto_resume is True and getattr(guard, "stop_only", False) is True
                 and endpoint is None and task.phase in ("right_approach", "carry_to_shelf")):
             guard.confirm_hold(stopped_since is not None and now - stopped_since >= .05)
         detour = None
@@ -203,9 +224,6 @@ def wait_clear(task, player, guard, report, *, feedback=None):
                         or camera.blocked(actual)
                         or guard.blocks_candidate(sweep, actual)):
                     detour = None
-        if getattr(guard, "gaps", 0) != gaps:
-            gaps = guard.gaps
-            window.reset()
         blocked = not stopped or obstructed()
         if guard.auto_resume is True and now >= next_status and not grasp_test:
             reason = ("等手臂停穩" if not stopped else "等影像更新" if guard.stale
@@ -214,12 +232,26 @@ def wait_clear(task, player, guard, report, *, feedback=None):
             print(f"【暫停】{task.phase}　{reason}", flush=True)
             next_status = now + 1.
         if detour is None:
-            if not window.update(time.time_ns(), guard.last, guard.sam_stamp, blocked):
-                continue
-            guard.check()
-            if obstructed() or getattr(guard, "gaps", 0) != gaps:
+            if getattr(guard, "gaps", 0) != gaps or (local and guard.gap_hold and not gap):
+                gaps, gap = guard.gaps, guard.gap_hold
                 window.reset()
-                continue
+            if local and not gap and endpoint is None:
+                guard.check()
+                if guard.gap_hold or not window.hand_clear_at_rest(guard, stopped, player.last_stamp, obstructed()):
+                    continue
+            else:
+                if local:
+                    previous = guard.stopped_pose
+                    guard.confirm_hold(stopped)
+                    if previous is not guard.stopped_pose:
+                        window.reset()
+                    blocked = blocked or guard.stopped_pose is None
+                if not window.update(time.time_ns(), guard.last, guard.sam_stamp, blocked):
+                    continue
+                guard.check()
+                if obstructed() or getattr(guard, "gaps", 0) != gaps:
+                    window.reset()
+                    continue
             if not guard.present and endpoint is None and not grasp_test:
                 guard.route = None
         else:

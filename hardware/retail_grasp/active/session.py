@@ -863,6 +863,11 @@ class Active:
             return path
         if not remaining:
             return remaining
+        if self.grasp_test and self.phase in ("taught_start", "right_approach", "grasp", "lift"):
+            # Only the right controller receives these windows, including after a hold.
+            left = tuple(self.player.command[:7])
+            self.anchor = (*left, *self.anchor[7:])
+            remaining = [(*left, *q[7:]) for q in remaining]
         if self.lift_guard is not None and self.phase in ("left_observe", "left_aim"):
             # Rebuild from the stopped left encoders, keeping every unissued
             # waypoint and the pinned right side. follow() validates it anew.

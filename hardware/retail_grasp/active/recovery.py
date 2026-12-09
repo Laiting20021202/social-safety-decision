@@ -5,6 +5,7 @@ from itertools import product
 
 import numpy as np
 
+from active.hand_stop import LiftHold
 from route import (
     ACTIVE_CORRECTION_TRAVEL,
     ARM,
@@ -19,6 +20,16 @@ from route import (
     require_shelf_elbow,
     small_elbow_offset,
 )
+
+
+def _support_points(raw, target):
+    raw, target = np.asarray(raw), np.asarray(target)
+    steps = [
+        int(np.ceil(max(abs(target[s:s + 7] - raw[s:s + 7])) / .002))
+        for s in (0, 7)
+    ]
+    for a, b in product(*(np.linspace(0., 1., n + 1) for n in steps)):
+        yield raw + (target - raw) * np.repeat([a, b, 0.], [7, 7, 1])
 
 
 def check_sweep(task, measured, goal):
@@ -51,12 +62,7 @@ def check_sweep(task, measured, goal):
         task.q.update(zip(JOINTS, target))
         state = task.state("right", target[7:14])
         names = state.joint_state.name
-        steps = [
-            int(np.ceil(max(abs(target[s : s + 7] - raw[s : s + 7])) / 0.002))
-            for s in (0, 7)
-        ]
-        for a, b in product(*(np.linspace(0.0, 1.0, n + 1) for n in steps)):
-            positions = raw + (target - raw) * np.repeat([a, b, 0.0], [7, 7, 1])
+        for positions in _support_points(raw, target):
             geometry = {**saved, **dict(zip(JOINTS, positions))}
             state.joint_state.position = [float(geometry[k]) for k in names]
             if not task.check_state(state):
@@ -102,6 +108,25 @@ def _advanced(first, last):
 
 def align(player, planner, req, axes):
     """Before lift, validate and execute one finite inward correction at support."""
+    guard = getattr(player.node, "hand_guard", None)
+    local = guard is not None and guard.workstation is True
+    issued = {}
+    while True:
+        if local and player.scene_resumes and time.time_ns() - req["stamp_ns"] >= 180e9:
+            req = player.node.refresh_grasp_support()
+        try:
+            return _align(player, planner, req, axes, issued, guard if local else None)
+        except LiftHold:
+            if not local:
+                raise
+            player.monitor()
+            remaining = max(issued.values(), default=0.) - time.monotonic()
+            if remaining > 0:
+                # Let an already accepted two-second correction finish before remeasuring.
+                player.wait(remaining)
+
+
+def _align(player, planner, req, axes, issued, guard):
     from native import report
 
     node = player.node
@@ -144,8 +169,13 @@ def align(player, planner, req, axes):
         )
         if result.get("motion_authority") is not False or result["checked"] < 2:
             raise RuntimeError("missing correction collision checks")
+        if guard is not None:
+            points = list(_support_points(raw, (*target, raw[-1])))
+            guard.route = player.active.vision.prepare_sweep(points).result()
         node.pump(0.025)
         live, speed = _sample(player)
+        if guard is not None and epoch != player.scene_resumes:
+            raise LiftHold("Recheck supported correction from measured rest")
         require_shelf_elbow(live, limits, req, swept_from=raw)
         updated = _stamps(player)
         if (
@@ -164,7 +194,10 @@ def align(player, planner, req, axes):
         first, prior = live, updated
     else:
         raise RuntimeError("支撐位持續變動或回授未更新，尚未送出校正。")
-    if not 0 < time.time_ns() - req["stamp_ns"] < 180e9:
+    age = time.time_ns() - req["stamp_ns"]
+    if guard is not None and player.scene_resumes and age >= 180e9:
+        raise LiftHold("Refresh supported observation after hold")
+    if not 0 < age < 180e9:
         raise RuntimeError("expired t0 before active correction")
     node.stage = "supported_rest_recovery"
     player.recovery_axes = tuple(JOINTS[i] for i in changed)
@@ -175,18 +208,18 @@ def align(player, planner, req, axes):
         target_rad=[target[i] for i in changed],
         checks=result["checked"],
     )
-    _send(player, target, changed)
+    _send(player, target, changed, issued)
     grasp_test = req.get("grasp_test") is True and getattr(node, "ros_only", False) is True
     _settle(player, raw, target, changed, updated, grasp_test=grasp_test)
     return pending
 
 
-def _send(player, target, changed):
+def _send(player, target, changed, issued):
     from builtin_interfaces.msg import Duration
     from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
     for side, s in (("left", 0), ("right", 7)):
-        if not any(s <= i < s + 7 for i in changed):
+        if side in issued or not any(s <= i < s + 7 for i in changed):
             continue
         player.startup_interlock()
         point = JointTrajectoryPoint(
@@ -198,6 +231,7 @@ def _send(player, target, changed):
         player.arm[side].publish(
             JointTrajectory(joint_names=list(ARM[side]), points=[point])
         )
+        issued[side] = time.monotonic() + 2.
     player.command = (*target, player.command[-1])
 
 
@@ -205,17 +239,24 @@ def _settle(player, raw, target, changed, prior, *, grasp_test=False):
     from native import report
 
     start = time.monotonic()
+    deadline = start + 5.
     since = None
     anchor = raw[:-1]
     node = player.node
     elbow = JOINTS.index(RIGHT_ELBOW)
     elbow_only = grasp_test and changed == [elbow]
+    epoch = getattr(player, "scene_resumes", 0)
     while True:
+        before = time.monotonic()
         node.pump(0.025)
         q, speed = _sample(player)
         now = time.monotonic()
+        if grasp_test and epoch != getattr(player, "scene_resumes", 0):
+            epoch = player.scene_resumes
+            deadline += now - before
+            since = None
         stamps = _stamps(player)
-        if now - start >= 5.0:
+        if now >= deadline:
             detail = "、".join(
                 f"{JOINTS[i]} 實測 {q[i]:.6f}，目標 {target[i]:.6f} rad"
                 for i in changed

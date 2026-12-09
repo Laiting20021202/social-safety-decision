@@ -385,6 +385,16 @@ def supported_ros_observation(samples, stamp, xml):
     )
 
 
+def supported_capture(node, watch, archive):
+    first, _, _ = node.state(require_pair=True, startup_deadline=time.monotonic() + 6)
+    node.ready()
+    (stamp, frame), k = observe(node, node.grasp_reader, watch, first)
+    fixture = grasp_fixture(frame, k)
+    _, q, _ = node.state(require_pair=True, startup_deadline=time.monotonic() + 6)
+    sample = supported_ros_observation(node.recent_joint_states.copy(), stamp, archive)
+    return stamp, frame, q, sample, fixture
+
+
 def run(preview):
     with ExitStack() as stack:
         node = Native(False, ros_only=True)
@@ -394,14 +404,9 @@ def run(preview):
         detections = node.create_publisher(String, "/cod_grasp/detections", qos_profile_sensor_data)
         watch = HandWatch(node.grasp_reader, detections)
         stack.callback(watch.close)
-        first_stamp, _, _ = node.state(require_pair=True, startup_deadline=time.monotonic() + 6)
-        node.ready()
-        (stamp, frame), k = observe(node, node.grasp_reader, watch, first_stamp)
-        fixture = grasp_fixture(frame, k)
-        _, q, _ = node.state(require_pair=True, startup_deadline=time.monotonic() + 6)
         archive = (REFERENCE / "native.urdf").read_text()
+        stamp, frame, q, start, fixture = supported_capture(node, watch, archive)
         limits = joint_limits(archive)
-        start = supported_ros_observation(node.recent_joint_states.copy(), stamp, archive)
         rest = (*active_rest_target(q[:-1], limits[:-1]), q[-1])
         require_recovery_evidence(q[:-1], limits[:-1], {"active": True, "shelf_auto": True, **start})
         if not preview and not sys.stdin.isatty():
@@ -452,8 +457,16 @@ def run(preview):
             publisher.publish(Bool(data=stopped))
             report("grasp_test_hand_stop", stopped=stopped)
 
+        def refresh_grasp_support():
+            exposure, _, _, sample, fresh = supported_capture(node, watch, archive)
+            if any(fresh[key] != request[key] for key in ("grasp_fixture", "scene", "chest", "obstacles")):
+                raise RuntimeError("Supported workcell changed during hand hold")
+            report("supported_observation_refreshed", stamp_ns=exposure, matches=fresh["fixed_reference_matches"])
+            return dict(active=True, grasp_test=True, shelf_auto=True, stamp_ns=exposure, **sample)
+
         guard.hand_status = status
         node.hand_guard = guard
+        node.refresh_grasp_support = refresh_grasp_support
         status(False)
         from active.session import begin
 

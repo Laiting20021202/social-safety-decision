@@ -115,6 +115,33 @@ class SupportedFixture:
 
 
 class ActiveRecoveryTests(unittest.TestCase):
+    def test_workstation_rechecks_withheld_supported_command(self):
+        from active.hand_stop import LiftHold
+
+        f = SupportedFixture(1.55, 1.56, ELBOW_SCAN)
+        f.req.update(grasp_test=True, shelf_auto=True)
+        f.node.ros_only = True
+        f.node.hand_guard = NS(workstation=True, route=None)
+        f.node.refresh_grasp_support = Mock(side_effect=lambda: dict(f.req, stamp_ns=time.time_ns()))
+        f.player.active = NS(vision=Mock())
+        f.player.wait = Mock()
+        pub = f.player.arm["right"].publish
+        def send(msg):
+            if pub.call_count == 1:
+                f.req["stamp_ns"] -= 181_000_000_000
+                f.player.scene_resumes += 1
+                raise LiftHold("hand entered before ROS publication")
+            f.sent(msg)
+        pub.side_effect = send
+        self.assertEqual(f.run(), {J4})
+        self.assertEqual(pub.call_count, 2)
+        self.assertEqual(f.planner.request.call_count, 2)
+        f.node.refresh_grasp_support.assert_called_once_with()
+        self.assertEqual(f.player.active.vision.prepare_sweep.call_count, 2)
+        self.assertIsNotNone(f.node.hand_guard.route)
+        f.player.arm["left"].publish.assert_not_called()
+        f.player.finger.publish.assert_not_called()
+
     def test_observed_pair_moves_only_inward_never_changes_legacy_limits(self):
         f = SupportedFixture()
         self.assertEqual(f.run(), {J3, J5})

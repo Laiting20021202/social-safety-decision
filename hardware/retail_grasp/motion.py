@@ -822,7 +822,7 @@ class Player:
         began = last = time.monotonic()
         scene_epoch = self.scene_resumes
         closure_rate = CLOSE_SPEED * (2. if self.node.mock else 1.)
-        while time.monotonic() - began < path.duration + 3.:
+        while True:
             actual, _ = self.monitor()
             sample = self.node.finger_sample
             previous = self.command[-1]
@@ -831,6 +831,9 @@ class Player:
                 began += now-last
                 scene_epoch = self.scene_resumes
                 last = now
+                contact.since = contact.anchor = None
+            if now - began >= path.duration + 3.:
+                break
             step = closure_rate * min(.08, max(0., now - last))
             last = now
             if contact.acquire(sample, previous):
@@ -852,7 +855,6 @@ class Player:
                 try:
                     self.finger.publish(Float64MultiArray(data=[width]))
                 except LiftHold:
-                    self.monitor()
                     continue
                 self.finger_command = width
                 self.command = (*start[:-1], width)
