@@ -101,6 +101,7 @@ class Guard:
         self.feeding = False
         self.independent = False
         self.hand_status = None
+        self.status_sample = None
         self.hand_stopped = False
         self.in_transit = self.gap_hold = self.stale = False
         self.gaps = 0
@@ -391,6 +392,7 @@ class Guard:
                 if self.feeding and now - stamps[0] > FRESH_NS:
                     boxes, shapes = [], []
             if not (workstation_hold and self.stale):
+                self.status_sample = row
                 self.assess(boxes, wrist, shapes, unlocated_wrist=unlocated_wrist)
             if self.require_3d:
                 from active.hand_forecast import verified

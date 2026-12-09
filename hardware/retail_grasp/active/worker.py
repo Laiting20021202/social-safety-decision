@@ -12,7 +12,7 @@ HERE = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(HERE / "single"), str(HERE)]
 from planner import TIP, Planning, dense, pose
 
-from active.pouch import SHELF_RISES, corrected_grasp, pouch_bottom, pouch_hits_shelf
+from active.pouch import SHELF_RISES, corrected_grasp, pouch_bottom, pouch_hits_reference, pouch_hits_shelf, reference_bounds
 from route import ARM, FINGER, JOINTS
 
 
@@ -86,11 +86,66 @@ def raised_carry_span(task, start, goal, bag, finger=None, via=()):
     raise ValueError("no higher carry span for shelf/carried_pouch")
 
 
+def fit_carry_height(task, path, bag, *, lower=True):
+    """Keep taught orientations and order, using the entry and exit to set the carry height."""
+    scene = task.req["scene"]
+    frames = [task.fk("right", q, TIP) @ bag for q in path]
+    bottoms = np.asarray([pouch_bottom(frame) for frame in frames])
+    ceiling = max(bottoms[0], bottoms[-1])
+    inverse = np.linalg.inv(bag)
+    lo, hi = reference_bounds(scene)
+    excess = np.maximum(0., bottoms - ceiling)
+
+    def candidate(fraction):
+        result = [np.asarray(path[0])]
+        try:
+            for q, frame, drop in zip(path[1:-1], frames[1:-1], excess[1:-1]):
+                target = frame.copy()
+                target[2, 3] -= fraction * drop
+                half = np.abs(target[:3, :3]) @ [.020, .075, .100]
+                center = target[:3, 3]
+                if np.all(center + half > lo) and np.all(center - half < hi):
+                    target[0, 3] = lo[0] - half[0] - .004
+                moved = np.linalg.norm(target[:3, 3] - frame[:3, 3]) >= .001
+                result.append(task.ik(q, target @ inverse) if moved else q)
+        except ValueError:
+            return None
+        result = np.asarray([*result, path[-1]])
+        if (np.linalg.norm(np.diff(result, axis=0), axis=1).sum() <= 6.
+                and all(task.valid("right", q, bag) for q in dense(result, .010))):
+            return result
+        return None
+
+    if not lower:
+        return candidate(0.)
+    low = candidate(1.)
+    if low is not None:
+        return low
+    # A partially lowered path can clear a shelf lip that blocks a level crossing.
+    # Keep a verified candidate and refine its peak to within one 5 mm lift increment.
+    allowed, blocked = 0., 1.
+    best = candidate(0.)
+    while (blocked - allowed) * max(excess) > .005:
+        amount = (allowed + blocked) / 2.
+        trial = candidate(amount)
+        if trial is None:
+            blocked = amount
+        else:
+            best, allowed = trial, amount
+    return best
+
+
 def planned_connection(task, side, start, goal, carried=None):
     if side == "right" and carried is not None and getattr(task, "req", {}).get("grasp_test") is True:
         line = np.asarray([start, goal])
         if all(task.valid(side, q, carried) for q in dense(line, .010)):
             return line
+        if pouch_hits_reference(task.failure):
+            # Try a front-side crossing at the current height before searching for greater clearance.
+            proposed = np.asarray([start, (np.asarray(start) + goal) / 2, goal])
+            front = fit_carry_height(task, proposed, carried, lower=False)
+            if front is not None:
+                return front
         if pouch_hits_shelf(task.failure):
             return raised_carry_span(task, start, goal, carried)
     errors = []
@@ -304,6 +359,26 @@ def withdrawal(task, seat, bag, rest):
 
 
 def checked_transfer(task, rest, start=None, *, bag=None, rise_m=0., measured=None):
+    plan = _checked_transfer(task, rest, start, bag=bag, rise_m=rise_m, measured=measured)
+    if (start is None and getattr(task, "req", {}).get("grasp_test") is True
+            and plan.get("carry_reference") and plan.get("carry")):
+        if bag is None:
+            bag = grasp_transform(task.record())
+        path = np.asarray(plan["carry"])
+        if measured is not None:
+            path[0] = measured
+        adapted = fit_carry_height(task, path, bag)
+        if adapted is not None:
+            deck = task.req["scene"]["deck_z_m"]
+            def peak(route):
+                return round(1000 * (max(pouch_bottom(task.fk("right", q, TIP) @ bag)
+                                         for q in dense(route, .035)) - deck), 2)
+            plan["carry_height"] = dict(original_peak_mm=peak(path), selected_peak_mm=peak(adapted))
+            plan["carry"] = adapted.tolist()
+    return plan
+
+
+def _checked_transfer(task, rest, start=None, *, bag=None, rise_m=0., measured=None):
     """Reject individual candidates without leaking an open jaw or forecast obstacle."""
 
     def verify_exit(seat, bag):
@@ -358,7 +433,8 @@ def checked_transfer(task, rest, start=None, *, bag=None, rise_m=0., measured=No
 
 def forecast_transfer(task, rest, *, bag=None):
     plan = checked_transfer(task, rest, bag=bag)
-    if not (task.req.get("grasp_test") and pouch_hits_shelf(plan.get("hold", []))):
+    if not (task.req.get("grasp_test") and
+            (pouch_hits_shelf(plan.get("hold", [])) or pouch_hits_reference(plan.get("hold", [])))):
         return plan
     if bag is None:
         bag = grasp_transform(task.record())
@@ -533,9 +609,14 @@ def solve(task, cmd):
         return dict(path=path.tolist(), repaired_spans=repairs,
                     strategy="REPLAN" if repairs else "DIRECT" if len(path) == 2 else "REFINED")
     if op == "transfer":
+        options = {}
+        if cmd.get("rise_m"):
+            options.update(rise_m=cmd["rise_m"], measured=q[7:14])
+        elif cmd.get("preview") and task.req.get("grasp_test") is True:
+            options["measured"] = q[7:14]
         answer = checked_transfer(
             task, cmd["rest"], None if cmd.get("preview") else q[7:14], bag=bag,
-            **({"rise_m": cmd["rise_m"], "measured": q[7:14]} if cmd.get("rise_m") else {})
+            **options
         )
         if "hold" in answer or "waypoints" not in answer["final_descent"]:
             raise ValueError(

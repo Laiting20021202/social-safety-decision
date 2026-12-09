@@ -186,12 +186,12 @@ class PlacementTests(unittest.TestCase):
     def test_shelf_contact_selects_higher_crossing_and_keeps_it_after_registration(self):
         t = self.t
         t.grasp_test = t.loaded = True
-        raised = {"raised_crossing": {"rise_m": .05}, "final_descent": {"modeled_gap_mm": 4.}}
+        raised = {"raised_crossing": {"rise_m": .010}, "final_descent": {"modeled_gap_mm": 4.}}
         t.request = Mock(side_effect=[ValueError("descent collision shelf/carried_pouch"),
                                       ValueError("no supported transfer: IK"), raised, raised])
         self.assertIs(t.transfer(preview=True), raised)
         self.assertIs(t.transfer(), raised)
-        self.assertEqual([c.kwargs.get("rise_m", 0.) for c in t.request.call_args_list], [0., .03, .05, .05])
+        self.assertEqual([c.kwargs.get("rise_m", 0.) for c in t.request.call_args_list], [0., .005, .010, .010])
         self.assertEqual(t.player.grip.hold, .005)
         self.assertFalse(t.request.call_args.kwargs["preview"])
 

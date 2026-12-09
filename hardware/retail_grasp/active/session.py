@@ -15,7 +15,7 @@ from active.client import curve_samples, planning
 from active.hand_pause import DIRECT_RIGHT, HAND_TRANSITS, hand_transit
 from active.lift import ObserverPathRejected
 from active.obstacle import ObservationWindow, Region
-from active.pouch import SHELF_RISES, pouch_hits_shelf
+from active.pouch import CARRY_TRIM_FRACTIONS, SHELF_RISES, pouch_hits_reference, pouch_hits_shelf
 from active.recovery import align
 from kinematics import tip_error
 from native import report
@@ -596,7 +596,7 @@ class Active:
                 except ValueError as exc:
                     # A rejected plan from a superseded scene has no authority either.
                     if epoch == self.player.scene_resumes:
-                        if self.grasp_test and self.loaded and pouch_hits_shelf(exc):
+                        if self.grasp_test and self.loaded and (pouch_hits_shelf(exc) or pouch_hits_reference(exc)):
                             raise
                         metric_blocked = (
                             self.metric is not None and "temporal_workspace" in str(exc)
@@ -651,6 +651,7 @@ class Active:
             elapsed_ms=round(1000 * (time.monotonic() - started), 1),
             strategy=out.get("strategy"),
             carry_reference=out.get("carry_reference"),
+            carry_height=out.get("carry_height"),
             repaired_spans=out.get("repaired_spans"),
             slot=out.get("slot_m"),
         )
@@ -948,8 +949,20 @@ class Active:
 
     def refine_carry(self, path, *, shelf_first=False):
         """Reconnect only to the inspection stop or the already registered goal."""
-        result = self.request("refine", path=path, trim=list(self.player.trim[:-1]),
-                              **({"shelf_first": True} if shelf_first else {}))
+        trim = list(self.player.trim[:-1])
+        for fraction in (1., *CARRY_TRIM_FRACTIONS):
+            right = [value * fraction for value in trim[7:14]]
+            try:
+                result = self.request("refine", path=path, trim=[*trim[:7], *right],
+                                      **({"shelf_first": True} if shelf_first else {}))
+            except ValueError as exc:
+                if not (self.grasp_test and self.loaded and any(trim[7:]) and fraction and pouch_hits_reference(exc)):
+                    raise
+                continue
+            if fraction < 1.:
+                self.player.trim[7:14] = right
+                report("carry_trim_adapted", fraction=fraction, obstacle="reference_pouch")
+            break
         if not self.node.mock and "strategy" in result:
             print(
                 f"搬運路線已核對（{result['strategy']}），接著檢查補償後的實際指令。",
@@ -1627,6 +1640,8 @@ class Active:
             if self.vision is not None:
                 project = self.vision.project
                 project.bag = corrected_grasp(project.nominal, adjustment)
+                if hasattr(self.node, "show_grip"):
+                    self.node.show_grip(project.bag)
                 if self.auto_shelf is not None:
                     report("held_pouch_pose", capture_sha256=self.capture,
                            tip_from_pouch=project.bag.tolist())
@@ -1692,7 +1707,8 @@ class Active:
                     "no supported transfer:", "raised carry collision", "raised standoff transition collision",
                     "carry endpoint collision", "no checked connection:", "excessive carry repair",
                 ))
-                if not (self.grasp_test and self.loaded and (pouch_hits_shelf(exc) or raised_geometry)):
+                if not (self.grasp_test and self.loaded and
+                        (pouch_hits_shelf(exc) or pouch_hits_reference(exc) or raised_geometry)):
                     if attempt:
                         raise
                     attempt += 1
@@ -1789,6 +1805,8 @@ class Active:
             raise RuntimeError("no measured grip")
         if self.vision:
             self.vision.carrying = True
+            if hasattr(self.node, "show_grip"):
+                self.node.show_grip(self.vision.project.bag)
             if self.auto_shelf is not None:
                 report("held_pouch_pose", capture_sha256=self.capture,
                        tip_from_pouch=self.vision.project.bag.tolist())
@@ -1800,7 +1818,7 @@ class Active:
         try:
             plan = {**plan, "carry": self.refine_carry(plan["carry"])}
         except ValueError as exc:
-            if self.grasp_test and pouch_hits_shelf(exc):
+            if self.grasp_test and (pouch_hits_shelf(exc) or pouch_hits_reference(exc)):
                 plan = self.transfer(preview=True, higher=True)
                 check_reference(plan)
             elif self.shelf_stop:
@@ -1820,6 +1838,8 @@ class Active:
 
                 self.pouch_adjustment = update.offset
                 self.vision.project.bag = corrected_grasp(self.vision.project.nominal, update.offset)
+                if hasattr(self.node, "show_grip"):
+                    self.node.show_grip(self.vision.project.bag)
                 self.registered_epoch = p.scene_resumes
                 report("rechecking_measured_placement", adjustment=update.offset)
                 plan = self.transfer()
@@ -1871,7 +1891,7 @@ class Active:
                 report("active_tracking_replan", phase=self.phase, attempt=attempt)
                 plan = self.transfer()
             except ValueError as exc:
-                if not (self.grasp_test and self.loaded and pouch_hits_shelf(exc)):
+                if not (self.grasp_test and self.loaded and (pouch_hits_shelf(exc) or pouch_hits_reference(exc))):
                     raise
                 # A fresh command profile was rejected before transmission. Replan
                 # from feedback with the same closed jaw, then register again at height.
@@ -1946,6 +1966,8 @@ class Active:
         )
         if abs(actual[-1] - 0.028) > 0.0017:
             raise RuntimeError("opening not verified")
+        if hasattr(self.node, "show_grip"):
+            self.node.show_grip(None)
         self.node.fixture_width = None
         p.seated = False
         if self.vision:

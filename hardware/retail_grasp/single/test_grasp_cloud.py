@@ -37,11 +37,110 @@ def test_pouch_box_requires_current_print_and_matching_surface_points():
     np.testing.assert_allclose(objects[0][2], [.039, .0585, .25])
     markers = recognition_markers(objects, time.time_ns()).markers
     assert [(m.type, len(m.points), m.text) for m in markers] == [
-        (Marker.LINE_LIST, 24, ""), (Marker.TEXT_VIEW_FACING, 0, "Pouch")]
+        (Marker.LINE_LIST, 24, ""), (Marker.TEXT_VIEW_FACING, 0, "Shelf pouch")]
     empty, objects = pouch_surface(result, np.zeros_like(mask))
     assert len(empty) == 0 and objects == []
     result["point_confidence"][:] = 1
     empty, objects = pouch_surface(result, mask)
     assert len(empty) == 0
-    gone = recognition_markers(objects, time.time_ns()).markers
-    assert [m.action for m in gone] == [Marker.DELETEALL]
+    gone = recognition_markers(objects, time.time_ns(), [(m.ns, m.id) for m in markers]).markers
+    assert len(gone) == 2 and all(m.action == Marker.DELETE for m in gone)
+
+
+def test_shelf_and_held_pouches_remain_separate_even_on_the_same_pixels():
+    from grasp_test import held_markers
+    from visualization_msgs.msg import Marker
+    from route import SHELF
+
+    mask = np.ones((4, 4), "u1")
+    y, x = np.mgrid[:4, :4]
+    shelf = np.dstack((.38 + .001*x, -.05 + .002*y, .22 + .002*y))
+    held = shelf + [-.09, -.1, .05]
+    result = dict(image_uv=np.stack([np.tile(np.dstack((x, y)), (2, 1, 1))]),
+                  pointmap_base=np.stack([np.concatenate([shelf, held])]),
+                  point_confidence=np.ones((1, 8, 4))*2.)
+    points, objects = pouch_surface(result, mask, np.array([[.36, -.14, .12], [.41, .03, .36]]))
+    np.testing.assert_allclose(points, shelf.reshape(-1, 3))
+    assert len(objects) == 1
+    offset = np.eye(4)
+    offset[:3, 3] = [.05, .003, .072]
+    held = held_markers(offset).markers
+    assert all(m.frame_locked and m.header.frame_id == SHELF["tip_link"] for m in held)
+    center = np.mean([[p.x, p.y, p.z] for p in held[0].points], axis=0)
+    np.testing.assert_allclose(center, offset[:3, 3])
+    assert held[1].text == "Held pouch / FK"
+    assert [m.action for m in held_markers(None).markers] == [Marker.DELETEALL]
+
+
+def test_3d_hand_tracks_only_exact_stereo_and_expires_independently_of_shelf():
+    from grasp_cloud import VisibleHands
+    from grasp_test import recognition_markers
+    from active.hand_stop import FRESH_NS
+    from test_hand_relation import example
+    from visualization_msgs.msg import Marker
+
+    hands = VisibleHands()
+
+    def sample(delta):
+        v, pts = example(delta)
+        row = dict(stamps=[i["stamp_ns"] for i in v], hand_shapes=[pts[0][0]/2],
+                   wrist_shapes=[pts[1][0]/2], wrist_view=dict(K=v[1]["K"], size=[360, 640],
+                   candidates=[v[1]["base_from_optical"]]))
+        return row, dict(K=v[0]["K"], base_from_chest=v[0]["base_from_optical"], size=[360, 640])
+
+    row, chest = sample(0)
+    first = hands.update(row, chest, row["stamps"][1])
+    row, chest = sample(100_000_000)
+    second = hands.update(row, chest, row["stamps"][1])
+    assert len(first) == len(second) == 1 and first[0][1] == second[0][1]
+    np.testing.assert_allclose(second[0][2]-first[0][2], [0., -.05, 0.], atol=1e-6)
+    sent = recognition_markers(second, row["stamps"][0], now=row["stamps"][1]).markers
+    assert sent[0].lifetime.nanosec == FRESH_NS-30_000_000
+    ids = [(m.ns, m.id) for m in sent]
+    expired = recognition_markers(second, row["stamps"][0], ids, now=row["stamps"][0]+FRESH_NS).markers
+    assert all(m.action == Marker.DELETE and m.ns.startswith("relative_1_") for m in expired)
+    for delta, change in ((200_000_000, "single"), (300_000_000, "pose"), (400_000_000, "stale")):
+        row, chest = sample(delta)
+        if change == "single":
+            row["hand_shapes"] = []
+        if change == "pose":
+            row["wrist_view"]["candidates"] *= 2
+        now = row["stamps"][1] + (FRESH_NS if change == "stale" else 0)
+        assert not hands.update(row, chest, now)
+
+
+def test_current_uncovered_print_is_filtered_but_an_occluding_finger_is_retained():
+    from pathlib import Path
+    from unittest.mock import patch
+    import cv2
+    from grasp_images import PrintedSurface
+    from grasp_test import HandWatch
+
+    photo = Path(__file__).resolve().parents[3] / "research/three_bag_imitation/cod_snack_reference.jpg"
+    physical = photo.with_name("cod_snack_workcell.jpg")
+    printed = PrintedSurface(photo, physical)
+    film = cv2.imread(str(physical))
+    h, w = film.shape[:2]
+    frame = np.zeros((360, 640, 3), "u1")
+    frame[40:40+h, 220:220+w] = film
+    grid = np.stack(np.meshgrid(np.linspace(300, 312, 5), np.linspace(70, 86, 5)), axis=-1)
+    points = grid.reshape(-1, 2)[[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18, 19, 20, 21, 22, 23, 24]]
+    with patch("hand_watch.crop_hands", return_value=[points]):
+        assert HandWatch.hands(None, frame, printed) == ([], [])
+        cv2.ellipse(frame, (306, 78), (5, 10), 15, 0, 360, (108, 148, 190), -1)
+        boxes, shapes = HandWatch.hands(None, frame, printed)
+        assert len(boxes) == len(shapes) == 1
+
+
+def test_old_sam_hand_never_propagates_to_the_new_camera_exposure():
+    from grasp_images import CameraLabels
+    from active.vision import WRIST
+    labels = CameraLabels.__new__(CameraLabels)
+    image = np.full((180, 320, 3), 64, "u1")
+    hand = np.zeros(image.shape[:2], "u1")
+    hand[70:100, 150:180] = 1
+    empty = np.zeros_like(hand)
+    labels.latest = {WRIST: (100, image, empty, empty, hand)}
+    assert not np.array_equal(labels.draw(WRIST, 100, image), image)
+    np.testing.assert_array_equal(labels.draw(WRIST, 101, image), image)
+    np.testing.assert_array_equal(labels.draw(WRIST, 100, image, fresh_hands=False), image)

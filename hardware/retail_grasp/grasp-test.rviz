@@ -58,11 +58,18 @@ Visualization Manager:
       Alpha: 0.9
       Decay Time: 0
     - Class: rviz_default_plugins/MarkerArray
-      Name: Pouch recognition
+      Name: Shelf pouch and hands
       Enabled: true
       Topic:
         Value: /cod_grasp/recognition
         Reliability Policy: Reliable
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Held pouch
+      Enabled: true
+      Topic:
+        Value: /cod_grasp/held_pouch
+        Reliability Policy: Reliable
+        Durability Policy: Transient Local
     - Class: rviz_default_plugins/MarkerArray
       Name: Hand stop
       Enabled: true

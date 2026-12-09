@@ -46,7 +46,8 @@ class HandStopTests(unittest.TestCase):
 
         guard = self.guard
         guard.grasp_test = guard.stop_only = guard.auto_resume = guard.polling_transit = True
-        guard.hand_status = Mock()
+        evidence = []
+        guard.hand_status = Mock(side_effect=lambda _: evidence.append(guard.status_sample))
         guard.route = Mock()
         guard.route.hand_intersection.return_value = None
         guard.pose = (0.,) * 15
@@ -61,8 +62,10 @@ class HandStopTests(unittest.TestCase):
         self.player.finger.publisher.publish.assert_called_once_with("hand outside route")
         guard.hand_status.assert_called_once_with(True)
 
-        self.put()
+        self.put(hands=[])
         guard.check()
+        self.assertEqual(evidence[0]["hands"], [[15, 25, 35, 45]])
+        self.assertEqual(guard.status_sample["hands"], [])
         self.assertTrue(guard.paused)
         guard.paused = False  # The clearance loop has revalidated the stopped pose.
         self.player.finger.publish("resumed")

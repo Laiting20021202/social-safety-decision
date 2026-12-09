@@ -52,6 +52,39 @@ class CarryRecoveryTests(unittest.TestCase):
         self.target = (*self.q[:8], 1.2, *self.q[9:])
         self.tool = ToolProgress(t.phase)
 
+    def test_reference_bag_rechecks_smaller_offset_before_sending_and_keeps_the_grip(self):
+        p, t = self.p, self.t
+        p.active, t.grasp_test, t.loaded = t, True, True
+        p.trim[8] = .040
+        moved_left = tuple([.014, *self.q[1:]])
+        p.monitor = Mock(side_effect=[(self.q, self.q), (moved_left, self.q)])
+        sent = []
+        def profile(goals):
+            if p.trim[8] > .031:
+                raise ValueError("carry_to_shelf collision: reference_pouch/carried_pouch")
+            sent.append((goals[0], p.trim[8], p.command))
+        p.follow = profile
+        p.follow_grasp_waypoints([self.target], "right")
+        assert len(sent) == 1 and sent[0][1] == .030
+        assert sent[0][0][0] == sent[0][2][0] == moved_left[0]
+        assert sent[0][0][-1] == p.grip.hold == .012
+
+    def test_adaptive_carry_uses_the_lowest_checked_height_allowed_by_geometry(self):
+        from active.worker import fit_carry_height
+        task = NS(req={"scene": dict(occupied_front_m=.4, board_x_m=.43,
+                                     occupied_center_m=[.4, .2, .2], deck_z_m=0.)})
+        task.fk = lambda side, q, tip: pose(np.eye(3), q[:3])
+        task.ik = lambda seed, T: np.r_[T[:3, 3], seed[3:]]
+        path = np.zeros((3, 7))
+        path[:, 0], path[:, 2] = [.1, .2, .3], [.16, .26, .16]
+        for clearance in (.15, .185, .22):
+            task.valid = lambda side, q, payload: abs(q[0]-.20) >= .008 or q[2] >= clearance
+            route = fit_carry_height(task, path, np.eye(4))
+            np.testing.assert_allclose(route[:, 0], path[:, 0])
+            np.testing.assert_allclose(route[[0, -1]], path[[0, -1]])
+            self.assertGreaterEqual(route[1, 2], max(.16, clearance) - 1e-9)
+            self.assertLessEqual(route[1, 2], max(.16, clearance) + .009)
+
     def test_shelf_blocked_taught_knots_are_raised_over_their_original_xy(self):
         task = NS(req={"grasp_test": True}, failure="shelf/carried_pouch")
         task.fk = lambda side, q, link: pose(np.eye(3), q[:3])

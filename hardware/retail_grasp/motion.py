@@ -6,6 +6,8 @@ import select
 import time
 from pathlib import Path
 
+import numpy as np
+
 from builtin_interfaces.msg import Duration
 from std_msgs.msg import Float64MultiArray
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
@@ -455,14 +457,41 @@ class Player:
             try:
                 self.follow([target])
             except ValueError as exc:
-                from active.pouch import pouch_hits_shelf
+                from active.pouch import CARRY_TRIM_FRACTIONS, pouch_hits_reference, pouch_hits_shelf
 
                 if not (side == 'right' and active is not None and active.phase == 'carry_to_shelf'
-                        and active.loaded and pouch_hits_shelf(exc)):
+                        and active.loaded and (pouch_hits_shelf(exc) or pouch_hits_reference(exc))):
                     raise
+                shelf_blocked = pouch_hits_shelf(exc)
+                if not shelf_blocked and any(self.trim[axes]):
+                    # A compensating offset can put an otherwise clear taught point inside the other pouch.
+                    offsets = np.asarray(self.trim[axes])
+                    accepted = False
+                    for fraction in CARRY_TRIM_FRACTIONS:
+                        self.trim[axes] = (offsets * fraction).tolist()
+                        actual, _ = self.monitor()
+                        joints = [min(hi, max(lo, q)) for q, (lo, hi) in zip(actual[:14], self.node.limits)]
+                        self.command = (*joints, self.command[-1])
+                        target = (*joints[:7], *target[7:])
+                        try:
+                            self.follow([target])
+                        except ValueError as retry:
+                            if pouch_hits_shelf(retry):
+                                shelf_blocked = True
+                                break
+                            if not pouch_hits_reference(retry):
+                                raise
+                        else:
+                            report('carry_trim_adapted', fraction=fraction, obstacle='reference_pouch')
+                            accepted = True
+                            break
+                    if accepted:
+                        continue
                 actual, _ = self.monitor()
                 suffix = [q[7:14] for q in (target, *remaining)]
-                path = active.refine_carry([actual[7:14], *suffix], shelf_first=True)
+                path = active.refine_carry([actual[7:14], *suffix], shelf_first=shelf_blocked)
+                if len(path) == len(suffix) + 1 and np.allclose(path[1:], suffix, atol=1e-7, rtol=0):
+                    raise
                 remaining = active.targets('right', path[1:], target[-1])
                 continue
             if registered_landing:

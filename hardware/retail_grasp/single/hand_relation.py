@@ -20,6 +20,29 @@ def candidates(groups):
     return kept
 
 
+def associate(views, boxes):
+    """Return uniquely matched landmark volumes in base coordinates for this RGB pair."""
+    a, b = views
+    sets = [candidates(boxes.get(i, [])) for i in (0, 1)]
+    pairs = {}
+    for i, j in product(range(len(sets[0])), range(len(sets[1]))):
+        tri = triangulate(sets[0][i], sets[1][j], a["K"], b["K"],
+                          a["base_from_optical"], b["base_from_optical"], image_hw=RAW_HW)
+        xyz = tri["xyz_base"]
+        if len(xyz) >= 5 and np.linalg.norm(np.ptp(xyz, axis=0)) <= .35:
+            pairs[i, j] = xyz
+    used = [set(), set()]
+    current = []
+    for (i, j), xyz in pairs.items():
+        if sum(x == i or y == j for x, y in pairs) != 1:
+            continue
+        used[0].add(i)
+        used[1].add(j)
+        current.append(dict(box=np.stack((xyz.min(0) - .035, xyz.max(0) + .035)),
+                            support=len(xyz)))
+    return current, [len(u) != len(s) for u, s in zip(used, sets)]
+
+
 class Relations:
     def __init__(self):
         self.last = (0, 0)
@@ -33,28 +56,12 @@ class Relations:
         if (abs(stamps[0] - stamps[1]) > 40_000_000
                 or any(t <= old for t, old in zip(stamps, self.last))):
             raise ValueError("Skewed or reordered hand observations")
-        sets = [candidates(boxes.get(i, [])) for i in (0, 1)]
-        pairs = {}
-        for i, j in product(range(len(sets[0])), range(len(sets[1]))):
-            tri = triangulate(sets[0][i], sets[1][j], a["K"], b["K"],
-                              a["base_from_optical"], b["base_from_optical"], image_hw=RAW_HW)
-            xyz = tri["xyz_base"]
-            if len(xyz) >= 5 and np.linalg.norm(np.ptp(xyz, axis=0)) <= .35:
-                pairs[i, j] = xyz
-        used = [set(), set()]
-        current = []
-        for (i, j), xyz in pairs.items():
-            if sum(x == i or y == j for x, y in pairs) != 1:
-                continue
-            used[0].add(i)
-            used[1].add(j)
-            current.append(dict(box=np.stack((xyz.min(0) - .035, xyz.max(0) + .035)),
-                                support=len(xyz)))
+        current, unresolved = associate((a, b), boxes)
         dt = (stamps[0] - self.last[0]) * 1e-9
         self.previous = track(self.previous, current, dt)
         self.last = stamps
         return dict(source="stereo_landmarks", processed=True, stamps=list(stamps),
-                    unresolved=[len(u) != len(s) for u, s in zip(used, sets)],
+                    unresolved=unresolved,
                     hands=[dict(box=h["box"].tolist(), support=h["support"],
                                 velocity=None if h["velocity"] is None else h["velocity"].tolist())
                            for h in self.previous])

@@ -11,15 +11,27 @@ HALF_THICKNESS = 0.007
 MAX_SHIFT, MAX_ROLL = 0.012, np.deg2rad(5.0)
 MAX_DEPTH = .008
 REPEAT_LIMIT = [.004, .004, np.deg2rad(1.5), .003]
-SHELF_RISES = (.030, .050, .070)
+SHELF_RISES = (.005, .010, .020, .030, .050, .070)
+CARRY_TRIM_FRACTIONS = (.75, .5, .25, 0.)
 
 
 def pouch_hits_shelf(reason):
     return re.search(r"(?<![\w/])(?:shelf/carried_pouch|carried_pouch/shelf)(?![\w/])", str(reason)) is not None
 
 
+def pouch_hits_reference(reason):
+    return re.search(r"(?<![\w/])(?:reference_pouch/carried_pouch|carried_pouch/reference_pouch)(?![\w/])",
+                     str(reason)) is not None
+
+
 def pouch_bottom(frame):
     return frame[2, 3] - np.abs(frame[2, :3]) @ [.020, .075, .100]
+
+
+def reference_bounds(scene):
+    front, back = scene["occupied_front_m"], scene["board_x_m"]
+    y, z = scene["occupied_center_m"][1], scene["deck_z_m"]
+    return np.array([[front - .009, y - .082, z], [back + .009, y + .082, z + .250]])
 
 
 def corrected_grasp(nominal, adjustment):

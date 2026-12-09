@@ -141,8 +141,8 @@ class Planning:
 
         (x0, y0), (x1, y1) = np.asarray(scene["visible_bounds_m"])
         h, x = scene["deck_z_m"], scene["board_x_m"]
-        cx, cy, _ = scene["occupied_center_m"]
-        front = scene["occupied_front_m"]
+        from active.pouch import reference_bounds
+        lo, hi = reference_bounds(scene)
         # Include unobserved shelf margins and the historic feed fixture in the preview.
         obstacles = [
             box("support", [0, 0, -0.2375], [2.4, 2.4, 0.525]),
@@ -150,7 +150,7 @@ class Planning:
             box("feed_edge", [0.064, -0.217, 0.059], [0.009, 0.17, 0.036]),
             box("shelf", [x - 0.115, (y0 + y1) / 2, h - 0.025], [0.23, y1 - y0 + 0.04, 0.05]),
             box("backboard", [x + 0.010, 0, h + 0.155], [0.026, 0.66, 0.31]),
-            box("reference_pouch", [(front + x) / 2, cy, h + 0.125], [x - front + 0.018, 0.164, 0.25]),
+            box("reference_pouch", (lo + hi) / 2, hi - lo),
         ]
         # Extra clearance around uncertain shelf geometry applies to the observation motion.
         # Restore the measured scene for the right arm's pre-contact forecast.
