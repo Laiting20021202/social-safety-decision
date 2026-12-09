@@ -1,4 +1,5 @@
 """ROS 2 control and independent wire readback for the lab OpenArm V10."""
+from collections import deque
 import json
 import math
 import os
@@ -123,6 +124,7 @@ class Native(Node):
             self.create_timer(.1, self.publish_encoders)
         self.manager_clients = {}
         self.last = None
+        self.recent_joint_states = deque(maxlen=512) if ros_only else None
         self.encoder_sample = None
         self.goals = {}
         self.xml = None
@@ -192,6 +194,8 @@ class Native(Node):
 
     def _joints(self, msg):
         self.last = (time.monotonic(), msg)
+        if self.recent_joint_states is not None:
+            self.recent_joint_states.append(msg)
 
     def pump(self, seconds):
         end = time.monotonic() + seconds

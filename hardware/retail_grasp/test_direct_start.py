@@ -28,6 +28,85 @@ class DirectStart(unittest.TestCase):
         with patch('planner.Model'), patch.object(Planning, 'update'):
             return Planning(Mock(), request, xml=xml)
 
+    def test_ros_samples_allow_bounded_right_elbow_correction_only_when_bracketed(self):
+        from grasp_test import supported_ros_observation
+        from active.recovery import _advanced, _stamps
+        from active.prepare import SupportRecheck
+        from route import JOINTS
+
+        elbow = "openarm_right_joint4"
+        xml = '<robot>' + ''.join(
+            f'<joint name="{name}" type="{"prismatic" if name == FINGER else "revolute"}">'
+            f'<limit lower="{0 if name in (elbow, FINGER) else -3}" upper="{.044 if name == FINGER else 3}"/></joint>'
+            for name in JOINTS
+        ) + '</robot>'
+        names = (*JOINTS, LEFT_FINGER)
+
+        def sample(nanosec, angle):
+            return NS(name=names, position=[angle if name == elbow else 0. for name in names],
+                      header=NS(stamp=NS(sec=2, nanosec=nanosec)))
+
+        before = sample(10_000_000, -.001335)
+        after = sample(30_000_000, -.001335)
+        stamp = 2_020_000_000
+        start = supported_ros_observation([before, after], stamp, xml)
+        self.assertAlmostEqual(start["measured_joints"][elbow], -.001335)
+        self.assertAlmostEqual(start["joints"][elbow], .01235)
+        self.assertIs(start["support_recovery"]["motion_authority"], False)
+        with self.assertRaisesRegex(ValueError, "around the chest exposure"):
+            supported_ros_observation([before], stamp, xml)
+        with self.assertRaises(SupportRecheck):
+            supported_ros_observation([sample(10_000_000, .0001), after], stamp, xml)
+
+        player = NS(node=NS(ros_only=True), last_stamp=2_010_000_000)
+        previous = _stamps(player)
+        self.assertFalse(_advanced(previous, _stamps(player)))
+        player.last_stamp = 2_030_000_000
+        self.assertTrue(_advanced(previous, _stamps(player)))
+
+    def test_direct_correction_requires_measured_elbow_entry_before_continuing(self):
+        from active.recovery import align
+        from route import JOINTS
+
+        i = JOINTS.index("openarm_right_joint4")
+        raw = (0.,) * i + (-.001335,) + (0.,) * (14 - i)
+        req = dict(active=True, shelf_auto=True, stamp_ns=9_000_000_000,
+                   support_recovery=dict(motion_authority=False, joints={
+                       JOINTS[i]: dict(before_rad=raw[i], after_rad=raw[i]),
+                   }))
+        for moves in (False, True):
+            clock = [10.]
+            sent = [None]
+            limits = [(-3., 3.)] * 15
+            limits[i] = (0., 3.)
+            right = Mock(side_effect=lambda msg: sent.__setitem__(0, msg.points[0].positions[3]))
+            player = NS(node=NS(ros_only=True, direct_start=True, startup_pose=raw, limits=limits,
+                                pump=lambda dt: clock.__setitem__(0, clock[0] + dt)),
+                        startup_interlock=Mock(), lease=NS(lamp=None), scene_resumes=0,
+                        arm={"left": Mock(), "right": NS(publish=right)}, command=raw)
+
+            def monitor():
+                player.last_stamp = round(clock[0] * 1e9)
+                if moves and sent[0] is not None:
+                    return (*raw[:i], sent[0], *raw[i+1:]), (0.,) * 15
+                return raw, (0.,) * 15
+
+            player.monitor = monitor
+            planner = Mock()
+            planner.request.return_value = dict(checked=8, motion_authority=False)
+            with (
+                patch("active.recovery.time.monotonic", side_effect=lambda: clock[0]),
+                patch("active.recovery.time.time_ns", side_effect=lambda: round(clock[0] * 1e9)),
+            ):
+                if moves:
+                    self.assertIn(JOINTS[i], align(player, planner, req, ()))
+                else:
+                    with self.assertRaisesRegex(RuntimeError, "尚未抬臂"):
+                        align(player, planner, req, ())
+            right.assert_called_once()
+            player.arm["left"].publish.assert_not_called()
+            self.assertAlmostEqual(sent[0], .01235)
+
     def test_closed_left_gripper_residual_keeps_raw_feedback_and_plans_without_moving_it(self):
         for raw in (-.0004650101, -.002, 0., .012):
             task = self.planning(raw)

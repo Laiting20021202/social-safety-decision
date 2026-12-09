@@ -12,6 +12,14 @@
 ./hardware/retail_grasp/openarm-cod-test grasp-test --start
 ```
 
+用以下指令唯讀驗證起姿校正與夾取路徑。
+
+```bash
+./hardware/retail_grasp/openarm-cod-test grasp-test --preview
+```
+
+程式核對胸鏡曝光前後兩筆新 `/joint_states`。若支撐起姿輕微超限且符合原校正條件，MoveIt 以合法起姿驗證校正掃掠及後續路徑。執行時重新確認實測起姿，最多送一次限幅校正，入界並停穩後才抬左臂。工作站唯讀預覽 `direct-grasp-roazblc0` 的實測右肘 J4 為 −0.001335 rad，路徑通過 3,508 次狀態檢查，校正掃掠另通過 8 項 MoveIt 查核。這次尚無實機校正完成紀錄。
+
 工作站以 ROS 2 DDS 直接讀取 `/joint_states` 並發布軌跡及夾爪指令。預設控制 domain 為 4，其他 domain 可用 `OPENARM_CONTROL_DOMAIN` 指定。相機維持 domain 4，以 SSH 執行 NUC 容器內既有的 `ros2 topic echo` 取回兩路 RGB 串流，測試程式及檔案留在工作站。右爪沿用小步限幅，以編碼器實測開度確認夾取。測試完成或中止後由原驅動保持現有姿勢。
 
 胸鏡和左腕 RGB 的手部觀測與當前姿勢及剩餘路徑比對。動作與淨空檢查使用偵手採用的同一對曝光，並核對其時效。手部可能與路線相交，或腕鏡看見手但無法確認與路線分離時，停止送出後續指令。停穩並取得新的淨空證據後，重驗並接續剩餘路段。工作站在控制 domain 發布 `/cod_grasp/hand_stop`（`std_msgs/msg/Bool`），暫停為 `true`，淨空並續送為 `false`。RViz 訂閱 `/cod_grasp/status`（`visualization_msgs/msg/MarkerArray`）顯示 `HAND STOP`／`HAND CLEAR`。 工作站也由同一 `/joint_states` 本機產生 `/cod_grasp/tf` 與 `/cod_grasp/tf_static` 供 RViz 顯示雙臂。已送的短段仍可能移動，現場請勿伸手測停。
@@ -50,7 +58,7 @@ flowchart LR
 
 現場回合 `direct-grasp-l5fgyqm7` 因胸鏡重複判定影像過期而中止。改用偵手的曝光配對後，已目視確認 RViz 雙臂與雙鏡畫面。唯讀回合 `direct-grasp-d_rc9s_3` 到達首筆 `/left_joint_trajectory_controller/joint_trajectory` 的送出邊界，測試在發布前攔截。實機動作與停距待現場重跑。
 
-左臂抬起觀察及調角的到位容差由 0.030 rad 放寬至 0.075 rad，為原本的 2.5 倍。16:06 回合左肩 J2 殘差 0.03091 rad 落在新門檻內。指令超前上限仍為 0.105 rad，並保留碰撞驗證及原右爪末端精度。477 項隔離測試通過，已收到約 18,000 個胸鏡實測點。最後一次現場核對未見實機 `/joint_states` 發布者，本輪未執行實機動作。
+左臂抬起觀察及調角的到位容差由 0.030 rad 放寬至 0.075 rad，為原本的 2.5 倍。16:06 回合左肩 J2 殘差 0.03091 rad 落在新門檻內。指令超前上限仍為 0.105 rad，並保留碰撞驗證及原右爪末端精度。477 項隔離測試通過，已收到約 18,000 個胸鏡實測點。當時現場核對未見實機 `/joint_states` 發布者，該輪未執行實機動作。
 
 ## shelf-auto 固定工位自動上架
 

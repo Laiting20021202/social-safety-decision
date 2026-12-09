@@ -27,12 +27,12 @@ from active.hand_stop import FRESH_NS, SERIALS, Guard, HandStop
 from active.shelf_stop import GRASP_FIXTURE, grasp_fixture, verify
 from active.vision import CHEST, WRIST, RGBReader, matched_exposures
 from native import Native, report
-from route import JOINTS, LEFT_FINGER, active_rest_target, joint_limits
+from route import JOINTS, LEFT_FINGER, active_rest_target, joint_limits, require_recovery_evidence
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE / "single"), str(HERE.parent / "hand_guided")]
 import station
-from capture import DEPTH, RGB, check_owner
+from capture import DEPTH, RGB, check_owner, ns
 from live_view import Robot
 from map_viewer import cloud, image_msg, labels
 
@@ -288,6 +288,34 @@ def observe(node, reader, watch):
         reader.node.destroy_subscription(camera)
 
 
+def supported_ros_observation(samples, stamp, xml):
+    """Use independently stamped ROS encoder samples on both sides of the image."""
+    from active.prepare import supported_observation
+
+    names = (*JOINTS, LEFT_FINGER)
+    before = after = None
+    for msg in samples:
+        t = ns(msg)
+        if t < stamp and (before is None or t > before[0]):
+            before = t, msg
+        if t >= stamp and (after is None or t < after[0]):
+            after = t, msg
+    if before is None or after is None:
+        raise ValueError("No ROS encoder readings around the chest exposure")
+
+    def positions(sample):
+        t, msg = sample
+        values = dict(zip(msg.name, msg.position))
+        if len(msg.name) != len(values) or not all(n in values for n in names):
+            raise ValueError("Incomplete ROS encoder sample")
+        return np.array([(t, values[n]) for n in names])
+
+    return supported_observation(
+        {"names": names, "before": positions(before), "after": positions(after)},
+        stamp, xml, shelf_auto=True,
+    )
+
+
 def run(preview):
     with ExitStack() as stack:
         node = Native(False, ros_only=True)
@@ -299,15 +327,13 @@ def run(preview):
         stack.callback(watch.close)
         (stamp, frame), k = observe(node, node.grasp_reader, watch)
         fixture = grasp_fixture(frame, k)
-        node.ready()
         _, q, _ = node.state(require_pair=True, startup_deadline=time.monotonic() + 6)
+        node.ready()
         archive = (REFERENCE / "native.urdf").read_text()
         limits = joint_limits(archive)
-        rest = active_rest_target(q[:-1], limits[:-1])
-        for name, measured, allowed in zip(JOINTS[:-1], q, rest):
-            if measured != allowed:
-                message = f"{name} outside its URDF range at {measured:+.6f} rad"
-                raise RuntimeError(message)
+        start = supported_ros_observation(node.recent_joint_states.copy(), stamp, archive)
+        rest = (*active_rest_target(q[:-1], limits[:-1]), q[-1])
+        require_recovery_evidence(q[:-1], limits[:-1], {"active": True, "shelf_auto": True, **start})
         if not preview and not sys.stdin.isatty():
             raise RuntimeError("Start the grasp test in an attended terminal")
         folder = Path(tempfile.mkdtemp(prefix="direct-grasp-", dir=STATE))
@@ -327,9 +353,8 @@ def run(preview):
         (folder / "native.urdf").write_text(archive)
         semantic(folder)
         capture = hashlib.sha256((folder / "initial.jpg").read_bytes()).hexdigest()
-        joints = dict(zip(JOINTS, q)) | {LEFT_FINGER: node.last[1].position[node.last[1].name.index(LEFT_FINGER)]}
         request = dict(active=True, grasp_test=True, shelf_auto=True, existing_driver=True,
-                       capture_sha256=capture, stamp_ns=stamp, joints=joints, **fixture)
+                       capture_sha256=capture, stamp_ns=stamp, **start, **fixture)
         plan = station.plan(folder, request)
         plan["capture_sha256"] = capture
         verify(request, plan, auto=True, grasp=True)
@@ -341,7 +366,10 @@ def run(preview):
             from active.client import planning
 
             with planning(folder, lambda: False, container=True) as planner:
-                answer = planner.request(dict(op="view", q=q), lambda: False)
+                if start.get("support_recovery"):
+                    answer = planner.request(dict(op="support_sweep", q=q, goal=rest), lambda: False)
+                    print(f"Startup correction sweep ready. {answer['checked']} collision checks.", flush=True)
+                answer = planner.request(dict(op="view", q=rest), lambda: False)
                 if not answer.get("path"):
                     raise RuntimeError("No checked left observation path")
             print("Private workstation MoveIt worker ready.", flush=True)
@@ -362,7 +390,7 @@ def run(preview):
         os.environ.update(OPENARM_ROUTE="active", OPENARM_SHELF_STOP="1",
                           OPENARM_SHELF_AUTO="1", OPENARM_GRASP_TEST="1")
         try:
-            begin(node, q, "package", keep_driver=True)
+            begin(node, rest, "package", keep_driver=True)
         except (RuntimeError, ValueError, OSError) as exc:
             (folder / "error.txt").write_text(f"{type(exc).__name__}: {exc}\n")
             raise

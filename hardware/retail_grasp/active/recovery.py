@@ -85,8 +85,9 @@ def _sample(player):
 
 
 def _stamps(player):
-    stamps = (player.last_stamp, *player.node.start_wire_stamps)
-    if len(stamps) != 17 or not np.isfinite(stamps).all():
+    ros_only = getattr(player.node, "ros_only", False) is True
+    stamps = (player.last_stamp,) if ros_only else (player.last_stamp, *player.node.start_wire_stamps)
+    if len(stamps) != (1 if ros_only else 17) or not np.isfinite(stamps).all() or min(stamps) <= 0:
         raise RuntimeError("missing supported joint feedback timestamps")
     return stamps
 
