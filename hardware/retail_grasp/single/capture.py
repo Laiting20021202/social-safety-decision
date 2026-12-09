@@ -23,12 +23,25 @@ def ns(m):
     return m.header.stamp.sec * 10**9 + m.header.stamp.nanosec
 
 
-def joint_sample(*, supported_start=False):
+def joint_sample(*, supported_start=False, wire=None, check_driver=None):
     from startup_feedback import probe_encoders
     from wire import BUS, checked
     from xml.etree import ElementTree
 
-    rows = probe_encoders()
+    if check_driver is not None:
+        check_driver()
+    if wire is None:
+        rows = probe_encoders()
+    else:
+        deadline = time.monotonic() + 2
+        while True:
+            try:
+                rows = wire.current(enabled=True)
+                break
+            except RuntimeError:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(.01)
     if supported_start:
         from route import JOINTS, active_rest_target, joint_limits
         from startup_feedback import require_supported_feedback
@@ -37,7 +50,7 @@ def joint_sample(*, supported_start=False):
         # the operator's private capture log, before any limit projection.
         print("ENCODER_SAMPLE " + json.dumps(rows), file=sys.stderr, flush=True)
         try:
-            require_supported_feedback(rows, enabled=False)
+            require_supported_feedback(rows, enabled=wire is not None)
             limits = joint_limits(Path("native.urdf").read_text())
             active_rest_target(tuple(rows[n][1] for n in JOINTS[:-1]), limits[:-1])
         except (ValueError, RuntimeError) as exc:
@@ -95,7 +108,7 @@ def wait_for_owners(node, sources, spin):
             raise TimeoutError("等待相機發布者逾時，尚未確認 " + ", ".join(pending)) from exc
 
 
-def collect(node, encoders, seconds, *, chest_only=False, supported_start=False, rgb_only=False, shelf_depth=False):
+def collect(node, encoders, seconds, *, chest_only=False, supported_start=False, rgb_only=False, shelf_depth=False, wire=None, check_driver=None):
     import message_filters
     import rclpy
     from rclpy.qos import qos_profile_sensor_data as qos
@@ -149,7 +162,7 @@ def collect(node, encoders, seconds, *, chest_only=False, supported_start=False,
     previous = pairs["camera1"][-1][0]
     out = {"previous": np.frombuffer(previous.data, "u1"), "previous_ns": ns(previous)}
     if encoders:
-        names, before = joint_sample(supported_start=supported_start)
+        names, before = joint_sample(supported_start=supported_start, wire=wire, check_driver=check_driver)
     start = time.time_ns()
     for hist in pairs.values():
         hist.clear()
@@ -170,8 +183,10 @@ def collect(node, encoders, seconds, *, chest_only=False, supported_start=False,
     if any(check_owner(node, *k) != gid for k, gid in ids.items()):
         raise ValueError("D415 publisher changed during capture")
     if encoders:
-        _, after = joint_sample(supported_start=supported_start)
+        _, after = joint_sample(supported_start=supported_start, wire=wire, check_driver=check_driver)
         out.update(names=names, before=before, after=after)
+        if check_driver is not None:
+            out["existing_driver"] = json.dumps(check_driver.identity)
     for c, messages in zip(cameras, candidates[-1]):
         color, info = messages[:2]
         if any(m.header.frame_id != c + "_color_optical_frame" for m in messages):
@@ -265,6 +280,7 @@ def main():
 
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--encoders", action="store_true")
+    p.add_argument("--existing-driver", action="store_true")
     p.add_argument("--baseline", action="store_true")
     p.add_argument("--chest-only", action="store_true")
     p.add_argument("--supported-start", action="store_true")
@@ -272,6 +288,8 @@ def main():
     p.add_argument("--rgb-only", action="store_true")
     p.add_argument("--seconds", type=float, default=2.0)
     args = p.parse_args()
+    if args.existing_driver and not args.supported_start:
+        p.error("--existing-driver requires --supported-start")
     if args.shelf_depth and (not args.supported_start or args.rgb_only):
         p.error("--shelf-depth requires a supported RGB-D start")
     if args.supported_start and (not args.encoders or not args.chest_only or args.baseline):
@@ -289,8 +307,20 @@ def main():
     rclpy.init(domain_id=4)
     node = rclpy.create_node("single_pouch_snapshot")
     try:
-        values = collect(node, args.encoders, args.seconds, chest_only=args.chest_only,
-                         supported_start=args.supported_start, rgb_only=args.rgb_only, shelf_depth=args.shelf_depth)
+        from contextlib import ExitStack
+        with ExitStack() as resources:
+            wire = check_driver = None
+            if args.existing_driver:
+                from running_driver import running_driver
+                from wire import Wire
+                check_driver = resources.enter_context(running_driver('4'))
+                wire = Wire()
+                resources.callback(wire.close)
+            values = collect(node, args.encoders, args.seconds, chest_only=args.chest_only,
+                             supported_start=args.supported_start, rgb_only=args.rgb_only,
+                             shelf_depth=args.shelf_depth, wire=wire, check_driver=check_driver)
+            if check_driver is not None:
+                check_driver()
         np.savez(binary, **values)
         binary.close()
     finally:

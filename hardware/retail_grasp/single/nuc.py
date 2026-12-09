@@ -36,6 +36,10 @@ def capture(encoders, duration, baseline=False, chest_only=False, supported_star
     if not record["State"]["Running"] or record["HostConfig"]["NetworkMode"] != "host":
         raise RuntimeError("openarm-dev must be running in the host network")
     cid = record["Id"]
+    current = owners()
+    existing = encoders and supported_start and current == [CONTAINER]
+    if encoders and current and not existing:
+        raise RuntimeError("取像需要唯一的 openarm-dev 原生控制器，或閒置 CAN。")
     remote = subprocess.check_output(
         ["docker", "exec", cid, "mktemp", "-d", "/tmp/one-bag-XXXXXXXX"], text=True
     ).strip()
@@ -47,6 +51,8 @@ def capture(encoders, duration, baseline=False, chest_only=False, supported_star
             "camera_domains.py",
             "temporal_input.py",
             "startup_feedback.py",
+            "running_driver.py",
+            "supported_stop.py",
             "wire.py",
             "route.py",
             "shelf-route.json",
@@ -66,12 +72,16 @@ xacro "$file" arm_type:=v10 bimanual:=true ros2_control:=true use_fake_hardware:
             check=True,
         )
         subprocess.run(["docker", "cp", cid + ":" + remote + "/native.urdf", "native.urdf"], check=True)
-        before = snapshot("before", encoders)
+        before = snapshot("before", encoders and not existing)
+        if existing:
+            check_snapshot(before, 'before_existing_capture')
         try:
             with open("data.npz", "xb") as data:
                 command = ENV + 'exec timeout 28 python3 capture.py --seconds "$1"'
                 if encoders:
                     command += " --encoders"
+                if existing:
+                    command += " --existing-driver"
                 if chest_only:
                     command += " --chest-only"
                 if supported_start:
@@ -86,8 +96,12 @@ xacro "$file" arm_type:=v10 bimanual:=true ros2_control:=true use_fake_hardware:
                     [*exec_here, command, "scan", str(duration)], stdout=data, check=True, timeout=32
                 )
         finally:
-            after = snapshot("after", encoders)
-        if encoders:
+            after = snapshot("after", encoders and not existing)
+            if existing:
+                check_snapshot(after, 'after_existing_capture')
+        if existing and owners() != [CONTAINER]:
+            raise RuntimeError("取像期間原生控制器的控制權已變更。")
+        if encoders and not existing:
             for bus in ("can0", "can1"):
                 a = before["after"][bus]["link"]["stats64"]
                 b = after["before"][bus]["link"]["stats64"]

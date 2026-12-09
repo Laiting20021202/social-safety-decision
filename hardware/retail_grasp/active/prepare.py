@@ -107,6 +107,8 @@ def observation(folder, *, observer=False, shelf_stop=False, shelf_auto=False):
         start = supported_observation(
             data, stamp, (folder / "native.urdf").read_text(), shelf_auto=shelf_auto
         )
+        if 'existing_driver' in data:
+            start['existing_driver'] = json.loads(str(data['existing_driver']))
         if rgb_guard(data, "camera1")["hold"]:
             raise ValueError("chest changed or stalled during initialization")
         (folder / "initial.jpg").write_bytes(data["camera1_jpeg"].tobytes())
@@ -223,6 +225,10 @@ def check_repeated_stall(folder, req):
     """An archived stall can request a fresh scan, never authorize motion."""
     from active.review import summarize
 
+    if req.get('existing_driver'):
+        # A new operator-owned driver gets one measured, checked recovery;
+        # an archived driver cannot lock it out before any live observation.
+        return
     elbow = req.get("support_recovery", {}).get("joints", {}).get("openarm_right_joint4")
     if not elbow or req.get("shelf_auto") is not True:
         return
@@ -304,6 +310,8 @@ def main():
     try:
         check_plan(result)
     except SupportRecheck as exc:
+        if req.get('existing_driver'):
+            raise ValueError('手動控制器保持原狀；本輪起姿碰撞檢查未通過。請先完成支撐交接及停用，再調整起姿。') from exc
         retry_stationary(folder, "左腕起姿需複核", str(exc))
     if not 0 < time.time_ns() - req["stamp_ns"] < 100e9:
         raise ValueError("station capture expired")

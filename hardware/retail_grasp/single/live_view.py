@@ -160,6 +160,8 @@ class OnlineMap:
                 "OPENARM_DESCRIPTION_ROOT",
                 station.ROOT / ".openarm-vendor/nuc-v10-description",
             )
+            if not Path(assets).is_dir() and not os.environ.get('OPENARM_DESCRIPTION_ROOT'):
+                assets = Path.home() / '.cache/openarm-multimodal/nuc-v10-description'
             robot = SelfFilter.load(
                 (folder / "native.urdf").read_text(),
                 assets if Path(assets).is_dir() else None,
@@ -167,28 +169,19 @@ class OnlineMap:
             world = None
             with np.load(folder / "data.npz", allow_pickle=False) as capture:
                 relative = "camera1_depth" not in capture
-            labelled = (folder / "hand-display").exists()
-            if labelled and control is not None:
-                raise ValueError("Hand preview must be display-only")
+            labelled = (folder / "hand-display").exists() and control is None
             if relative and control is not None:
                 raise ValueError("Relative pointmaps cannot certify metric clearance")
             mode = "--rgb-stream" if relative else "--stream"
-            cmd = [*station.gpu_command(folder), "-i", station.IMAGE, mode]
+            capture_digest = station.digest(folder / 'data.npz')
+            from inference import worker, read
             if self.closed.is_set():
                 return
-            with subprocess.Popen(
-                cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE
-            ) as p:
+            with worker(folder, mode) as stream:
+                p = stream.process
                 self.process = p
-                for line in p.stdout:
-                    if line.startswith(b"TEMPORAL_ANCHOR "):
-                        print(line.decode().strip(), flush=True)
-                    if line.startswith(b"TEMPORAL_REFERENCE "):
-                        world = World(json.loads(line.split(b" ", 1)[1]), robot)
-                    if line.strip() == b"TEMPORAL_READY":
-                        break
-                else:
-                    raise RuntimeError("GPU startup failed")
+                if stream.reference is not None:
+                    world = World(stream.reference, robot)
                 self.status = "Waiting for chest RGB"
                 stamp = 0
                 last_inference = 0.0
@@ -222,7 +215,8 @@ class OnlineMap:
                     last_inference = time.monotonic()
                     p.stdin.write(struct.pack("!QI", stamp, len(packet)) + packet)
                     p.stdin.flush()
-                    for line in p.stdout:
+                    while True:
+                        line = read(stream)
                         if line.startswith(b"TEMPORAL_LIVE "):
                             item = json.loads(line[14:])
                             feedback = (
@@ -233,12 +227,16 @@ class OnlineMap:
                             )
                             result = display_map(item, stamp, annotation, feedback,
                                                  robot, world, relative, control is not None, context)
+                            receipt = dict(backend=stream.backend, stamp_ns=stamp,
+                                           model_ms=item['ms'], capture_sha256=capture_digest,
+                                           age_ms=round((time.time_ns() - stamp) / 1e6, 1))
+                            tmp = folder / 'inference-ready.tmp'
+                            tmp.write_text(json.dumps(receipt))
+                            tmp.replace(folder / 'inference-ready.json')
                             self.latest = (arrival, stamp, result, item["ms"])
                             if context is not None and result.get("metric"):
                                 control.publish(context[0], result["metric"])
                             break
-                    else:
-                        raise RuntimeError("GPU stream ended")
         except (
             OSError,
             ValueError,
@@ -352,6 +350,8 @@ def description(folder):
             station.ROOT / ".openarm-vendor/nuc-v10-description",
         )
     ).resolve()
+    if not assets.is_dir() and not os.environ.get('OPENARM_DESCRIPTION_ROOT'):
+        assets = (Path.home() / '.cache/openarm-multimodal/nuc-v10-description').resolve()
     if not assets.is_dir():
         from ament_index_python.packages import get_package_share_directory
 

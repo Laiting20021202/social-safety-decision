@@ -45,6 +45,8 @@ def acquire(folder, encoders, seconds, *, baseline=False, chest_only=False, supp
             "route.py",
             "shelf-route.json",
             "startup_feedback.py",
+            "running_driver.py",
+            "supported_stop.py",
         )
     ]
     files += [
@@ -146,9 +148,26 @@ def assets():
             / "當前資料/active_risk_isaac/assets/local/weights/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth",
         )
     )
+    if not weight.exists() and not os.environ.get('MAST3R_WEIGHTS'):
+        weight = Path.home() / '.cache/openarm-multimodal/backbone' / (expected + '.pth')
     if digest(weight) != expected:
         raise ValueError("unexpected MASt3R checkpoint")
     return vendor, weight, runtime
+
+
+def survey_file(folder):
+    reference = ROOT / 'hardware/hand_guided/chest-survey.json'
+    request = folder / 'request.json'
+    if not request.exists():
+        return reference
+    from geometry import rigid
+    req = json.loads(request.read_text())
+    if req['capture_sha256'] != digest(folder / 'data.npz'):
+        raise ValueError('Temporal survey belongs to a different capture')
+    pose = rigid(req['chest']['base_from_chest'])
+    output = folder / 'temporal-survey.json'
+    output.write_text(json.dumps(dict(base_from_camera=pose.tolist()), allow_nan=False))
+    return output
 
 
 def gpu_command(folder):
@@ -180,7 +199,7 @@ def gpu_command(folder):
     if folder is not None:
         cmd += [
             "-v", f"{(folder / 'data.npz').resolve()}:/scan.npz:ro",
-            "-v", f"{(ROOT / 'hardware/hand_guided/chest-survey.json').resolve()}:/survey.json:ro",
+            "-v", f"{survey_file(folder).resolve()}:/survey.json:ro",
         ]
     return cmd
 

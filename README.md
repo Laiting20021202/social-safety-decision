@@ -12,7 +12,7 @@
 | 規劃胸口與左夾爪後方相機外參、免現場校正的主動觀測 | [相機配置與啟動感知設計](research/camera_extrinsics/README.md)（提案，實機驗證待完成） |
 | 錄製雙 RGB-D 與關節示範、檢查同步、取回回合 | [示教採集與回看](hardware/hand_guided/README.md) |
 | 下載 OpenArm 三包取放權重、原生控制參考、新版軟袋 USD 與示範影片 | [OpenArm 夾取模型](results/three_bag_imitation/README.md) |
-| 白桌第一包自動續走與放袋 | [shelf-auto 固定工位自動上架](hardware/retail_grasp/README.md#shelf-auto-固定工位自動上架)一般路段確認停穩、風險解除及重驗通過後即按規劃速度續走。抬袋終點的連桿投影重疊仍須雙鏡連續 5 秒無手。RViz 以右爪姿勢估計持袋位置。新版待實機驗收。 |
+| 白桌第一包自動續走與放袋 | [shelf-auto 固定工位自動上架](hardware/retail_grasp/README.md#shelf-auto-固定工位自動上架) · [手動控制器與 Thor 感知](hardware/retail_grasp/active/README.md#手動控制器與-thor-感知)：沿用 `openarm-dev` 的原生驅動；Temporal MASt3R 程式預設 Thor 優先，本工作站依時效實測設定為本機 GPU。一般路段停穩、風險解除及重驗通過後續走；抬袋終點保留雙鏡連續 5 秒無手。新版待實機驗收。 |
 | 白桌第一包沿示教路線上架，遇手部風險鎖定停送 | [shelf-stop 固定工位上架](hardware/retail_grasp/README.md#shelf-stop-固定工位上架)使用啟動時的胸鏡深度量測。三筆封存資料都保留 22／22 個搬運點，尚未驗證實機取放或停距。 |
 | 查實體貨架取放、隔離演練與現場條件 | [auto-pick 取放預檢](hardware/retail_grasp/README.md#auto-pick-取放預檢) · [實機偵手資格前測](hardware/retail_grasp/README.md#實驗性雙鏡偵手鎖定) · [唯讀手部投影實驗](hardware/retail_grasp/README.md#唯讀手部投影實驗)（動態偵測只查人手，包裝對齊獨立處理。搬運起點有 113／115 個合成框樣本隨外參假設改判。腕鏡跨輪反向重定位 0／11，外參仍未合格。[示教搬運與中斷重播](hardware/retail_grasp/active/README.md#示教搬運與中斷重播)涵蓋取料保留節點與搬運延後重接。合成手盒近端保持暫停，另一位置能繞行重接。僅查首個預測窗與全段靜態掃掠，未驗證線上投影或實機繞手。固定架面另有 19.2 mm 預測交疊。實機夾取、停臂與續行尚未驗收） |
 | 單包胸鏡抬手預覽、Temporal RViz 與左臂 mock 演練 | [終端入口、Isaac 觀察位與驗證證據](hardware/retail_grasp/single/README.md)（無實機使能或移動、不放袋） |
@@ -30,6 +30,12 @@
 
 ### 貨架取放的感知與回授
 
+`shelf-auto --verify-led --hand-stop` 現在可沿用操作者在 NUC `openarm-dev`、ROS domain 4 手動啟動的唯一原生雙臂控制器。取像被動讀取已使能的 16 軸回授，以 PID、啟動時間及同輪起點綁定控制器；完成後由原驅動保持支撐。此入口以固定版本的 thin-chest Temporal MASt3R 和雙鏡偵手並行監看，場景經 `ControlFeed → MetricLane` 參與驗路。程式無個人設定時為 Thor 優先；本工作站依即時時效實測已選本機 GPU，啟動前會釋放 Isaac Kit。
+
+工作站、NUC 與 Thor 的本機憑證查找方式見 [Secret Service 鑰匙圈](hardware/retail_grasp/LOCAL_ACCESS.md)，專案檔案不保存密碼。
+
+12/09 已恢復工作站時鐘同步，與 NUC／Thor 的五次 SSH 量測偏差為 7.8–11.2 ms。Thor 的 312 幀即時結果，曝光至結果 P50／P95 為 446.4／513.7 ms，162 幀在 450 ms 內；本機 151 幀為 396.1／457.1 ms，因此目前選本機。隔離 Humble 測試 458 項通過。短暫地圖過期仍停送，停穩證據由新鮮關節與相機獨立維持；來源曝光斷續仍重置。兩個 GPU 後端均完成唯讀實測；手動控制器接管、實機運動、取放與停距尚未驗收。[啟動與限制](hardware/retail_grasp/active/README.md#手動控制器與-thor-感知) · [精選驗證結果](results/shelf_restock/20261209-manual-thor/README.md)
+
 貨架搬運使用有時間戳的編碼器回授。中度且仍有實測進度的落後會預先降低後段速度，於下一個指令視窗與煞車尾段之後的首個零速路點生效。末端偏差由既有逐軸補償修正，送出前重驗補償後的軌跡。12/09 NUC 唯讀檢查確認雙路 CAN 已啟用、domain 4 的驅動待啟動。現場測試仍待上電後查詢兩路各八顆編碼器。[回授辨識與實機順序](hardware/retail_grasp/NOTES.md#起點等待關節回授)
 
 [shelf-auto 啟動量架](hardware/retail_grasp/README.md#shelf-auto-固定工位自動上架)需要複核胸鏡旋轉時，以雙向背景光流補足深度配對，再分區檢查背景與貨架。假設底座、工位與胸鏡光學中心固定。12/08 21:50、21:52 的封存資料修正後分別有 400、414 個匹配點通過複核。21:50 至 21:53 的四筆封存資料均通過隔離 MoveIt 驗路並保留 22／22 個示教點，ROS 2 Humble 隔離測試共 430 項通過。尚待實機取放驗收。
@@ -38,7 +44,7 @@ NUC [相機發布者確認](hardware/retail_grasp/active/README.md#相機發布�
 
 胸鏡初始化的三種參考尺度都沒有可用印花投影時，畫面通過靜止檢查才在同一張深度配對影像改試 305、355、390 px。三種投影各須至少 40 個匹配點，並經至少三張後續影格及中心與重疊率複核。12/08 21:53 實拍離線重播的三種尺度分別得到 87、92、95 個匹配點，通過印花比對。[印花比對規則與重播](hardware/retail_grasp/active/README.md#胸鏡印花比對)
 
-[active 支撐起姿](hardware/retail_grasp/active/README.md#終端指令與現場順序)在停用且獨立支撐時核對雙臂。使用 `shelf-auto` 時，右肘 J4 兩筆起始讀值與校正前實測均在 [−0.0025, 0) rad 時，通過 `GREEN` 與掃掠檢查才可微彎一次。若兩筆均落在上次校正無位移位置的一格內，先保持停用並自動重測，與左腕起姿檢查共用一次機會。若仍在原位附近，終端列出上次目標、樣本數及本輪兩筆讀值，保持停用等待排查。處理後可輸入 `RECHECK`，故障持續時不再反覆提示。誤輸 `READY` 會留在原輪等待。12/08 20:52 三次取像的六筆右肘讀值相同，驅動未啟動。12/03 的首次過零發生在多軸 `taught_start`，支撐微彎仍未證實能入界。[支撐位的關節限位修正](hardware/retail_grasp/NOTES.md#支撐位的關節限位修正)
+[active 支撐起姿](hardware/retail_grasp/active/README.md#終端指令與現場順序)核對獨立支撐上的雙臂。使用 `shelf-auto` 時，右肘 J4 兩筆起始讀值與校正前實測均在 [−0.0025, 0) rad 時，通過 `GREEN` 與掃掠檢查才可微彎一次。自行啟動新驅動的流程若兩筆均落在上次校正無位移位置的一格內，先保持停用並自動重測；持續相同則等待排查。沿用手動驅動時以本輪被動回授檢查，仍須實測入界及重驗全程。12/08 20:52 三次取像的六筆右肘讀值相同，驅動未啟動；12/03 的首次過零發生在多軸 `taught_start`，支撐微彎仍未證實能入界。[支撐位的關節限位修正](hardware/retail_grasp/NOTES.md#支撐位的關節限位修正)
 
 工作站的 `./hardware/retail_grasp/openarm-cod-test stop-all` 可辨識 NUC `openarm-dev` 在 domain 4 手動啟動、載入 `fe99c8d3458d` 診斷版外掛的雙臂驅動。雙臂及手中物品的全重在目前高度由獨立支撐承接後，依提示輸入 `SUPPORTED`，再以兩路各 8/8 個停用回報及左右關節紅燈確認卸力。[貨架取放的卸力步驟](hardware/retail_grasp/NOTES.md#結束所有取放任務並確認紅燈)
 

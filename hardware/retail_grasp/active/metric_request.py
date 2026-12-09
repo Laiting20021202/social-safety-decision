@@ -16,7 +16,7 @@ def main(folder):
 
     if station.digest(folder / "data.npz") != req["capture_sha256"]:
         raise ValueError("3D request has a different survey capture")
-    station.assets()
+    station.temporal_sources()
     req["perception"] = "temporal3d"
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(req, allow_nan=False))

@@ -236,6 +236,32 @@ def select_container():
     return record['Id']
 
 
+def use_running_driver(container_id, *, hand, shelf, auto, check_only=False):
+    path = stage_files(container_id, driver=True)
+    inside(container_id, path, 'python3 image/verify_runtime.py', check=True)
+    preflight('existing_native')
+    if owners() != [CONTAINER]:
+        raise RuntimeError('CAN 控制權已變動，請重新檢查目前的驅動。')
+    mode = 'check-existing' if check_only else 'run-existing'
+    if not check_only:
+        require_heartbeat()
+    print('沿用 openarm-dev 手動啟動的雙臂控制器，核對即時回授與本輪起點。', flush=True)
+    try:
+        return inside(container_id, path, f'exec python3 -u cycle.py {mode} --payload "$OPENARM_PAYLOAD"',
+                      options=['-i', '-e', 'OPENARM_SITE_READY=1',
+                               '-e', 'OPENARM_PAYLOAD=' + os.getenv('OPENARM_PAYLOAD', 'empty'),
+                               '-e', 'OPENARM_ROUTE=' + os.getenv('OPENARM_ROUTE', 'legacy'),
+                               '-e', 'OPENARM_VERIFY_LED=' + os.getenv('OPENARM_VERIFY_LED', '0'),
+                               '-e', 'OPENARM_REQUIRE_HAND=' + str(int(hand)),
+                               '-e', 'OPENARM_SHELF_STOP=' + str(int(shelf)),
+                               '-e', 'OPENARM_SHELF_AUTO=' + str(int(auto))]).returncode
+    finally:
+        for name in ('tracking.jsonl', 'rgb-holds.png'):
+            if inside(container_id, path, 'test -f ' + name).returncode == 0:
+                subprocess.run(['docker', 'cp', container_id + ':' + path + '/' + name, str(HERE / name)], check=False)
+        preflight('after_existing_native')
+
+
 def run(mode):
     if mode not in ('check','feedback','run'):
         raise ValueError('unknown mode')
@@ -267,14 +293,14 @@ def run(mode):
             raise RuntimeError("Empty observer requires dual hand watch")
         verify_mode(json.loads((HERE / "active-data/request.json").read_text()), True)
     if active:
-        if owners() or os.environ.get('OPENARM_VERIFY_LED') != '1':
-            raise RuntimeError('active requires exclusive CAN and attended LED verification')
+        if os.environ.get('OPENARM_VERIFY_LED') != '1':
+            raise RuntimeError('active requires attended LED verification')
         inside(container_id, '/', "ros2 pkg prefix moveit_ros_move_group; ros2 pkg prefix moveit_planners_ompl; "
                "python3 -c 'import cv2, scipy, moveit_msgs; cv2.SIFT_create()'", check=True)
     if check_snapshot(initial, 'initial', allow_repair=repair):
         recover_idle_links(container_id)
     current = owners()
-    if (active or fixed_hand) and current:
+    if (active or fixed_hand) and current and current != [CONTAINER]:
         raise RuntimeError('another controller acquired CAN since t0')
     print('CAN host', os.uname().nodename, 'control owners', current, flush=True)
     if mode == 'check':
@@ -287,6 +313,10 @@ def run(mode):
             print(json.dumps({'motor_status': {n:v[2] for n,v in rows.items()},
                               'positions': {n:v[1] for n,v in rows.items()}}), flush=True)
         return 0
+    if mode == 'run' and current == [CONTAINER]:
+        return use_running_driver(container_id, hand=hand, shelf=shelf, auto=auto)
+    if active and json.loads((HERE / 'active-data/request.json').read_text()).get('existing_driver'):
+        raise RuntimeError('取像時的手動控制器已退出。請啟動原生驅動後重開本輪。')
     if current and not (mode == 'run' and current == [OLD]):
         raise RuntimeError(f'CAN 已有控制器使用 {current}。可用 check 查看目前的實機狀態。')
     path = stage_files(container_id, driver=mode == 'run')

@@ -2,6 +2,63 @@
 
 `--route active` 將左臂觀察、腕鏡搜尋、原位輔助取料、胸鏡手中袋量測與右臂重規劃接到既有夾持及控制套件。[single-pouch](../single/README.md) 維持觀測與候選預覽。
 
+## 手動控制器與 Thor 感知
+
+`shelf-auto --verify-led --hand-stop` 接受 NUC `openarm-dev` 內由操作者啟動的唯一原生雙臂控制器。控制與相機使用 ROS domain 4。新的互動 shell 已設定讀取 [manual-driver-env.sh](../manual-driver-env.sh)；既有 shell 在操作者確認現場條件後，先執行 `source /root/openarm/environment.sh 4`，再執行既有的原生 launch。取像只被動讀取該驅動的 16 軸已使能回授，保存 PID、啟動時間與 domain。送命令前會比對同一程序、V10 實機 launch、實際載入的 stock 或已驗證 `fe99c8d3458d` 診斷版外掛、靜止參考值及起點；成功回位後由原控制器保持。程式不因既有控制器占用 CAN 而拒絕本輪。
+
+此入口預設啟用固定版本的 thin-chest Temporal 3D。後端選擇依序讀取 `OPENARM_TEMPORAL_BACKEND`、`$XDG_CONFIG_HOME/openarm/temporal-backend`（未設 XDG 時為 `~/.config/openarm/temporal-backend`），都未設定時採 `auto`、優先 Thor。可明確指定 `thor` 或 `local`；本工作站已依下列時效實測將設定檔寫為 `local`。自動模式只在 Thor 啟動失敗時改用本機，本機啟動前會正常結束同使用者的 Isaac Kit 程序；本次原本沒有 Kit 程序。串流開始後出錯會停止續送，不在移動中切換後端。
+
+Temporal 使用原始胸鏡 JPEG 與曝光時戳，初始化尺度與修正後外參綁定本輪 `capture_sha256`。雙鏡偵手獨立運行，語意顯示圖不作控制輸入。`TEMPORAL_REFERENCE/LIVE → World → ControlFeed → control-scene.json → MetricLane` 提供上架場景；450 ms 控制資料期限、曝光配對、清場及重新驗路仍各自生效。起步要先取得新鮮 `inference-ready.json`，之後依原提示輸入 `GREEN`。手動驅動的起姿使用當輪回授，原始超限值保留；需要校正時仍只有一次已驗掃掠的向內命令，須量到入界及停穩才抬臂。
+
+```bash
+./hardware/retail_grasp/openarm-cod-test shelf-auto --verify-led --hand-stop
+# Only read live images and inference; CAPTURE contains data.npz and native.urdf.
+python3 hardware/retail_grasp/single/verify_inference.py "$CAPTURE" --seconds 30
+```
+
+12/09 修復工作站時鐘後，`systemd-timesyncd` 回報已同步；同一 SSH 連線五次量測相對 NUC 為 7.8–8.8 ms、Thor 為 11.15–11.20 ms。Thor 即時 312 幀推論 P50／P95 為 277.2／287.1 ms，曝光至結果為 446.4／513.7 ms，162／312 幀在 450 ms 內；本機 151 幀分別為 236.6／248.5 ms、396.1／457.1 ms。因此當前選本機，450 ms 期限保持，較晚資料仍停止續送。兩個後端皆收到真實胸鏡並產生場景結果，但無運行中的手臂控制器，`matched_joints=false`，不代表已接管實機。隔離 Humble 測試 458 項通過（兩項既有警告）。[精選數據與重跑入口](../../../results/shelf_restock/20261209-manual-thor/README.md)，原始證據在 `~/.local/state/openarm-manual-thor-20261209/`；完整接管、實機運動、取放及停止距離尚未實測。
+
+`MetricLane.wait` 遇到短暫地圖過期時仍停送，保留由新鮮關節與相機證明的停穩；來源曝光間距超過 450 ms、倒退、相機失效或關節仍在動時重置。恢復時仍需當下新鮮場景、至少兩個曝光及 0.30 秒停穩，再重新驗路。測試包含短空窗及 1.8 秒斷流，模型與權重未改。唯讀暖機服務 `openarm-shelf-temporal-preview` 現在使用本機；`shelf-auto` 會先停止該服務，再建立本輪 capture 綁定的推論程序。
+
+```mermaid
+flowchart LR
+  subgraph NUC["OpenArm NUC / openarm-dev / ROS domain 4"]
+    CAM["camera1 + fixed_left"]
+    JTC["Operator-owned bimanual ros2_control"]
+    RUN["cycle.py run-existing / MetricLane + hand guard"]
+    RELAY["rgb_stream.py / read-only relay"]
+    CAM -->|"/camera/{camera1,fixed_left}/color/image_raw/compressed"| RELAY
+    JTC -->|"/joint_states"| RELAY
+    JTC -->|"/joint_states + passive can0/can1 feedback"| RUN
+    RUN -->|"/left_joint_trajectory_controller/joint_trajectory"| JTC
+    RUN -->|"/right_joint_trajectory_controller/joint_trajectory"| JTC
+    RUN -->|"/right_gripper_controller/commands"| JTC
+  end
+  subgraph WS["Workstation"]
+    CLIENT["openarm-cod-test / capture + PID binding"]
+    MAP["OnlineMap / World / ControlFeed"]
+    SELECT["Backend config / local selected on this workstation"]
+    LOCAL["Local GPU / stop Isaac first"]
+    HAND["Dual-view hand_watch"]
+    CLIENT -->|"Same capture + corrected survey"| MAP
+    MAP -->|"Select backend"| SELECT
+    SELECT -->|"local or auto Thor startup failure"| LOCAL
+    LOCAL -->|"TEMPORAL_REFERENCE / TEMPORAL_LIVE"| MAP
+  end
+  subgraph THOR["Jetson Thor / network-none GPU container"]
+    MODEL["Pinned thin-chest Temporal MASt3R"]
+  end
+  RELAY -->|"Stamped JPEG + joint JSON over SSH"| MAP
+  CAM -->|"Dual RGB over SSH"| HAND
+  HAND -->|"hand-state relay / separate veto"| RUN
+  SELECT -->|"thor or auto first / t0 RGB-D then chest JPEG over SSH"| MODEL
+  MODEL -->|"TEMPORAL_REFERENCE / TEMPORAL_LIVE over SSH"| MAP
+  MAP -->|"control-scene.json / TEMPORAL + independent heartbeat over SSH"| RUN
+  CLIENT -->|"Attach existing PID / READY + GREEN"| RUN
+```
+
+以下保留較早回合與其他 active 模式的規則及證據。
+
 15:22 操作者執行舊版時，左臂已實體抬起，腕鏡 scan 約 0.878，之後複驗失敗，右臂沒有動作。當時未保存複驗影像，無法由該分數還原失敗原因。**本次搜尋、視野預測及手中袋修正均為離線修改，實機取放、閉環速度與接觸驗收尚未完成。**
 
 15:53 的另一筆起姿在驅動啟動前被拒絕，馬達未使能。左腕鏡預留包絡與機身模型交疊 4.41 mm，這是模型結果，實際接觸與間距尚未量測。本次加入停用支撐狀態下的重測入口。
@@ -36,7 +93,7 @@
 ./hardware/retail_grasp/openarm-cod-test rehearse --route active --payload package --temporal-3d
 ```
 
-實機由操作者在工作站的互動終端執行。先保留架上後包作參照，將前包放回白桌已登錄的取料處。沿用第一包進料擺法，長邊著桌、紅色封口朝底座正 Y、袋面靠邊，放好後撤出人員。起步需 CAN 介面健康且無其他控制者，兩臂馬達停用、自然垂下並由獨立支撐完全承重。路線、支架與線材淨空，有人守在實體急停旁。禁止把包裝遞向移動中的夾爪。供電、支撐及既有控制器交接依[實機筆記](../NOTES.md)核對。
+實機由操作者在工作站的互動終端執行。先保留架上後包作參照，將前包放回白桌已登錄的取料處。沿用第一包進料擺法，長邊著桌、紅色封口朝底座正 Y、袋面靠邊，放好後撤出人員。起步需 CAN 介面健康，可沿用上節的唯一手動原生控制器；若由此入口啟動新驅動，先讓兩臂停用。兩臂皆需在自然垂姿的獨立支撐位。路線、支架與線材淨空，有人守在實體急停旁。禁止把包裝遞向移動中的夾爪。供電、支撐及既有控制器交接依[實機筆記](../NOTES.md)核對。
 
 ```bash
 ./hardware/retail_grasp/openarm-cod-test run --route active --payload package --verify-led
@@ -50,7 +107,7 @@
 ./hardware/retail_grasp/openarm-cod-test run --route active --payload package --verify-led --temporal-3d
 ```
 
-此旗標要求工作站的 active RViz／推論服務持續提供資料，沿用 `READY`、`GREEN`、`PLACE-XXXX`、腕鏡搜尋、胸鏡袋面註冊、夾持及 test pause。未加旗標時沿用原 RGB 差分與視線禁區路線。
+此旗標要求工作站的 active RViz／推論服務持續提供資料，沿用 `READY`、`GREEN`、`PLACE-XXXX`、腕鏡搜尋、胸鏡袋面註冊、夾持及 test pause。一般 `run --route active` 未加旗標時沿用 RGB 差分與視線禁區；`shelf-auto` 已預設 Temporal 3D，並依其放袋檢查自動張爪。
 
 1. 輸入 `READY` 授權本輪查詢編碼器、使能及單包取放。active 不執行 CAN 復原。每次初始化取一組胸鏡 RGB-D 與關節資料，工作期間監看使用 RGB。空槽、起姿、資料時效、下降、退爪及兩臂回程都需通過預檢，缺失時在驅動啟動前停止。
 2. 等待 `awaiting_lamp`，目視核對兩臂關節燈號後輸入 `GREEN` 或 `RED`。胸鏡監看和規劃服務就緒後，先從當下實測姿態檢查校正路徑。只有需要校正的一側會先微動。取像或驅動交接時需要校正的軸都須實測回到 URDF 範圍內，並通過 `recheck_start` 全程重規劃才抬臂。之後左腕搜尋並以新影像複驗。健康腕鏡找不到印花時，仍可在人員已撤出後取原登錄位置的預放第一包，取料及胸鏡視野預檢持續有效。
@@ -58,13 +115,13 @@
 4. 放袋前依終端提示目視確認包底確實受支撐、槽位空且雙手已撤出，輸入本輪 `PLACE-XXXX`。模型約 4 mm 的保守包絡間隙仍需這項現場接觸確認。
 5. 未加 `--temporal-3d` 時，RGB 變化先對照當段已驗軌跡。只有完整可見的小區域，其整段視線體積都在雙臂、腕鏡及持袋掃掠範圍外，才可維持行進。其餘先停止續發軌跡，停穩後自動複查。清場或固定小區域的禁入體建模及路徑檢查通過後可自動恢復，不用輸入 `RESUME`。無可行路徑時等待變化或清場，每段等待最多 60 秒。等待時雙臂可能仍在出力，路線也可能自行恢復，請勿伸手或進入工作區。`READY`、`GREEN`、`PLACE-XXXX` 保留，夾持異常交接仍可能要求 `RESUME-XXXX`，袋子掉落時依終端輸入 `RED`。若放袋確認期間出現中斷，須重新目視確認並使用新的 `PLACE-XXXX`。
 
-active 在雙臂已停用、有獨立支撐且停穩的垂姿下，容許旋轉關節初始讀值最多超界 0.75°。超過 0.5° 還須有本輪兩筆同方向、各與交接讀值相差不超過 0.0025 rad 的證據。原始讀值保留在 `active-data/capture.log`，成功取像後的 `data.npz` 保留兩組回授。`measured_joints` 供影像遮罩使用，預檢的 `support_recovery.motion_authority` 固定為 false。示教、一般 survey 與取放軌跡限位不變。
+active 在雙臂有獨立支撐且停穩的垂姿下，容許旋轉關節初始讀值最多超界 0.75°。超過 0.5° 還須有本輪兩筆同方向、各與交接讀值相差不超過 0.0025 rad 的證據。原始讀值保留在 `active-data/capture.log`，成功取像後的 `data.npz` 保留兩組回授。`measured_joints` 供影像遮罩使用，預檢的 `support_recovery.motion_authority` 固定為 false。示教、一般 survey 與取放軌跡限位不變。
 
 工作站先檢查校正路徑，GREEN 後再以當前雙臂角度呼叫 `support_sweep`。用 [MoveIt Humble 的狀態檢查服務](https://github.com/moveit/moveit2/blob/humble/moveit_ros/move_group/src/default_capabilities/state_validation_service_capability.cpp) 檢查實測幾何、界內目標和雙臂不同步時的碰撞。程式另驗證指令目標嚴格在界內，保留 0.015 rad 回授保護。控制器只收到一次 2 秒校正，夾爪不動。必須確認 ROS 和 16 路 CAN 持續更新、全部轉軸入界且穩定 0.30 秒，才會出現 `supported_rest_recovered`。5 秒內仍未到位會停止，維持支撐並依[啟動筆記](../NOTES.md)交接。
 
 **`shelf-auto` 右肘支撐起姿**僅在右 J4（`openarm_right_joint4`）的 URDF 下限為 0，且取像前後兩筆原始讀值與校正前實測皆在 [−0.0025, 0) rad 時，允許免 `RECHECK` 自動微彎。`GREEN` 後通過掃掠檢查，目標取 0.01235 rad 與當前角度加原行程上限的較小值。只校正一次，全部關節入界停穩且重新驗路通過才可抬臂。掃掠後才跌出下限則中止。
 
-啟動前會查上一次有 `native_started.json` 的回合。若該輪在 `supported_rest_recovery` 中斷，右肘目標由負轉正，且至少 2 秒的實測全為同一負值，回顧會記錄 `stalled_elbow`。本輪兩筆偏低讀值若都與該位置相差不超過一格編碼器，先保持停用並重測。右肘和左腕每輪共用一次自動重測。若前一輪驅動可能仍在出力，維持支撐，勿直接重跑。
+自行啟動新驅動的流程會查上一次有 `native_started.json` 的回合。若該輪在 `supported_rest_recovery` 中斷，右肘目標由負轉正，且至少 2 秒的實測全為同一負值，回顧會記錄 `stalled_elbow`。本輪兩筆偏低讀值若都與該位置相差不超過一格編碼器，先保持停用並重測。右肘和左腕每輪共用一次自動重測。若前一輪驅動可能仍在出力，維持支撐，勿直接重跑。
 
 若自動重測機會已用完且右肘仍在上述範圍，程式會建立 `active-data/elbow-hold`，列出上次目標、樣本數、實測值與本輪取像前後兩筆讀值，保持停用等待故障排查。勿強推或反覆重測。排除原因、確認雙臂停用且獨立支撐穩定、撤手並淨空後，可輸入 `RECHECK` 重新取像與讀取角度。重測本身不會微彎，通過後沿用本輪 `READY`。若仍在原位附近，終端持續等待，不再反覆提示 `RECHECK`。可輸入 `RED` 中止。
 
@@ -196,9 +253,10 @@ flowchart LR
     PRE["laiting-isaac-verified-control:humble / MoveIt / network none / domain 189"]
     BLOCK["Pre-drive HOLD / no trajectory"]
     DISP["display.sh / user systemd service"]
-    GPU["openarm-single-temporal:local / thin chest rgbd decoder / temporal_stream.py / network none / RTX 4060 Ti"]
+    SELECT["single/inference.py / env then per-user config then auto Thor-first"]
+    GPU["Local GPU / openarm-single-temporal:local / stop Isaac first"]
     MAP["map_viewer.py + live_view.py + route_view.py / localhost domain 188"]
-    FEED["ControlFeed / opt-in shared inference / capture + payload context"]
+    FEED["ControlFeed / shelf-auto default or explicit Temporal 3D / capture + payload context"]
     PIPE["openarm-cod-test / operator stdin / independent heartbeat"]
     RV["Active RViz / domain 188"]
     CLI -->|"request.json / measured_joints + preview joints + support_recovery / t0 print_scale_m"| PRE
@@ -215,21 +273,27 @@ flowchart LR
     BLOCK -->|"Persistent wrist conflict / supported adjustment / RECHECK / new t0"| CLI
     CLI -->|"active-data / events.log"| DISP
     DISP -->|"single-pouch rviz DIR --live-rgb --active-run"| MAP
-    MAP -->|"t0 RGB-D scale anchor / then stamped adjacent chest RGB only"| GPU
+    MAP -->|"t0 RGB-D scale anchor / then stamped adjacent chest RGB only"| SELECT
+    SELECT -->|"local or auto Thor startup failure"| GPU
     GPU -->|"TEMPORAL_LIVE / stamped RGB pointmap + temporal labels"| MAP
     MAP -->|"/single_pouch/live/{surface,fixtures,pouches}"| RV
     MAP -->|"/robot_description / /tf / viewer graph only"| RV
     MAP -->|"/single_pouch/t0/surface / optional /single_pouch/swept"| RV
-    MAP -->|"Same exposure-aligned World result / --temporal-3d only"| FEED
+    MAP -->|"Same exposure-aligned World result / Temporal 3D"| FEED
     FEED -->|"active-data/control-scene.json / atomic latest scene"| PIPE
     CLI -->|"Operator codes + heartbeat / separate from scene packets"| PIPE
     MAP -->|"/single_pouch/preview / /single_pouch/rgb/{camera1,fixed_left}"| RV
   end
+  subgraph THOR["Jetson Thor / network-none GPU container"]
+    REMOTE["Pinned thin-chest Temporal MASt3R / temporal_stream.py"]
+  end
+  SELECT -->|"Same capture and corrected survey / SSH JPEG stream"| REMOTE
+  REMOTE -->|"TEMPORAL_REFERENCE / TEMPORAL_LIVE over SSH"| MAP
   subgraph NUC["OpenArm NUC / openarm-dev"]
     C["Chest D415 / camera1 / domain 4"]
     W["Left wrist D415 / fixed_left / domain 4"]
-    E["capture.py --supported-start / verify camera GIDs before two disabled-arm samples on can0 + can1"]
-    RUN["Native active session / domain 4 / default RGB or opt-in Temporal 3D"]
+    E["capture.py --supported-start / camera GIDs / two passive enabled-driver samples or disabled-arm queries"]
+    RUN["Native active session / domain 4 / shelf-auto Temporal 3D or other selected mode"]
     METRIC["MetricLane / payload context + capture + exposure / packet age <=450 ms"]
     BG["background.chest_change / bounded translation of original reference"]
     SWEEP["RouteSweep / checked both-arm curve + wrist camera + carried pouch"]
@@ -262,7 +326,7 @@ flowchart LR
       ROI -->|"/apply_planning_scene / keep-out volume"| MG
       WK -->|"/apply_planning_scene / /check_state_validity / /plan_kinematic_path"| MG
     end
-    JTC["Left and right JTC / domain 4"]
+    JTC["Left and right JTC / domain 4 / manual driver retained when attached"]
     GRIP["Right gripper controller / domain 4"]
     HW["Native V10 driver / can1 left / can0 right"]
     C -->|"/camera/camera1/color/image_raw/compressed"| RGB
@@ -304,7 +368,7 @@ flowchart LR
   end
   C -->|"SSH / t0 RGB-D + camera_info"| CLI
   CLI -->|"SSH / python3 nuc.py active 2.0"| E
-  CLI -->|"SSH / host.py / startup_feedback.py --active"| RUN
+  CLI -->|"SSH / host.py / run-existing with PID binding or new supported startup"| RUN
   E -->|"SSH / raw before-after samples / capture.log"| CLI
   CLI -->|"SSH / plan.json + capture SHA + t0 data / GREEN / RED / site codes"| RUN
   RUN -->|"SSH / events.log / active_path + hand_boxes_mm + keepout + active_region / capture hash"| MAP
@@ -326,7 +390,7 @@ active 顯示保留 thin chest `rgbd` decoder，先以本輪 t0 深度與 MASt3R
 
 domain 188 的原生 active 設定預設顯示 `/single_pouch/t0/surface` 灰色 t0 背景、`/single_pouch/live/surface` 即時估計、URDF／TF，以及 `/single_pouch/preview` 的綠色已驗候選和橘色碰撞盒。盒線完整顯示，最多前十六盒標出 X/Y/Z 毫米尺寸，這是模型包絡。fixtures／pouches 類別圖層仍發布，預設隱藏。
 
-青色手／袋掃掠與紫紅重疊點改到 `/single_pouch/swept`，可在 RViz Displays 開啟，預設關閉。重疊點可能含機器人本體，沒有物體分類或接觸量測意義。預設 RGB 模式的黃色候選與紅色視線禁區仍在 preview。地圖或關節過期會提示，無已驗路徑時隱藏綠線。未加 `--temporal-3d` 時只供顯示，選用旗標後同一推論也供控制端重新檢查，尚未驗收人員防護。
+青色手／袋掃掠與紫紅重疊點改到 `/single_pouch/swept`，可在 RViz Displays 開啟，預設關閉。重疊點可能含機器人本體，沒有物體分類或接觸量測意義。預設 RGB 模式的黃色候選與紅色視線禁區仍在 preview。地圖或關節過期會提示，無已驗路徑時隱藏綠線。一般 active 未加 `--temporal-3d` 時只供顯示；`shelf-auto` 或明確選用旗標時，同一推論也供控制端重新檢查，尚未驗收人員防護。
 
 已有同輪資料時可重開顯示。`RUN_DIR` 使用終端印出的回合目錄，此指令透過同一個使用者服務重開相機與關節觀察。重啟時歷史路徑不會重新顯示，之後收到新的已驗路徑才畫綠線。Temporal 模式共用此服務的推論，關閉或重啟期間控制端會因缺少新鮮 3D 資料而停止續發，待新資料及重規劃通過才接續。
 

@@ -110,10 +110,17 @@ class MetricLane:
                 player.grip.check(active.node.finger_sample)
             scene = self.current(player.lease)
             healthy = active.node.mock or active.vision.temporal_health()
-            if max(map(abs, velocity[:-1])) > 0.045 or not healthy or scene is None:
+            if max(map(abs, velocity[:-1])) > 0.045 or not healthy:
                 settled = None
                 stamps.clear()
                 continue
+            if scene is None:
+                # An expired map still withholds commands. Fresh joint/camera
+                # feedback can independently prove that the arm stayed still.
+                continue
+            if stamps and not 0 <= scene['stamp_ns'] - max(stamps) <= MAX_MAP_AGE_NS:
+                settled = None
+                stamps.clear()
             if changed and old is not None and old["boxes_mm"] == scene["boxes_mm"]:
                 continue
             if force_new and old is not None and scene["stamp_ns"] <= old["stamp_ns"]:

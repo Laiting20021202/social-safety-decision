@@ -4,6 +4,7 @@ import base64
 import unittest
 import zlib
 from types import SimpleNamespace as NS
+from unittest.mock import patch
 
 import numpy as np
 
@@ -271,6 +272,46 @@ class MetricTests(unittest.TestCase):
             blocked, s, "a", s["stamp_ns"], np.zeros(15), np.zeros((2, 15)), loaded=True
         )
         self.assertEqual(result["action"], "hold")
+
+
+class TemporalCadence(unittest.TestCase):
+    def wait_for(self, gap):
+        clock = [0.]
+        actual = (0.,) * 14 + (.01,)
+        lane = MetricLane('capture', lambda *a, **k: None)
+        lane.sync_context(False, None)
+        lease = NS(temporal=None)
+        player = NS(lease=lease, grip=None, scene_resumes=0, command=actual,
+                    feedback=lambda **kw: (actual, (0.,) * 15))
+        def pump(dt):
+            clock[0] += dt
+            stamp = None
+            if clock[0] >= .35:
+                stamp = 10_000_000_000
+            if clock[0] >= gap + .35:
+                stamp = 10_000_000_000 + round(gap * 1e9)
+            if clock[0] >= gap + .63:
+                stamp = 10_000_000_000 + round((gap + .28) * 1e9)
+            if stamp is not None:
+                lease.temporal = dict(context=1, capture_sha256='capture', stamp_ns=stamp,
+                                      frame=BASE, covered=False, boxes_mm=[], clear_count=3)
+        active = NS(phase='carry_to_shelf', node=NS(pump=pump, mock=True), sweep=None)
+        with patch('active.metric_lane.time.monotonic', side_effect=lambda: clock[0]), \
+                patch('active.metric_lane.time.time_ns', side_effect=lambda: 10_000_000_000 + round(clock[0] * 1e9)):
+            lane.wait(active, player, actual, (0.,) * 15, 'waiting for a new map')
+        self.assertEqual(player.scene_resumes, 1)
+        return clock[0], lane.scene['stamp_ns']
+
+    def test_short_expired_intervals_stay_stopped_then_use_a_fresh_scene(self):
+        elapsed, stamp = self.wait_for(.28)
+        self.assertGreaterEqual(elapsed, .65)
+        self.assertLess(elapsed, .9)
+        self.assertLessEqual(10_000_000_000 + round(elapsed * 1e9) - stamp, 450_000_000)
+
+    def test_long_inference_outage_requires_two_new_exposures(self):
+        elapsed, stamp = self.wait_for(1.8)
+        self.assertGreaterEqual(elapsed, 2.45)
+        self.assertEqual(stamp, 12_080_000_000)
 
 
 if __name__ == "__main__":

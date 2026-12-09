@@ -29,6 +29,8 @@ if systemctl --user is-active --quiet "$unit"; then
 fi
 # The RGB-only fixed route needs the GPU for its own veto worker.
 if [[ ${2:-} == --retire ]]; then exit 0; fi
+backend=$(python3 "$here/single/inference.py")
 systemd-run --user --quiet --collect --unit="$unit" --working-directory="$here" \
+    --setenv="OPENARM_TEMPORAL_BACKEND=$backend" \
     /bin/bash -c 'source /opt/ros/humble/setup.bash; exec "$@"' active-view \
     "$here/single-pouch" rviz "$folder" --live-rgb --active-run

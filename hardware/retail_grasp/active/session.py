@@ -102,7 +102,7 @@ def require_start(req, rest, now_ns):
     return True
 
 
-def begin(node, rest, payload):
+def begin(node, rest, payload, *, keep_driver=False):
     observer = payload == "empty" and not node.mock and getattr(node, "hand_guard", None) is not None
     if (payload != "package" and not observer) or (
         not node.mock and os.getenv("OPENARM_VERIFY_LED") != "1"
@@ -116,7 +116,7 @@ def begin(node, rest, payload):
     from motion import execute
 
     report("trial_mode", route="active", payload=payload, contact_fixture=node.mock)
-    execute(node, node.startup_pose, stages, payload, initial_command=rest)
+    execute(node, node.startup_pose, stages, payload, initial_command=rest, keep_driver=keep_driver)
 
 
 class Active:

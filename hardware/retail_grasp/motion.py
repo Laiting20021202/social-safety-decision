@@ -877,7 +877,7 @@ def execute(node, rest, stages, payload, *, keep_driver=False, initial_command=N
         # with the local planner before sending any recovery target.
         if vars(node).get('active_control') is not None:
             ok = node.active_control.run(player)
-            actual, a = finish_at_rest(node, rest)
+            actual, a = finish_at_rest(node, rest, keep_driver=keep_driver)
             if ok == 'observer_returned':
                 report('observer_complete', payload='empty', grasps=0, shelf_releases=0,
                        returned_to_rest=True, max_rest_error_rad=a, positions=actual)
