@@ -125,7 +125,7 @@ class Active:
         self.rest = rest
         self.pickup = {s.name: s for s in stages if s.packet == 1}
         self.folder = (
-            Path("/trial-log/active-data") if node.mock else HERE / "active-data"
+            Path("/trial-log/active-data") if node.mock else getattr(node, "grasp_folder", HERE / "active-data")
         )
         self.vision = None
         self.capture = None
@@ -1290,9 +1290,12 @@ class Active:
                     from active.metric_lane import MetricLane
 
                     self.metric = MetricLane(self.capture, report)
-            self.planner = stack.enter_context(
-                planning(self.folder, lambda: player.wait(0.02))
-            )
+            if getattr(self.node, "ros_only", False) is True:
+                self.planner = stack.enter_context(
+                    planning(self.folder, lambda: player.wait(0.02), container=True)
+                )
+            else:
+                self.planner = stack.enter_context(planning(self.folder, lambda: player.wait(0.02)))
             if self.observer_trial:
                 from active.observer_trial import observe_and_return
 

@@ -100,7 +100,7 @@ def supported_observation(data, stamp, xml, *, shelf_auto=False):
     }
 
 
-def observation(folder, *, observer=False, shelf_stop=False, shelf_auto=False, grasp=False):
+def observation(folder, *, observer=False, shelf_stop=False, shelf_auto=False):
     source = folder / "data.npz"
     with np.load(source, allow_pickle=False) as data:
         stamp = int(data["camera1_stamps"][0])
@@ -112,11 +112,6 @@ def observation(folder, *, observer=False, shelf_stop=False, shelf_auto=False, g
         if rgb_guard(data, "camera1")["hold"]:
             raise ValueError("chest changed or stalled during initialization")
         (folder / "initial.jpg").write_bytes(data["camera1_jpeg"].tobytes())
-        if grasp:
-            from active.shelf_stop import grasp_fixture
-
-            return dict(active=True, grasp_test=True, **start, stamp_ns=stamp,
-                        capture_sha256=station.digest(source), **grasp_fixture(folder, data))
         if observer:
             from active.observer_trial import fixture
 
@@ -148,8 +143,6 @@ def observation(folder, *, observer=False, shelf_stop=False, shelf_auto=False, g
     with np.load(source, allow_pickle=False) as data:
         poly, hits = stationary_print(chest[0], data, reference)
     scene = shelf(chest, base, poly)
-    camera = {"K": chest[2].tolist(), "size": list(chest[1].shape),
-              "base_from_chest": base.tolist()}
     slots, cells = support_map(chest, base, scene)
     if not slots:
         raise ValueError("no observed support in front of the reference pouch")
@@ -166,7 +159,9 @@ def observation(folder, *, observer=False, shelf_stop=False, shelf_auto=False, g
         "capture_sha256": station.digest(source),
         "chest": {
             "print_scale_m": print_scale(chest, poly, reference),
-            **camera,
+            "K": chest[2].tolist(),
+            "size": list(chest[1].shape),
+            "base_from_chest": base.tolist(),
         },
     }
 
@@ -175,7 +170,7 @@ class SupportRecheck(ValueError):
     """The current capture stays blocked until a new supported measurement."""
 
 
-def check_plan(result, *, grasp=False):
+def check_plan(result):
     view = result["left_view"]
     hint = view.get("support_hint")
     if (
@@ -199,20 +194,13 @@ def check_plan(result, *, grasp=False):
                 f"保持垂姿，讓左腕支撐位置朝機器人自己的左側（遠離機身）外移約 {distance / 10:.1f} 公分。"
                 "確認支架、線材與架緣淨空。有卡碰或無法安全調整請輸入 RED。"
             )
-    sections = ("left_view", "assisted_pickup")
-    if not grasp:
-        sections += ("right_transfer",)
-    for section in sections:
+    for section in ("left_view", "assisted_pickup", "right_transfer"):
         if "hold" in result[section]:
             reasons = result[section]["hold"]
             examples = sorted(reasons, key=lambda reason: "descent" not in reason)
             raise ValueError(
                 f"{section} 規劃未通過，詳見 plan.json。{' / '.join(examples[:3])}"
             )
-    if grasp:
-        if not view.get("path") or view.get("hand_lift_m", 0) < .08:
-            raise ValueError("No checked observation lift")
-        return
     transfer = result["right_transfer"]
     descent = transfer.get("final_descent", {})
     if "hold" in descent or not descent.get("waypoints"):
@@ -270,8 +258,7 @@ def main():
     semantic(folder)
     if sys.argv[2:] == ["--mock"]:
         return
-    grasp = sys.argv[2:] == ["--grasp-test"]
-    shelf_auto = grasp or sys.argv[2:] == ["--shelf-auto"]
+    shelf_auto = sys.argv[2:] == ["--shelf-auto"]
     shelf_stop = shelf_auto or sys.argv[2:] == ["--shelf-stop"]
     survey = sys.argv[2:] == ["--survey-rgb"]
     observer = survey or sys.argv[2:] == ["--observer"]
@@ -284,7 +271,7 @@ def main():
     cv2.setNumThreads(1)
     os.environ.update(LC_ALL="C.UTF-8", LANG="C.UTF-8")
     station.acquire(folder, True, 2.0, chest_only=True, supported_start=True, shelf_depth=shelf_stop)
-    req = observation(folder, observer=observer, shelf_stop=shelf_stop, shelf_auto=shelf_auto, grasp=grasp)
+    req = observation(folder, observer=observer, shelf_stop=shelf_stop, shelf_auto=shelf_auto)
     if shelf_auto:
         req["shelf_auto"] = True
         check_repeated_stall(folder, req)
@@ -322,19 +309,13 @@ def main():
         )
         return
     try:
-        check_plan(result, grasp=grasp)
+        check_plan(result)
     except SupportRecheck as exc:
         if req.get('existing_driver'):
             raise ValueError('手動控制器保持原狀；本輪起姿碰撞檢查未通過。請先完成支撐交接及停用，再調整起姿。') from exc
         retry_stationary(folder, "左腕起姿需複核", str(exc))
     if not 0 < time.time_ns() - req["stamp_ns"] < 100e9:
         raise ValueError("station capture expired")
-    if grasp:
-        from active.shelf_stop import verify
-
-        verify(req, result, auto=True, grasp=True)
-        print("左臂觀察與第一包夾取、抬袋預檢通過。", result["state_checks"], "MoveIt checks", flush=True)
-        return
     transfer = result["right_transfer"]
     if shelf_stop:
         from active.shelf_stop import check_reference

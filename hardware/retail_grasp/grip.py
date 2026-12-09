@@ -133,3 +133,29 @@ class Grip:
             raise GripContactLost('bounded take-up did not restore the measured pickup load')
         candidate = max(takeup_floor, width - FIRM_LEAD, self.hold - min(TAKEUP_SPEED * min(.04, elapsed), max(0., deficit_m)))
         return candidate if candidate < self.hold else None
+
+
+class PositionGrip:
+    """Witness obstruction from real finger displacement in ROS position feedback."""
+
+    def __init__(self, opening):
+        self.opening = opening
+        self.since = self.anchor = self.width = self.hold = self.lost = None
+        self.adjusting_since = self.load_target = None
+
+    def acquire(self, sample, command):
+        stamp, width, _ = sample
+        if not (.0045 <= width <= MAX_WIDTH and self.opening - width >= .003
+                and width - command >= .0035):
+            self.since = self.anchor = None
+            return False
+        if self.anchor is None or abs(width - self.anchor) > .00045:
+            self.since, self.anchor = stamp, width
+        if stamp - self.since < .40:
+            return False
+        self.width, self.hold = width, command
+        return True
+
+    def check(self, sample, *, takeup_floor=None):
+        if not retained_width(sample[1], self.width, self.hold):
+            raise GripContactLost("Measured finger width no longer supports the grasp")

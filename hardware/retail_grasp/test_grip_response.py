@@ -1,6 +1,6 @@
 import unittest
 
-from grip import LOAD_BAND
+from grip import LOAD_BAND, GripContactLost, PositionGrip
 from grip_response import GripResponse
 
 
@@ -25,6 +25,16 @@ class LoadedResponseTests(unittest.TestCase):
             command = .0092-i*.00003
             measured = .0143-i*.00003
             self.assertFalse(predictor.anticipates_loss(i*.02, measured-command, band*.9, band))
+
+
+    def test_ros_grasp_requires_held_displacement_and_detects_lost_contact(self):
+        grip = PositionGrip(.030)
+        self.assertFalse(grip.acquire((0., .025, 0.), .024))
+        self.assertFalse(grip.acquire((.1, .015, 0.), .010))
+        self.assertTrue(grip.acquire((.51, .015, 0.), .010))
+        self.assertIsNone(grip.check((.6, .014, 0.)))
+        with self.assertRaises(GripContactLost):
+            grip.check((.7, .010, 0.))
 
 
 if __name__ == '__main__':

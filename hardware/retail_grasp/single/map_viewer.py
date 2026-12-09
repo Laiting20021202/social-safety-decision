@@ -305,8 +305,6 @@ def run(folder, live, plan, active=False):
     ]
     frames = [None] * (3 if active else 2)
     online = reader = None
-    grasp_test = active and req.get("grasp_test") is True
-    ready = folder / "rviz-ready"
     semantic = None
     annotation = None
     if active:
@@ -351,8 +349,7 @@ def run(folder, live, plan, active=False):
                 from live_view import ControlFeed
 
                 control = ControlFeed(folder, capture)
-            if not grasp_test:
-                online = OnlineMap(folder, frames, joint_history, control)
+            online = OnlineMap(folder, frames, joint_history, control)
         tick = 0
         previous_markers = set()
         while rclpy.ok() and window.poll() is None:
@@ -364,11 +361,6 @@ def run(folder, live, plan, active=False):
                     pass
             now = node.get_clock().now().to_msg()
             if active:
-                if grasp_test and not ready.exists() and any(
-                    sub.node_name == "rviz"
-                    for sub in node.get_subscriptions_info_by_topic(TOPIC + "/preview")
-                ):
-                    ready.touch()
                 source = robot.update(frames[2], now)
                 label, path = scene.read(folder.parent / "events.log")
                 state = online.fresh() if online else None
@@ -446,13 +438,7 @@ def run(folder, live, plan, active=False):
                         else " | waiting for labels"
                     )
                 title = f"Temporal MASt3R   |   {status}\nOpenArm   |   {source}   |   {label}"
-                if grasp_test:
-                    hand = {True: "HAND STOP", False: "HAND CLEAR", None: "WAITING FOR TEST"}
-                    title = f"{hand[scene.hand_stop]}   |   {source}\n{label}"
                 marker = labels(title, path)
-                if grasp_test and scene.hand_stop is True:
-                    marker.markers[0].color.g = .22
-                    marker.markers[0].color.b = .22
                 if semantic is not None:
                     held = scene.pouch_pose(robot.tip, robot.stamp)
                     stale = source != "live joints" or scene.interrupted
@@ -545,8 +531,6 @@ def run(folder, live, plan, active=False):
             tick += 1
             rclpy.spin_once(node, timeout_sec=0.05 if active else 0.1)
     finally:
-        if grasp_test:
-            ready.unlink(missing_ok=True)
         if semantic:
             semantic.close()
         if online:

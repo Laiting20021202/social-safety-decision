@@ -39,8 +39,9 @@ class OperatorStop(RuntimeError):
 
 
 class Heartbeat:
-    def __init__(self, mock):
+    def __init__(self, mock, *, local=False):
         self.mock = mock
+        self.local = local
         self.input = b""
         self.in_motion = False
         self.lamp = self.refill = self.resume = self.place = None
@@ -82,7 +83,7 @@ class Heartbeat:
                     self.last = time.monotonic()
             if len(self.input) > 8192:
                 raise RuntimeError('operator packet too large')
-        if time.monotonic() - self.last > 1.8:
+        if not self.local and time.monotonic() - self.last > 1.8:
             raise RuntimeError('operator heartbeat lost; stopping at last short target')
 
 
@@ -107,7 +108,7 @@ class Player:
         self.packet = 0
         self.finger_command = None
         self.trim = [0.] * len(rest)
-        self.lease = Heartbeat(node.mock)
+        self.lease = Heartbeat(node.mock, local=getattr(node, 'ros_only', False) is True)
         self.arm = {s: node.create_publisher(JointTrajectory, TOPICS[s], 1) for s in SIDES}
         self.finger = node.create_publisher(Float64MultiArray, TOPICS['gripper'], 1)
         guard = vars(node).get('hand_guard')
@@ -254,7 +255,7 @@ class Player:
             try:
                 command = self.grip.check(sample, takeup_floor=floor)
             except GripContactLost as error:
-                if not self.taught or not self.packet:
+                if not self.taught or not self.packet or getattr(self.node, 'ros_only', False) is True:
                     raise
                 self.recover_package(str(error))
                 return self.feedback()
@@ -770,8 +771,13 @@ class Player:
             raise RuntimeError('not enough independent open-gripper effort samples')
         firm = payload == 'package' and bool(self.packet)
         opening = self.node.finger_sample[1]
-        contact = Grip(baseline.values(), min_width=.0045 if self.packet else .008,
-                       closing_from=opening if firm else None)
+        if getattr(self.node, 'ros_only', False) is True:
+            from grip import PositionGrip
+
+            contact = PositionGrip(opening)
+        else:
+            contact = Grip(baseline.values(), min_width=.0045 if self.packet else .008,
+                           closing_from=opening if firm else None)
         start = self.command
         path = Profile(start, [(*start[:-1], PINCH)], finger_speed=CLOSE_SPEED,
                        rate=2. if self.node.mock else 1.)
@@ -796,7 +802,8 @@ class Player:
                 self.grip = contact
                 self.pickup_hold = contact.hold
                 report('package_contact', packet=self.packet, width_m=contact.width, hold_m=contact.hold,
-                       shaft_nm=sample[2], open_baseline_nm=contact.baseline, opening_m=opening)
+                       shaft_nm=sample[2] if isinstance(contact, Grip) else None,
+                       open_baseline_nm=getattr(contact, 'baseline', None), opening_m=opening)
                 return contact.hold
             # Hold the issued width while confirming contact. If load disappears,
             # resume closing without sending more than PRELOAD ahead of the encoder.
@@ -857,7 +864,9 @@ def execute(node, rest, stages, payload, *, keep_driver=False, initial_command=N
     node.pump(.5)
     for key, controller in (*CONTROLLER.items(), ('gripper', GRIPPER)):
         subscribers = node.get_subscriptions_info_by_topic(TOPICS[key])
-        if not any((s.node_name, s.node_namespace) == (controller, '/') for s in subscribers):
+        if getattr(node, 'ros_only', False) is True:
+            node.direct_endpoint(subscribers, controller, TOPICS[key])
+        elif not any((s.node_name, s.node_namespace) == (controller, '/') for s in subscribers):
             raise RuntimeError('command subscriber missing: ' + controller)
     node.ready()
     completed = []

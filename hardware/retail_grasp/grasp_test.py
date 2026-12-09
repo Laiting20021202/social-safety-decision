@@ -1,0 +1,321 @@
+"""Workstation ROS 2 client for the fixed first-pouch pickup."""
+
+import ast
+from contextlib import ExitStack
+import hashlib
+import json
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+import cv2
+import numpy as np
+import rclpy
+from rclpy.context import Context
+from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
+from rclpy.serialization import deserialize_message
+from sensor_msgs.msg import CameraInfo, CompressedImage, Image
+from std_msgs.msg import Bool, String
+from visualization_msgs.msg import MarkerArray
+
+from active.hand_stop import FRESH_NS, SERIALS, Guard, HandStop
+from active.shelf_stop import GRASP_FIXTURE, grasp_fixture, verify
+from active.vision import CHEST, WRIST, RGBReader, matched_exposures
+from native import Native, report
+from route import JOINTS, LEFT_FINGER, active_rest_target, joint_limits
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE / "single"), str(HERE.parent / "hand_guided")]
+import station
+from capture import RGB, check_owner
+from live_view import description
+from map_viewer import image_msg, labels
+
+STATE = Path.home() / ".local/state/openarm-cod-grasp"
+REFERENCE = STATE / GRASP_FIXTURE / "active-data"
+MESHES = Path.home() / ".cache/openarm-multimodal/nuc-v10-description"
+STOP_TOPIC = "/cod_grasp/hand_stop"
+LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+
+
+class HandWatch:
+    """Use each new pair of camera images without extrapolating hand motion."""
+
+    def __init__(self, images):
+        self.images = images
+        self.result = None
+        self.stop = threading.Event()
+        self.thread = threading.Thread(target=self.run, daemon=True)
+        self.thread.start()
+
+    @staticmethod
+    def boxes(detector, image):
+        detections = detector.process(cv2.cvtColor(image, cv2.COLOR_BGR2RGB))
+        boxes = []
+        for hand in detections.multi_hand_landmarks or ():
+            xy = np.array([(p.x, p.y) for p in hand.landmark]) * [320, 180]
+            lo = np.clip(np.floor(xy.min(0)), 0, [319, 179]).astype(int)
+            hi = np.clip(np.ceil(xy.max(0)), 1, [320, 180]).astype(int)
+            if (hi > lo).all():
+                boxes.append(np.r_[lo, hi - lo].tolist())
+        return boxes
+
+    def run(self):
+        import mediapipe as mp
+
+        last = (0, 0)
+        with mp.solutions.hands.Hands(static_image_mode=True, max_num_hands=2) as chest, \
+             mp.solutions.hands.Hands(static_image_mode=True, max_num_hands=2) as wrist:
+            while not self.stop.is_set():
+                with self.images.lock:
+                    frames = {name: dict(self.images.decoded[name]) for name in (CHEST, WRIST)}
+                pair = matched_exposures(frames, time.time_ns())
+                if not pair or any(a <= b for a, b in zip(pair, last)):
+                    self.stop.wait(.01)
+                    continue
+                last = pair
+                self.result = {
+                    "run": "workstation",
+                    "serials": SERIALS,
+                    "stamps": list(pair),
+                    "veto": False,
+                    "hands": self.boxes(chest, frames[CHEST][pair[0]]),
+                    "unlocated_wrist": bool(self.boxes(wrist, frames[WRIST][pair[1]])),
+                }
+
+    def read(self):
+        if not self.thread.is_alive() or self.result is None:
+            raise HandStop("No current hand observation")
+        return self.result
+
+    def close(self):
+        self.stop.set()
+        self.thread.join()
+
+
+def camera_reader(stack, *, relay=False):
+    prior = json.loads((REFERENCE / "request.json").read_text())
+    context = Context()
+    rclpy.init(context=context, domain_id=4)
+    stack.callback(rclpy.try_shutdown, context=context)
+    reader = RGBReader(tuple(prior["chest"]["size"]))
+    # The existing Wi-Fi path delivers the small ROS samples but drops large
+    # camera datagrams. Read the stock ROS camera topics through SSH stdout.
+    reader.start(context, subscribe=False)
+    stack.callback(reader.close)
+    if not relay:
+        for name in (CHEST, WRIST):
+            reader.node.create_subscription(
+                CompressedImage, f"/cod_grasp/input/{name}",
+                lambda msg, camera=name: reader.receive(camera, msg), qos_profile_sensor_data,
+            )
+        return reader
+
+    def receive(process, name, publisher):
+        for line in process.stdout:
+            if not line.startswith(("b'", 'b"')):
+                continue
+            msg = deserialize_message(ast.literal_eval(line), CompressedImage)
+            reader.receive(name, msg)
+            publisher.publish(msg)
+
+    for name in (CHEST, WRIST):
+        # Sample the camera's original exposure times at about 10 Hz.
+        echo = ["ros2", "topic", "echo", "--no-daemon", "--raw", "--no-lost-messages",
+                "--qos-profile", "sensor_data", "--qos-depth", "1",
+                "--filter", 'int.from_bytes(m[8:12], "little") % 100000000 < 45000000',
+                f"/camera/{name}{RGB}", "sensor_msgs/msg/CompressedImage"]
+        command = "source /root/openarm/environment.sh 4 >/dev/null; " + shlex.join(echo)
+        remote = shlex.join(["docker", "exec", "-e", "PYTHONUNBUFFERED=1",
+                             "openarm-dev", "bash", "-lc", command])
+        proc = subprocess.Popen([*station.SSH, remote], stdout=subprocess.PIPE, text=True)
+        publisher = reader.node.create_publisher(
+            CompressedImage, f"/cod_grasp/input/{name}", qos_profile_sensor_data
+        )
+        worker = threading.Thread(target=receive, args=(proc, name, publisher), daemon=True)
+        worker.start()
+
+        def close(process=proc, thread=worker):
+            if process.poll() is None:
+                process.terminate()
+                process.wait(timeout=3)
+            thread.join(timeout=3)
+            process.stdout.close()
+
+        stack.callback(close)
+    return reader
+
+
+def view():
+    with ExitStack() as stack:
+        images = camera_reader(stack, relay=True)
+        node = rclpy.create_node("cod_grasp_rviz")
+        stack.callback(node.destroy_node)
+        model = node.create_publisher(String, "/cod_grasp/display_model", LATCHED)
+        model.publish(String(data=description(REFERENCE)))
+        markers = node.create_publisher(MarkerArray, "/cod_grasp/status", 1)
+        cameras = {
+            name: node.create_publisher(Image, f"/cod_grasp/rgb/{name}", qos_profile_sensor_data)
+            for name in (CHEST, WRIST)
+        }
+        state = {"stopped": None}
+
+        def read_bool(msg):
+            state["stopped"] = msg.data
+
+        node.create_subscription(Bool, STOP_TOPIC, read_bool, LATCHED)
+        env = os.environ.copy()
+        env.pop("QT_QPA_PLATFORM_PLUGIN_PATH", None)
+        env.pop("QT_QPA_FONTDIR", None)
+        window = subprocess.Popen(["rviz2", "-d", str(HERE / "grasp-test.rviz")], env=env)
+        stack.callback(lambda: window.terminate() if window.poll() is None else None)
+        last = {}
+        while rclpy.ok() and window.poll() is None:
+            rclpy.spin_once(node, timeout_sec=.08)
+            status = {None: "WAITING FOR TEST", False: "HAND CLEAR", True: "HAND STOP"}[state["stopped"]]
+            marker = labels(status, [])
+            if state["stopped"] is True:
+                marker.markers[0].color.g = marker.markers[0].color.b = .25
+            markers.publish(marker)
+            frames, _, _, _, _ = images.snapshot()
+            for name, (stamp, frame) in frames.items():
+                if stamp != last.get(name):
+                    cameras[name].publish(image_msg(frame, status))
+                    last[name] = stamp
+
+
+def open_view(node):
+    unit = "openarm-grasp-rviz.service"
+    if subprocess.run(["systemctl", "--user", "is-active", "--quiet", unit]).returncode != 0:
+        args = ["systemd-run", "--user", "--quiet", "--collect", "--unit=openarm-grasp-rviz"]
+        for name in ("DISPLAY", "XAUTHORITY", "ROS_DOMAIN_ID", "ROS_LOCALHOST_ONLY",
+                     "RMW_IMPLEMENTATION", "PYTHONPATH"):
+            if name in os.environ:
+                args.append(f"--setenv={name}={os.environ[name]}")
+        subprocess.run([*args, "/bin/bash", "-c", 'source /opt/ros/humble/setup.bash; exec "$@"',
+                        "grasp-rviz", "/usr/bin/python3", str(Path(__file__).resolve()), "--view"],
+                       check=True)
+    until = time.monotonic() + 12
+    while time.monotonic() < until:
+        node.pump(.15)
+        if any(p.node_name == "rviz" for p in node.get_subscriptions_info_by_topic("/cod_grasp/status")):
+            return
+    raise RuntimeError("RViz did not subscribe to /cod_grasp/status")
+
+
+def observe(node, reader, watch):
+    info = [None]
+    # CameraInfo lives in domain 4 even if the manually started controller uses another domain.
+    camera = reader.node.create_subscription(
+        CameraInfo, "/camera/camera1/color/camera_info",
+        lambda msg: info.__setitem__(0, msg), qos_profile_sensor_data,
+    )
+    try:
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            node.pump(.05)
+            frames, errors, _, _, _ = reader.snapshot()
+            if errors or info[0] is None or watch.result is None:
+                continue
+            if time.time_ns() - min(watch.result["stamps"]) > FRESH_NS:
+                continue
+            if not all(check_owner(reader.node, name, RGB, discovering=True) for name in (CHEST, WRIST)):
+                continue
+            return frames[CHEST], np.asarray(info[-1].k).reshape(3, 3)
+        raise RuntimeError("Live chest and wrist ROS images unavailable")
+    finally:
+        reader.node.destroy_subscription(camera)
+
+
+def run(preview):
+    with ExitStack() as stack:
+        node = Native(False, ros_only=True)
+        stack.callback(node.destroy_node)
+        open_view(node)
+        node.grasp_reader = camera_reader(stack)
+        watch = HandWatch(node.grasp_reader)
+        stack.callback(watch.close)
+        (stamp, frame), k = observe(node, node.grasp_reader, watch)
+        fixture = grasp_fixture(frame, k)
+        node.ready()
+        _, q, _ = node.state(require_pair=True, startup_deadline=time.monotonic() + 6)
+        archive = (REFERENCE / "native.urdf").read_text()
+        limits = joint_limits(archive)
+        rest = active_rest_target(q[:-1], limits[:-1])
+        for name, measured, allowed in zip(JOINTS[:-1], q, rest):
+            if measured != allowed:
+                message = f"{name} outside its URDF range at {measured:+.6f} rad"
+                raise RuntimeError(message)
+        if not preview and not sys.stdin.isatty():
+            raise RuntimeError("Start the grasp test in an attended terminal")
+        folder = Path(tempfile.mkdtemp(prefix="direct-grasp-", dir=STATE))
+        print(f"Workstation run {folder}", flush=True)
+        node.grasp_folder = folder
+        node.grasp_meshes = MESHES
+        node.direct_start = True
+        node.xml = archive
+        node.startup_pose = q
+        node.record_tracking(stack.enter_context((folder / "tracking.jsonl").open("x")))
+        reference = station.ROOT / "research/three_bag_imitation/cod_snack_reference.jpg"
+        (folder / "reference.jpg").write_bytes(reference.read_bytes())
+        if not cv2.imwrite(str(folder / "initial.jpg"), frame):
+            raise RuntimeError("Unable to record the live chest frame")
+        from active.prepare import semantic
+
+        (folder / "native.urdf").write_text(archive)
+        semantic(folder)
+        capture = hashlib.sha256((folder / "initial.jpg").read_bytes()).hexdigest()
+        joints = dict(zip(JOINTS, q)) | {LEFT_FINGER: node.last[1].position[node.last[1].name.index(LEFT_FINGER)]}
+        request = dict(active=True, grasp_test=True, shelf_auto=True, existing_driver=True,
+                       capture_sha256=capture, stamp_ns=stamp, joints=joints, **fixture)
+        plan = station.plan(folder, request)
+        plan["capture_sha256"] = capture
+        verify(request, plan, auto=True, grasp=True)
+        (folder / "plan.json").write_text(json.dumps(plan, allow_nan=False))
+        node.existing_hold(q)
+        print(f"RViz, live OpenArm ROS topics, camera streams and {plan['state_checks']} MoveIt checks ready.",
+              flush=True)
+        if preview:
+            from active.client import planning
+
+            with planning(folder, lambda: False, container=True) as planner:
+                answer = planner.request(dict(op="view", q=q), lambda: False)
+                if not answer.get("path"):
+                    raise RuntimeError("No checked left observation path")
+            print("Private workstation MoveIt worker ready.", flush=True)
+            return
+        guard = Guard("workstation", read_pair=watch.read)
+        guard.grasp_test = True
+        publisher = node.create_publisher(Bool, STOP_TOPIC, LATCHED)
+
+        def status(stopped):
+            publisher.publish(Bool(data=stopped))
+            report("grasp_test_hand_stop", stopped=stopped)
+
+        guard.hand_status = status
+        node.hand_guard = guard
+        status(False)
+        from active.session import begin
+
+        os.environ.update(OPENARM_ROUTE="active", OPENARM_SHELF_STOP="1",
+                          OPENARM_SHELF_AUTO="1", OPENARM_GRASP_TEST="1")
+        begin(node, q, "package", keep_driver=True)
+
+
+if __name__ == "__main__":
+    cv2.setNumThreads(1)
+    rclpy.init()
+    try:
+        if sys.argv[1:] == ["--view"]:
+            view()
+        else:
+            run(preview=sys.argv[1:] == ["--preview"])
+    except (RuntimeError, ValueError, OSError, KeyboardInterrupt, subprocess.SubprocessError) as exc:
+        sys.exit(f"STOP: {exc}")
+    finally:
+        rclpy.try_shutdown()

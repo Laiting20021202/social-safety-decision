@@ -56,8 +56,9 @@ class LiftEndpoint:
 
 
 class Clearance:
-    def __init__(self, seconds=1):
+    def __init__(self, seconds=1, semantic_pairs=2):
         self.seconds = seconds
+        self.semantic_pairs = semantic_pairs
         self.reset()
 
     def reset(self):
@@ -83,8 +84,8 @@ class Clearance:
         return (
             self.pairs >= 6
             and (min(now, *stamps) if self.seconds > 1 else now) - self.since >= self.seconds * 1_000_000_000
-            and len(self.semantic) >= 2
-            and now - semantic <= 2_000_000_000
+            and len(self.semantic) >= self.semantic_pairs
+            and (self.semantic_pairs == 0 or now - semantic <= 2_000_000_000)
         )
 
 
@@ -121,7 +122,9 @@ def wait_clear(task, player, guard, report, *, feedback=None):
         lift = task.lift_guard
     # Normal auto transits resume as soon as independent evidence is complete.
     # The exceptional stationary arm overlap keeps its full no-hand dwell.
-    window = Clearance(5 if endpoint is not None else 0 if guard.auto_resume is True else 1)
+    local = getattr(guard, "read_pair", None) is not None and grasp_test
+    window = Clearance(5 if endpoint is not None else 0 if guard.auto_resume is True else 1,
+                       semantic_pairs=0 if local else 2)
     report("hand_route_hold", phase=task.phase, observer_overlap=guard.observer_pause is not None,
            lift_endpoint=endpoint is not None, required_clear_s=window.seconds)
     if endpoint is not None:

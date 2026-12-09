@@ -19,8 +19,7 @@ fi
 if systemctl --user is-active --quiet "$unit"; then
     # Only replace the viewer started by this launcher.
     existing=$(systemctl --user show "$unit" -p ExecStart --value)
-    [[ $existing == *" active-view "*"/hardware/retail_grasp/single-pouch rviz "* &&
-       $existing == *" --live-rgb --active-run "* ]] || exit 1
+    [[ $existing == *"$here/single-pouch"* && $existing == *"--active-run"* ]] || exit 1
     systemctl --user stop "$unit"
     # BindsTo preview cleanup may outlive the viewer by a few milliseconds.
     for _ in {1..40}; do
@@ -35,13 +34,3 @@ systemd-run --user --quiet --collect --unit="$unit" --working-directory="$here" 
     --setenv="OPENARM_TEMPORAL_BACKEND=$backend" \
     /bin/bash -c 'source /opt/ros/humble/setup.bash; exec "$@"' active-view \
     "$here/single-pouch" rviz "$folder" --live-rgb --active-run
-
-if [[ ${2:-} == --require-rviz ]]; then
-    for _ in {1..100}; do
-        systemctl --user is-active --quiet "$unit" || break
-        if [[ -f $folder/rviz-ready ]]; then exit 0; fi
-        sleep .15
-    done
-    echo 'RViz 未就緒。' >&2
-    exit 1
-fi

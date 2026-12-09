@@ -200,7 +200,7 @@ class RGBReader:
         self.stop = threading.Event()
         self.failure = None
 
-    def start(self, context):
+    def start(self, context, *, subscribe=True):
         from capture import RGB
         from rclpy.executors import SingleThreadedExecutor
         from rclpy.node import Node
@@ -220,7 +220,7 @@ class RGBReader:
             return lambda msg: self.receive(name, msg)
 
         try:
-            for camera in (CHEST, WRIST):
+            for camera in (CHEST, WRIST) if subscribe else ():
                 self.node.create_subscription(
                     CompressedImage,
                     "/camera/" + camera + RGB,
@@ -315,7 +315,7 @@ class Cameras:
         self.folder = folder
         self.hand_guard = vars(node).get("hand_guard")
         self.expected_size = tuple(req["chest"]["size"])
-        self.project = Projection(node, req)
+        self.project = Projection(node, req, mesh_root=getattr(node, "grasp_meshes", None))
         self.initial_image = cv2.imread(str(folder / "initial.jpg"))
         self.reference = small(self.initial_image)
         self.chest = req["chest"]
@@ -333,7 +333,7 @@ class Cameras:
         self.intervals = {}
         self.source_ms = None
         self.next_inventory = 0.0
-        self.reader = RGBReader(self.expected_size)
+        self.reader = getattr(node, "grasp_reader", None) or RGBReader(self.expected_size)
 
     def __enter__(self):
         import rclpy
@@ -346,12 +346,15 @@ class Cameras:
         try:
             self.pool = ThreadPoolExecutor(max_workers=1)
             self.resources.callback(self.pool.shutdown, wait=False, cancel_futures=True)
-            context = Context()
-            rclpy.init(context=context, domain_id=CAMERA_DOMAIN)
-            self.resources.callback(rclpy.try_shutdown, context=context)
-            self.reader.start(context)
-            self.resources.callback(self.reader.close)
-            launches = {name: camera_owner(name, CAMERAS[name]) for name in (CHEST, WRIST)}
+            if getattr(self.node, "ros_only", False) is True:
+                launches = dict.fromkeys((CHEST, WRIST), "ROS")
+            else:
+                context = Context()
+                rclpy.init(context=context, domain_id=CAMERA_DOMAIN)
+                self.resources.callback(rclpy.try_shutdown, context=context)
+                self.reader.start(context)
+                self.resources.callback(self.reader.close)
+                launches = {name: camera_owner(name, CAMERAS[name]) for name in (CHEST, WRIST)}
             if not all(launches.values()):
                 raise RuntimeError("camera serial or launch not verified")
             deadline = time.monotonic() + 4.0
@@ -439,7 +442,7 @@ class Cameras:
             start = time.monotonic()
             for camera, expected in self.sources.items():
                 if (
-                    camera_owner(camera, CAMERAS[camera]),
+                    "ROS" if getattr(self.node, "ros_only", False) is True else camera_owner(camera, CAMERAS[camera]),
                     check_owner(self.reader.node, camera, RGB),
                 ) != expected:
                     raise RuntimeError("camera source changed")

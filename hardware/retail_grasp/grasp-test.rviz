@@ -1,0 +1,49 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+Visualization Manager:
+  Global Options:
+    Fixed Frame: openarm_body_link0
+    Background Color: 38; 42; 48
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Ground
+      Enabled: true
+      Plane Cell Count: 16
+      Cell Size: 0.1
+    - Class: rviz_default_plugins/RobotModel
+      Name: OpenArm
+      Enabled: true
+      Description Source: Topic
+      Description Topic:
+        Value: /cod_grasp/display_model
+        Durability Policy: Transient Local
+        Reliability Policy: Reliable
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Hand stop
+      Enabled: true
+      Topic:
+        Value: /cod_grasp/status
+        Reliability Policy: Reliable
+    - Class: rviz_default_plugins/Image
+      Name: Chest RGB
+      Enabled: true
+      Topic:
+        Value: /cod_grasp/rgb/camera1
+        Reliability Policy: Best Effort
+    - Class: rviz_default_plugins/Image
+      Name: Left wrist RGB
+      Enabled: true
+      Topic:
+        Value: /cod_grasp/rgb/fixed_left
+        Reliability Policy: Best Effort
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 1.62
+      Focal Point: {X: 0.28, Y: -0.015, Z: 0.24}
+      Pitch: 0.58
+      Yaw: 4.73
+Window Geometry:
+  Width: 1440
+  Height: 910

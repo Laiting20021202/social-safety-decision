@@ -12,36 +12,36 @@
 ./hardware/retail_grasp/openarm-cod-test grasp-test --start
 ```
 
-胸鏡和左腕 RGB 的手部觀測與當前姿勢及剩餘路徑比對。手部可能與路線相交，或腕鏡看見手但無法確認與路線分離時，停止送出後續指令。停穩並取得新的淨空證據後，重驗並接續剩餘路段。原生控制器所在的 ROS domain 會發布 `/cod_grasp/hand_stop`（`std_msgs/msg/Bool`），暫停為 `true`，淨空並續送為 `false`。RViz 用同輪事件顯示 `HAND STOP`／`HAND CLEAR`。已送的短段仍可能移動，現場請勿伸手測停。
+工作站以 ROS 2 DDS 直接讀取 `/joint_states` 並發布軌跡及夾爪指令。預設控制 domain 為 4，其他 domain 可用 `OPENARM_CONTROL_DOMAIN` 指定。相機維持 domain 4，以 SSH 執行 NUC 容器內既有的 `ros2 topic echo` 取回兩路 RGB 串流，測試程式及檔案留在工作站。右爪沿用小步限幅，以編碼器實測開度確認夾取。測試完成或中止後由原驅動保持現有姿勢。
+
+胸鏡和左腕 RGB 的手部觀測與當前姿勢及剩餘路徑比對。手部可能與路線相交，或腕鏡看見手但無法確認與路線分離時，停止送出後續指令。停穩並取得新的淨空證據後，重驗並接續剩餘路段。工作站在控制 domain 發布 `/cod_grasp/hand_stop`（`std_msgs/msg/Bool`），暫停為 `true`，淨空並續送為 `false`。RViz 訂閱 `/cod_grasp/status`（`visualization_msgs/msg/MarkerArray`）顯示 `HAND STOP`／`HAND CLEAR`。已送的短段仍可能移動，現場請勿伸手測停。
 
 ```mermaid
 flowchart LR
     subgraph NUC["NUC / openarm-dev"]
-        Cameras["Chest and left-wrist cameras / ROS domain 4"]
-        Relay["active.hand_stop relay"]
-        Cycle["cycle.py / Guard / controller ROS domain"]
+        Cameras["Chest and left-wrist cameras / domain 4"]
+        Echo["Stock ROS 2 camera echo"]
         Driver["Manually started V10 controllers"]
-        Cameras -->|"/camera/{camera1,fixed_left}/color/image_raw/compressed"| Stream["RGB relay"]
-        Relay -->|"hand-state.json"| Cycle
-        Driver -->|"/joint_states"| Cycle
-        Cycle -->|"/{left,right}_joint_trajectory_controller/joint_trajectory"| Driver
-        Cycle -->|"/right_gripper_controller/commands"| Driver
-        Cycle -->|"/cod_grasp/hand_stop · std_msgs/msg/Bool"| Monitor["ROS subscribers"]
+        Cameras -->|"/camera/{camera1,fixed_left}/color/image_raw/compressed"| Echo
     end
     subgraph Station["Workstation"]
-        Watch["single.hand_watch"]
-        Viewer["single.map_viewer / localhost domain 188"]
+        Test["grasp_test.py / hand guard"]
+        Display["RViz publisher"]
         RViz["RViz"]
-        Viewer -->|"/single_pouch/preview · status and path"| RViz
-        Viewer -->|"/single_pouch/rgb/{camera1,fixed_left}"| RViz
+        Display -->|"/cod_grasp/input/{camera1,fixed_left}"| Test
+        Test -->|"/cod_grasp/hand_stop · std_msgs/msg/Bool"| Display
+        Display -->|"/cod_grasp/status · MarkerArray"| RViz
+        Display -->|"/cod_grasp/rgb/{camera1,fixed_left}"| RViz
     end
-    Stream -->|"RGB over SSH"| Watch
-    Stream -->|"RGB over SSH"| Viewer
-    Watch -->|"Observed hand regions over SSH"| Relay
-    Cycle -->|"Same-run events.log over SSH"| Viewer
+    Echo -->|"Read-only camera stream / SSH stdout"| Display
+    Driver -->|"/joint_states / DDS"| Test
+    Test -->|"/{left,right}_joint_trajectory_controller/joint_trajectory / DDS"| Driver
+    Test -->|"/right_gripper_controller/commands / DDS"| Driver
 ```
 
-預檢使用本機 `~/.local/state/openarm-cod-grasp/20261209-143523-esqITx3a/active-data` 的固定工位參考，核對胸鏡與貨架後沿用原示教位置。12/09 唯讀 `grasp-test --preview` 回合 `20261209-153601-dLdcEZW6` 確認 RViz 與雙鏡偵手就緒，通過 3,509 次 MoveIt 檢查。尚未送出手臂動作，也未驗證實機停距。
+預檢使用本機 `~/.local/state/openarm-cod-grasp/20261209-143523-esqITx3a/active-data` 的固定工位參考。12/09 15:42 的前版在 NUC 啟動，右肘 J4 停在 −0.001335 rad，未入界即中止。操作員手動調整後，15:53 經 ROS 2 DDS 直讀 J4 為 +0.003624 rad，已入界。新版尚未送出手臂動作，實機停距待驗收。
+
+工作站直連唯讀回合 `direct-grasp-27t3r6zl` 已核對 ROS 控制端點、雙鏡和 RViz，通過 3,499 次 MoveIt 狀態檢查，本機規劃程序亦成功驗證左臂抬升。
 
 ## shelf-auto 固定工位自動上架
 

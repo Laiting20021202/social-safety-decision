@@ -61,7 +61,7 @@ class Planner:
 
 
 @contextmanager
-def planning(folder, poll):
+def planning(folder, poll, *, container=False):
     env = dict(
         os.environ,
         ROS_LOCALHOST_ONLY="1",
@@ -73,6 +73,30 @@ def planning(folder, poll):
     for key in ("ROS_DISCOVERY_SERVER", "FASTRTPS_DEFAULT_PROFILES_FILE"):
         env.pop(key, None)
     with (folder / "planning.log").open("w") as log:
+        if container:
+            command = [
+                "docker", "run", "--rm", "--init", "--network", "none",
+                "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+                "--user", f"{os.getuid()}:{os.getgid()}", "-i",
+                "-e", "HOME=/tmp", "-e", "ROS_LOCALHOST_ONLY=1", "-e", "ROS_DOMAIN_ID=191",
+                "-e", "OPENARM_MOVEIT_MODEL_DIR=/scan", "-e", "OPENBLAS_NUM_THREADS=1",
+                "-v", f"{HERE}:/task:ro", "-v", f"{folder}:/scan:ro", "--entrypoint", "bash",
+                "laiting-isaac-verified-control:humble", "/opt/right-curl/app/env.sh", "bash", "-ec",
+                """ros2 launch /task/single/planning.launch.py >&2 &
+                trap 'kill -INT "$!" 2>/dev/null || true' EXIT
+                python3 -u /task/active/worker.py""",
+            ]
+            worker = subprocess.Popen(command, start_new_session=True, stdin=subprocess.PIPE,
+                                      stdout=subprocess.PIPE, stderr=log, text=True)
+            try:
+                client = Planner(worker, worker)
+                if not client.request(None, poll).get("ready"):
+                    raise RuntimeError("planner not ready")
+                yield client
+            finally:
+                worker.stdin.close()
+                stop(worker)
+            return
         server = subprocess.Popen(
             ["ros2", "launch", str(HERE / "single/planning.launch.py")],
             env=env,

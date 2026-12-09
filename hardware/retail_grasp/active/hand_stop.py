@@ -91,7 +91,7 @@ def wrist_regions(row):
 
 
 class Guard:
-    def __init__(self, run, *, any_hand=False):
+    def __init__(self, run, *, any_hand=False, read_pair=None):
         self.any_hand = any_hand
         self.stop_only = False
         self.auto_resume = False
@@ -104,7 +104,8 @@ class Guard:
         self.lift_endpoint = None
         self.exposure = 0
         self.run = run
-        self.path = state_path(run)
+        self.path = state_path(run) if read_pair is None else None
+        self.read_pair = read_pair
         self.failed = None
         self.last = [0, 0]
         self.route = None
@@ -159,7 +160,7 @@ class Guard:
         elif stopped and self.pose is not None and len(self.pose) >= 14:
             self.stopped_pose = tuple(self.pose[:14])
 
-    def assess(self, boxes, wrist=(), shapes=None):
+    def assess(self, boxes, wrist=(), shapes=None, *, unlocated_wrist=False):
         if self.observer_pause is not None and (
             not self.observer_still or self.pose is None
             or not all(abs(a - b) <= .005 for a, b in zip(self.pose[:7], self.observer_pause, strict=True))
@@ -173,7 +174,7 @@ class Guard:
                 self.stationary_left = None
         self.evidence = (boxes, wrist)
         self.shapes = shapes if self.stop_only and self.auto_resume else None
-        self.present = bool(boxes or wrist)
+        self.present = bool(boxes or wrist or unlocated_wrist)
         if not self.present:
             self.checked = None
             self.conflict = False
@@ -189,8 +190,10 @@ class Guard:
             raise HandStop("Hand observed without a checked route")
         key = (self.route, getattr(self.route, "sent_time", 0), self.pose, boxes, wrist, self.shapes)
         self.conflict = False
-        if self.checked == key:
+        if self.checked == key and not unlocated_wrist:
             return
+        if unlocated_wrist:
+            self.interrupt("unknown wrist", "Wrist hand location unresolved", projection=True)
         for _, sample, regions, *geometry in wrist:
             if not (self.stop_only and self.auto_resume):
                 geometry = []
@@ -307,7 +310,7 @@ class Guard:
         if self.failed:
             raise HandStop(self.failed)
         try:
-            row = json.loads(self.path.read_bytes())
+            row = self.read_pair() if self.read_pair is not None else json.loads(self.path.read_bytes())
             now = time.time_ns()
             recover = self.auto_resume and (
                 self.in_transit or (self.observing and self.stop_only and self.polling_transit)
@@ -333,7 +336,11 @@ class Guard:
             self.exposure = row.get("first_hand_ns", 0)
             if type(self.exposure) is not int or not 0 <= self.exposure <= min(stamps):
                 raise HandStop("Invalid hand evidence time")
-            self.assess(rectangles(row), wrist_regions(row), row.get("hand_shapes"))
+            unlocated_wrist = self.read_pair is not None and row.get("unlocated_wrist") is True
+            if unlocated_wrist:
+                self.assess(rectangles(row), unlocated_wrist=True)
+            else:
+                self.assess(rectangles(row), wrist_regions(row), row.get("hand_shapes"))
             if self.require_3d:
                 from active.hand_forecast import verified
                 packet = row.get("hand3d")

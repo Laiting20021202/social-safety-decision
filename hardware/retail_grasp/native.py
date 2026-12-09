@@ -105,11 +105,12 @@ def elbow_telemetry(last, stamp):
 
 
 class Native(Node):
-    def __init__(self, mock, check_driver=None, *, observe=False):
+    def __init__(self, mock, check_driver=None, *, observe=False, ros_only=False):
         super().__init__(f'cod_grasp_inspect_{os.getpid()}' if observe else 'cod_snack_native_trial')
         self.mock = mock
-        self.bus = BusCheck(mock)
-        self.wire = None if mock else Wire()
+        self.ros_only = ros_only
+        self.bus = BusCheck(mock or ros_only)
+        self.wire = None if mock or ros_only else Wire()
         self.check_driver = check_driver
         self.controller_states = {}
         self.stage = 'startup'
@@ -117,7 +118,7 @@ class Native(Node):
         self.start_wire_stamps = ()
         self.finger_sample = None
         self.fixture_width = None
-        if not observe and not mock:
+        if self.wire is not None and not observe:
             self.measured = self.create_publisher(JointState, '/cod_grasp/encoders', 1)
             self.create_timer(.1, self.publish_encoders)
         self.manager_clients = {}
@@ -128,7 +129,7 @@ class Native(Node):
         self.create_subscription(String, '/robot_description', self._model,
                                  QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         for c in CONTROLLER.values():
-            if check_driver:
+            if check_driver or ros_only:
                 self.create_subscription(JointTrajectoryControllerState, '/' + c + '/controller_state',
                                          lambda msg, c=c: self.controller_states.update({c: msg}), qos_profile_sensor_data)
             self.create_subscription(GoalStatusArray, '/' + c + '/follow_joint_trajectory/_action/status',
@@ -211,9 +212,9 @@ class Native(Node):
 
     def owners(self):
         graph = self.get_node_names_and_namespaces()
-        if self.check_driver and graph.count((self.get_name(), '/')) != 1:
+        if (self.check_driver or getattr(self, 'ros_only', False) is True) and graph.count((self.get_name(), '/')) != 1:
             raise RuntimeError('domain 上的取放程式名稱重複或無法確認。')
-        if graph.count(('controller_manager', '/')) != 1:
+        if getattr(self, 'ros_only', False) is not True and graph.count(('controller_manager', '/')) != 1:
             raise RuntimeError('expected exactly one /controller_manager')
         for topic in (*TOPICS.values(), '/' + LEFT_GRIPPER + '/commands'):
             others = [p.node_name for p in self.get_publishers_info_by_topic(topic)
@@ -253,6 +254,10 @@ class Native(Node):
 
     def evidence(self, stage, require=()):
         self.pump(.35)
+        if getattr(self, 'ros_only', False) is True:
+            self.ready()
+            report('controller_topics_ready', stage=stage)
+            return
         traffic = self.bus.sample(require, inventory=True)
         ctrl, hw = self.inventory()
         report('inventory', stage=stage, hardware={s: h.state.label for s, h in hw.items()},
@@ -365,6 +370,11 @@ class Native(Node):
                 self.start_wire_stamps = tuple(raw[n][0] for n in (*JOINTS, LEFT_FINGER))
             pos = {n: v[1] for n, v in raw.items()}
             self.finger_sample = raw[FINGER][0], raw[FINGER][1], raw[FINGER][3]
+        elif getattr(self, 'ros_only', False) is True:
+            effort = dict(zip(msg.name, msg.effort)).get(FINGER, math.nan)
+            if not math.isfinite(effort):
+                raise RuntimeError('right gripper effort unavailable in /joint_states')
+            self.finger_sample = stamp * 1e-9, pos[FINGER], effort
         else:
             # GenericSystem follows position exactly. Only the explicitly selected
             # offline fixture models a compliant stop and shaft effort on the finger.
@@ -380,7 +390,32 @@ class Native(Node):
         return stamp, tuple(pos[n] for n in JOINTS), self.encoder_sample[2]
 
 
+    def direct_endpoint(self, endpoints, name, topic):
+        if len(endpoints) != 1:
+            raise RuntimeError(f'Expected one OpenArm endpoint on {topic}')
+        endpoint = endpoints[0]
+        owner = (endpoint.node_name, endpoint.node_namespace)
+        if owner not in ((name, '/'), ('_NODE_NAME_UNKNOWN_', '_NODE_NAMESPACE_UNKNOWN_')):
+            raise RuntimeError(f'Unexpected ROS endpoint {owner} on {topic}')
+        # The NUC's participant may be visible before its ROS node names.
+        # Require all OpenArm feedback and command endpoints on that peer.
+        peer = bytes(endpoint.endpoint_gid)[:12]
+        if not any(peer) or peer != getattr(self, 'direct_peer', peer):
+            raise RuntimeError(f'OpenArm DDS participant changed on {topic}')
+        return peer
+
     def ready(self, held=True):
+        if getattr(self, 'ros_only', False) is True:
+            self.owners()
+            topic = '/joint_states'
+            self.direct_peer = self.direct_endpoint(
+                self.get_publishers_info_by_topic(topic), BROADCAST, topic
+            )
+            endpoints = {TOPICS[side]: name for side, name in CONTROLLER.items()}
+            endpoints[TOPICS["gripper"]] = GRIPPER
+            for topic, name in endpoints.items():
+                self.direct_endpoint(self.get_subscriptions_info_by_topic(topic), name, topic)
+            return
         ctrl, hw = self.inventory()
         if ctrl.get(BROADCAST) is None or ctrl[BROADCAST].state != 'active':
             raise RuntimeError('joint state broadcaster is inactive')
@@ -451,12 +486,15 @@ class Native(Node):
             self.pump(.20)
             self.owners()
             _, pose, velocity = self.state()
-            require_supported_feedback(self.wire.current(enabled=True), enabled=True)
+            if self.wire is not None:
+                require_supported_feedback(self.wire.current(enabled=True), enabled=True)
             if max(abs(q - r) for q, r in zip(pose[:-1], rest[:-1])) > .03 or max(map(abs, velocity[:-1])) > .12:
                 raise RuntimeError('雙臂仍在移動或已偏離當次支撐起點。')
             for side, controller in CONTROLLER.items():
                 endpoints = self.get_publishers_info_by_topic(f'/{controller}/controller_state')
-                if [(p.node_name, p.node_namespace) for p in endpoints] != [(controller, '/')]:
+                if getattr(self, 'ros_only', False) is True:
+                    self.direct_endpoint(endpoints, controller, f'/{controller}/controller_state')
+                elif [(p.node_name, p.node_namespace) for p in endpoints] != [(controller, '/')]:
                     raise RuntimeError('無法確認軌跡參考位置來源 ' + controller)
                 msg = self.controller_states.get(controller)
                 if msg is None or set(msg.joint_names) != set(ARM[side]) or len(msg.joint_names) != 7:

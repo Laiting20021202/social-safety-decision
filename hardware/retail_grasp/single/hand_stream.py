@@ -39,11 +39,11 @@ class ImageTracks:
     def __init__(self):
         self.tracks = [Tracks(), Tracks()]
 
-    def update(self, views, groups, *, horizon=1.15):
+    def update(self, views, groups):
         fast = []
         for i, view in enumerate(views):
             boxes = [np.r_[np.min(p, 0), np.max(p, 0)] for p in groups.get(i, [])]
-            fast.append(self.tracks[i].update(view["stamp_ns"], boxes, horizon=horizon))
+            fast.append(self.tracks[i].update(view["stamp_ns"], boxes, horizon=1.15))
         return fast, hand_shapes(groups.get(0, []), fast[0])
 
 

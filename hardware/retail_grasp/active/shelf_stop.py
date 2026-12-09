@@ -205,12 +205,11 @@ def measure_shelf(folder, data, *, auto=False):
 GRASP_FIXTURE = "20261209-143523-esqITx3a"
 
 
-def grasp_fixture(folder, data):
+def grasp_fixture(rgb, k):
     """Reuse the verified camera pose and workcell of the fixed taught route."""
     import cv2
     import station
     from active.observer_trial import check_fixture
-    from geometry import decode
 
     old = Path.home() / ".local/state/openarm-cod-grasp" / GRASP_FIXTURE / "active-data"
     for name, digest in {
@@ -219,15 +218,13 @@ def grasp_fixture(folder, data):
     }.items():
         if station.digest(old / name) != digest:
             raise ValueError("Changed grasp reference " + name)
-    if station.digest(folder / "native.urdf") != FILES["native.urdf"]:
+    if station.digest(old / "native.urdf") != FILES["native.urdf"]:
         raise ValueError("Changed V10 robot description")
     prior = json.loads((old / "request.json").read_text())
-    chest = {k: prior["chest"][k] for k in ("K", "size", "base_from_chest")}
-    rgb, _, k = decode(data, "camera1", paired=False)
+    chest = {name: prior["chest"][name] for name in ("K", "size", "base_from_chest")}
     matches = check_fixture(rgb, k, cv2.imread(str(old / "initial.jpg")), chest, prior["scene"])
     return dict(shelf_stop=TRIAL, grasp_fixture=GRASP_FIXTURE, fixed_reference_matches=matches,
-                depth_stamp_ns=int(data["camera1_stamps"][2]), chest=chest,
-                scene=prior["scene"], obstacles=prior["obstacles"])
+                chest=chest, scene=prior["scene"], obstacles=prior["obstacles"])
 
 
 def check_reference(plan):
@@ -250,8 +247,9 @@ def verify(req, plan, *, auto=False, grasp=False):
             or req.get("fixed_reference_matches", 0) < 90
             or (not grasp and (not req.get("slots") or not req.get("deck_cells")))
             or not req.get("capture_sha256") or plan.get("capture_sha256") != req["capture_sha256"]
-            or type(req.get("depth_stamp_ns")) is not int or req["depth_stamp_ns"] <= 0
-            or abs(req["stamp_ns"] - req["depth_stamp_ns"]) > 25_000_000
+            or (not grasp and (type(req.get("depth_stamp_ns")) is not int
+                               or req["depth_stamp_ns"] <= 0
+                               or abs(req["stamp_ns"] - req["depth_stamp_ns"]) > 25_000_000))
             or any(k in req for k in ("lift_only", "attended_observer", "survey_rgb",
                                       "planning_only", "synthetic_fixture", "rgb_only", "wrist_rgb",
                                       "motion_authority"))):
