@@ -392,7 +392,7 @@ def description(folder):
 
 
 class Robot:
-    def __init__(self, node, folder, req):
+    def __init__(self, node, folder, req, *, description_topic="/robot_description"):
         from rclpy.qos import DurabilityPolicy, QoSProfile
         from std_msgs.msg import String
         from tf2_ros import TransformBroadcaster
@@ -405,7 +405,7 @@ class Robot:
         self.tf = TransformBroadcaster(node)
         self.pub = node.create_publisher(
             String,
-            "/robot_description",
+            description_topic,
             QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL),
         )
         self.pub.publish(String(data=xml))

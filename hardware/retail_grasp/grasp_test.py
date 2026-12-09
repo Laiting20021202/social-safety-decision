@@ -19,8 +19,8 @@ import rclpy
 from rclpy.context import Context
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
 from rclpy.serialization import deserialize_message
-from sensor_msgs.msg import CameraInfo, CompressedImage, Image
-from std_msgs.msg import Bool, String
+from sensor_msgs.msg import CameraInfo, CompressedImage, Image, JointState
+from std_msgs.msg import Bool
 from visualization_msgs.msg import MarkerArray
 
 from active.hand_stop import FRESH_NS, SERIALS, Guard, HandStop
@@ -33,7 +33,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE / "single"), str(HERE.parent / "hand_guided")]
 import station
 from capture import RGB, check_owner
-from live_view import description
+from live_view import Robot
 from map_viewer import image_msg, labels
 
 STATE = Path.home() / ".local/state/openarm-cod-grasp"
@@ -133,7 +133,8 @@ def camera_reader(stack, *, relay=False):
         command = "source /root/openarm/environment.sh 4 >/dev/null; " + shlex.join(echo)
         remote = shlex.join(["docker", "exec", "-e", "PYTHONUNBUFFERED=1",
                              "openarm-dev", "bash", "-lc", command])
-        proc = subprocess.Popen([*station.SSH, remote], stdout=subprocess.PIPE, text=True)
+        proc = subprocess.Popen([station.SSH[0], "-C", *station.SSH[1:], remote],
+                                stdout=subprocess.PIPE, text=True)
         publisher = reader.node.create_publisher(
             CompressedImage, f"/cod_grasp/input/{name}", qos_profile_sensor_data
         )
@@ -154,10 +155,21 @@ def camera_reader(stack, *, relay=False):
 def view():
     with ExitStack() as stack:
         images = camera_reader(stack, relay=True)
-        node = rclpy.create_node("cod_grasp_rviz")
+        tf_remap = ["--ros-args", "-r", "/tf:=/cod_grasp/tf", "-r",
+                    "/tf_static:=/cod_grasp/tf_static"]
+        node = rclpy.create_node("cod_grasp_rviz", cli_args=tf_remap)
         stack.callback(node.destroy_node)
-        model = node.create_publisher(String, "/cod_grasp/display_model", LATCHED)
-        model.publish(String(data=description(REFERENCE)))
+        req = json.loads((REFERENCE / "request.json").read_text())
+        robot = Robot(node, REFERENCE, req, description_topic="/cod_grasp/display_model")
+        joint_frame = [None]
+
+        def read_joints(msg):
+            result = dict(zip(msg.name, msg.position))
+            if all(np.isfinite(result.get(name, np.nan)) for name in (*JOINTS, LEFT_FINGER)):
+                stamp = msg.header.stamp.sec * 10**9 + msg.header.stamp.nanosec
+                joint_frame[0] = (time.monotonic(), stamp, result)
+
+        node.create_subscription(JointState, "/joint_states", read_joints, qos_profile_sensor_data)
         markers = node.create_publisher(MarkerArray, "/cod_grasp/status", 1)
         cameras = {
             name: node.create_publisher(Image, f"/cod_grasp/rgb/{name}", qos_profile_sensor_data)
@@ -172,14 +184,16 @@ def view():
         env = os.environ.copy()
         env.pop("QT_QPA_PLATFORM_PLUGIN_PATH", None)
         env.pop("QT_QPA_FONTDIR", None)
-        window = subprocess.Popen(["rviz2", "-d", str(HERE / "grasp-test.rviz")], env=env)
+        window = subprocess.Popen(["rviz2", "-d", str(HERE / "grasp-test.rviz"), *tf_remap], env=env)
         stack.callback(lambda: window.terminate() if window.poll() is None else None)
         last = {}
         while rclpy.ok() and window.poll() is None:
             rclpy.spin_once(node, timeout_sec=.08)
-            status = {None: "WAITING FOR TEST", False: "HAND CLEAR", True: "HAND STOP"}[state["stopped"]]
-            marker = labels(status, [])
-            if state["stopped"] is True:
+            current = state["stopped"] if node.count_publishers(STOP_TOPIC) else None
+            status = {None: "WAITING FOR TEST", False: "HAND CLEAR", True: "HAND STOP"}[current]
+            source = robot.update(joint_frame[0], node.get_clock().now().to_msg())
+            marker = labels(f"{status}  |  {source}", [])
+            if current is True:
                 marker.markers[0].color.g = marker.markers[0].color.b = .25
             markers.publish(marker)
             frames, _, _, _, _ = images.snapshot()
@@ -304,7 +318,11 @@ def run(preview):
 
         os.environ.update(OPENARM_ROUTE="active", OPENARM_SHELF_STOP="1",
                           OPENARM_SHELF_AUTO="1", OPENARM_GRASP_TEST="1")
-        begin(node, q, "package", keep_driver=True)
+        try:
+            begin(node, q, "package", keep_driver=True)
+        except (RuntimeError, ValueError, OSError) as exc:
+            (folder / "error.txt").write_text(f"{type(exc).__name__}: {exc}\n")
+            raise
 
 
 if __name__ == "__main__":

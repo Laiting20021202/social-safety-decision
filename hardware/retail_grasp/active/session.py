@@ -162,7 +162,7 @@ class Active:
         self.hand_detour = None
 
     def motion_status(self, actual, desired, velocity, speed_limit):
-        if self.vision is None:
+        if self.vision is None or self.grasp_test:
             return ""
         from active.vision import CHEST, WRIST
 
@@ -1305,7 +1305,7 @@ class Active:
                 if "path" not in view or view.get("hand_lift_m", 0) < 0.08:
                     raise ValueError("No checked observation lift")
                 return observe_and_return(self, view, report, survey_rgb=req.get("survey_rgb") is True)
-            if not self.node.mock:
+            if not self.node.mock and getattr(self.node, "ros_only", False) is not True:
                 aligned = align(player, self.planner, req, self.recovery_axes)
                 if aligned:
                     self.recovery_axes.update(aligned)

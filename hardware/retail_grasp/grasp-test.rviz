@@ -28,12 +28,14 @@ Visualization Manager:
     - Class: rviz_default_plugins/Image
       Name: Chest RGB
       Enabled: true
+      Value: true
       Topic:
         Value: /cod_grasp/rgb/camera1
         Reliability Policy: Best Effort
     - Class: rviz_default_plugins/Image
       Name: Left wrist RGB
       Enabled: true
+      Value: true
       Topic:
         Value: /cod_grasp/rgb/fixed_left
         Reliability Policy: Best Effort
@@ -41,9 +43,16 @@ Visualization Manager:
     Current:
       Class: rviz_default_plugins/Orbit
       Distance: 1.62
-      Focal Point: {X: 0.28, Y: -0.015, Z: 0.24}
+      Focal Point: {X: 0.05, Y: 0, Z: 0.30}
       Pitch: 0.58
-      Yaw: 4.73
+      Yaw: 0.25
 Window Geometry:
+  Hide Left Dock: false
+  Hide Right Dock: false
+  Chest RGB:
+    collapsed: false
+  Left wrist RGB:
+    collapsed: false
+  QMainWindow State: 000000ff00000000fd0000000200000000000000eb0000038efc0200000001fb000000100044006900730070006c00610079007301000000000000038e0000001700ffffff00000001000001e00000038efc0200000002fb000000120043006800650073007400200052004700420100000000000001c40000001700fffffffb0000001c004c006500660074002000770072006900730074002000520047004201000001ca000001c40000001700ffffff000002c90000038e00000004000000040000000800000008fc00000000
   Width: 1440
   Height: 910

@@ -301,6 +301,7 @@ class Cameras:
     """The projection is only an image-change interlock. Blind volumes require supervision."""
 
     hand_guard = None
+    ros_only = False
     checked_count = 0
     last_image = None
     change = None
@@ -312,6 +313,7 @@ class Cameras:
     def __init__(self, node, folder, req):
         cv2.setNumThreads(1)
         self.node = node
+        self.ros_only = getattr(node, "ros_only", False) is True
         self.folder = folder
         self.hand_guard = vars(node).get("hand_guard")
         self.expected_size = tuple(req["chest"]["size"])
@@ -346,7 +348,7 @@ class Cameras:
         try:
             self.pool = ThreadPoolExecutor(max_workers=1)
             self.resources.callback(self.pool.shutdown, wait=False, cancel_futures=True)
-            if getattr(self.node, "ros_only", False) is True:
+            if self.ros_only:
                 launches = dict.fromkeys((CHEST, WRIST), "ROS")
             else:
                 context = Context()
@@ -442,7 +444,7 @@ class Cameras:
             start = time.monotonic()
             for camera, expected in self.sources.items():
                 if (
-                    "ROS" if getattr(self.node, "ros_only", False) is True else camera_owner(camera, CAMERAS[camera]),
+                    "ROS" if self.ros_only else camera_owner(camera, CAMERAS[camera]),
                     check_owner(self.reader.node, camera, RGB),
                 ) != expected:
                     raise RuntimeError("camera source changed")
@@ -474,6 +476,11 @@ class Cameras:
         if not self.enabled:
             return False
         self.check_source()
+        if self.ros_only:
+            # This test already gates every command on the exact imaged pair
+            # used by its local detector. Do not gate on a second RGB queue.
+            self.hand_guard.check()
+            return False
         self.refresh()
         # Assess the chest even during a delayed wrist callback. A real
         # change must never be classified as recoverable wrist jitter.
@@ -488,11 +495,6 @@ class Cameras:
             # Only the attached dual-camera guard can select this mode.
             # Preserve coverage and source health, skip generic pixel alarms.
             self.hand_guard.check()
-            if getattr(self.hand_guard, "grasp_test", False) is True:
-                if not self.fresh_pair(synchronized=True):
-                    self.reason = "missing dual-camera pair"
-                    return True
-                return False
             if self.last_stamp != stamp:
                 mask = self.project.mask(q, self.carrying, self.released)
                 ignore = mask | self.initial | self.last_mask
@@ -586,6 +588,9 @@ class Cameras:
         return self.fresh_pair() is not None if self.require_wrist else True
 
     def fresh_pair(self, *, synchronized=False):
+        if self.ros_only:
+            self.hand_guard.check()
+            return tuple(self.hand_guard.last)
         now = time.time_ns()
         if self.errors or any(name not in self.frames for name in (CHEST, WRIST)):
             return None
