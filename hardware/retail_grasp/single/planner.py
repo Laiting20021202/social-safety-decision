@@ -955,8 +955,6 @@ def sequence(task):
         result["assisted_pickup"] = task.pickup()
         if "hold" in result["assisted_pickup"]:
             result["right_transfer"] = {"hold": ["pickup geometry failed"]}
-        elif task.req.get("grasp_test") is True:
-            result["stages"].pop()
         elif task.req.get("active"):
             from active.worker import checked_transfer
 

@@ -40,7 +40,8 @@ PROMPT = "human hand"
 PROMPTS = (PROMPT, "human arm", "person")
 POUCH_PROMPT = "snack bag"
 TASK_PROMPTS = (PROMPT, POUCH_PROMPT)
-PROFILES = {None: PROMPTS, "hand_pouch": TASK_PROMPTS, "hand_only": (PROMPT,)}
+PROFILES = {None: PROMPTS, "hand_pouch": TASK_PROMPTS, "hand_only": (PROMPT,),
+            "handoff": TASK_PROMPTS}
 MAX_LINE = 32 * 1024 * 1024
 MAX_JPEG = 8 * 1024 * 1024
 MAX_PIXELS = 4 * 1024 * 1024
@@ -410,10 +411,10 @@ class SemanticPair:
                 ) from exc
 
     def infer(self, views, *, profile=None):
-        """Process exactly two distinct camera packets, preserving original stamps."""
+        """The handoff display also accepts a single camera with its original stamp."""
         if profile not in PROFILES:
             raise SemanticError("Unknown semantic profile")
-        if len(views) != 2:
+        if len(views) != 2 and not (profile == "handoff" and len(views) == 1):
             raise SemanticError("Exactly two camera packets are required")
         packets, shapes = [], []
         for frame in views:
@@ -423,7 +424,7 @@ class SemanticPair:
                 dict(**identity, jpeg_b64=base64.b64encode(frame["jpeg"]).decode())
             )
             shapes.append(shape)
-        if packets[0]["camera_id"] == packets[1]["camera_id"]:
+        if len({p["camera_id"] for p in packets}) != len(packets):
             raise SemanticError("Pair requires distinct camera identities")
         with self._lock:
             self.start()
@@ -452,7 +453,7 @@ class SemanticPair:
                 ):
                     raise SemanticError("Semantic request identity mismatch")
                 rows = response.get("views", [])
-                if len(rows) != 2:
+                if len(rows) != len(packets):
                     raise SemanticError("Incomplete semantic pair")
                 results = []
                 for expected, shape, row in zip(packets, shapes, rows):
@@ -602,7 +603,8 @@ def _worker():
         request = json.loads(line)
         if request.get("op") == "shutdown":
             return
-        if request.get("op") != "infer" or len(request.get("views", [])) != 2:
+        count = len(request.get("views", []))
+        if request.get("op") != "infer" or (count != 2 and not (request.get("profile") == "handoff" and count == 1)):
             raise SemanticError("Invalid semantic request")
         profile = request.get("profile")
         if profile not in PROFILES:

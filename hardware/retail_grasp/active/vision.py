@@ -190,7 +190,8 @@ def matched_exposures(history, now, *, after=(0, 0)):
 class RGBReader:
     """A subscription-only executor keeps decoding both streams during planning RPCs."""
 
-    def __init__(self, expected_size):
+    def __init__(self, expected_size, *, independent=False):
+        self.independent = independent
         self.expected_size = expected_size
         self.frames, self.errors, self.faults = {}, {}, {}
         self.decoded = {name: deque(maxlen=8) for name in (CHEST, WRIST)}
@@ -293,8 +294,9 @@ class RGBReader:
         except (RuntimeError, ValueError, cv2.error) as exc:
             with self.lock:
                 self.errors[name] = self.faults[name] = str(exc)
-                for queue in (*self.history.values(), *self.decoded.values()):
-                    queue.clear()
+                for camera in ((name,) if self.independent else (CHEST, WRIST)):
+                    self.history[camera].clear()
+                    self.decoded[camera].clear()
 
 
 class Cameras:
@@ -443,6 +445,9 @@ class Cameras:
         if time.monotonic() >= self.next_inventory:
             start = time.monotonic()
             for camera, expected in self.sources.items():
+                if (camera == CHEST and self.ros_only and self.hand_guard.feeding
+                        and check_owner(self.reader.node, camera, RGB, discovering=True) is None):
+                    continue
                 if (
                     "ROS" if self.ros_only else camera_owner(camera, CAMERAS[camera]),
                     check_owner(self.reader.node, camera, RGB),
@@ -642,7 +647,7 @@ class Cameras:
             self.print_tracker = HeldPrint(
                 self.folder / "reference.jpg", self.initial_image, self.chest
             )
-        return self.print_tracker.measure(image, base_from_bag)
+        return self.print_tracker.measure(image, base_from_bag, depth=self.ros_only)
 
     def held_pouch(self, player):
         """Collect a stationary, post-stop burst without starving the interlocks."""
@@ -658,6 +663,10 @@ class Cameras:
             q, velocity = player.monitor()
             if player.scene_resumes != epoch:
                 return None
+            if self.ros_only:
+                self.refresh()
+            if CHEST not in self.frames:
+                continue
             stamp, image = self.frames[CHEST]
             age = time.time_ns() - stamp
             if (

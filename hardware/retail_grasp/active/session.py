@@ -12,7 +12,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE / "single"))
 from active.client import curve_samples, planning
-from active.hand_pause import HAND_TRANSITS, hand_transit
+from active.hand_pause import DIRECT_RIGHT, HAND_TRANSITS, hand_transit
 from active.lift import ObserverPathRejected
 from active.obstacle import ObservationWindow, Region
 from active.recovery import align
@@ -863,7 +863,7 @@ class Active:
             return path
         if not remaining:
             return remaining
-        if self.grasp_test and self.phase in ("taught_start", "right_approach", "grasp", "lift"):
+        if self.grasp_test and self.phase in DIRECT_RIGHT:
             # Only the right controller receives these windows, including after a hold.
             left = tuple(self.player.command[:7])
             self.anchor = (*left, *self.anchor[7:])
@@ -1067,7 +1067,8 @@ class Active:
                 # Only check the stationary boundary here. Movement still
                 # requires validate() to install the full new profile.
                 guard.route = stationary_sweep(self, guard.pose)
-            guard.in_transit = phase in HAND_TRANSITS or self.grasp_test and phase == "lift"
+            guard.feeding = self.grasp_test and phase in ("taught_start", "right_approach", "grasp", "lift")
+            guard.in_transit = phase in HAND_TRANSITS or self.grasp_test and phase in FOLLOW_THROUGH
             guard.observing = phase in ("left_observe", "left_aim") and not self.loaded
         self.sweep = None
         self.phase = phase
@@ -1100,7 +1101,7 @@ class Active:
         if guarded and guard is not None:
             # Includes planning, braking and dwell between validated profiles.
             guard.in_transit = hand_transit(self, guard)
-        self.transit = phase in TRANSITS or self.grasp_test and phase == "lift"
+        self.transit = phase in TRANSITS or self.grasp_test and phase in FOLLOW_THROUGH
         try:
             if self.transit and self.obstacle is not None:
                 pts = self.resume(pts)
@@ -1362,7 +1363,7 @@ class Active:
                 if not self.aim(0, observer):
                     raise ValueError("Raised shelf observation unavailable")
             self.observe_then_pick(observer)
-            return "grasp_test_complete" if self.grasp_test else True
+            return True
 
     def observation_center(self, observer):
         """Skip a wrist sweep in a pose that will hide the planned carry."""
@@ -1602,6 +1603,10 @@ class Active:
             q, velocity = p.monitor()
             if epoch != p.scene_resumes:
                 continue
+            if adjustment is None and self.grasp_test:
+                # RGB trim is optional above the shelf. Opening still needs a fresh support check.
+                adjustment = self.pouch_adjustment or [0., 0., 0.]
+                report("taught_grasp_retained", phase=self.phase, reason="no measurable held print")
             if adjustment is None:
                 attempts += 1
                 report("held_print_unresolved", phase=self.phase, attempt=attempts)
@@ -1633,6 +1638,7 @@ class Active:
                 "held_pouch_registered",
                 epoch=epoch,
                 mock=self.node.mock,
+                depth_mm=round(1000 * adjustment[3], 2) if len(adjustment) == 4 else None,
                 dy_mm=round(1000 * adjustment[0], 2),
                 dz_mm=round(1000 * adjustment[1], 2),
                 roll_deg=round(float(np.degrees(adjustment[2])), 3),
@@ -1655,7 +1661,7 @@ class Active:
             trim = tuple(self.player.trim[:-1])
             self.move("carry_to_shelf", "right", plan["carry"][1:])
             if self.registered_epoch == self.player.scene_resumes:
-                if trim != tuple(self.player.trim[:-1]):
+                if not self.grasp_test and trim != tuple(self.player.trim[:-1]):
                     raise ReplanPlacement
                 return plan
 
@@ -1696,6 +1702,8 @@ class Active:
                 return
 
     def pick_and_place(self, observer):
+        from active.shelf_stop import PlacementUpdate, check_reference
+
         p = self.player
         if self.grasp_test:
             pickup, plan = self.request("pickup"), None
@@ -1703,8 +1711,6 @@ class Active:
             pickup, plan = self.prepare_pickup(observer)
         if not self.node.mock:
             if self.shelf_stop:
-                from active.shelf_stop import check_reference
-
                 if not self.grasp_test:
                     check_reference(plan)
                     self.vision.refresh()
@@ -1753,7 +1759,8 @@ class Active:
         self.move("lift", "right", [q[7:14] for q in self.pickup["lift"].targets])
         self.loaded = True
         if self.grasp_test:
-            return
+            plan = self.transfer(preview=True)
+            check_reference(plan)
         try:
             plan = {**plan, "carry": self.refine_carry(plan["carry"])}
         except ValueError:
@@ -1761,9 +1768,21 @@ class Active:
                 raise
             # The proposed observation pose itself may now be obstructed.
             plan = self.transfer()
-        plan = self.watch_after_lift(observer, plan)
-        plan = self.carry_and_seat(plan)
-        self.release(plan)
+        if not self.grasp_test:
+            plan = self.watch_after_lift(observer, plan)
+        while True:
+            plan = self.carry_and_seat(plan)
+            try:
+                self.release(plan)
+                break
+            except PlacementUpdate as update:
+                from active.pouch import corrected_grasp
+
+                self.pouch_adjustment = update.offset
+                self.vision.project.bag = corrected_grasp(self.vision.project.nominal, update.offset)
+                self.registered_epoch = p.scene_resumes
+                report("rechecking_measured_placement", adjustment=update.offset)
+                plan = self.transfer()
         self.move("withdraw_from_shelf", "right", plan["withdraw"][1:])
         self.request("placed", box=plan["placed"])
         self.move("return_wrist", "right", plan["return_paths"]["right"][1:])
@@ -1783,7 +1802,7 @@ class Active:
                     plan = self.measured_placement()
                     down = plan["final_descent"]["waypoints"][1:]
                     self.descent_steps = len(down)
-                elif self.loaded and trim != tuple(self.player.trim[:-1]):
+                elif self.loaded and not self.grasp_test and trim != tuple(self.player.trim[:-1]):
                     raise ReplanPlacement
                 self.move(
                     "seat_on_shelf",
@@ -1805,17 +1824,21 @@ class Active:
 
     def release(self, plan):
         p = self.player
-        self.stage("confirm_placement")
-        if self.auto_shelf is not None:
-            from active.shelf_stop import confirm_release
+        from active.shelf_stop import RecheckRelease, confirm_release
 
-            actual = confirm_release(self, plan, report)
-        else:
-            actual = self.operator_release(p)
-        p.check_seat(actual)
-        if p.grip is None or p.grip.hold is None or p.grip.lost is not None:
-            raise RuntimeError("no verified grip at release")
-        self.open_at_shelf(p, plan, actual)
+        while True:
+            self.stage("confirm_placement")
+            actual = confirm_release(self, plan, report) if self.auto_shelf is not None else self.operator_release(p)
+            p.check_seat(actual)
+            if p.grip is None or p.grip.hold is None or p.grip.lost is not None:
+                raise RuntimeError("no verified grip at release")
+            try:
+                self.open_at_shelf(p, plan, actual)
+                return
+            except RecheckRelease:
+                p.release_epoch, p.seated = None, False
+                self.vision.released = None
+                report("placement_confirmation_revoked", phase=self.phase)
 
     def operator_release(self, p):
         while not self.node.mock:
@@ -1846,10 +1869,12 @@ class Active:
             # Keep the pouch in the hand projection until opening is verified.
             if self.auto_shelf is None:
                 self.vision.carrying = False
-        self.loaded = False
+        if self.grasp_test:
+            p.release_epoch = p.scene_resumes
+        else:
+            self.loaded, p.grip = False, None
         p.seat_anchor = self.anchor
         p.seated = True
-        p.grip = None
         report(
             "release_at_shelf", packet=1, pose_error=self.node.tip_error(actual, "seat")
         )

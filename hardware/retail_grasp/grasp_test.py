@@ -1,7 +1,6 @@
-"""Workstation ROS 2 client for the fixed first-pouch pickup."""
+"""Workstation ROS 2 client for the first taught pouch handoff and placement."""
 
 import ast
-from collections import deque
 from contextlib import ExitStack
 import hashlib
 import json
@@ -18,6 +17,7 @@ import cv2
 import numpy as np
 import rclpy
 from rclpy.context import Context
+from rclpy.executors import SingleThreadedExecutor
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
 from rclpy.serialization import deserialize_message
 from sensor_msgs.msg import CameraInfo, CompressedImage, Image, JointState, PointCloud2
@@ -44,11 +44,10 @@ MESHES = Path.home() / ".cache/openarm-multimodal/nuc-v10-description"
 STOP_TOPIC = "/cod_grasp/hand_stop"
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 MAP_AGE_NS = 2_000_000_000
+HAND_OPTIONS = dict(static_image_mode=True, max_num_hands=2, model_complexity=0, min_detection_confidence=.35)
 
 
 def recognition_markers(objects, stamp):
-    from rclpy.duration import Duration
-
     markers = MarkerArray()
     draw(markers, objects)
     if not markers.markers:
@@ -56,7 +55,6 @@ def recognition_markers(objects, stamp):
     for marker in markers.markers:
         marker.header.frame_id = "openarm_body_link0"
         marker.header.stamp = rclpy.time.Time(nanoseconds=stamp).to_msg()
-        marker.lifetime = Duration(nanoseconds=max(1, stamp + MAP_AGE_NS - time.time_ns())).to_msg()
         if marker.text:
             marker.text = "Pouch"
             marker.scale.z = .029
@@ -67,51 +65,93 @@ def recognition_markers(objects, stamp):
 class HandWatch:
     """Use each new pair of camera images without extrapolating hand motion."""
 
-    def __init__(self, images, detections):
+    def __init__(self, images, detections, joints, model):
         self.images = images
         self.detections = detections
+        self.joints, self.model = joints, model
         self.result = None
+        self.views = {}
+        self.wrist_info = None
+        images.node.create_subscription(CameraInfo, "/camera/fixed_left/color/camera_info",
+                                        self.camera_info, qos_profile_sensor_data)
         self.stop = threading.Event()
         self.thread = threading.Thread(target=self.run, daemon=True)
         self.thread.start()
 
+    def camera_info(self, info):
+        if info.header.frame_id == WRIST + "_color_optical_frame":
+            self.wrist_info = info
+
     @staticmethod
-    def boxes(detector, image):
-        detections = detector.process(cv2.cvtColor(image, cv2.COLOR_BGR2RGB))
-        boxes = []
-        for hand in detections.multi_hand_landmarks or ():
-            xy = np.array([(p.x, p.y) for p in hand.landmark]) * [320, 180]
+    def hands(detector, image):
+        from hand_watch import crop_hands
+
+        rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+        boxes, shapes = [], []
+        scale = np.array([320, 180]) / image.shape[1::-1]
+        for points in crop_hands(detector, rgb):
+            xy = np.asarray(points) * scale
             lo = np.clip(np.floor(xy.min(0)), 0, [319, 179]).astype(int)
             hi = np.clip(np.ceil(xy.max(0)), 1, [320, 180]).astype(int)
             if (hi > lo).all():
                 boxes.append(np.r_[lo, hi - lo].tolist())
-        return boxes
+                shapes.append(np.vstack((xy, [0., 0.])).tolist())
+        return boxes, shapes
 
     def run(self):
         import mediapipe as mp
 
+        from active.handoff import FixtureProjection
+
+        reference = json.loads((REFERENCE / "request.json").read_text())
+        locator = FixtureProjection(REFERENCE, reference)
         last = (0, 0)
-        with mp.solutions.hands.Hands(static_image_mode=True, max_num_hands=2) as chest, \
-             mp.solutions.hands.Hands(static_image_mode=True, max_num_hands=2) as wrist:
+        chest_sample = None
+        with mp.solutions.hands.Hands(**HAND_OPTIONS) as chest, \
+             mp.solutions.hands.Hands(**HAND_OPTIONS) as wrist:
             while not self.stop.is_set():
                 with self.images.lock:
                     frames = {name: dict(self.images.decoded[name]) for name in (CHEST, WRIST)}
-                pair = matched_exposures(frames, time.time_ns(), after=last)
-                if not pair:
+                now = time.time_ns()
+                pair = matched_exposures(frames, now, after=last)
+                wt = max(frames[WRIST], default=0) if pair is None else pair[1]
+                if wt <= last[1] or not 0 <= now - wt < FRESH_NS:
                     self.stop.wait(.01)
                     continue
-                last = pair
-                chest_boxes = self.boxes(chest, frames[CHEST][pair[0]])
-                wrist_boxes = self.boxes(wrist, frames[WRIST][pair[1]])
-                self.result = {
-                    "run": "workstation",
-                    "serials": SERIALS,
-                    "stamps": list(pair),
-                    "veto": False,
-                    "hands": chest_boxes,
-                    "unlocated_wrist": bool(wrist_boxes),
-                }
-                self.detections.publish(String(data=json.dumps([list(pair), chest_boxes, wrist_boxes])))
+                ct = max(frames[CHEST], default=0) if pair is None else pair[0]
+                if ct > last[0] and 0 <= now - ct < FRESH_NS:
+                    image = frames[CHEST][ct]
+                    chest_sample = (ct, *self.hands(chest, image))
+                    self.views[CHEST] = (*chest_sample, image)
+                image = frames[WRIST][wt]
+                if image[::8, ::8].std() < 8:
+                    # A covered wrist cannot renew the handoff observation.
+                    last = (last[0], wt)
+                    continue
+                boxes, shapes = self.hands(wrist, image)
+                self.views[WRIST] = wt, boxes, shapes, image
+                view = None
+                info = self.wrist_info
+                if (boxes and info is not None and (info.height, info.width) == image.shape[:2]
+                        and not any(info.d)):
+                    history = self.joints.copy()
+                    sample = min(history, key=lambda row: abs(row[0]-wt)) if history else None
+                    if sample and abs(sample[0]-wt) <= 25_000_000:
+                        links = self.model.frames(dict(zip((*JOINTS, LEFT_FINGER), sample[1])))
+                        hand = np.linalg.solve(links["openarm_body_link0"], links["openarm_left_hand"])
+                        view = locator.locate(image, np.asarray(info.k).reshape(3, 3), np.asarray(info.d))
+                        if view:
+                            # The imaged optical center must lie inside the left hand's camera housing.
+                            view["candidates"] = [pose for pose in view["candidates"] if np.all(
+                                abs(np.linalg.solve(hand, pose)[:3, 3] - [0, 0, .035]) <= [.101, .101, .081])]
+                            if not view["candidates"]:
+                                view = None
+                chest_t, chest_boxes, chest_shapes = chest_sample or (0, [], [])
+                last = max(ct, last[0]), wt
+                self.result = dict(run="workstation", serials=SERIALS, veto=False, independent=True,
+                                   stamps=[chest_t, wt], hands=chest_boxes, hand_shapes=chest_shapes,
+                                   wrist_boxes=boxes, wrist_shapes=shapes, wrist_view=view)
+                self.detections.publish(String(data=json.dumps(self.result, allow_nan=False)))
 
     def read(self):
         if not self.thread.is_alive() or self.result is None:
@@ -123,12 +163,29 @@ class HandWatch:
         self.thread.join()
 
 
+class HandFeed:
+    def __init__(self, node):
+        self.node = node
+        self.result = None
+        node.create_subscription(String, "/cod_grasp/detections", self.receive, qos_profile_sensor_data)
+
+    def receive(self, msg):
+        owners = self.node.get_publishers_info_by_topic("/cod_grasp/detections")
+        if len(owners) == 1 and (owners[0].node_namespace, owners[0].node_name) == ("/", "cod_grasp_rviz"):
+            self.result = json.loads(msg.data)
+
+    def read(self):
+        if self.result is None:
+            raise HandStop("Waiting for wrist hand observations")
+        return self.result
+
+
 def camera_reader(stack, *, relay=False):
     prior = json.loads((REFERENCE / "request.json").read_text())
     context = Context()
     rclpy.init(context=context, domain_id=4)
     stack.callback(rclpy.try_shutdown, context=context)
-    reader = RGBReader(tuple(prior["chest"]["size"]))
+    reader = RGBReader(tuple(prior["chest"]["size"]), independent=True)
     # The existing Wi-Fi path delivers the small ROS samples but drops large
     # camera datagrams. Read the stock ROS camera topics through SSH stdout.
     reader.start(context, subscribe=False)
@@ -213,11 +270,12 @@ def view():
         clouds = [node.create_publisher(PointCloud2, topic, qos_profile_sensor_data)
                   for topic in ("/cod_grasp/cloud", "/cod_grasp/fixture_cloud", "/cod_grasp/pouch_cloud")]
         last_map = 0
-        showing_map = False
-        detections = deque(maxlen=48)
-        node.create_subscription(String, "/cod_grasp/detections",
-                                 lambda msg: detections.append(json.loads(msg.data)),
-                                 qos_profile_sensor_data)
+        detections = node.create_publisher(String, "/cod_grasp/detections", qos_profile_sensor_data)
+        watch = HandWatch(images, detections, temporal.joints, robot.model)
+        stack.callback(watch.close)
+        from grasp_images import CameraLabels
+        semantic = CameraLabels(images)
+        stack.callback(semantic.close)
         state = {"stopped": None}
 
         def read_bool(msg):
@@ -229,6 +287,12 @@ def view():
         env.pop("QT_QPA_FONTDIR", None)
         window = subprocess.Popen(["rviz2", "-d", str(HERE / "grasp-test.rviz"), *tf_remap], env=env)
         stack.callback(lambda: window.terminate() if window.poll() is None else None)
+        executor = SingleThreadedExecutor(context=node.context)
+        executor.add_node(node)
+        callbacks = threading.Thread(target=executor.spin, daemon=True)
+        callbacks.start()
+        stack.callback(callbacks.join)
+        stack.callback(executor.shutdown)
         last = {}
         last_status = None
         light = Marker(id=2, type=Marker.SPHERE)
@@ -238,10 +302,10 @@ def view():
         light.scale.x = light.scale.y = light.scale.z = .047
         light.color.a = 1.
         while rclpy.ok() and window.poll() is None:
-            rclpy.spin_once(node, timeout_sec=.08)
+            time.sleep(.025)
             current = state["stopped"] if node.count_publishers(STOP_TOPIC) else None
             status = {None: "WAITING FOR TEST", False: "HAND CLEAR", True: "HAND STOP"}[current]
-            if current is False and (not detections or time.time_ns() - min(detections[-1][0]) > FRESH_NS):
+            if current is False and (watch.result is None or time.time_ns() - watch.result["stamps"][1] > FRESH_NS):
                 status = "WAITING FOR HAND RGB"
                 current = None
             source = robot.update(joint_frame[0], node.get_clock().now().to_msg())
@@ -261,55 +325,40 @@ def view():
                 last_status = status, source
             result = temporal.latest
             now = time.time_ns()
-            fresh = result is not None and 0 <= now - result.stamp <= MAP_AGE_NS
-            if fresh and result.stamp > last_map:
+            if result is not None and result.stamp > last_map:
                 last_map = result.stamp
                 for publisher, (xyz, colors) in zip(clouds, result.layers):
                     message = cloud(xyz, colors)
                     message.header.stamp = rclpy.time.Time(nanoseconds=last_map).to_msg()
                     publisher.publish(message)
                 recognition.publish(recognition_markers(result.objects, last_map))
-                showing_map = True
-            elif showing_map and not fresh:
-                for index, publisher in enumerate(clouds):
-                    empty = np.empty((0, 3))
-                    message = cloud(empty, empty.astype("u1") if index == 0 else None)
-                    message.header.stamp = rclpy.time.Time(nanoseconds=now).to_msg()
-                    publisher.publish(message)
-                recognition.publish(recognition_markers([], now))
-                showing_map = False
             frames, _, _, _, _ = images.snapshot()
-            for index, name in enumerate((CHEST, WRIST)):
+            for name in (CHEST, WRIST):
+                reading = watch.views.get(name)
                 if name not in frames:
                     continue
                 stamp, frame = frames[name]
-                annotated = result.chest if fresh else temporal.chest_image
-                if name == CHEST and annotated is not None and 0 <= now - annotated[0] <= MAP_AGE_NS:
-                    stamp, frame = annotated
+                shapes = []
+                if reading is not None and 0 <= stamp - reading[0] < FRESH_NS:
+                    stamp, _, shapes, frame = reading
                 expired = now - stamp > MAP_AGE_NS
-                if (stamp, expired) == last.get(name):
-                    continue
-                detection = next((row for row in reversed(detections) if row[0][index] == stamp), None)
-                if expired:
-                    frame = np.zeros_like(frame)
-                elif detection and current is not None:
-                    frame = frame.copy()
-                    scale = np.array(frame.shape[1::-1]) / [320, 180]
-                    for x, y, w, h in detection[index + 1]:
-                        a = (np.array([x, y]) * scale).astype(int)
-                        b = (np.array([x+w, y+h]) * scale).astype(int)
-                        cv2.rectangle(frame, tuple(a), tuple(b), (50, 70, 235), 2)
-                suffix = ""
+                source_label = f"LAST RGB {(now - stamp) / 1e9:.0f}s" if expired else status
+                map_label = temporal.status
+                if last_map and now - last_map > MAP_AGE_NS:
+                    map_label = f"LAST MAP {(now - last_map) / 1e9:.0f}s"
+                label = f"{source_label} | {semantic.status}"
                 if name == CHEST:
-                    model_status = temporal.status
-                    if result is not None and not fresh and model_status.startswith("RGB PAIR"):
-                        model_status = "WAITING FOR FRESH MAP"
-                    suffix = f"   |   THOR MASt3R: {model_status}"
-                message = image_msg(frame, "WAITING FOR CURRENT RGB" if expired else status + suffix)
+                    label += f" | THOR: {map_label}"
+                sample = semantic.latest.get(name)
+                key = stamp, sample[0] if sample else 0, label
+                if key == last.get(name):
+                    continue
+                frame = semantic.draw(name, stamp, frame, shapes)
+                message = image_msg(frame, label)
                 message.header.frame_id = name + "_color_optical_frame"
                 message.header.stamp = rclpy.time.Time(nanoseconds=stamp).to_msg()
                 cameras[name].publish(message)
-                last[name] = (stamp, expired)
+                last[name] = key
 
 
 def open_view(node):
@@ -347,7 +396,8 @@ def observe(node, reader, watch, after_ns):
                 continue
             if not after_ns < frames[CHEST][0] <= ns(node.last[1]):
                 continue
-            if time.time_ns() - min(watch.result["stamps"]) > FRESH_NS:
+            ts = watch.result["stamps"]
+            if max(ts) - min(ts) > 45_000_000 or time.time_ns() - min(ts) > FRESH_NS:
                 continue
             if not all(check_owner(reader.node, name, RGB, discovering=True) for name in (CHEST, WRIST)):
                 continue
@@ -401,9 +451,7 @@ def run(preview):
         stack.callback(node.destroy_node)
         open_view(node)
         node.grasp_reader = camera_reader(stack)
-        detections = node.create_publisher(String, "/cod_grasp/detections", qos_profile_sensor_data)
-        watch = HandWatch(node.grasp_reader, detections)
-        stack.callback(watch.close)
+        watch = HandFeed(node)
         archive = (REFERENCE / "native.urdf").read_text()
         stamp, frame, q, start, fixture = supported_capture(node, watch, archive)
         limits = joint_limits(archive)
@@ -453,9 +501,16 @@ def run(preview):
         guard.grasp_test = True
         publisher = node.create_publisher(Bool, STOP_TOPIC, LATCHED)
 
+        hand_log = stack.enter_context((folder / "hand-stop.jsonl").open("x", buffering=1))
+
         def status(stopped):
             publisher.publish(Bool(data=stopped))
-            report("grasp_test_hand_stop", stopped=stopped)
+            row = watch.result or {}
+            event = dict(stopped=stopped, phase=getattr(node, "stage", "startup"),
+                         stamps=row.get("stamps"), chest_boxes=row.get("hands"),
+                         wrist_boxes=row.get("wrist_boxes"), wrist_registered=bool(row.get("wrist_view")))
+            hand_log.write(json.dumps(dict(time=time.time(), **event)) + "\n")
+            report("grasp_test_hand_stop", **event)
 
         def refresh_grasp_support():
             exposure, _, _, sample, fresh = supported_capture(node, watch, archive)

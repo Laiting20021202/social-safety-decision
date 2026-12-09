@@ -6,13 +6,13 @@
 
 ## grasp-test 固定工位單包夾取
 
-沿用第一包示教取料位及固定底座、貨架和胸鏡。每輪由現場操作員復位至原支撐垂姿後重播。現場操作員手動啟動 NUC `openarm-dev` 的原生雙臂驅動，確認雙臂綠燈、獨立支撐和路線淨空。工作站終端執行下列指令，維持急停可及。左臂先抬起觀察，右臂沿示教路線夾取、抬袋後保持。
+沿用第一包示教取料位及固定底座、貨架和胸鏡。每輪由現場操作員復位至原支撐垂姿後重播。現場操作員手動啟動 NUC `openarm-dev` 的原生雙臂驅動，確認雙臂綠燈、獨立支撐和路線淨空。工作站終端執行下列指令，維持急停可及。左臂先抬起觀察，右臂沿第一包示教路線夾取、抬袋、搬運、上架及退爪，最後雙臂回到垂姿。
 
 ```bash
 ./hardware/retail_grasp/openarm-cod-test grasp-test --start
 ```
 
-用以下指令唯讀驗證起姿校正與夾取路徑。
+用以下指令唯讀驗證起姿校正與單包取放路徑。
 
 ```bash
 ./hardware/retail_grasp/openarm-cod-test grasp-test --preview
@@ -30,11 +30,13 @@
 
 隔離回放沿用該輪左手已抬升 80.588 mm 的實測姿勢，以模擬的新鮮雙鏡及手部淨空條件通過 776 次 MoveIt 取料狀態檢查，驗到首段右臂 `taught_start` 入口。回放未送出實機指令。
 
-胸鏡和左腕 RGB 的手部觀測與當前姿勢及剩餘路徑比對。手可確認在路外時繼續，手擋路時停止送出。停穩後，第一對新鮮影像提供淨空證據即重驗並沿原示教路點接續。此流程可反覆執行，停穩期間姿勢漂移會重新累計停穩取樣。若等待期間又遇雙鏡影像空窗，恢復須連續六對新鮮淨空影像。右臂續走重驗以左臂最新實測姿勢為固定姿勢。支撐校正前若因長時間暫停使原曝光過期，會重取工位影像與實測姿勢再驗路。只有新鮮手部觀測有路徑威脅時，`/cod_grasp/hand_stop`（`std_msgs/msg/Bool`）才切為 `true`。威脅解除並續送後切回 `false`。腕鏡看到手但無法排除路徑交會時視為威脅。RViz 開啟即從 transient-local 的 `/cod_grasp/status` 取得現值。燈號與文字依暫停值及雙鏡時效顯示紅燈 `HAND STOP`、綠燈 `HAND CLEAR` 或灰燈等待。工作站由同一 `/joint_states` 產生 `/cod_grasp/tf` 和 `/cod_grasp/tf_static` 供 RViz 顯示雙臂。已送的短段仍可能移動，現場請勿伸手測停。
+給料時若胸鏡看不到路線或短暫缺幀，可由新鮮腕鏡畫面單獨確認。逐幀以固定紙箱估計腕鏡姿勢，再用獨立層板開孔、邊緣及光心安裝範圍複核。手進入右夾口即將通過的區域時暫停。區域隨夾爪移動，抬袋時納入已攜袋體。若看見手但定位不足以排除交會，維持暫停，待停穩並取得新的腕鏡淨空證據後驗路續走。純影像空窗仍需連續六組新鮮淨空觀測。手部停續狀態以 `/cod_grasp/hand_stop`（`std_msgs/msg/Bool`）發布，雙鏡時戳、手框與腕鏡配準狀態另記在當輪 `hand-stop.jsonl`。RViz 開啟即從 transient-local 的 `/cod_grasp/status` 取得現值。已送的短段仍可能移動，現場請勿伸手測停。
+
+右臂在架前用已知尺寸的胸鏡袋面印花估計持袋位姿。印花幾何足以辨識深度時，袋面法向修正限 ±8 mm，面內平移含高度修正限 12 mm。架前缺少可靠印花時可先維持示教姿勢。張爪前用新影像核對袋底位於已量測的層板支撐區，且模型間隙為 2–6 mm。若可信的持袋位姿使原放袋條件失效，從當下夾持姿勢重算落點、退爪與回程，重新確認後才張爪。
 
 實機回合 `direct-grasp-1t81oist` 第一次暫停後已續行，第二次在右臂進場時因工作站的停穩漂移檢查中止。當輪手框與實際手部影像未錄存。離線用該輪兩個實測姿勢及注入手框，沿原示教點重驗 39 與 136 個軌跡取樣。回歸另涵蓋同一次人手暫停遇影像空窗後須取得六對影像的情況。完整實機夾取待現場驗證。證據見本機 `~/.local/state/openarm-guarded-grasp-artifacts/repeated-hand-vtMIkk12/recorded-approach.json`。
 
-工作站將兩鏡 JPEG、`CameraInfo` 及時間配對的 `/joint_states` 傳到 Thor GPU，以雙視角 Temporal MASt3R 的 `rgb` 模式和 `mast3r_joint_rgb.pt` 推論。胸鏡採已鎖定工位外參，腕鏡名義安裝與實測正運動學僅供視覺顯示。RViz 每次顯示最新一組曝光的點雲。胸鏡沿用既有包裝印花辨識，從同曝光的 MASt3R RGB 點圖取對應三維點，發布 `/cod_grasp/pouch_cloud` 與 `/cod_grasp/recognition` 的藍色 Pouch 線框及文字。點雲、三維標記及過時的 RGB 辨識顯示會清空。雙鏡 RGB 與手框持續更新。RViz 中央 3D 視窗可按住左鍵拖曳旋轉。
+工作站使用獨立快速偵手做動作判定，胸鏡及腕鏡的 SAM3 手與袋框供 RViz 顯示。Thor GPU 以兩鏡 JPEG、`CameraInfo` 和時間配對的 `/joint_states` 執行 Temporal MASt3R 的 `rgb` 模式。Thor 採腕鏡名義安裝與實測正運動學，點雲與 Pouch 線框供顯示。更新中斷時保留上次地圖及畫面，標示 `LAST MAP`／`LAST RGB` 與時間。工作站由 `/joint_states` 產生雙臂 TF，RViz 在中央 3D 視窗可用左鍵拖曳旋轉。
 
 ```mermaid
 flowchart LR
@@ -48,17 +50,24 @@ flowchart LR
         Temporal["Dual-view Temporal MASt3R / rgb / mast3r_joint_rgb.pt"]
     end
     subgraph Station["Workstation"]
-        Test["grasp_test.py / repeated hand holds and waypoint recheck"]
+        Test["grasp_test.py / fast hand detection and taught pick-and-place"]
+        Wrist["Wrist registration / carton, deck holes, deck edge, mount bounds"]
+        SAM["SAM3 on chest and wrist RGB / display only"]
         Pair["grasp_cloud.py / exposure pairing and chest print recognition"]
         Display["RViz publisher"]
         RViz["RViz"]
         Display -->|"/cod_grasp/input/{camera1,fixed_left}"| Test
+        Display -->|"Chest and wrist RGB"| SAM
+        SAM -->|"Exposure-matched hand and bag overlays"| Display
+        Test -->|"Wrist exposure and encoder pose"| Wrist
+        Wrist -->|"Verified jaw and payload projection"| Test
         Display -->|"/cod_grasp/input/{camera1,fixed_left}"| Pair
         Test -->|"/cod_grasp/hand_stop · std_msgs/msg/Bool"| Display
+        Test -->|"hand-stop.jsonl · exposure, boxes, registration"| Log["Run record"]
         Test -->|"/cod_grasp/detections · dual-camera hand boxes"| Display
         Display -->|"/cod_grasp/status · transient-local MarkerArray"| RViz
         Display -->|"/cod_grasp/tf and /cod_grasp/tf_static"| RViz
-        Display -->|"/cod_grasp/rgb/{camera1,fixed_left}"| RViz
+        Display -->|"/cod_grasp/rgb/{camera1,fixed_left} · SAM3 overlays"| RViz
         Display -->|"/cod_grasp/cloud, /cod_grasp/fixture_cloud, /cod_grasp/pouch_cloud"| RViz
         Display -->|"/cod_grasp/recognition · current Pouch wireframe"| RViz
     end
@@ -69,14 +78,18 @@ flowchart LR
     Display -->|"Exposure-matched joint states"| Pair
     Pair -->|"JPEG pair, intrinsics, camera poses and joints / SSH"| Temporal
     Temporal -->|"Current surface and image-aligned points / SSH stdout"| Pair
-    Pair -->|"Single exposure pair / scene and recognized pouch"| Display
+    Pair -->|"Last available scene and recognized pouch"| Display
     Test -->|"/{left,right}_joint_trajectory_controller/joint_trajectory / DDS"| Driver
     Test -->|"/right_gripper_controller/commands / DDS"| Driver
 ```
 
+本輪單包路徑的唯讀預檢通過 8,873 項 MoveIt 狀態檢查，完整保留 22／22 個示教搬運點。離線注入袋面低 6 mm、法向偏移 4 mm 時，重算的工具高度上移約 5.75 mm，袋底模型間隙仍約 4 mm。腕鏡配準以非同時的實拍畫面、實測姿勢及注入手框回放。現場唯讀收到兩路 RGB 和內參，本輪未送電機指令。
+
+隔離 ROS 2 domain 197 在實錄插入 5.5 秒 RGB 空窗後，RViz 仍收到 6 組三層點雲、零筆空點雲，並顯示 `HAND STOP` 和 `HAND CLEAR`。腕鏡遞袋幀的快速手框涵蓋兩隻手，SAM3 得到 2 手、1 袋，另在使用者提供的腕鏡截圖辨識 2 袋。證據在本機 `~/.local/state/openarm-guarded-grasp-artifacts/dual-placement-oSWenVnP/`。
+
 兩組實錄雙鏡資料在 Thor 完成推論，表面、設施與袋體分別輸出 1,813／5,830／39 點及 1,838／5,683／9 點。隔離 ROS 2 domain 176 的 RViz 回放收到 5 組各自共用曝光時間戳的三層點雲，並顯示 `HAND STOP` → `HAND CLEAR`。本機 `~/.local/state/openarm-guarded-grasp-artifacts/grasp-thor-rviz-SByToWhY/` 保存 `rgb-replay.json`、`rviz-replay.json`、`rviz-thor-recorded.png`、`rviz-hand-stop.png` 及 `right-handoff.json`。該版 ROS 2 Humble 隔離測試通過 494 項。控制器未發布 `/joint_states` 時，RViz 顯示等待回授。
 
-本輪唯讀現場驗證在 28 秒收到 29 幀 3D Pouch 線框，最後一幀的 12 條邊與同時間戳的 1,489 個袋面點均已收到。另在 24 秒收到 359 對偵手結果。隔離回放確認過時 RGB、點雲與線框均清空，並顯示停等至恢復順序。完整迴歸共 499 項通過。本機紀錄在 `~/.local/state/openarm-guarded-grasp-artifacts/hand-gap-cloud-82MXNEAU/`。
+前版唯讀現場驗證在 28 秒收到 29 幀 3D Pouch 線框，最後一幀的 12 條邊與同時間戳的 1,489 個袋面點均已收到。另在 24 秒收到 359 對偵手結果。隔離回放確認過時 RGB、點雲與線框均清空，並顯示停等至恢復順序。完整迴歸共 499 項通過。本機紀錄在 `~/.local/state/openarm-guarded-grasp-artifacts/hand-gap-cloud-82MXNEAU/`。
 
 現場 `--preview` 因左臂停在上一輪姿勢而結束，當時左肩 J1 約 24.7°、左肘約 54°，超出支撐垂姿起點。離線以該實測姿勢試算至原觀察目標的路徑，通過 322 次 MoveIt 取樣檢查。完整實機夾袋待重跑。
 

@@ -14,7 +14,7 @@ from native import TOPICS, report
 from route import FEEDBACK_GUARD, REST_ENCODER_BAND, REST_LIMIT_MARGIN, supported_arm_command
 from trajectory_profile import arm_window, Profile, ARM_SPEED, FINGER_SPEED, BRAKE, HORIZON, taught_arm_rate
 from tracking import ToolProgress, tool_tolerance, TransitLag, TrackingProgress, ARM_TOL, MAX_LEAD, PAUSE_LEAD, TRANSIT_RATE, TRIM_STEP, EndpointCorrection
-from active.hand_pause import LiftEndpoint, hand_transit
+from active.hand_pause import DIRECT_RIGHT, LiftEndpoint, hand_transit
 from active.hand_stop import LiftHold
 from active.lift import ObserverPathRejected
 from grip import Grip, GripContactLost, LOAD_BAND, MAX_WIDTH, TAKEUP_BUDGET, PRELOAD, FIRM_LEAD, MAX_CLOSING_SHAFT, CLOSE_SPEED
@@ -96,6 +96,7 @@ class Player:
         self.recovery_axes = ()
         self.command = rest
         self.grip = None
+        self.release_epoch = None
         self.pickup_hold = None
         self.grip_recoveries = 0
         self.brake_pose = tuple(rest[:-1])
@@ -369,16 +370,24 @@ class Player:
             self.node.pump(min(.04, end-time.monotonic()))
             self.monitor()
 
+    def check_release_epoch(self):
+        if self.release_epoch is not None and self.scene_resumes != self.release_epoch:
+            from active.shelf_stop import RecheckRelease
+            raise RecheckRelease()
+
     def send_window(self, path, elapsed, origin_ns):
+        self.check_release_epoch()
         points, end = path.window(elapsed)
         lift = getattr(getattr(self, 'active', None), 'lift_guard', None)
         if lift is not None:
             lift.check_window(points)
         active = getattr(self, 'active', None)
         sides = ('left',) if lift is not None else ('left', 'right')
-        if getattr(active, 'grasp_test', False) is True and lift is None and active.phase in (
-                'taught_start', 'right_approach', 'grasp', 'lift'):
-            sides = ('right',)
+        if getattr(active, 'grasp_test', False) is True and lift is None:
+            if active.phase in DIRECT_RIGHT:
+                sides = ('right',)
+            elif active.phase == 'natural_rest':
+                sides = ('left',)
         for side in sides:
             msg = arm_window(points, origin_ns, side)
             if lift is not None:
@@ -394,7 +403,7 @@ class Player:
         return end
 
     def trimmed(self, target):
-        if self.grip is not None and self.grip.hold is not None:
+        if self.grip is not None and self.grip.hold is not None and self.release_epoch is None:
             target = (*target[:-1], self.grip.hold)
         return tuple(min(hi, max(lo, q + correction))
                      for q, correction, (lo, hi) in zip(target, self.trim, self.node.limits))
@@ -541,7 +550,7 @@ class Player:
                 reference = tuple(path.sample(t)[0])
                 # The arm spline can predate a grip adjustment. Only the live
                 # contact controller owns finger width until measured release.
-                if self.grip is not None:
+                if self.grip is not None and self.release_epoch is None:
                     reference = (*reference[:-1], self.grip.hold)
                 if self.seated and not correcting and not self.at_pose(actual, 'seat'):
                     # Freeze opening at the last published width while the arm
@@ -650,12 +659,17 @@ class Player:
                     next_send = elapsed + PERIOD / path.window_scale
                 if getattr(active, 'lift_guard', None) is None and (
                         self.finger_command is None or abs(reference[-1] - self.finger_command) > .000008):
+                    self.check_release_epoch()
                     try:
                         self.finger.publish(Float64MultiArray(data=[reference[-1]]))
                     except LiftHold:
                         if not grasp_test:
                             raise
                         continue
+                    if self.release_epoch is not None and reference[-1] > self.grip.hold + .000008:
+                        # The guarded publisher accepted the first opening command.
+                        self.release_epoch, self.grip = None, None
+                        active.loaded = False
                     self.finger_command = reference[-1]
                 self.command = reference
                 if t >= path.duration:
@@ -944,9 +958,6 @@ def execute(node, rest, stages, payload, *, keep_driver=False, initial_command=N
         # with the local planner before sending any recovery target.
         if vars(node).get('active_control') is not None:
             ok = node.active_control.run(player)
-            if ok == 'grasp_test_complete':
-                report('grasp_test_complete', package_grasps=1, holding=True, existing_driver_retained=True)
-                return
             actual, a = finish_at_rest(node, rest, keep_driver=keep_driver)
             if ok == 'observer_returned':
                 report('observer_complete', payload='empty', grasps=0, shelf_releases=0,

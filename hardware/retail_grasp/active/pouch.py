@@ -7,22 +7,27 @@ from scipy.spatial.transform import Rotation
 # The plane is a working prior, not a depth measurement of the carried pouch.
 HALF_THICKNESS = 0.007
 MAX_SHIFT, MAX_ROLL = 0.012, np.deg2rad(5.0)
+MAX_DEPTH = .008
+REPEAT_LIMIT = [.004, .004, np.deg2rad(1.5), .003]
 
 
 def corrected_grasp(nominal, adjustment):
-    """Apply [dy, dz, roll] in the nominal bag frame, never in camera axes."""
+    """Apply dy, dz, roll and optional measured normal shift in the nominal bag frame."""
     if adjustment is None:
         return nominal
     delta = np.asarray(adjustment, dtype=float)
     if (
-        delta.shape != (3,)
+        delta.shape not in ((3,), (4,))
         or not np.isfinite(delta).all()
         or np.linalg.norm(delta[:2]) > MAX_SHIFT
         or abs(delta[2]) > MAX_ROLL
+        or len(delta) == 4 and abs(delta[3]) > MAX_DEPTH
     ):
         raise ValueError("in-hand pouch correction outside measured search bounds")
     local = np.eye(4)
     local[1:3, 3] = delta[:2]
+    if len(delta) == 4:
+        local[0, 3] = delta[3]
     local[:3, :3] = Rotation.from_euler("x", delta[2]).as_matrix()
     return nominal @ local
 
@@ -68,16 +73,16 @@ def consensus(samples):
     if len(samples) < 3 or len({s["stamp_ns"] for s in samples}) != len(samples):
         raise ValueError("need three distinct chest observations")
     a = np.asarray([s["adjustment"] for s in samples], dtype=float)
-    if a.shape != (len(samples), 3) or not np.isfinite(a).all():
+    if a.shape not in ((len(samples), 3), (len(samples), 4)) or not np.isfinite(a).all():
         raise ValueError("bad in-hand measurements")
     for row in a:
         corrected_grasp(np.eye(4), row)
-    if np.any(np.ptp(a, axis=0) > [0.004, 0.004, np.deg2rad(1.5)]):
+    if np.any(np.ptp(a, axis=0) > REPEAT_LIMIT[:a.shape[1]]):
         raise ValueError("inconsistent in-hand observations")
     return np.median(a, axis=0).tolist()
 
 
-def fit_print(model_yz, pixels, camera_from_bag, K):
+def fit_print(model_yz, pixels, camera_from_bag, K, *, depth=False):
     """Intersect rays with the predicted print plane, fitting only observable offsets."""
     bag_from_camera = np.linalg.inv(camera_from_bag)
     origin = bag_from_camera[:3, 3]
@@ -115,6 +120,33 @@ def fit_print(model_yz, pixels, camera_from_bag, K):
     if rms > 0.0035:
         raise ValueError("nonrigid or poorly registered pouch")
     delta = [*offset.tolist(), float(np.arctan2(rot[1, 0], rot[0, 0]))]
+    if depth:
+        # Use the surveyed physical artwork size to resolve displacement normal to the film.
+        # Preserve the taught orientation. Withhold whole artwork patches from the fit.
+        from scipy.optimize import least_squares
+
+        uv = np.asarray(pixels)[valid][near][mask.ravel() > 0]
+        model3 = np.column_stack((np.full(len(a), -HALF_THICKNESS), a))
+        hold = (np.floor(a / .018).astype(int) @ [3, 5]) % 4 == 0
+        if hold.sum() < 4 or (~hold).sum() < 9:
+            raise ValueError("insufficient independent print patches for push depth")
+
+        def residual(v, take):
+            xyz = model3[take] @ Rotation.from_euler("x", v[2]).as_matrix().T + [v[3], *v[:2]]
+            camera = xyz @ camera_from_bag[:3, :3].T + camera_from_bag[:3, 3]
+            if camera[:, 2].min() <= .08:
+                raise ValueError("held print behind camera")
+            projected = camera @ K.T
+            return (projected[:, :2] / projected[:, 2:] - uv[take]).ravel()
+
+        fit = least_squares(residual, [*delta, 0.], args=(~hold,), loss="soft_l1", f_scale=1.)
+        err = np.linalg.norm(residual(fit.x, hold).reshape(-1, 2), axis=1)
+        # Reject depth that changes less than the image residual over the allowed correction.
+        cov = np.linalg.pinv(fit.jac.T @ fit.jac)
+        if (not fit.success or np.linalg.matrix_rank(fit.jac) < 4 or np.quantile(err, .8) > 2.
+                or np.sqrt(cov[3, 3]) * max(.5, np.sqrt(np.mean(err**2))) > .003):
+            raise ValueError("held print depth is not resolved by this view")
+        delta = fit.x.tolist()
     corrected_grasp(np.eye(4), delta)
     return {
         "adjustment": delta,
@@ -209,7 +241,7 @@ class HeldPrint:
             raise ValueError("invalid t0 print scale")
         self.templates = [(model * scale, d) for model, d in print_templates(photo)]
 
-    def measure(self, image, base_from_bag):
+    def measure(self, image, base_from_bag, *, depth=False):
         from geometry import features
 
         # The stationary rear bag has the same artwork. Exclude unchanged
@@ -225,20 +257,25 @@ class HeldPrint:
         if len(xy) < 12:
             raise PrintOccluded("no changed held print")
         camera_from_bag = self.camera_from_base @ base_from_bag
-        candidates = []
+        candidates, metric = [], []
         reason = None
         for yz, pixels in pairs(xy, d, self.templates):
             try:
-                candidates.append(fit_print(yz, pixels, camera_from_bag, self.K))
+                planar = fit_print(yz, pixels, camera_from_bag, self.K)
+                candidates.append(planar)
+                if depth:
+                    metric.append(fit_print(yz, pixels, camera_from_bag, self.K, depth=True))
             except ValueError as exc:
                 reason = str(exc)
+        if len(metric) >= 2:
+            candidates = metric
         if not candidates:
             if reason is None:
                 raise PrintOccluded("no changed held print near the gripper")
             raise ValueError(reason)
         if np.any(
             np.ptp([a["adjustment"] for a in candidates], axis=0)
-            > [0.004, 0.004, np.deg2rad(1.5)]
+            > REPEAT_LIMIT[:len(candidates[0]["adjustment"])]
         ):
             raise ValueError("ambiguous held print across template scales")
         return max(candidates, key=lambda row: row["inliers"])

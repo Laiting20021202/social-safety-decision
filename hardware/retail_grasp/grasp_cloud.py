@@ -102,6 +102,11 @@ class GraspCloud:
         self.joints.append((stamp, [values[n] for n in (*JOINTS, LEFT_FINGER)]))
 
     def run(self):
+        while not self.stop.is_set():
+            self.stream()
+            self.stop.wait(2)
+
+    def stream(self):
         from hand_camera_source import view
         from hand_observe import canonical, exposure_pose
 
@@ -116,12 +121,19 @@ class GraspCloud:
                 seen = last = (0, 0)
                 while not self.stop.wait(.015):
                     pair = self.pair
-                    history = self.joints.copy()
                     if pair is None or time.time_ns() - min(ns(rgb) for rgb, _ in pair) > 350_000_000:
                         self.status = "WAITING FOR RGB PAIR"
                         continue
                     stamps = tuple(ns(rgb) for rgb, _ in pair)
                     if any(s <= old for s, old in zip(stamps, seen)):
+                        continue
+                    history = self.joints.copy()
+                    if not history:
+                        self.status = "WAITING FOR /joint_states"
+                        continue
+                    joints = [min(history, key=lambda row: abs(row[0]-stamp)) for stamp in stamps]
+                    if any(abs(stamp-q[0]) > 25_000_000 for stamp, q in zip(stamps, joints)):
+                        self.status = "WAITING FOR MATCHING JOINTS"
                         continue
                     seen = stamps
                     try:
@@ -129,16 +141,8 @@ class GraspCloud:
                                  for name, camera, (rgb, info) in zip((CHEST, WRIST), ("chest", "wrist"), pair)]
                         frame, mask = pouch_image(views[0]["jpeg"])
                         self.chest_image = stamps[0], frame
-                        if not history:
-                            self.status = "WAITING FOR /joint_states"
-                            continue
-                        joints = [min(history, key=lambda row: abs(row[0] - s)) for s in stamps]
-                        if any(abs(s - q[0]) > 25_000_000 for s, q in zip(stamps, joints)):
-                            self.status = "WAITING FOR MATCHING JOINTS"
-                            continue
                         q = exposure_pose(views, joints, calibration)
                     except ValueError:
-                        self.latest = None
                         self.status = "INVALID RGB PAIR"
                         model.reset("invalid_rgb_pair")
                         continue
@@ -152,10 +156,8 @@ class GraspCloud:
                         self.latest = GraspMap(min(stamps), display_layers(result, pouch), objects, self.chest_image)
                         self.status = "RGB PAIR / NOMINAL WRIST MOUNT"
                     else:
-                        self.latest = None
                         self.status = result["failure"]
         except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError) as exc:
-            self.latest = None
             self.status = "INFERENCE UNAVAILABLE"
             print(f"Thor Temporal MASt3R: {exc}", flush=True)
 

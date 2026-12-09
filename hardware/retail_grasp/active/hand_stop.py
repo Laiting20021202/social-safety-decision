@@ -98,6 +98,8 @@ class Guard:
         self.stop_only = False
         self.auto_resume = False
         self.grasp_test = False
+        self.feeding = False
+        self.independent = False
         self.hand_status = None
         self.hand_stopped = False
         self.in_transit = self.gap_hold = self.stale = False
@@ -153,6 +155,10 @@ class Guard:
     @property
     def workstation(self):
         return self.grasp_test and self.read_pair is not None
+
+    @property
+    def clearance_stamps(self):
+        return (self.last[1],) if self.independent and self.feeding else self.last
 
     def confirm_hold(self, stopped):
         """Only the stop loop may establish rest, never an image prediction."""
@@ -213,14 +219,18 @@ class Guard:
         if unlocated_wrist:
             self.interrupt("unknown wrist", "Wrist hand location unresolved", projection=True)
         for _, sample, regions, *geometry in wrist:
-            if not (self.stop_only and self.auto_resume):
-                geometry = []
-            hit = self.route.wrist_intersection(regions, self.pose, sample[1], *geometry)
+            if self.independent and sample is None:
+                shape, view = geometry
+                hit = self.route.observed_wrist_intersection(regions, self.pose, shape, view, self.feeding)
+            else:
+                if not (self.stop_only and self.auto_resume):
+                    geometry = []
+                hit = self.route.wrist_intersection(regions, self.pose, sample[1], *geometry)
             if hit is not None:
                 # A single wrist projection fully inside the carried print
                 # can be the artwork. Brake immediately. No motion permit
                 # until rest and fresh independent clearance in both views.
-                if (self.stop_only and self.auto_resume and self.polling_transit
+                if (sample is not None and self.stop_only and self.auto_resume and self.polling_transit
                         and self.observer_still and not boxes and len(wrist) == len(regions) == 1
                         and geometry and isinstance(hit, tuple) and hit[0] == "measured"
                         and hit[1] == "carried_pouch"
@@ -230,6 +240,8 @@ class Guard:
                 else:
                     self.interrupt(hit, "Wrist hand enters route or view unresolved", projection=True)
         options = {"shapes": self.shapes} if self.shapes else {}
+        if self.independent and self.feeding:
+            options["working_hand"] = True
         overlap = self.route.hand_intersection(boxes, self.pose, **options) if boxes else None
         if overlap is not None:
             # The fixed left wrist can occupy most of the chest image. Only
@@ -268,8 +280,9 @@ class Guard:
         boxes, wrist = self.evidence
         return (
             sweep.hand_intersection(boxes, pose) is not None
-            or any(sweep.wrist_intersection(regions, pose, sample[1]) is not None
-                   for _, sample, regions, *_ in wrist)
+            or any((sweep.observed_wrist_intersection(regions, pose, rest[0], rest[1], self.feeding)
+                    if sample is None else sweep.wrist_intersection(regions, pose, sample[1])) is not None
+                   for _, sample, regions, *rest in wrist)
         )
 
     def set_hand_stop(self, stopped):
@@ -339,11 +352,22 @@ class Guard:
             if self.grasp_test:
                 recover = workstation_hold
             max_age = None if workstation_hold else MAX_GAP_NS if recover else FRESH_NS
-            stamps = validate(row, self.run, now, max_age=max_age)
+            self.independent = self.workstation and row.get("independent") is True
+            if self.independent:
+                stamps = row.get("stamps")
+                if (row.get("run") != self.run or row.get("veto") is not False or row.get("serials") != SERIALS
+                        or not isinstance(stamps, list) or len(stamps) != 2
+                        or any(type(t) is not int or not 0 <= t <= now for t in stamps) or not stamps[1]):
+                    raise HandStop("Invalid local camera identities or exposures")
+                required = stamps[1:] if self.feeding else stamps
+                skewed = not self.feeding and max(stamps) - min(stamps) > 45_000_000
+            else:
+                stamps = validate(row, self.run, now, max_age=max_age)
+                required, skewed = stamps, False
             gaps = row.get("gaps", 0)
             if type(gaps) is not int or gaps < self.gaps:
                 raise HandStop("Invalid hand gap counter")
-            self.stale = now - min(stamps) > FRESH_NS
+            self.stale = skewed or now - min(required) > FRESH_NS
             if self.stale or gaps != self.gaps:
                 if not recover:
                     raise HandStop("Hand update gap outside transit")
@@ -351,15 +375,23 @@ class Guard:
                 self.gap_hold = self.paused = True
             if row.get("any_hand", False) is not self.any_hand:
                 raise HandStop("Hand policy mismatch")
-            if stamps != self.last and any(a <= b for a, b in zip(stamps, self.last)):
+            if (any(a < b for a, b in zip(stamps, self.last)) or
+                    not self.independent and stamps != self.last and any(a == b for a, b in zip(stamps, self.last))):
                 raise HandStop("Reordered RGB evidence")
             self.exposure = row.get("first_hand_ns", 0)
             if type(self.exposure) is not int or not 0 <= self.exposure <= min(stamps):
                 raise HandStop("Invalid hand evidence time")
             unlocated_wrist = self.read_pair is not None and row.get("unlocated_wrist") is True
             boxes, wrist = rectangles(row), wrist_regions(row)
+            shapes = row.get("hand_shapes")
+            if self.independent:
+                regions = rectangles({"hands": row["wrist_boxes"]})
+                if regions:
+                    wrist = [(stamps[1], None, regions, row["wrist_shapes"], row.get("wrist_view"))]
+                if self.feeding and now - stamps[0] > FRESH_NS:
+                    boxes, shapes = [], []
             if not (workstation_hold and self.stale):
-                self.assess(boxes, wrist, row.get("hand_shapes"), unlocated_wrist=unlocated_wrist)
+                self.assess(boxes, wrist, shapes, unlocated_wrist=unlocated_wrist)
             if self.require_3d:
                 from active.hand_forecast import verified
                 packet = row.get("hand3d")
@@ -390,7 +422,7 @@ class Guard:
                 self.last_3d = times
             # A projection may straddle the deadline. Withhold the window
             # exactly as if the first poll had observed the same age.
-            age = time.time_ns() - min(stamps)
+            age = time.time_ns() - min(required)
             if age > FRESH_NS:
                 if not recover or (max_age is not None and age > max_age):
                     raise HandStop("Hand observation expired during route check")

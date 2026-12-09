@@ -320,7 +320,10 @@ def solve(task, cmd):
         from active.recovery import check_sweep
 
         return check_sweep(task, q, cmd["goal"])
-    bag = corrected_grasp(grasp_transform(task.record()), cmd.get("pouch_adjustment"))
+    adjustment = cmd.get("pouch_adjustment")
+    if adjustment is not None and len(adjustment) == 4 and not task.req.get("grasp_test"):
+        raise ValueError("Normal-depth trim requires the registered workstation grasp")
+    bag = corrected_grasp(grasp_transform(task.record()), adjustment)
     if op == "view":
         return task.view()
     if op == "view_pose":
@@ -357,8 +360,6 @@ def solve(task, cmd):
             pickup = task.pickup()
             if "hold" in pickup:
                 raise ValueError("new start has no checked pickup")
-            if task.req.get("grasp_test") is True:
-                return view
             forecast = checked_transfer(task, rest.tolist(), bag=bag)
             descent = forecast.get("final_descent", {})
             returns = forecast.get("return_paths", {})

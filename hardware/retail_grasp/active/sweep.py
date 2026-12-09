@@ -1,5 +1,6 @@
 """Test metric obstacles or legacy sight lines against a checked trajectory."""
 
+from functools import cached_property
 from itertools import product
 
 import cv2
@@ -264,7 +265,92 @@ class RouteSweep:
         transform = np.linalg.inv(self.optical @ optical)
         return self.hand_intersection(rectangles, q, view=wrist, transform=transform, shapes=shapes)
 
-    def hand_intersection(self, rectangles, q, *, view=None, transform=None, shapes=None):
+    def observed_wrist_intersection(self, rectangles, q, shapes, view, feeding):
+        if view is None:
+            return "unknown wrist"
+        from geometry import rigid
+        poses = view["candidates"]
+        if not poses or not .0 <= view["margin_m"] <= .10:
+            return "unknown wrist"
+        for pose in poses:
+            transform = np.linalg.inv(self.optical @ rigid(pose))
+            if feeding:
+                # An apparent separation with the jaws outside the wrist image cannot clear a visible hand.
+                centers, _ = self.optical_parts(q)
+                fingers = [i for i, n in enumerate(self.names) if n.startswith("openarm_right_") and "finger" in n]
+                if not fingers:
+                    return "unknown wrist"
+                camera = centers[fingers] @ transform[:3, :3].T + transform[:3, 3]
+                if camera[:, 2].min() <= .09:
+                    return "unknown wrist"
+                pix = camera @ np.asarray(view["K"]).T
+                xy = pix[:, :2] / pix[:, 2:]
+                if not ((xy >= 0) & (xy < view["size"][::-1])).all(axis=1).any():
+                    return "unknown wrist"
+            hit = self.hand_intersection(rectangles, q, view=view, transform=transform, shapes=shapes,
+                                         working_hand=feeding, registration_margin=view["margin_m"])
+            if hit is not None:
+                return hit
+        return None
+
+    @cached_property
+    def finger_pads(self):
+        indices, centers, halves = [], [], []
+        for i, (name, vertices) in enumerate(self.project.links):
+            if not name.startswith("openarm_right_") or "finger" not in name:
+                continue
+            # Clip the native convex collision mesh at the end pad, including edges across the cut.
+            cut = vertices[:, 2].max() - .016
+            front, rear = vertices[vertices[:, 2] >= cut], vertices[vertices[:, 2] < cut]
+            if len(rear):
+                edges = front[:, None] - rear
+                t = (cut - rear[:, 2]) / edges[..., 2]
+                rim = rear + t[..., None]*edges
+                front = np.vstack((front, rim.reshape(-1, 3)))
+            lo, hi = front.min(axis=0), front.max(axis=0)
+            hi[2] += .015
+            indices.append(i)
+            centers.append((lo+hi)/2 - self.center[i])
+            halves.append((hi-lo)/2)
+        return indices, np.asarray(centers), np.asarray(halves)
+
+    def handoff_intersection(self, boxes, shapes, k, transform, actual, remaining, margin):
+        """Project the open pinch area and its checked travel, including the space between fingers."""
+        fingers, delta, half = self.finger_pads
+        if len(fingers) != 2 or (shapes is not None and len(shapes) != len(boxes)):
+            raise ValueError("Invalid pinch geometry")
+        if self.payload_corners is not None:
+            # Once the bag moves with the jaws, its occupied volume also travels through the handoff.
+            fingers = [*fingers, len(self.components)-1]
+            delta = np.vstack((delta, [0., 0., 0.]))
+            half = np.vstack((half, self.half[-1]))
+        checked = []
+        for source, (position, rotation) in (("measured", actual), ("planned", remaining)):
+            axes = rotation[..., fingers, :, :]
+            tips = position[..., fingers, :] + (axes @ delta[..., None])[..., 0]
+            if transform is not None:
+                tips = tips @ transform[:3, :3].T + transform[:3, 3]
+                axes = transform[:3, :3] @ axes
+            # No interpolation distance exists in a measured or a stationary profile.
+            interpolation = SAMPLE_MARGIN if source == "planned" and np.ptp(self.joints, axis=0).max() > 0 else 0.
+            checked.append((source, tips, axes, margin + interpolation + PAD_M))
+        for i, box in enumerate(boxes):
+            planes = hand_planes(k, box, shapes[i]) if shapes is not None else None
+            if planes is None:
+                x, y, w, h = box
+                cone = np.array([k[0]-(x-BORDER_PX)*k[2], (x+w+BORDER_PX)*k[2]-k[0],
+                                 k[1]-(y-BORDER_PX)*k[2], (y+h+BORDER_PX)*k[2]-k[1], k[2]])
+            else:
+                cone = planes[0]
+            cone = cone / np.linalg.norm(cone, axis=1, keepdims=True)
+            for source, tips, axes, pad in checked:
+                support = tips @ cone.T + (abs(cone @ axes) @ half[..., None])[..., 0]
+                if ((support.max(axis=-2) + pad >= 0).all(axis=-1)).any():
+                    return source, "right_jaws", tuple(box)
+        return None
+
+    def hand_intersection(self, rectangles, q, *, view=None, transform=None, shapes=None,
+                          working_hand=False, registration_margin=0.):
         """Separate each oriented link from a hand cone, including measured pose.
 
         Retain interpolation and camera padding. A slab at the optical origin
@@ -288,6 +374,9 @@ class RouteSweep:
         if static:
             left = np.array([name.startswith("openarm_left_") or name == "wrist_camera"
                              for name in self.components])
+        if working_hand:
+            return self.handoff_intersection(rectangles, shapes, k, transform, actual, remaining,
+                                             registration_margin)
         if shapes is not None and len(shapes) != len(rectangles):
             raise ValueError("Unpaired hand geometry")
         for i, (x, y, w, h) in enumerate(rectangles):
@@ -309,7 +398,7 @@ class RouteSweep:
                     checks.insert(1, ("planned", actual, forecast))
             for source, (center, rot), face in checks:
                 normals = face / np.linalg.norm(face, axis=1, keepdims=True)
-                pad = SAMPLE_MARGIN + PAD_M * np.abs(normals).sum(axis=1)
+                pad = SAMPLE_MARGIN + registration_margin + PAD_M * np.abs(normals).sum(axis=1)
                 if transform is not None:
                     center = center @ transform[:3, :3].T + transform[:3, 3]
                     rot = transform[:3, :3] @ rot

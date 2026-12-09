@@ -10,9 +10,12 @@ from active.hand_stop import HandStop
 HAND_TRANSITS = ("taught_start", "right_approach", "carry_to_shelf", "return_wrist")
 
 
+DIRECT_RIGHT = (*HAND_TRANSITS, "grasp", "lift", "seat_on_shelf", "release_on_shelf", "withdraw_from_shelf")
+
+
 def hand_transit(task, guard):
     return task.phase in HAND_TRANSITS or (
-        getattr(guard, "grasp_test", False) is True and task.phase in ("lift", "grasp")
+        getattr(guard, "grasp_test", False) is True and task.phase in (*DIRECT_RIGHT, "natural_rest", "inspect_pouch", "confirm_placement")
     ) or (
         task.phase in ("left_observe", "left_aim")
         and guard.stop_only is True and guard.auto_resume is True
@@ -97,14 +100,14 @@ class Clearance:
         if previous is not guard.stopped_pose or self.since is None:
             self.since = encoder_stamp
         if blocked:
-            self.last = tuple(guard.last)
+            self.last = tuple(guard.clearance_stamps)
             return False
         # Both exposures must follow measured rest and each view's last threat.
         settled = self.since + 50_000_000
-        if (encoder_stamp < settled or min(guard.last) <= settled
-                or any(t <= old for t, old in zip(guard.last, self.last))):
+        if (encoder_stamp < settled or min(guard.clearance_stamps) <= settled
+                or any(t <= old for t, old in zip(guard.clearance_stamps, self.last))):
             return False
-        self.last, self.pairs = tuple(guard.last), 1
+        self.last, self.pairs = tuple(guard.clearance_stamps), 1
         return True
 
 
@@ -152,6 +155,8 @@ def wait_clear(task, player, guard, report, *, feedback=None):
            lift_endpoint=endpoint is not None, required_clear_s=window.seconds)
     if endpoint is not None:
         print("抬袋末端已停穩。保持夾持，等待雙鏡連續 5 秒無手並複核停穩。", flush=True)
+    elif local and guard.feeding:
+        print("給料暫停。等待腕鏡確認夾口路徑淨空，停穩後續走。", flush=True)
     elif gap:
         report("hand_image_gap_hold", phase=task.phase, gaps=guard.gaps)
         print("偵手影像延遲，停止送出。等待雙鏡恢復、路線淨空及停穩後重新驗路。", flush=True)
@@ -246,7 +251,7 @@ def wait_clear(task, player, guard, report, *, feedback=None):
                     if previous is not guard.stopped_pose:
                         window.reset()
                     blocked = blocked or guard.stopped_pose is None
-                if not window.update(time.time_ns(), guard.last, guard.sam_stamp, blocked):
+                if not window.update(time.time_ns(), guard.clearance_stamps if local else guard.last, guard.sam_stamp, blocked):
                     continue
                 guard.check()
                 if obstructed() or getattr(guard, "gaps", 0) != gaps:

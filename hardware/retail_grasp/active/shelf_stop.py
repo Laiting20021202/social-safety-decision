@@ -221,10 +221,11 @@ def grasp_fixture(rgb, k):
     if station.digest(old / "native.urdf") != FILES["native.urdf"]:
         raise ValueError("Changed V10 robot description")
     prior = json.loads((old / "request.json").read_text())
-    chest = {name: prior["chest"][name] for name in ("K", "size", "base_from_chest")}
+    chest = {name: prior["chest"][name] for name in ("K", "size", "base_from_chest", "print_scale_m")}
     matches = check_fixture(rgb, k, cv2.imread(str(old / "initial.jpg")), chest, prior["scene"])
     return dict(shelf_stop=TRIAL, grasp_fixture=GRASP_FIXTURE, fixed_reference_matches=matches,
-                chest=chest, scene=prior["scene"], obstacles=prior["obstacles"])
+                chest=chest, scene=prior["scene"], obstacles=prior["obstacles"],
+                slots=prior["slots"], deck_cells=prior["deck_cells"])
 
 
 def check_reference(plan):
@@ -245,7 +246,7 @@ def verify(req, plan, *, auto=False, grasp=False):
         raise ValueError('Unsupported shelf-stop perception mode')
     if (req.get("shelf_stop") != TRIAL or req.get("active") is not True
             or req.get("fixed_reference_matches", 0) < 90
-            or (not grasp and (not req.get("slots") or not req.get("deck_cells")))
+            or (not req.get("slots") or not req.get("deck_cells"))
             or not req.get("capture_sha256") or plan.get("capture_sha256") != req["capture_sha256"]
             or (not grasp and (type(req.get("depth_stamp_ns")) is not int
                                or req["depth_stamp_ns"] <= 0
@@ -255,18 +256,20 @@ def verify(req, plan, *, auto=False, grasp=False):
                                       "motion_authority"))):
         raise ValueError("Invalid shelf-stop RGB-D request")
     if grasp:
-        expected = ["left_view", "observe_again", "assisted_pickup"]
+        expected = ["left_view", "observe_again", "assisted_pickup", "right_transfer"]
+        transfer = plan.get("right_transfer") or {}
         pickup = plan.get("assisted_pickup", {})
         view = plan.get("left_view", {})
         if ('perception' in req or not req.get('existing_driver')
                 or req.get('grasp_fixture') != GRASP_FIXTURE
-                or plan.get("stages") != expected or "right_transfer" in plan
+                or plan.get("stages") != expected
+                or not transfer.get("withdraw") or not transfer.get("final_descent", {}).get("waypoints")
+                or not all(transfer.get("return_paths", {}).get(side) for side in ("left", "right"))
                 or view.get("hold") or not view.get("path") or view.get("hand_lift_m", 0) < .08
                 or "hold" in pickup or pickup.get("checked") != ["approach", "descend", "close", "lift"]
                 or not pickup.get("entry")):
             raise ValueError("Invalid grasp test plan")
-    else:
-        check_reference(plan["right_transfer"])
+    check_reference(plan.get("right_transfer") or {})
 
 
 def release_gap(req, frame, planned):
@@ -300,38 +303,69 @@ def stationary_sweep(task, measured):
     return RouteSweep(camera.project, camera.chest, points, camera.carrying)
 
 
+class RecheckRelease(Exception):
+    """The handoff was interrupted after confirming support and before the jaws opened."""
+
+
+class PlacementUpdate(Exception):
+    def __init__(self, offset):
+        self.offset = offset
+        super().__init__("Held pouch moved relative to the jaws")
+
+
 def confirm_release(task, plan, report):
     import numpy as np
     from active.pouch import corrected_grasp
     from route import JOINTS, LEFT_FINGER, SHELF
 
     p, camera, guard = task.player, task.vision, task.node.hand_guard
+    direct = getattr(task, "grasp_test", False) is True
     epoch = p.scene_resumes
     boundary = guard.route
 
     def settled():
         q, speed = p.monitor()
         p.check_seat(q)
+        pair = camera.fresh_pair(synchronized=True)
         guard.check()
+        if direct and (guard.paused or epoch != p.scene_resumes or not pair):
+            return None
         if (not task.loaded or not guard.auto_resume or guard.paused
                 or (guard.present and (not camera.carrying or not guard.visible_clear(boundary)))
-                or epoch != p.scene_resumes or task.registered_epoch != epoch
-                or not camera.fresh_pair(synchronized=True)
+                or epoch != p.scene_resumes or (not direct and task.registered_epoch != epoch)
+                or not pair
                 or p.grip is None or p.grip.hold is None or p.grip.lost is not None
                 or not np.isfinite([q, speed]).all() or max(map(abs, speed[:-1])) > .045):
             raise RuntimeError("自動放袋條件失效，保持夾持")
         return q
 
-    start = settled()
-    # Three new, stationary chest exposures. No reuse of the carry inspection.
-    offset = camera.held_pouch(p)
-    q = settled()
-    if offset is None or np.max(abs(np.subtract(start[:-1], q[:-1]))) > .005:
-        raise RuntimeError("落點袋面無法穩定辨識，保持夾持")
-    frames = task.node.model.frames(dict(zip((*JOINTS, LEFT_FINGER), [*q, camera.project.lf])))
-    tip = np.linalg.solve(frames["openarm_body_link0"], frames[SHELF["tip_link"]])
-    bag = tip @ corrected_grasp(camera.project.nominal, offset)
-    gap = release_gap(task.auto_shelf, bag, plan["placed"])
-    report("shelf_auto_release_checked", gap_mm=round(gap * 1000, 2), contact_verified=False,
-           adjustment=offset, epoch=epoch)
-    return q
+    while True:
+        epoch = p.scene_resumes
+        start = settled()
+        if start is None:
+            continue
+        # Request a new stationary observation after every hand hold.
+        offset = camera.held_pouch(p)
+        q = settled()
+        if q is None or offset is None or np.max(abs(np.subtract(start[:-1], q[:-1]))) > .005:
+            if not direct:
+                raise RuntimeError("落點袋面無法穩定辨識，保持夾持")
+            report("awaiting_release_observation", phase=task.phase, epoch=p.scene_resumes)
+            continue
+        frames = task.node.model.frames(dict(zip((*JOINTS, LEFT_FINGER), [*q, camera.project.lf])))
+        tip = np.linalg.solve(frames["openarm_body_link0"], frames[SHELF["tip_link"]])
+        measured = corrected_grasp(camera.project.nominal, offset)
+        try:
+            gap = release_gap(task.auto_shelf, tip @ measured, plan["placed"])
+        except ValueError as exc:
+            if not direct:
+                raise
+            previous = camera.project.bag
+            if (np.linalg.norm(previous[:3, 3] - measured[:3, 3]) > .002
+                    or np.linalg.norm(previous[:3, :3] - measured[:3, :3]) > .025):
+                raise PlacementUpdate(offset) from exc
+            report("awaiting_supported_release", reason=str(exc))
+            continue
+        report("shelf_auto_release_checked", gap_mm=round(gap * 1000, 2), contact_verified=False,
+               adjustment=offset, epoch=epoch)
+        return q
