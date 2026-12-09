@@ -30,6 +30,13 @@ def encode(a):
 
 
 class Stream(unittest.TestCase):
+    def test_grasp_test_rviz_status_matches_published_boolean(self):
+        scene = Scene("this-run")
+        self.assertIsNone(scene.hand_stop)
+        for state in (False, True, False):
+            scene.update({"event": "grasp_test_hand_stop", "stopped": state})
+            self.assertIs(scene.hand_stop, state)
+
     def test_invalid_display_uv_cannot_prevent_a_control_scene_publication(self):
         from types import SimpleNamespace
         from unittest.mock import Mock, patch

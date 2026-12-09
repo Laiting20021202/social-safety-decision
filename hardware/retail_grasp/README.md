@@ -4,6 +4,45 @@
 
 [single-pouch](single/README.md) 維持觀測與候選預覽功能。 手動控制器接入及相機／控制 domain 分工見 [active 接線說明](active/README.md#手動控制器與-thor-感知)，圖中 D 為控制器實際 domain，新啟動時 D=4；既有啟動終端可直接沿用，`source /root/openarm/environment.sh 4` 並非接入必要條件。下列既有座標、路徑與 domain 4／Thor RViz 說明適用於 legacy。執行主動路線時請明確指定 `--route active`，其本機 t0 RViz 使用獨立 domain 188，資料流見其說明。
 
+## grasp-test 固定工位單包夾取
+
+沿用第一包示教取料位及固定底座、貨架和胸鏡。現場操作員手動啟動 NUC `openarm-dev` 的原生雙臂驅動，確認雙臂綠燈、獨立支撐和路線淨空。工作站終端執行下列指令，維持急停可及。左臂先抬起觀察，右臂沿示教路線夾取、抬袋後保持。
+
+```bash
+./hardware/retail_grasp/openarm-cod-test grasp-test --start
+```
+
+胸鏡和左腕 RGB 的手部觀測與當前姿勢及剩餘路徑比對。手部可能與路線相交，或腕鏡看見手但無法確認與路線分離時，停止送出後續指令。停穩並取得新的淨空證據後，重驗並接續剩餘路段。原生控制器所在的 ROS domain 會發布 `/cod_grasp/hand_stop`（`std_msgs/msg/Bool`），暫停為 `true`，淨空並續送為 `false`。RViz 用同輪事件顯示 `HAND STOP`／`HAND CLEAR`。已送的短段仍可能移動，現場請勿伸手測停。
+
+```mermaid
+flowchart LR
+    subgraph NUC["NUC / openarm-dev"]
+        Cameras["Chest and left-wrist cameras / ROS domain 4"]
+        Relay["active.hand_stop relay"]
+        Cycle["cycle.py / Guard / controller ROS domain"]
+        Driver["Manually started V10 controllers"]
+        Cameras -->|"/camera/{camera1,fixed_left}/color/image_raw/compressed"| Stream["RGB relay"]
+        Relay -->|"hand-state.json"| Cycle
+        Driver -->|"/joint_states"| Cycle
+        Cycle -->|"/{left,right}_joint_trajectory_controller/joint_trajectory"| Driver
+        Cycle -->|"/right_gripper_controller/commands"| Driver
+        Cycle -->|"/cod_grasp/hand_stop · std_msgs/msg/Bool"| Monitor["ROS subscribers"]
+    end
+    subgraph Station["Workstation"]
+        Watch["single.hand_watch"]
+        Viewer["single.map_viewer / localhost domain 188"]
+        RViz["RViz"]
+        Viewer -->|"/single_pouch/preview · status and path"| RViz
+        Viewer -->|"/single_pouch/rgb/{camera1,fixed_left}"| RViz
+    end
+    Stream -->|"RGB over SSH"| Watch
+    Stream -->|"RGB over SSH"| Viewer
+    Watch -->|"Observed hand regions over SSH"| Relay
+    Cycle -->|"Same-run events.log over SSH"| Viewer
+```
+
+預檢使用本機 `~/.local/state/openarm-cod-grasp/20261209-143523-esqITx3a/active-data` 的固定工位參考，核對胸鏡與貨架後沿用原示教位置。12/09 唯讀 `grasp-test --preview` 回合 `20261209-153601-dLdcEZW6` 確認 RViz 與雙鏡偵手就緒，通過 3,509 次 MoveIt 檢查。尚未送出手臂動作，也未驗證實機停距。
+
 ## shelf-auto 固定工位自動上架
 
 ```bash

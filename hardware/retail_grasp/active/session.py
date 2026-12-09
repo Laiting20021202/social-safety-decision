@@ -155,6 +155,7 @@ class Active:
         self.lift_guard = None
         self.observer_trial = False
         self.shelf_stop = False
+        self.grasp_test = False
         self.auto_shelf = None
         self.hold_observer = False
         self.hand_goal = self.hand_remaining = None
@@ -333,6 +334,8 @@ class Active:
             if self.vision is None:
                 return actual, velocity
             blocked = self.vision.blocked(actual)
+            if self.grasp_test and blocked:
+                raise RuntimeError("Hand camera unavailable: " + str(self.vision.reason))
             # A new camera pair can request a hold during blocked() itself.
             if guard is not None and guard.paused is True:
                 from active.hand_pause import wait_clear
@@ -1050,7 +1053,7 @@ class Active:
                 # Only check the stationary boundary here. Movement still
                 # requires validate() to install the full new profile.
                 guard.route = stationary_sweep(self, guard.pose)
-            guard.in_transit = phase in HAND_TRANSITS
+            guard.in_transit = phase in HAND_TRANSITS or self.grasp_test and phase == "lift"
             guard.observing = phase in ("left_observe", "left_aim") and not self.loaded
         self.sweep = None
         self.phase = phase
@@ -1083,21 +1086,27 @@ class Active:
         if guarded and guard is not None:
             # Includes planning, braking and dwell between validated profiles.
             guard.in_transit = hand_transit(self, guard)
-        self.transit = phase in TRANSITS
+        self.transit = phase in TRANSITS or self.grasp_test and phase == "lift"
         try:
             if self.transit and self.obstacle is not None:
                 pts = self.resume(pts)
             player.follow(pts)
-            if self.lift_guard is not None:
+            if guarded or self.grasp_test:
+                if self.grasp_test:
+                    guard.polling_transit = True
                 actual = player.settled(pts[-1], dwell=dwell, precision=precision)
                 self.lift_guard = None
+                if self.grasp_test:
+                    guard.set_hand_stop(False)
         finally:
+            if self.grasp_test:
+                guard.polling_transit = False
             if guarded and guard is not None:
                 guard.in_transit = False
             self.transit = False
             self.sweep = None
             self.hand_goal = self.hand_detour = self.hand_remaining = None
-        if not guarded:
+        if not guarded and not self.grasp_test:
             options = {}
             if (phase == "lift" and side == "right" and self.auto_shelf is not None
                     and self.vision.carrying and guard is not None and guard.auto_resume
@@ -1250,7 +1259,9 @@ class Active:
                     from active.shelf_stop import verify
 
                     auto = os.getenv("OPENARM_SHELF_AUTO") == "1"
-                    verify(req, json.loads((self.folder / "plan.json").read_text()), auto=auto)
+                    self.grasp_test = os.getenv("OPENARM_GRASP_TEST") == "1"
+                    verify(req, json.loads((self.folder / "plan.json").read_text()),
+                           auto=auto, grasp=self.grasp_test)
                     if auto:
                         self.auto_shelf = req
                     guard = getattr(self.node, "hand_guard", None)
@@ -1258,6 +1269,7 @@ class Active:
                         raise ValueError("Shelf stop requires the route hand guard")
                     guard.stop_only = True
                     guard.auto_resume = auto
+                    guard.grasp_test = self.grasp_test
                     report("shelf_stop_attached", matches=req["fixed_reference_matches"])
                 refresh_start = require_start(
                     req, self.node.startup_pose, time.time_ns()
@@ -1321,7 +1333,7 @@ class Active:
                 if not self.aim(0, observer):
                     raise ValueError("Raised shelf observation unavailable")
             self.observe_then_pick(observer)
-            return True
+            return "grasp_test_complete" if self.grasp_test else True
 
     def observation_center(self, observer):
         """Skip a wrist sweep in a pose that will hide the planned carry."""
@@ -1655,12 +1667,16 @@ class Active:
 
     def pick_and_place(self, observer):
         p = self.player
-        pickup, plan = self.prepare_pickup(observer)
+        if self.grasp_test:
+            pickup, plan = self.request("pickup"), None
+        else:
+            pickup, plan = self.prepare_pickup(observer)
         if not self.node.mock:
             if self.shelf_stop:
                 from active.shelf_stop import check_reference
 
-                check_reference(plan)
+                if not self.grasp_test:
+                    check_reference(plan)
                 self.vision.refresh()
                 if not self.vision.fresh_pair(synchronized=True):
                     raise ValueError("No synchronized raised RGB pair")
@@ -1681,12 +1697,20 @@ class Active:
             dwell=0.8,
         )
         self.stage("grasp")
-        self.check_closure()
         if self.node.mock:
             self.node.fixture_width = 0.009
-        width = p.close_at_pickup("package")
-        self.anchor = (*self.anchor[:-1], width)
-        p.settled(self.anchor, dwell=1.2, precision="pickup")
+        guard = self.node.hand_guard if self.grasp_test else None
+        if guard is not None:
+            self.sweep = guard.route
+            self.transit = guard.in_transit = guard.polling_transit = True
+        try:
+            self.check_closure()
+            width = p.close_at_pickup("package")
+            self.anchor = (*self.anchor[:-1], width)
+            p.settled(self.anchor, dwell=1.2, precision="pickup")
+        finally:
+            if guard is not None:
+                self.transit = guard.in_transit = guard.polling_transit = False
         if p.grip is None or p.grip.hold is None:
             raise RuntimeError("no measured grip")
         if self.vision:
@@ -1696,6 +1720,8 @@ class Active:
                        tip_from_pouch=self.vision.project.bag.tolist())
         self.move("lift", "right", [q[7:14] for q in self.pickup["lift"].targets])
         self.loaded = True
+        if self.grasp_test:
+            return
         try:
             plan = {**plan, "carry": self.refine_carry(plan["carry"])}
         except ValueError:

@@ -357,6 +357,8 @@ def solve(task, cmd):
             pickup = task.pickup()
             if "hold" in pickup:
                 raise ValueError("new start has no checked pickup")
+            if task.req.get("grasp_test") is True:
+                return view
             forecast = checked_transfer(task, rest.tolist(), bag=bag)
             descent = forecast.get("final_descent", {})
             returns = forecast.get("return_paths", {})

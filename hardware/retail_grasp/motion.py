@@ -259,7 +259,10 @@ class Player:
                 self.recover_package(str(error))
                 return self.feedback()
             if command is not None:
-                self.finger.publish(Float64MultiArray(data=[command]))
+                try:
+                    self.finger.publish(Float64MultiArray(data=[command]))
+                except LiftHold:
+                    return self.feedback()
                 self.grip.hold = self.finger_command = command
                 self.command = (*self.command[:-1], command)
             if regulating and adjusting != (self.grip.adjusting_since is not None):
@@ -370,7 +373,12 @@ class Player:
         lift = getattr(getattr(self, 'active', None), 'lift_guard', None)
         if lift is not None:
             lift.check_window(points)
-        for side in (('left',) if lift is not None else ('left', 'right')):
+        active = getattr(self, 'active', None)
+        sides = ('left',) if lift is not None else ('left', 'right')
+        if getattr(active, 'grasp_test', False) is True and lift is None and active.phase in (
+                'taught_start', 'right_approach', 'grasp', 'lift'):
+            sides = ('right',)
+        for side in sides:
             msg = arm_window(points, origin_ns, side)
             if lift is not None:
                 self.lease.check()
@@ -378,9 +386,8 @@ class Player:
                     lift.stop('Missing validated lift sweep')
                 lift.check_scene(self.active, self, lift.actual)
             self.arm[side].publish(msg)
-        active = getattr(self, 'active', None)
         if active is not None and getattr(active, 'sweep', None) is not None:
-            # Both publishers accepted this window. Its end is future motion.
+            # The commanded controllers accepted this window. Its end is future motion.
             active.sweep.sent_time = elapsed
         self.brake_pose = tuple(points[-1][1][:-1])
         return end
@@ -465,7 +472,8 @@ class Player:
                               and active.loaded and guard is not None and guard.stop_only and guard.auto_resume
                               and self.grip is not None and self.grip.hold is not None and self.grip.lost is None)
                 recoverable = (guard is not None and active is not None
-                               and (not correcting or carry_trim or getattr(active, 'lift_guard', None) is not None)
+                               and (not correcting or carry_trim or guard.grasp_test
+                                    or getattr(active, 'lift_guard', None) is not None)
                                and hand_transit(active, guard)
                                and active.transit and active.sweep is not None)
                 if recoverable:
@@ -593,20 +601,20 @@ class Player:
                         overlap = covered - elapsed
                         missed_windows = 0
                         smallest_overlap = overlap if smallest_overlap is None else min(smallest_overlap, overlap)
-                    # Only the empty lift has a single publisher. A hand
-                    # arriving after monitor() can veto it without a partial
-                    # two-arm send. Leave covered unchanged and enter the hold.
+                    # A single-arm command can be withheld without a partial
+                    # send. Leave covered unchanged and enter the hand hold.
                     lifting = recoverable and getattr(active, 'lift_guard', None) is not None
-                    if lifting:
+                    resume_guarded = lifting or (recoverable and guard.grasp_test)
+                    if resume_guarded:
                         guard.polling_transit = True
                     try:
                         covered = self.send_window(path, t, origin)
                     except LiftHold:
-                        if not lifting:
+                        if not resume_guarded:
                             raise
                         continue
                     finally:
-                        if lifting:
+                        if resume_guarded:
                             guard.polling_transit = False
                     next_send = elapsed + PERIOD / path.window_scale
                 if getattr(active, 'lift_guard', None) is None and (
@@ -796,7 +804,11 @@ class Player:
                 nominal = path.sample(now - began)[0][-1]
                 lead = FIRM_LEAD if firm else PRELOAD
                 width = max(PINCH, min(previous, max(nominal, actual[-1] - lead, previous - step)))
-                self.finger.publish(Float64MultiArray(data=[width]))
+                try:
+                    self.finger.publish(Float64MultiArray(data=[width]))
+                except LiftHold:
+                    self.monitor()
+                    continue
                 self.finger_command = width
                 self.command = (*start[:-1], width)
                 if payload == 'empty' and width == PINCH and abs(actual[-1] - PINCH) <= FINGER_TOL:
@@ -874,7 +886,8 @@ def execute(node, rest, stages, payload, *, keep_driver=False, initial_command=N
             node.existing_hold(rest)
             player.lease.check()
         if direct:
-            report('direct_existing_start', authorization='shelf-auto --start')
+            command = 'grasp-test' if os.getenv('OPENARM_GRASP_TEST') == '1' else 'shelf-auto'
+            report('direct_existing_start', authorization=command + ' --start')
         confirmed = player.confirm_supported_start(rest)
         motion_started = True
         player.lease.in_motion = True
@@ -882,6 +895,9 @@ def execute(node, rest, stages, payload, *, keep_driver=False, initial_command=N
         # with the local planner before sending any recovery target.
         if vars(node).get('active_control') is not None:
             ok = node.active_control.run(player)
+            if ok == 'grasp_test_complete':
+                report('grasp_test_complete', package_grasps=1, holding=True, existing_driver_retained=True)
+                return
             actual, a = finish_at_rest(node, rest, keep_driver=keep_driver)
             if ok == 'observer_returned':
                 report('observer_complete', payload='empty', grasps=0, shelf_releases=0,

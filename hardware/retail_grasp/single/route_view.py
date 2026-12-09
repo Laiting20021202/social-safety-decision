@@ -60,6 +60,7 @@ class Scene:
         self.held_since = 0
         self.interrupted = False
         self.picked_up = False
+        self.hand_stop = None
         self.offset = 0
         self.overlap_key = self.overlap_marker = None
         self.reset("waiting")
@@ -79,6 +80,8 @@ class Scene:
 
     def update(self, item):
         event = item.get("event")
+        if event == "grasp_test_hand_stop" and type(item.get("stopped")) is bool:
+            self.hand_stop = item["stopped"]
         if event == "held_pouch_pose" and item.get("capture_sha256") == self.capture:
             self.held = None
             pose = np.asarray(item.get("tip_from_pouch"), float)
@@ -102,6 +105,8 @@ class Scene:
                         "hand_route_recheck": "CLEAR / revalidating",
                         "tracking_catch_up": "TRACKING CORRECTION",
                         "hand_stop_latched": "STOPPED / latched"}[event])
+        if event == "grasp_test_complete":
+            self.reset("GRASP COMPLETE / holding")
         if event in (
             "cycle_complete",
             "interrupted",

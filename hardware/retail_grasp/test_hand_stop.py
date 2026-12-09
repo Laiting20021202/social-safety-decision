@@ -40,6 +40,34 @@ class HandStopTests(unittest.TestCase):
     def put(self, **updates):
         self.path.write_text(json.dumps({**self.row, **updates}))
 
+    def test_grasp_test_status_only_changes_at_threat_and_resumed_publication(self):
+        from active.hand_stop import LiftHold
+        from unittest.mock import call
+
+        guard = self.guard
+        guard.grasp_test = guard.stop_only = guard.auto_resume = guard.polling_transit = True
+        guard.hand_status = Mock()
+        guard.route = Mock()
+        guard.route.hand_intersection.return_value = None
+        guard.pose = (0.,) * 15
+        self.put(hands=[[15, 25, 35, 45]])
+        self.player.finger.publish("hand outside route")
+        guard.hand_status.assert_not_called()
+
+        guard.route.hand_intersection.return_value = ("measured", "openarm_right_hand")
+        guard.checked = None
+        with self.assertRaises(LiftHold):
+            self.player.finger.publish("blocked")
+        self.player.finger.publisher.publish.assert_called_once_with("hand outside route")
+        guard.hand_status.assert_called_once_with(True)
+
+        self.put()
+        guard.check()
+        self.assertTrue(guard.paused)
+        guard.paused = False  # The clearance loop has revalidated the stopped pose.
+        self.player.finger.publish("resumed")
+        self.assertEqual(guard.hand_status.call_args_list, [call(True), call(False)])
+
     def test_shelf_stop_predicts_entry_and_never_resumes_or_detours(self):
         from active.sweep import RouteSweep
         from single.hand_tracks import Tracks

@@ -95,6 +95,9 @@ class Guard:
         self.any_hand = any_hand
         self.stop_only = False
         self.auto_resume = False
+        self.grasp_test = False
+        self.hand_status = None
+        self.hand_stopped = False
         self.in_transit = self.gap_hold = self.stale = False
         self.gaps = 0
         self.stationary_left = None
@@ -248,8 +251,18 @@ class Guard:
                    for _, sample, regions, *_ in wrist)
         )
 
+    def set_hand_stop(self, stopped):
+        if self.hand_status is not None and self.hand_stopped != stopped:
+            self.hand_stopped = stopped
+            self.hand_status(stopped)
+
     def interrupt(self, hit, reason, *, projection=False):
         self.conflict = True
+        if self.grasp_test and projection:
+            self.set_hand_stop(True)
+            if self.polling_transit:
+                self.paused = True
+                return
         if self.stop_only:
             endpoint = self.lift_endpoint
             if (endpoint is not None and self.auto_resume and self.route is endpoint.route
@@ -309,6 +322,8 @@ class Guard:
             if self.stale or gaps != self.gaps:
                 if not recover:
                     raise HandStop("Hand update gap outside transit")
+                if self.grasp_test:
+                    raise HandStop("Hand observations interrupted")
                 self.gaps = gaps
                 self.gap_hold = self.paused = True
             if row.get("any_hand", False) is not self.any_hand:
@@ -351,7 +366,7 @@ class Guard:
             # exactly as if the first poll had observed the same age.
             age = time.time_ns() - min(stamps)
             if age > FRESH_NS:
-                if not recover or age > MAX_GAP_NS:
+                if not recover or self.grasp_test or age > MAX_GAP_NS:
                     raise HandStop("Hand observation expired during route check")
                 self.stale = self.gap_hold = self.paused = True
             self.last = stamps
@@ -374,9 +389,13 @@ class GuardedPublisher:
         if (self.guard.paused and self.guard.observing and self.guard.polling_transit
                 and self.guard.stop_only and self.guard.auto_resume and not self.guard.waiting_return):
             raise LiftHold("Observer publication withheld")
+        if self.guard.paused and self.guard.grasp_test and self.guard.polling_transit:
+            raise LiftHold("Grasp test publication withheld")
         if self.guard.paused or self.guard.waiting_return:
             raise HandStop("Publication during hand hold")
         self.publisher.publish(message)
+        if self.guard.grasp_test:
+            self.guard.set_hand_stop(False)
 
 
 def relay(run, stream, *, any_hand=False, auto=False):

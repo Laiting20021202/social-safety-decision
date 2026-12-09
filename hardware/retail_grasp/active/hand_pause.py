@@ -12,6 +12,8 @@ HAND_TRANSITS = ("taught_start", "right_approach", "carry_to_shelf", "return_wri
 
 def hand_transit(task, guard):
     return task.phase in HAND_TRANSITS or (
+        getattr(guard, "grasp_test", False) is True and task.phase in ("lift", "grasp")
+    ) or (
         task.phase in ("left_observe", "left_aim")
         and guard.stop_only is True and guard.auto_resume is True
         and guard.observing is True and task.lift_guard is not None
@@ -88,6 +90,7 @@ class Clearance:
 
 def wait_clear(task, player, guard, report, *, feedback=None):
     gap = getattr(guard, "gap_hold", False) is True
+    grasp_test = getattr(guard, "grasp_test", False) is True
     endpoint = getattr(guard, "lift_endpoint", None)
     if isinstance(endpoint, LiftEndpoint):
         if (task.phase != "lift" or task.transit
@@ -140,7 +143,7 @@ def wait_clear(task, player, guard, report, *, feedback=None):
             return True
         return guard.auto_resume is True and not guard.visible_clear(task.sweep)
 
-    deadline = time.monotonic() + 30
+    deadline = float("inf") if grasp_test else time.monotonic() + 30
     stopped_since = None
     attempted = False
     gaps = getattr(guard, "gaps", 0)
@@ -200,7 +203,7 @@ def wait_clear(task, player, guard, report, *, feedback=None):
             gaps = guard.gaps
             window.reset()
         blocked = not stopped or obstructed()
-        if guard.auto_resume is True and now >= next_status:
+        if guard.auto_resume is True and now >= next_status and not grasp_test:
             reason = ("等手臂停穩" if not stopped else "等影像更新" if guard.stale
                       else "手部風險未解除" if blocked else
                       f"淨空複核中，雙鏡 {window.pairs}/6，語意 {len(window.semantic)}/2")
@@ -213,7 +216,7 @@ def wait_clear(task, player, guard, report, *, feedback=None):
             if obstructed() or getattr(guard, "gaps", 0) != gaps:
                 window.reset()
                 continue
-            if not guard.present and endpoint is None:
+            if not guard.present and endpoint is None and not grasp_test:
                 guard.route = None
         else:
             task.hand_detour = targets
@@ -221,7 +224,9 @@ def wait_clear(task, player, guard, report, *, feedback=None):
         guard.observer_pause = None
         guard.stopped_pose = None
         guard.gap_hold = guard.paused = False
-        guard.checked = task.sweep = None
+        guard.checked = None
+        if not grasp_test:
+            task.sweep = None
         task.coverage_hint = None
         player.lease.resume = None
         # An empty lift never owns the right arm or finger. Encoder drift

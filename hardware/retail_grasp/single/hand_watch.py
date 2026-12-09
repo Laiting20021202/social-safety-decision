@@ -107,6 +107,7 @@ def segment(pipeline, views, result=None):
 
 class Link:
     def __init__(self, sink, run, folder=None):
+        self.predict = True
         self.folder = folder
         self.latest = None
         self.geometry = None
@@ -184,7 +185,7 @@ class Link:
             geometry = result.pop("geometry", None)
             if geometry is not None:
                 print("TEMPORAL_HAND", json.dumps(geometry, allow_nan=False), flush=True)
-            horizon = time.monotonic() - views[0]["arrival"] + 1.15
+            horizon = time.monotonic() - views[0]["arrival"] + 1.15 if self.predict else 0.
             tracks = [
                 [
                     self.tracks[i][j].update(
@@ -248,6 +249,7 @@ class Preview(Link):
 def watch(feed, pipeline, detector, pool, sink, args):
     folder = args.ready.parent if args.ready else args.preview
     link = (Preview if args.preview else Link)(sink, feed.staged, folder)
+    link.predict = not getattr(args, "grasp_test", False)
     calibration = None
     if getattr(args, "mount", None):
         from hand_geometry import qualify
@@ -295,7 +297,9 @@ def watch(feed, pipeline, detector, pool, sink, args):
             capture = pool.submit(next_rgb, feed, last)
         boxes = {}
         hit = dual_detect(detector, views, boxes, pool)
-        predicted, shapes = fast_track.update(views, boxes)
+        predicted, shapes = fast_track.update(
+            views, boxes, horizon=0. if getattr(args, "grasp_test", False) else 1.15
+        )
         wrist = []
         if predicted[0] or predicted[1]:
             try:
@@ -357,6 +361,7 @@ def main():
     group.add_argument("--ready", type=Path)
     group.add_argument("--preview", type=Path)
     parser.add_argument("--shelf-auto", action="store_true")
+    parser.add_argument("--grasp-test", action="store_true")
     parser.add_argument("--any-hand", action="store_true")
     parser.add_argument("--mount", type=Path)
     args = parser.parse_args()
@@ -386,7 +391,7 @@ def main():
         mp.solutions.hands.Hands(
             static_image_mode=True, model_complexity=0, max_num_hands=3
         ) as wrist_lite,
-        HandPipeline(hand_only=not (args.preview or args.shelf_auto or
+        HandPipeline(hand_only=args.grasp_test or not (args.preview or args.shelf_auto or
                                     (args.ready and (args.ready.parent / "hand-display").exists()))) as pipeline,
         source() as feed,
     ):

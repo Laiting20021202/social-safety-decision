@@ -255,6 +255,7 @@ def use_running_driver(container_id, *, hand, shelf, auto, check_only=False):
     try:
         return inside(container_id, path, f'exec python3 -u cycle.py {mode} --payload "$OPENARM_PAYLOAD"',
                       options=['-i', '-e', 'OPENARM_SITE_READY=1',
+                               '-e', 'OPENARM_GRASP_TEST=' + os.getenv('OPENARM_GRASP_TEST', '0'),
                                '-e', 'OPENARM_DIRECT_START=' + os.getenv('OPENARM_DIRECT_START', '0'),
                                '-e', 'OPENARM_PAYLOAD=' + os.getenv('OPENARM_PAYLOAD', 'empty'),
                                '-e', 'OPENARM_ROUTE=' + os.getenv('OPENARM_ROUTE', 'legacy'),
@@ -287,6 +288,9 @@ def run(mode):
     shelf = os.getenv('OPENARM_SHELF_STOP') == '1'
     auto = os.getenv('OPENARM_SHELF_AUTO') == '1'
     direct = os.getenv('OPENARM_DIRECT_START') == '1'
+    grasp = os.getenv('OPENARM_GRASP_TEST') == '1'
+    if grasp and not direct:
+        raise RuntimeError('Grasp test requires the running native driver')
     if direct and not (active and hand and auto and shelf and not repair
                        and os.getenv('OPENARM_PAYLOAD') == 'package'):
         raise RuntimeError('直接啟動只適用於沿用現有控制器的 shelf-auto。')
@@ -297,7 +301,7 @@ def run(mode):
         if not active or not hand or repair or os.getenv('OPENARM_PAYLOAD') != 'package':
             raise RuntimeError('Shelf stop requires an attended active hand watch')
         verify(json.loads((HERE / 'active-data/request.json').read_text()),
-               json.loads((HERE / 'active-data/plan.json').read_text()), auto=auto)
+               json.loads((HERE / 'active-data/plan.json').read_text()), auto=auto, grasp=grasp)
     if active and os.environ.get("OPENARM_PAYLOAD") == "empty":
         from active.observer_trial import verify_mode
         if not hand:

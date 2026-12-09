@@ -66,6 +66,19 @@ def main():
         if session.exists():
             from active.hand_stop import Guard
             node.hand_guard = Guard(session.read_text(), any_hand=os.getenv('OPENARM_ROUTE') == 'legacy')
+            if os.getenv('OPENARM_GRASP_TEST') == '1':
+                from rclpy.qos import DurabilityPolicy, QoSProfile
+                from std_msgs.msg import Bool
+
+                qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+                publisher = node.create_publisher(Bool, '/cod_grasp/hand_stop', qos)
+
+                def hand_status(stopped):
+                    publisher.publish(Bool(data=stopped))
+                    report('grasp_test_hand_stop', stopped=stopped)
+
+                node.hand_guard.hand_status = hand_status
+                hand_status(False)
             node.hand_guard.check()
             report('hand_stop_attached', session=node.hand_guard.run)
         if os.environ.get('OPENARM_ROUTE') == 'active':

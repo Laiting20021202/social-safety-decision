@@ -202,6 +202,34 @@ def measure_shelf(folder, data, *, auto=False):
     )
 
 
+GRASP_FIXTURE = "20261209-143523-esqITx3a"
+
+
+def grasp_fixture(folder, data):
+    """Reuse the verified camera pose and workcell of the fixed taught route."""
+    import cv2
+    import station
+    from active.observer_trial import check_fixture
+    from geometry import decode
+
+    old = Path.home() / ".local/state/openarm-cod-grasp" / GRASP_FIXTURE / "active-data"
+    for name, digest in {
+        "request.json": "7ea3733571415321c1ca161687d350b7e91361c5d88577e598ee4cb300999c86",
+        "initial.jpg": "746dba897f8c066874ba807d3ed816cca114bcd861f6d0c9526aaf1b31c7b01a",
+    }.items():
+        if station.digest(old / name) != digest:
+            raise ValueError("Changed grasp reference " + name)
+    if station.digest(folder / "native.urdf") != FILES["native.urdf"]:
+        raise ValueError("Changed V10 robot description")
+    prior = json.loads((old / "request.json").read_text())
+    chest = {k: prior["chest"][k] for k in ("K", "size", "base_from_chest")}
+    rgb, _, k = decode(data, "camera1", paired=False)
+    matches = check_fixture(rgb, k, cv2.imread(str(old / "initial.jpg")), chest, prior["scene"])
+    return dict(shelf_stop=TRIAL, grasp_fixture=GRASP_FIXTURE, fixed_reference_matches=matches,
+                depth_stamp_ns=int(data["camera1_stamps"][2]), chest=chest,
+                scene=prior["scene"], obstacles=prior["obstacles"])
+
+
 def check_reference(plan):
     ref = plan.get("carry_reference", {})
     if (ref.get("packet") != 1 or ref.get("knots") != 22
@@ -209,7 +237,9 @@ def check_reference(plan):
         raise ValueError("搬運段偏離第一包示教路線，停止本輪")
 
 
-def verify(req, plan, *, auto=False):
+def verify(req, plan, *, auto=False, grasp=False):
+    if req.get('grasp_test', False) is not grasp or (grasp and not auto):
+        raise ValueError('Grasp test policy mismatch')
     if req.get('shelf_auto', False) is not auto:
         raise ValueError('Automatic release policy mismatch')
     if "chest_rotation_check" in req and not auto:
@@ -218,7 +248,7 @@ def verify(req, plan, *, auto=False):
         raise ValueError('Unsupported shelf-stop perception mode')
     if (req.get("shelf_stop") != TRIAL or req.get("active") is not True
             or req.get("fixed_reference_matches", 0) < 90
-            or not req.get("slots") or not req.get("deck_cells")
+            or (not grasp and (not req.get("slots") or not req.get("deck_cells")))
             or not req.get("capture_sha256") or plan.get("capture_sha256") != req["capture_sha256"]
             or type(req.get("depth_stamp_ns")) is not int or req["depth_stamp_ns"] <= 0
             or abs(req["stamp_ns"] - req["depth_stamp_ns"]) > 25_000_000
@@ -226,7 +256,19 @@ def verify(req, plan, *, auto=False):
                                       "planning_only", "synthetic_fixture", "rgb_only", "wrist_rgb",
                                       "motion_authority"))):
         raise ValueError("Invalid shelf-stop RGB-D request")
-    check_reference(plan["right_transfer"])
+    if grasp:
+        expected = ["left_view", "observe_again", "assisted_pickup"]
+        pickup = plan.get("assisted_pickup", {})
+        view = plan.get("left_view", {})
+        if ('perception' in req or not req.get('existing_driver')
+                or req.get('grasp_fixture') != GRASP_FIXTURE
+                or plan.get("stages") != expected or "right_transfer" in plan
+                or view.get("hold") or not view.get("path") or view.get("hand_lift_m", 0) < .08
+                or "hold" in pickup or pickup.get("checked") != ["approach", "descend", "close", "lift"]
+                or not pickup.get("entry")):
+            raise ValueError("Invalid grasp test plan")
+    else:
+        check_reference(plan["right_transfer"])
 
 
 def release_gap(req, frame, planned):

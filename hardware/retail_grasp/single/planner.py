@@ -633,6 +633,12 @@ class Planning:
                     return dict(checked=checked, hold=[name + " " + self.failure])
             checked.append(name)
             last = path[-1]
+        if self.req.get("grasp_test") is True:
+            from active.worker import grasp_transform
+
+            # The package starts supported on the feed surface.
+            if not self.valid("right", last, grasp_transform(self.record()), finger=finger):
+                return dict(checked=checked, hold=["lift endpoint " + self.failure])
         return dict(
             checked=checked,
             entry=entry.tolist(),
@@ -949,6 +955,8 @@ def sequence(task):
         result["assisted_pickup"] = task.pickup()
         if "hold" in result["assisted_pickup"]:
             result["right_transfer"] = {"hold": ["pickup geometry failed"]}
+        elif task.req.get("grasp_test") is True:
+            result["stages"].pop()
         elif task.req.get("active"):
             from active.worker import checked_transfer
 

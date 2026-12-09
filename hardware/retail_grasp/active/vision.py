@@ -485,6 +485,11 @@ class Cameras:
             # Only the attached dual-camera guard can select this mode.
             # Preserve coverage and source health, skip generic pixel alarms.
             self.hand_guard.check()
+            if getattr(self.hand_guard, "grasp_test", False) is True:
+                if not self.fresh_pair(synchronized=True):
+                    self.reason = "missing dual-camera pair"
+                    return True
+                return False
             if self.last_stamp != stamp:
                 mask = self.project.mask(q, self.carrying, self.released)
                 ignore = mask | self.initial | self.last_mask

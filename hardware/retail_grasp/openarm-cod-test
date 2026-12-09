@@ -14,6 +14,7 @@ openarm-cod-test auto-pick --verify-led --hand-stop
 openarm-cod-test shelf-stop --verify-led --hand-stop
 openarm-cod-test shelf-auto --verify-led --hand-stop
 openarm-cod-test shelf-auto --start
+openarm-cod-test grasp-test --start|--preview
 openarm-cod-test mount-rgb --live | --seek SECONDS [--collect] | --collect | [--inspect] CAPTURE_DIRECTORY...
 openarm-cod-test check|rviz|feedback
 openarm-cod-test hand-risk --route-data DIR (--pairs 100 | --poses DIR) [--knot INDEX]
@@ -33,7 +34,7 @@ main() {
     mode=${1:-check}
     if (( $# )); then shift; fi
     remote=(env LC_ALL=C.UTF-8 ssh -T -x -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=1 -o ServerAliveCountMax=3 tidybot_openarm)
-    local observer=0 survey=0 shelf=0 auto=0 direct=0
+    local observer=0 survey=0 shelf=0 auto=0 direct=0 grasp=0 preview=0
     if [[ $mode == auto-pick ]]; then
         [[ $# == 2 && $1 == --verify-led && $2 == --hand-stop ]] || { usage >&2; exit 2; }
         local mount="$HOME/.local/state/openarm-readiness/survey-mount.json"
@@ -47,7 +48,17 @@ main() {
         return 1
     fi
     local -a prep_opts=()
-    if [[ $mode == shelf-stop || $mode == shelf-auto ]]; then
+    if [[ $mode == grasp-test ]]; then
+        [[ $# == 1 && ( $1 == --start || $1 == --preview ) ]] || { usage >&2; exit 2; }
+        [[ $1 != --preview ]] || preview=1
+        grasp=1
+        direct=1
+        shelf=1
+        auto=1
+        prep_opts=(--grasp-test)
+        mode=run
+        set -- --route active --payload package --hand-stop
+    elif [[ $mode == shelf-stop || $mode == shelf-auto ]]; then
         if [[ $mode == shelf-auto && $# == 1 && $1 == --start ]]; then
             direct=1
         else
@@ -107,7 +118,7 @@ main() {
         *) usage >&2; exit 2 ;;
     esac
     backend=; payload=package; route=legacy; ready=0; verify=0
-    metric=$auto; hand=0; hand_pid=; explicit_route=0
+    metric=$((auto - grasp)); hand=0; hand_pid=; explicit_route=0
     while (( $# )); do
         case "$1" in
             --backend) [[ ${2:-} == project || ${2:-} == lab || ${2:-} == openarm-dev ]] || exit 2; backend=$2; shift 2 ;;
@@ -160,7 +171,11 @@ main() {
         echo '舊參數 --backend project 已改用 openarm-dev。'
     fi
     echo '實機端使用 NUC 常駐容器 openarm-dev。'
-    if (( direct )); then echo '直接沿用已啟動的控制器開始本輪上架。RED 停止續送，Ctrl+C 結束本輪。'; fi
+    if (( grasp )); then
+        echo '沿用已啟動的控制器。左臂觀察、右臂夾取抬袋，完成後保持。RED 或 Ctrl+C 停止續送。'
+    elif (( direct )); then
+        echo '直接沿用已啟動的控制器開始本輪上架。RED 停止續送，Ctrl+C 結束本輪。'
+    fi
     if [[ $mode == rviz ]]; then exec "$here/rviz.sh"; fi
     if (( verify )) && [[ ! -t 0 ]]; then echo '燈號核對需要互動終端。' >&2; exit 2; fi
     data=${XDG_STATE_HOME:-$HOME/.local/state}/openarm-cod-grasp
@@ -254,7 +269,7 @@ main() {
                 kill "$hand_pid" 2>/dev/null || true
                 wait "$hand_pid" 2>/dev/null || true
                 hand_pid=
-                if still_requested && [[ $route == active && -s $run/active-data/hand-session ]]; then
+                if (( ! grasp )) && still_requested && [[ $route == active && -s $run/active-data/hand-session ]]; then
                     if bash "$here/active/display.sh" "$run/active-data" --labels </dev/null; then
                         echo 'RViz 切回唯讀辨識，沒有恢復動作或偵手停機通道。'
                     else
@@ -334,7 +349,11 @@ main() {
         fi
         if (( survey )); then touch "$run/active-data/survey-rgb"; fi
         if (( hand )); then touch "$run/active-data/hand-display"; fi
-        bash "$here/active/display.sh" "$run/active-data" </dev/null || echo 'RViz 未啟動，請核對工作站圖形環境。' >&2
+        if (( grasp )); then
+            bash "$here/active/display.sh" "$run/active-data" --require-rviz </dev/null
+        else
+            bash "$here/active/display.sh" "$run/active-data" </dev/null || echo 'RViz 未啟動，請核對工作站圖形環境。' >&2
+        fi
         if (( metric )); then
             backend=$(python3 "$here/single/inference.py")
             echo "等待 Temporal MASt3R 新曝光結果，後端策略 $backend。"
@@ -361,6 +380,7 @@ PY
     if (( hand )); then
         watch_opts=()
         if (( auto )); then watch_opts+=(--shelf-auto); fi
+        if (( grasp )); then watch_opts+=(--grasp-test); fi
         if [[ $route == active && $observer == 0 && $shelf == 0 ]]; then
             watch_opts+=(--mount "$OPENARM_RGB_MOUNT")
         fi
@@ -386,6 +406,10 @@ PY
             if IFS= read -r -t .15 answer; then exit 2; fi
         done
         echo 'HAND_WATCH_READY 雙鏡偵手已連到 NUC。'
+        if (( preview )); then
+            echo 'RViz 與雙鏡偵手已就緒。預覽結束。'
+            return
+        fi
     fi
     if [[ $mode == run && $route == active ]]; then
         for source in "$here"/active/*.py; do files+=("active/${source##*/}"); done
@@ -425,7 +449,7 @@ PY
     }
     set +e
     # Keep full RViz coordinates in the log without burying live prompts.
-    heartbeat | "${remote[@]}" "OPENARM_DIRECT_START=$direct OPENARM_SHELF_AUTO=$auto OPENARM_SHELF_STOP=$shelf OPENARM_REQUIRE_HAND=$hand OPENARM_ALLOW_LINK_RECOVERY=$repair OPENARM_VERIFY_LED=$verify OPENARM_PAYLOAD=$payload OPENARM_ROUTE=$route bash $dir/run-recorded.sh $mode" 2>&1 |
+    heartbeat | "${remote[@]}" "OPENARM_GRASP_TEST=$grasp OPENARM_DIRECT_START=$direct OPENARM_SHELF_AUTO=$auto OPENARM_SHELF_STOP=$shelf OPENARM_REQUIRE_HAND=$hand OPENARM_ALLOW_LINK_RECOVERY=$repair OPENARM_VERIFY_LED=$verify OPENARM_PAYLOAD=$payload OPENARM_ROUTE=$route bash $dir/run-recorded.sh $mode" 2>&1 |
         tee -a "$run/events.log" | sed -u '/^{"time": [0-9.]*, "event": "active_path", /d'
     result=( "${PIPESTATUS[@]}" )
     set -e
