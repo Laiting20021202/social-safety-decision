@@ -1,8 +1,9 @@
 import unittest
+from collections import deque
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from native import Native, StaleJointFeedback, elbow_telemetry
+from native import Native, StaleJointFeedback, elbow_telemetry, feedback_sample
 from route import JOINTS, LEFT_FINGER
 
 
@@ -173,6 +174,45 @@ class StartupFeedbackTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'future'):
             self.read()
         self.node.pump.assert_not_called()
+
+    def test_workstation_uses_advancing_due_samples_with_a_26ms_driver_lead(self):
+        self.node.ros_only = True
+        self.node.recent_joint_states = deque(maxlen=512)
+
+        def arrive():
+            self.joints(self.now + .026)
+            msg = self.node.last[1]
+            msg.effort = [0.] * 16
+            msg.position[0] = self.now - 10.
+            self.node.recent_joint_states.append(self.node.last)
+
+        def pump(dt):
+            self.advance(dt)
+            arrive()
+
+        self.node.pump.side_effect = pump
+        arrive()
+        stamp, pose, _ = self.read(require_pair=True)
+        self.assertEqual(stamp, 10_046_000_000)
+        self.assertAlmostEqual(pose[0], .020)
+        self.node.stage = 'bag1/right_approach'
+        pump(.02)
+        stamp, pose, _ = self.read()
+        self.assertEqual(stamp, 10_066_000_000)
+        self.assertAlmostEqual(pose[0], .040)
+
+    def test_buffered_controller_feedback_enforces_delivery_age_and_gross_clock_fault(self):
+        self.joints(9.999)
+        samples = deque([(9.70, self.node.last[1])])
+        self.joints(10.026)
+        samples.append(self.node.last)
+        with patch('native.time.monotonic', return_value=10.):
+            with self.assertRaisesRegex(StaleJointFeedback, 'received 0.300'):
+                feedback_sample(samples, 10_000_000_000, 'left controller feedback', remote=True)
+            self.joints(10.081)
+            samples.append(self.node.last)
+            with self.assertRaisesRegex(RuntimeError, 'future'):
+                feedback_sample(samples, 10_000_000_000, 'left controller feedback', remote=True)
 
     def test_motion_stale_source_or_delivery_stops_without_wait(self):
         self.node.stage = 'bag1/carry_to_shelf'

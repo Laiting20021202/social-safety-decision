@@ -916,13 +916,14 @@ def execute(node, rest, stages, payload, *, keep_driver=False, initial_command=N
     player = Player(node, initial_command)
     player.taught = any(stage.packet for stage in stages)
     node.pump(.5)
-    for key, controller in (*CONTROLLER.items(), ('gripper', GRIPPER)):
-        subscribers = node.get_subscriptions_info_by_topic(TOPICS[key])
-        if getattr(node, 'ros_only', False) is True:
-            node.direct_endpoint(subscribers, controller, TOPICS[key])
-        elif not any((s.node_name, s.node_namespace) == (controller, '/') for s in subscribers):
-            raise RuntimeError('command subscriber missing: ' + controller)
-    node.ready()
+    if getattr(node, 'ros_only', False) is True:
+        node.wait_direct_ready()
+    else:
+        for key, controller in (*CONTROLLER.items(), ('gripper', GRIPPER)):
+            subscribers = node.get_subscriptions_info_by_topic(TOPICS[key])
+            if not any((s.node_name, s.node_namespace) == (controller, '/') for s in subscribers):
+                raise RuntimeError('command subscriber missing: ' + controller)
+        node.ready()
     completed = []
     hold = PINCH
     stage_name = None

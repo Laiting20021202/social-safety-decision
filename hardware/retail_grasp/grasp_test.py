@@ -441,18 +441,19 @@ def supported_capture(node, watch, archive):
     (stamp, frame), k = observe(node, node.grasp_reader, watch, first)
     fixture = grasp_fixture(frame, k)
     _, q, _ = node.state(require_pair=True, startup_deadline=time.monotonic() + 6)
-    sample = supported_ros_observation(node.recent_joint_states.copy(), stamp, archive)
+    sample = supported_ros_observation((msg for _, msg in node.recent_joint_states.copy()), stamp, archive)
     return stamp, frame, q, sample, fixture
 
 
 def run(preview):
     with ExitStack() as stack:
-        node = Native(False, ros_only=True)
+        node = Native(False, ros_only=True, observe=preview)
         stack.callback(node.destroy_node)
         open_view(node)
         node.grasp_reader = camera_reader(stack)
         watch = HandFeed(node)
         archive = (REFERENCE / "native.urdf").read_text()
+        node.wait_direct_ready()
         stamp, frame, q, start, fixture = supported_capture(node, watch, archive)
         limits = joint_limits(archive)
         rest = (*active_rest_target(q[:-1], limits[:-1]), q[-1])

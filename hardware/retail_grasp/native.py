@@ -42,6 +42,8 @@ TYPE.update({GRIPPER: 'forward_command_controller/ForwardCommandController',
              BROADCAST: 'joint_state_broadcaster/JointStateBroadcaster'})
 TOPICS = {s: '/' + CONTROLLER[s] + '/joint_trajectory' for s in SIDES}
 TOPICS['gripper'] = '/' + GRIPPER + '/commands'
+# Keep buffered feedback inside the 80 ms history of an outgoing trajectory window.
+MAX_BUFFERED_LEAD_NS = 80_000_000
 
 
 def report(event, **detail):
@@ -50,6 +52,37 @@ def report(event, **detail):
 
 class StaleJointFeedback(RuntimeError):
     """The joint-state cache is empty or its source or delivery timestamp is too old."""
+
+
+class MissingDirectEndpoint(RuntimeError):
+    """A required ROS endpoint is not visible on the workstation yet."""
+
+
+def feedback_sample(samples, now_ns, source, *, remote):
+    if not samples:
+        raise StaleJointFeedback(f'no {source}')
+
+    def stamp_ns(msg):
+        return msg.header.stamp.sec * 10**9 + msg.header.stamp.nanosec
+
+    arrived, msg = samples[-1]
+    stamp = stamp_ns(msg)
+    if remote and 0 < stamp - now_ns <= MAX_BUFFERED_LEAD_NS:
+        # The driver clock can lead the workstation. Use a real, already-due
+        # sample without sleeping in the motion loop or rewriting its stamp.
+        for arrived, msg in reversed(samples.copy()):
+            stamp = stamp_ns(msg)
+            if stamp <= now_ns:
+                break
+        else:
+            raise StaleJointFeedback(f'waiting for {source} source time')
+    age = (now_ns - stamp) * 1e-9
+    if age < -.025:
+        raise RuntimeError(f'{source} timestamp is in the future ({age:.3f} s)')
+    received_age = time.monotonic() - arrived if arrived is not None else 0.
+    if age > .25 or received_age > .25:
+        raise StaleJointFeedback(f'stale {source} (source {age:.3f} s, received {received_age:.3f} s)')
+    return stamp, msg
 
 
 class BusCheck:
@@ -113,7 +146,7 @@ class Native(Node):
         self.bus = BusCheck(mock or ros_only)
         self.wire = None if mock or ros_only else Wire()
         self.check_driver = check_driver
-        self.controller_states = {}
+        self.controller_states = {c: deque(maxlen=32 if ros_only else 1) for c in CONTROLLER.values()}
         self.stage = 'startup'
         self.startup_pose = None
         self.start_wire_stamps = ()
@@ -133,7 +166,9 @@ class Native(Node):
         for c in CONTROLLER.values():
             if check_driver or ros_only:
                 self.create_subscription(JointTrajectoryControllerState, '/' + c + '/controller_state',
-                                         lambda msg, c=c: self.controller_states.update({c: msg}), qos_profile_sensor_data)
+                                         lambda msg, c=c: self.controller_states[c].append(
+                                             (time.monotonic() if ros_only else None, msg)),
+                                         qos_profile_sensor_data)
             self.create_subscription(GoalStatusArray, '/' + c + '/follow_joint_trajectory/_action/status',
                                      lambda msg, c=c: self.goals.update({c: msg}), qos_profile_action_status_default)
 
@@ -195,7 +230,7 @@ class Native(Node):
     def _joints(self, msg):
         self.last = (time.monotonic(), msg)
         if self.recent_joint_states is not None:
-            self.recent_joint_states.append(msg)
+            self.recent_joint_states.append(self.last)
 
     def pump(self, seconds):
         end = time.monotonic() + seconds
@@ -216,6 +251,8 @@ class Native(Node):
 
     def owners(self):
         graph = self.get_node_names_and_namespaces()
+        if getattr(self, 'ros_only', False) is True and (self.get_name(), '/') not in graph:
+            raise MissingDirectEndpoint('waiting for local ROS node /' + self.get_name())
         if (self.check_driver or getattr(self, 'ros_only', False) is True) and graph.count((self.get_name(), '/')) != 1:
             raise RuntimeError('domain 上的取放程式名稱重複或無法確認。')
         if getattr(self, 'ros_only', False) is not True and graph.count(('controller_manager', '/')) != 1:
@@ -345,16 +382,9 @@ class Native(Node):
             raise RuntimeError('joint feedback receiver stopped: ' + self.joint_reader_error)
         if self.check_driver:
             self.check_driver()
-        if self.last is None:
-            raise StaleJointFeedback('no joint feedback')
-        arrived, msg = self.last
-        stamp = msg.header.stamp.sec * 10**9 + msg.header.stamp.nanosec
-        age = (self.get_clock().now().nanoseconds - stamp) * 1e-9
-        if age < -.025:
-            raise RuntimeError(f'joint feedback timestamp is in the future ({age:.3f} s)')
-        received_age = time.monotonic() - arrived
-        if age > .25 or received_age > .25:
-            raise StaleJointFeedback(f'stale joint feedback (source {age:.3f} s, received {received_age:.3f} s)')
+        remote = getattr(self, 'ros_only', False) is True
+        samples = self.recent_joint_states if remote else ((self.last,) if self.last else ())
+        stamp, msg = feedback_sample(samples, self.get_clock().now().nanoseconds, 'joint feedback', remote=remote)
         if len(msg.name) != len(set(msg.name)):
             raise RuntimeError('duplicate joint names')
         pos = dict(zip(msg.name, msg.position))
@@ -395,8 +425,10 @@ class Native(Node):
 
 
     def direct_endpoint(self, endpoints, name, topic):
+        if not endpoints:
+            raise MissingDirectEndpoint(f'No OpenArm endpoint on {topic} (expected {name}, found 0)')
         if len(endpoints) != 1:
-            raise RuntimeError(f'Expected one OpenArm endpoint on {topic}')
+            raise RuntimeError(f'Expected one OpenArm endpoint on {topic}, found {len(endpoints)}')
         endpoint = endpoints[0]
         owner = (endpoint.node_name, endpoint.node_namespace)
         if owner not in ((name, '/'), ('_NODE_NAME_UNKNOWN_', '_NODE_NAMESPACE_UNKNOWN_')):
@@ -407,6 +439,26 @@ class Native(Node):
         if not any(peer) or peer != getattr(self, 'direct_peer', peer):
             raise RuntimeError(f'OpenArm DDS participant changed on {topic}')
         return peer
+
+    def wait_direct_ready(self):
+        # A newly joined Fast DDS participant discovers individual topics at different times.
+        deadline = time.monotonic() + 120.
+        waiting = None
+        while True:
+            try:
+                self.ready()
+                for controller in CONTROLLER.values():
+                    topic = f'/{controller}/controller_state'
+                    self.direct_endpoint(self.get_publishers_info_by_topic(topic), controller, topic)
+                return
+            except MissingDirectEndpoint as missing:
+                if str(missing) != waiting:
+                    waiting = str(missing)
+                    report('awaiting_openarm_endpoint', reason=waiting)
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise
+                self.pump(min(.05, remaining))
 
     def ready(self, held=True):
         if getattr(self, 'ros_only', False) is True:
@@ -500,12 +552,11 @@ class Native(Node):
                     self.direct_endpoint(endpoints, controller, f'/{controller}/controller_state')
                 elif [(p.node_name, p.node_namespace) for p in endpoints] != [(controller, '/')]:
                     raise RuntimeError('無法確認軌跡參考位置來源 ' + controller)
-                msg = self.controller_states.get(controller)
-                if msg is None or set(msg.joint_names) != set(ARM[side]) or len(msg.joint_names) != 7:
+                stamp, msg = feedback_sample(self.controller_states[controller], self.get_clock().now().nanoseconds,
+                                             controller + ' feedback', remote=getattr(self, 'ros_only', False) is True)
+                if set(msg.joint_names) != set(ARM[side]) or len(msg.joint_names) != 7:
                     raise RuntimeError('缺少原生控制器的七軸參考位置 ' + controller)
-                stamp = msg.header.stamp.sec * 10**9 + msg.header.stamp.nanosec
-                age = (self.get_clock().now().nanoseconds - stamp) * 1e-9
-                if not -.025 <= age <= .25 or stamp <= last_stamp.get(controller, 0):
+                if stamp <= last_stamp.get(controller, 0):
                     raise RuntimeError('控制器參考位置未更新 ' + controller)
                 last_stamp[controller] = stamp
                 ref = msg.reference

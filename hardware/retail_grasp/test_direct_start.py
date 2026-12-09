@@ -11,6 +11,7 @@ from unittest.mock import Mock, mock_open, patch
 import numpy as np
 import host
 import motion
+from native import MissingDirectEndpoint, Native, TOPICS
 from active.shelf_stop import TRIAL
 from active.recovery import _sample
 from active.worker import validate
@@ -19,6 +20,34 @@ from single import nuc
 
 
 class DirectStart(unittest.TestCase):
+    def test_workstation_waits_for_missing_left_controller_only_at_start(self):
+        peer = NS(node_name='_NODE_NAME_UNKNOWN_', node_namespace='_NODE_NAMESPACE_UNKNOWN_',
+                  endpoint_gid=bytes(range(1, 17)))
+        other = NS(node_name=peer.node_name, node_namespace=peer.node_namespace, endpoint_gid=b'x' * 16)
+        left = []
+        node = NS(ros_only=True, owners=Mock(), pump=Mock(),
+                  get_publishers_info_by_topic=lambda topic: [peer],
+                  get_subscriptions_info_by_topic=lambda topic: left if topic == TOPICS['left'] else [peer])
+        node.ready = lambda: Native.ready(node)
+        node.direct_endpoint = lambda items, name, topic: Native.direct_endpoint(node, items, name, topic)
+        with self.assertRaisesRegex(MissingDirectEndpoint, TOPICS['left']):
+            node.ready()
+        node.pump.side_effect = lambda seconds: left.append(peer)
+        with patch('native.report'):
+            Native.wait_direct_ready(node)
+        node.pump.assert_called_once()
+        node.pump.reset_mock()
+        for invalid, reason in (([peer, other], 'found 2'), ([other], 'participant changed')):
+            left[:] = invalid
+            with self.assertRaisesRegex(RuntimeError, reason):
+                Native.wait_direct_ready(node)
+            node.pump.assert_not_called()
+        left.clear()
+        with patch('native.time.monotonic', side_effect=[0., 121.]), patch('native.report'):
+            with self.assertRaisesRegex(MissingDirectEndpoint, 'found 0'):
+                Native.wait_direct_ready(node)
+        node.pump.assert_not_called()
+
     def planning(self, left, *, active=True, right=.02):
         request = dict(active=active, scene={}, joints=dict.fromkeys(NAMES, 0.))
         request['joints'].update({LEFT_FINGER:left, FINGER:right})
