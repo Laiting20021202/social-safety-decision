@@ -264,7 +264,7 @@ def open_view(node):
     raise RuntimeError("RViz did not subscribe to /cod_grasp/status")
 
 
-def observe(node, reader, watch):
+def observe(node, reader, watch, after_ns):
     info = [None]
     # CameraInfo lives in domain 4 even if the manually started controller uses another domain.
     camera = reader.node.create_subscription(
@@ -276,7 +276,9 @@ def observe(node, reader, watch):
         while time.monotonic() < deadline:
             node.pump(.05)
             frames, errors, _, _, _ = reader.snapshot()
-            if errors or info[0] is None or watch.result is None:
+            if errors or info[0] is None or watch.result is None or CHEST not in frames or node.last is None:
+                continue
+            if not after_ns < frames[CHEST][0] <= ns(node.last[1]):
                 continue
             if time.time_ns() - min(watch.result["stamps"]) > FRESH_NS:
                 continue
@@ -325,10 +327,11 @@ def run(preview):
         detections = node.create_publisher(String, "/cod_grasp/detections", qos_profile_sensor_data)
         watch = HandWatch(node.grasp_reader, detections)
         stack.callback(watch.close)
-        (stamp, frame), k = observe(node, node.grasp_reader, watch)
+        first_stamp, _, _ = node.state(require_pair=True, startup_deadline=time.monotonic() + 6)
+        node.ready()
+        (stamp, frame), k = observe(node, node.grasp_reader, watch, first_stamp)
         fixture = grasp_fixture(frame, k)
         _, q, _ = node.state(require_pair=True, startup_deadline=time.monotonic() + 6)
-        node.ready()
         archive = (REFERENCE / "native.urdf").read_text()
         limits = joint_limits(archive)
         start = supported_ros_observation(node.recent_joint_states.copy(), stamp, archive)

@@ -18,7 +18,7 @@
 ./hardware/retail_grasp/openarm-cod-test grasp-test --preview
 ```
 
-程式核對胸鏡曝光前後兩筆新 `/joint_states`。若支撐起姿輕微超限且符合原校正條件，MoveIt 以合法起姿驗證校正掃掠及後續路徑。執行時重新確認實測起姿，最多送一次限幅校正，入界並停穩後才抬左臂。工作站唯讀預覽 `direct-grasp-roazblc0` 的實測右肘 J4 為 −0.001335 rad，路徑通過 3,508 次狀態檢查，校正掃掠另通過 8 項 MoveIt 查核。這次尚無實機校正完成紀錄。
+冷啟動先取得新鮮 ROS 2 關節回授，再等待其後的胸鏡曝光，並以曝光前後的 `/joint_states` 配對核對起姿。若支撐起姿輕微超限且符合原校正條件，MoveIt 以合法起姿驗證校正掃掠及後續路徑。執行時重新確認實測起姿，最多送一次限幅校正，入界並停穩後才抬左臂。工作站唯讀預覽 `direct-grasp-roazblc0` 的實測右肘 J4 為 −0.001335 rad，路徑通過 3,508 次狀態檢查，校正掃掠另通過 8 項 MoveIt 查核。修正冷啟動的 ROS 2 端點探索時序後，現場回合 `direct-grasp-fq9hv2xc` 驗到首筆 `/right_joint_trajectory_controller/joint_trajectory`。工作站測試在發布前攔截該指令，`error.txt` 記錄 `VERIFIED_FIRST_COMMAND_WITHHELD`。實機起姿校正仍待重跑。
 
 工作站以 ROS 2 DDS 直接讀取 `/joint_states` 並發布軌跡及夾爪指令。預設控制 domain 為 4，其他 domain 可用 `OPENARM_CONTROL_DOMAIN` 指定。相機維持 domain 4，以 SSH 執行 NUC 容器內既有的 `ros2 topic echo` 取回兩路 RGB 串流，測試程式及檔案留在工作站。右爪沿用小步限幅，以編碼器實測開度確認夾取。測試完成或中止後由原驅動保持現有姿勢。
 
