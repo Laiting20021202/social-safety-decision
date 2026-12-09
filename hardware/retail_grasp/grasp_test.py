@@ -19,8 +19,8 @@ import rclpy
 from rclpy.context import Context
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
 from rclpy.serialization import deserialize_message
-from sensor_msgs.msg import CameraInfo, CompressedImage, Image, JointState
-from std_msgs.msg import Bool
+from sensor_msgs.msg import CameraInfo, CompressedImage, Image, JointState, PointCloud2
+from std_msgs.msg import Bool, String
 from visualization_msgs.msg import MarkerArray
 
 from active.hand_stop import FRESH_NS, SERIALS, Guard, HandStop
@@ -32,9 +32,9 @@ from route import JOINTS, LEFT_FINGER, active_rest_target, joint_limits
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE / "single"), str(HERE.parent / "hand_guided")]
 import station
-from capture import RGB, check_owner
+from capture import DEPTH, RGB, check_owner
 from live_view import Robot
-from map_viewer import image_msg, labels
+from map_viewer import cloud, image_msg, labels
 
 STATE = Path.home() / ".local/state/openarm-cod-grasp"
 REFERENCE = STATE / GRASP_FIXTURE / "active-data"
@@ -46,8 +46,9 @@ LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 class HandWatch:
     """Use each new pair of camera images without extrapolating hand motion."""
 
-    def __init__(self, images):
+    def __init__(self, images, detections):
         self.images = images
+        self.detections = detections
         self.result = None
         self.stop = threading.Event()
         self.thread = threading.Thread(target=self.run, daemon=True)
@@ -79,14 +80,17 @@ class HandWatch:
                     self.stop.wait(.01)
                     continue
                 last = pair
+                chest_boxes = self.boxes(chest, frames[CHEST][pair[0]])
+                wrist_boxes = self.boxes(wrist, frames[WRIST][pair[1]])
                 self.result = {
                     "run": "workstation",
                     "serials": SERIALS,
                     "stamps": list(pair),
                     "veto": False,
-                    "hands": self.boxes(chest, frames[CHEST][pair[0]]),
-                    "unlocated_wrist": bool(self.boxes(wrist, frames[WRIST][pair[1]])),
+                    "hands": chest_boxes,
+                    "unlocated_wrist": bool(wrist_boxes),
                 }
+                self.detections.publish(String(data=json.dumps([list(pair), chest_boxes, wrist_boxes])))
 
     def read(self):
         if not self.thread.is_alive() or self.result is None:
@@ -116,45 +120,57 @@ def camera_reader(stack, *, relay=False):
             )
         return reader
 
-    def receive(process, name, publisher):
-        for line in process.stdout:
-            if not line.startswith(("b'", 'b"')):
-                continue
-            msg = deserialize_message(ast.literal_eval(line), CompressedImage)
-            reader.receive(name, msg)
-            publisher.publish(msg)
-
     for name in (CHEST, WRIST):
-        # Sample the camera's original exposure times at about 10 Hz.
-        echo = ["ros2", "topic", "echo", "--no-daemon", "--raw", "--no-lost-messages",
-                "--qos-profile", "sensor_data", "--qos-depth", "1",
-                "--filter", 'int.from_bytes(m[8:12], "little") % 100000000 < 45000000',
-                f"/camera/{name}{RGB}", "sensor_msgs/msg/CompressedImage"]
-        command = "source /root/openarm/environment.sh 4 >/dev/null; " + shlex.join(echo)
-        remote = shlex.join(["docker", "exec", "-e", "PYTHONUNBUFFERED=1",
-                             "openarm-dev", "bash", "-lc", command])
-        proc = subprocess.Popen([station.SSH[0], "-C", *station.SSH[1:], remote],
-                                stdout=subprocess.PIPE, text=True)
         publisher = reader.node.create_publisher(
             CompressedImage, f"/cod_grasp/input/{name}", qos_profile_sensor_data
         )
-        worker = threading.Thread(target=receive, args=(proc, name, publisher), daemon=True)
-        worker.start()
 
-        def close(process=proc, thread=worker):
-            if process.poll() is None:
-                process.terminate()
-                process.wait(timeout=3)
-            thread.join(timeout=3)
-            process.stdout.close()
+        def publish(msg, camera=name, output=publisher):
+            reader.receive(camera, msg)
+            output.publish(msg)
 
-        stack.callback(close)
+        camera_echo(stack, name, RGB, 100_000_000, publish)
     return reader
+
+
+def camera_echo(stack, name, suffix, period_ns, receive):
+    def pump(process):
+        for line in process.stdout:
+            if line.startswith(("b'", 'b"')):
+                receive(deserialize_message(ast.literal_eval(line), CompressedImage))
+
+    echo = ["ros2", "topic", "echo", "--no-daemon", "--raw", "--no-lost-messages",
+            "--qos-profile", "sensor_data", "--qos-depth", "1",
+            "--filter", f'int.from_bytes(m[8:12], "little") % {period_ns} < 45000000',
+            f"/camera/{name}{suffix}", "sensor_msgs/msg/CompressedImage"]
+    command = "source /root/openarm/environment.sh 4 >/dev/null; " + shlex.join(echo)
+    remote = shlex.join(["docker", "exec", "-e", "PYTHONUNBUFFERED=1",
+                         "openarm-dev", "bash", "-lc", command])
+    process = subprocess.Popen([station.SSH[0], "-C", *station.SSH[1:], remote],
+                               stdout=subprocess.PIPE, text=True)
+    thread = threading.Thread(target=pump, args=(process,), daemon=True)
+    thread.start()
+
+    def close():
+        if process.poll() is None:
+            process.terminate()
+            process.wait(timeout=3)
+        thread.join(timeout=3)
+        process.stdout.close()
+
+    stack.callback(close)
 
 
 def view():
     with ExitStack() as stack:
         images = camera_reader(stack, relay=True)
+        from grasp_cloud import GraspCloud
+
+        depth = GraspCloud(images)
+        stack.callback(depth.close)
+        images.node.create_subscription(CameraInfo, "/camera/camera1/color/camera_info",
+                                        depth.camera_info, qos_profile_sensor_data)
+        camera_echo(stack, CHEST, DEPTH, 200_000_000, depth.receive)
         tf_remap = ["--ros-args", "-r", "/tf:=/cod_grasp/tf", "-r",
                     "/tf_static:=/cod_grasp/tf_static"]
         node = rclpy.create_node("cod_grasp_rviz", cli_args=tf_remap)
@@ -172,9 +188,16 @@ def view():
         node.create_subscription(JointState, "/joint_states", read_joints, qos_profile_sensor_data)
         markers = node.create_publisher(MarkerArray, "/cod_grasp/status", 1)
         cameras = {
-            name: node.create_publisher(Image, f"/cod_grasp/rgb/{name}", qos_profile_sensor_data)
+            name: node.create_publisher(Image, f"/cod_grasp/rgb/{name}", 1)
             for name in (CHEST, WRIST)
         }
+        surface = node.create_publisher(PointCloud2, "/cod_grasp/cloud", qos_profile_sensor_data)
+        pouch = node.create_publisher(PointCloud2, "/cod_grasp/pouch_cloud", qos_profile_sensor_data)
+        last_depth = 0
+        detections = [None]
+        node.create_subscription(String, "/cod_grasp/detections",
+                                 lambda msg: detections.__setitem__(0, json.loads(msg.data)),
+                                 qos_profile_sensor_data)
         state = {"stopped": None}
 
         def read_bool(msg):
@@ -196,11 +219,30 @@ def view():
             if current is True:
                 marker.markers[0].color.g = marker.markers[0].color.b = .25
             markers.publish(marker)
+            result = depth.latest
+            if result and result[0] != last_depth and time.time_ns() - result[0] <= 800_000_000:
+                last_depth, xyz, rgb, recognized = result
+                for publisher, message in ((surface, cloud(xyz, rgb)), (pouch, cloud(recognized, None))):
+                    message.header.stamp = node.get_clock().now().to_msg()
+                    publisher.publish(message)
             frames, _, _, _, _ = images.snapshot()
-            for name, (stamp, frame) in frames.items():
-                if stamp != last.get(name):
-                    cameras[name].publish(image_msg(frame, status))
-                    last[name] = stamp
+            for index, name in enumerate((CHEST, WRIST)):
+                if name not in frames:
+                    continue
+                stamp, frame = frames[name]
+                if stamp == last.get(name):
+                    continue
+                detection = detections[0]
+                if detection and current is not None and abs(stamp - detection[0][index]) <= 50_000_000:
+                    frame = frame.copy()
+                    scale = np.array(frame.shape[1::-1]) / [320, 180]
+                    for x, y, w, h in detection[index + 1]:
+                        a = (np.array([x, y]) * scale).astype(int)
+                        b = (np.array([x+w, y+h]) * scale).astype(int)
+                        cv2.rectangle(frame, tuple(a), tuple(b), (50, 70, 235), 2)
+                suffix = f"   |   {depth.status}" if name == CHEST else ""
+                cameras[name].publish(image_msg(frame, status + suffix))
+                last[name] = stamp
 
 
 def open_view(node):
@@ -252,7 +294,8 @@ def run(preview):
         stack.callback(node.destroy_node)
         open_view(node)
         node.grasp_reader = camera_reader(stack)
-        watch = HandWatch(node.grasp_reader)
+        detections = node.create_publisher(String, "/cod_grasp/detections", qos_profile_sensor_data)
+        watch = HandWatch(node.grasp_reader, detections)
         stack.callback(watch.close)
         (stamp, frame), k = observe(node, node.grasp_reader, watch)
         fixture = grasp_fixture(frame, k)

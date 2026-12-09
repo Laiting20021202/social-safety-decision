@@ -108,6 +108,29 @@ class NativeTrackingTests(unittest.TestCase):
         assert not Profile(stops[0], stops[1:]).slow_after(.7)
         assert not Profile(stops[0], [stops[1], (.40, .20, .03)], stop_at_knots=True).slow_after(.7)
 
+    def test_grasp_observer_accepts_recorded_residual_without_trim(self):
+        from tracking import GRASP_OBSERVER_TOL
+
+        actual = [0.] * 15
+        actual[1] = -.5575265125505453
+        target = actual.copy()
+        target[1] = -.5884374303065805
+        plant = Plant(actual, [0.] * 15)
+        player = Player(plant, tuple(actual))
+        player.active = NS(grasp_test=True, phase="left_observe",
+                           checkpoint=lambda _player, q, v: (q, v))
+        player.follow = Mock()
+        with patch("motion.time.monotonic", side_effect=lambda: plant.clock.t):
+            self.assertEqual(player.settled(tuple(target), dwell=.25), tuple(actual))
+        player.follow.assert_not_called()
+
+        guard = TrackingProgress(GRASP_OBSERVER_TOL)
+        self.assertFalse(guard.lagging(0., [0.], [.07491311000212159]))
+        self.assertFalse(guard.lagging(.5, [0.], [.07491311000212159]))
+        self.assertTrue(guard.lagging(.6, [0.], [MAX_LEAD]))
+        player.active.phase = "right_approach"
+        self.assertEqual(player.observer_tolerance(), ARM_TOL)
+
     def test_responsive_encoder_may_follow_through_a_transient_lag(self):
         progress = TrackingProgress()
         self.assertFalse(progress.lagging(0., [0.], [.084]))

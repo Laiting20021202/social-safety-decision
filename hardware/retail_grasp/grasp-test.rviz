@@ -19,6 +19,31 @@ Visualization Manager:
         Value: /cod_grasp/display_model
         Durability Policy: Transient Local
         Reliability Policy: Reliable
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Chest RGB-D
+      Enabled: true
+      Topic:
+        Value: /cod_grasp/cloud
+        Reliability Policy: Best Effort
+        Depth: 1
+      Color Transformer: RGB8
+      Style: Flat Squares
+      Size (m): 0.005
+      Alpha: 0.68
+      Decay Time: 1.0
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Detected pouch print
+      Enabled: true
+      Topic:
+        Value: /cod_grasp/pouch_cloud
+        Reliability Policy: Best Effort
+        Depth: 1
+      Color Transformer: FlatColor
+      Color: 76; 155; 255
+      Style: Flat Squares
+      Size (m): 0.009
+      Alpha: 0.9
+      Decay Time: 0.8
     - Class: rviz_default_plugins/MarkerArray
       Name: Hand stop
       Enabled: true

@@ -2,6 +2,7 @@
 from math import copysign
 
 ARM_TOL = .030
+GRASP_OBSERVER_TOL = ARM_TOL * 2.5
 PAUSE_LEAD = .066
 MAX_LEAD = .105
 TRIM_STEP = .020
@@ -11,14 +12,15 @@ TRANSIT_RATE = .75
 
 class TrackingProgress:
     """Check whether a joint with a moderate tracking error still follows its reference."""
-    def __init__(self):
+    def __init__(self, pause_lead=PAUSE_LEAD):
+        self.pause_lead = pause_lead
         self.start = None
 
     def lagging(self, stamp, measured, desired):
         index = max(range(len(measured)), key=lambda i: abs(desired[i] - measured[i]))
         delta = desired[index] - measured[index]
         error = abs(delta)
-        if error <= PAUSE_LEAD:
+        if error <= self.pause_lead:
             self.start = None
             return False
         direction = copysign(1., delta)

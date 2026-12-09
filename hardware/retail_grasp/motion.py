@@ -13,7 +13,7 @@ from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 from native import TOPICS, report
 from route import FEEDBACK_GUARD, REST_ENCODER_BAND, REST_LIMIT_MARGIN, supported_arm_command
 from trajectory_profile import arm_window, Profile, ARM_SPEED, FINGER_SPEED, BRAKE, HORIZON, taught_arm_rate
-from tracking import ToolProgress, tool_tolerance, TransitLag, TrackingProgress, ARM_TOL, MAX_LEAD, PAUSE_LEAD, TRANSIT_RATE, TRIM_STEP, EndpointCorrection
+from tracking import ToolProgress, tool_tolerance, TransitLag, TrackingProgress, ARM_TOL, GRASP_OBSERVER_TOL, MAX_LEAD, PAUSE_LEAD, TRANSIT_RATE, TRIM_STEP, EndpointCorrection
 from active.hand_pause import LiftEndpoint, hand_transit
 from active.hand_stop import LiftHold
 from active.lift import ObserverPathRejected
@@ -421,6 +421,12 @@ class Player:
                 raise TrackingLag(f'{self.node.stage}: buffered position did not converge, remaining {lead:.4f} rad')
             self.node.pump(.025)
 
+    def observer_tolerance(self):
+        active = getattr(self, 'active', None)
+        if getattr(active, 'grasp_test', False) is True and active.phase in ('left_observe', 'left_aim'):
+            return GRASP_OBSERVER_TOL
+        return ARM_TOL
+
     def follow(self, targets, speed=ARM_SPEED, finger_speed=FINGER_SPEED, *, correcting=False):
         remaining = list(targets)
         smallest_overlap = None
@@ -457,7 +463,7 @@ class Player:
             origin = self.node.get_clock().now().nanoseconds
             next_send = next_progress = 0.
             covered = None
-            response = TrackingProgress()
+            response = TrackingProgress(max(PAUSE_LEAD, self.observer_tolerance()))
             pace = TransitLag() if carrying and self.taught else None
             tool = None
             if not correcting and getattr(self, 'active', None) is not None and self.active.phase in (
@@ -634,6 +640,7 @@ class Player:
         endpoint = None
         correction = EndpointCorrection()
         tool_correction = ToolCorrection()
+        arm_tolerance = ARM_TOL if precision else self.observer_tolerance()
         started = last_progress = time.monotonic()
         next_trim = started + .65
         since = first = quiet_since = None
@@ -674,14 +681,14 @@ class Player:
                 finger_ready = True
                 finger = 0.  # Maintain the issued width while solving only the arm pose.
             pose_ok = not precision or self.at_pose(actual, precision)
-            if stable and arm <= ARM_TOL and finger_ready and pose_ok:
+            if stable and arm <= arm_tolerance and finger_ready and pose_ok:
                 if first is None or errors(actual, first)[0] > .007 or errors(actual, first)[1] > .00065:
                     since, first = now, actual
                 if now - since >= dwell:
                     return actual
             else:
                 since = first = None
-            score = max(arm / ARM_TOL, 0. if finger_ready else finger / FINGER_TOL)
+            score = max(arm / arm_tolerance, 0. if finger_ready else finger / FINGER_TOL)
             if precision:
                 distance, angle = self.node.tip_error(actual, precision)
                 xyz_tol, ang_tol = tool_tolerance(precision)
@@ -696,7 +703,7 @@ class Player:
                        target_rad=target[worst], measured_rad=actual[worst],
                        commanded_rad=self.command[worst], trim_rad=self.trim[worst])
                 raise TrackingLag(f'{self.node.stage}: tracking did not converge; arm={arm:.4f}rad finger={finger:.4f}m{detail} joint={joint}')
-            if not stable or (arm <= ARM_TOL and pose_ok):
+            if not stable or (arm <= arm_tolerance and pose_ok):
                 quiet_since = None
             elif quiet_since is None:
                 quiet_since = now

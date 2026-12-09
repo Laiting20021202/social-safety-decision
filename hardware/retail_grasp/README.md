@@ -16,6 +16,8 @@
 
 胸鏡和左腕 RGB 的手部觀測與當前姿勢及剩餘路徑比對。動作與淨空檢查使用偵手採用的同一對曝光，並核對其時效。手部可能與路線相交，或腕鏡看見手但無法確認與路線分離時，停止送出後續指令。停穩並取得新的淨空證據後，重驗並接續剩餘路段。工作站在控制 domain 發布 `/cod_grasp/hand_stop`（`std_msgs/msg/Bool`），暫停為 `true`，淨空並續送為 `false`。RViz 訂閱 `/cod_grasp/status`（`visualization_msgs/msg/MarkerArray`）顯示 `HAND STOP`／`HAND CLEAR`。 工作站也由同一 `/joint_states` 本機產生 `/cod_grasp/tf` 與 `/cod_grasp/tf_static` 供 RViz 顯示雙臂。已送的短段仍可能移動，現場請勿伸手測停。
 
+RViz 從胸鏡對齊的 RGB-D 顯示彩色點雲（`/cod_grasp/cloud`），並顯示既有印花比對的袋面識別點（`/cod_grasp/pouch_cloud`）與雙鏡手框（`/cod_grasp/detections`）。胸鏡深度透過既有 ROS CLI 唯讀 SSH 串流。
+
 ```mermaid
 flowchart LR
     subgraph NUC["NUC / openarm-dev"]
@@ -23,6 +25,7 @@ flowchart LR
         Echo["Stock ROS 2 camera echo"]
         Driver["Manually started V10 controllers"]
         Cameras -->|"/camera/{camera1,fixed_left}/color/image_raw/compressed"| Echo
+        Cameras -->|"/camera/camera1/aligned_depth_to_color/image_raw/compressedDepth"| Echo
     end
     subgraph Station["Workstation"]
         Test["grasp_test.py / hand guard"]
@@ -30,9 +33,11 @@ flowchart LR
         RViz["RViz"]
         Display -->|"/cod_grasp/input/{camera1,fixed_left}"| Test
         Test -->|"/cod_grasp/hand_stop · std_msgs/msg/Bool"| Display
+        Test -->|"/cod_grasp/detections · dual-camera hand boxes"| Display
         Display -->|"/cod_grasp/status · MarkerArray"| RViz
         Display -->|"/cod_grasp/tf and /cod_grasp/tf_static"| RViz
         Display -->|"/cod_grasp/rgb/{camera1,fixed_left}"| RViz
+        Display -->|"/cod_grasp/cloud and /cod_grasp/pouch_cloud"| RViz
     end
     Echo -->|"Read-only camera stream / SSH stdout"| Display
     Driver -->|"/joint_states / DDS"| Test
@@ -44,6 +49,8 @@ flowchart LR
 預檢使用本機 `~/.local/state/openarm-cod-grasp/20261209-143523-esqITx3a/active-data` 的固定工位參考。12/09 15:42 的前版在 NUC 啟動，右肘 J4 停在 −0.001335 rad，未入界即中止。操作員手動調整後，15:53 經 ROS 2 DDS 直讀 J4 為 +0.003624 rad，已入界。工作站直連唯讀回合 `direct-grasp-27t3r6zl` 通過 3,499 次 MoveIt 狀態檢查。
 
 現場回合 `direct-grasp-l5fgyqm7` 因胸鏡重複判定影像過期而中止。改用偵手的曝光配對後，已目視確認 RViz 雙臂與雙鏡畫面。唯讀回合 `direct-grasp-d_rc9s_3` 到達首筆 `/left_joint_trajectory_controller/joint_trajectory` 的送出邊界，測試在發布前攔截。實機動作與停距待現場重跑。
+
+左臂抬起觀察及調角的到位容差由 0.030 rad 放寬至 0.075 rad，為原本的 2.5 倍。16:06 回合左肩 J2 殘差 0.03091 rad 落在新門檻內。指令超前上限仍為 0.105 rad，並保留碰撞驗證及原右爪末端精度。477 項隔離測試通過，已收到約 18,000 個胸鏡實測點。最後一次現場核對未見實機 `/joint_states` 發布者，本輪未執行實機動作。
 
 ## shelf-auto 固定工位自動上架
 

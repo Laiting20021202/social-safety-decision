@@ -1114,6 +1114,13 @@ class Active:
                 options["lift_endpoint"] = True
             actual = player.settled(pts[-1], dwell=dwell, precision=precision, **options)
         self.anchor = pts[-1]
+        if self.grasp_test and side == "left":
+            # The observer holds its measured pose while the other arm moves.
+            # Use that pose in the next collision check and hand sweep.
+            self.anchor = (*actual[:7], *self.anchor[7:])
+            player.command = (*actual[:7], *player.command[7:])
+            player.brake_pose = player.command[:-1]
+            player.trim[:7] = [0.] * 7
         self.at_observer_stop = (
             phase in ("left_observe", "left_aim") and not self.loaded
         )
