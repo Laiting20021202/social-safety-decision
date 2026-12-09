@@ -69,8 +69,11 @@ class Lift:
                     self.stop("3D obstacle intersects " + hit["component"])
         elif camera.blocked(actual) and not task.outside_route(actual):
             self.stop(camera.reason or "Observer path obstructed")
-        stamps = camera.fresh_pair(synchronized=True)
-        if not stamps or abs(stamps[0] - stamps[1]) > 45_000_000:
-            self.stop(f"Missing, stale or skewed lift RGB pair. {camera.timing()}")
         if task.obstacle is not None:
             self.stop("Unresolved obstacle during observation")
+        stamps = camera.fresh_pair(synchronized=True)
+        if not stamps and getattr(task, "grasp_test", False) is True and camera.hand_guard.gap_hold:
+            # The publication boundary withholds this window. wait_clear handles the next pair.
+            return
+        if not stamps or abs(stamps[0] - stamps[1]) > 45_000_000:
+            self.stop(f"Missing, stale or skewed lift RGB pair. {camera.timing()}")

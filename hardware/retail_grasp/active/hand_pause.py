@@ -92,6 +92,9 @@ class Clearance:
 def wait_clear(task, player, guard, report, *, feedback=None):
     gap = getattr(guard, "gap_hold", False) is True
     grasp_test = getattr(guard, "grasp_test", False) is True
+    local = grasp_test and getattr(guard, "read_pair", None) is not None
+    # Between two taught moves the previous window has settled and its sweep is still observed.
+    stationary = local and not task.transit and task.sweep is None and guard.route is not None
     endpoint = getattr(guard, "lift_endpoint", None)
     if isinstance(endpoint, LiftEndpoint):
         if (task.phase != "lift" or task.transit
@@ -104,12 +107,12 @@ def wait_clear(task, player, guard, report, *, feedback=None):
     else:
         endpoint = None
     if gap:
-        if not guard.auto_resume or not hand_transit(task, guard):
+        if not guard.auto_resume or not (stationary or hand_transit(task, guard)):
             raise HandStop("Image hold outside transit")
-    elif endpoint is None and (not guard.polling_transit or task.sweep is None or guard.route is not task.sweep):
+    elif not stationary and endpoint is None and (not guard.polling_transit or task.sweep is None or guard.route is not task.sweep):
         raise HandStop("Hand hold outside validated transit")
     lift = None
-    if task.phase in ("left_observe", "left_aim"):
+    if not stationary and task.phase in ("left_observe", "left_aim"):
         # A short gap can arrive during a stationary validation or dwell.
         # No path can be issued here. A changed scene epoch invalidates
         # pending validation, and the next send still requires a new sweep.
@@ -122,7 +125,6 @@ def wait_clear(task, player, guard, report, *, feedback=None):
         lift = task.lift_guard
     # Normal auto transits resume as soon as independent evidence is complete.
     # The exceptional stationary arm overlap keeps its full no-hand dwell.
-    local = getattr(guard, "read_pair", None) is not None and grasp_test
     window = Clearance(5 if endpoint is not None else 0 if guard.auto_resume is True else 1,
                        semantic_pairs=0 if local else 2)
     report("hand_route_hold", phase=task.phase, observer_overlap=guard.observer_pause is not None,
@@ -144,7 +146,7 @@ def wait_clear(task, player, guard, report, *, feedback=None):
             return False
         if endpoint is not None or guard.observer_pause is not None:
             return True
-        return guard.auto_resume is True and not guard.visible_clear(task.sweep)
+        return guard.auto_resume is True and not guard.visible_clear(guard.route if stationary else task.sweep)
 
     deadline = float("inf") if grasp_test else time.monotonic() + 30
     stopped_since = None
@@ -164,12 +166,11 @@ def wait_clear(task, player, guard, report, *, feedback=None):
         camera = task.vision
         if lift is not None:
             lift.check_scene(task, player, actual)
-        elif (
-            not camera.enabled
-            or camera.blocked(actual)
-            or not camera.fresh_pair(synchronized=True)
-        ):
-            raise HandStop("Camera coverage lost during hand hold")
+        else:
+            if not camera.enabled or camera.blocked(actual):
+                raise HandStop("Camera coverage lost during hand hold")
+            if not camera.fresh_pair(synchronized=True) and not (local and guard.stale):
+                raise HandStop("Camera coverage lost during hand hold")
         stopped = max(map(abs, velocity[:-1])) <= 0.045
         if (guard.auto_resume is True and task.phase == "carry_to_shelf" and task.loaded is True
                 and (player.grip is None or player.grip.hold is None or player.grip.lost is not None)):

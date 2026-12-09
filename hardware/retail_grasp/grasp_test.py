@@ -1,6 +1,7 @@
 """Workstation ROS 2 client for the fixed first-pouch pickup."""
 
 import ast
+from collections import deque
 from contextlib import ExitStack
 import hashlib
 import json
@@ -35,12 +36,32 @@ import station
 from capture import RGB, check_owner, ns
 from live_view import Robot
 from map_viewer import cloud, image_msg, labels
+from relative_boxes import draw
 
 STATE = Path.home() / ".local/state/openarm-cod-grasp"
 REFERENCE = STATE / GRASP_FIXTURE / "active-data"
 MESHES = Path.home() / ".cache/openarm-multimodal/nuc-v10-description"
 STOP_TOPIC = "/cod_grasp/hand_stop"
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+MAP_AGE_NS = 2_000_000_000
+
+
+def recognition_markers(objects, stamp):
+    from rclpy.duration import Duration
+
+    markers = MarkerArray()
+    draw(markers, objects)
+    if not markers.markers:
+        markers.markers.append(Marker(action=Marker.DELETEALL))
+    for marker in markers.markers:
+        marker.header.frame_id = "openarm_body_link0"
+        marker.header.stamp = rclpy.time.Time(nanoseconds=stamp).to_msg()
+        marker.lifetime = Duration(nanoseconds=max(1, stamp + MAP_AGE_NS - time.time_ns())).to_msg()
+        if marker.text:
+            marker.text = "Pouch"
+            marker.scale.z = .029
+            marker.pose.position.z += .018
+    return markers
 
 
 class HandWatch:
@@ -75,8 +96,8 @@ class HandWatch:
             while not self.stop.is_set():
                 with self.images.lock:
                     frames = {name: dict(self.images.decoded[name]) for name in (CHEST, WRIST)}
-                pair = matched_exposures(frames, time.time_ns())
-                if not pair or any(a <= b for a, b in zip(pair, last)):
+                pair = matched_exposures(frames, time.time_ns(), after=last)
+                if not pair:
                     self.stop.wait(.01)
                     continue
                 last = pair
@@ -129,11 +150,11 @@ def camera_reader(stack, *, relay=False):
             reader.receive(camera, msg)
             output.publish(msg)
 
-        camera_echo(stack, name, RGB, 100_000_000, publish)
+        camera_echo(stack, name, publish)
     return reader
 
 
-def camera_echo(stack, name, suffix, period_ns, receive):
+def camera_echo(stack, name, receive):
     def pump(process):
         for line in process.stdout:
             if line.startswith(("b'", 'b"')):
@@ -141,8 +162,7 @@ def camera_echo(stack, name, suffix, period_ns, receive):
 
     echo = ["ros2", "topic", "echo", "--no-daemon", "--raw", "--no-lost-messages",
             "--qos-profile", "sensor_data", "--qos-depth", "1",
-            "--filter", f'int.from_bytes(m[8:12], "little") % {period_ns} < 45000000',
-            f"/camera/{name}{suffix}", "sensor_msgs/msg/CompressedImage"]
+            f"/camera/{name}{RGB}", "sensor_msgs/msg/CompressedImage"]
     command = "source /root/openarm/environment.sh 4 >/dev/null; " + shlex.join(echo)
     remote = shlex.join(["docker", "exec", "-e", "PYTHONUNBUFFERED=1",
                          "openarm-dev", "bash", "-lc", command])
@@ -184,7 +204,8 @@ def view():
                 joint_frame[0] = (time.monotonic(), stamp, result)
 
         node.create_subscription(JointState, "/joint_states", read_joints, qos_profile_sensor_data)
-        markers = node.create_publisher(MarkerArray, "/cod_grasp/status", 1)
+        markers = node.create_publisher(MarkerArray, "/cod_grasp/status", LATCHED)
+        recognition = node.create_publisher(MarkerArray, "/cod_grasp/recognition", 1)
         cameras = {
             name: node.create_publisher(Image, f"/cod_grasp/rgb/{name}", 1)
             for name in (CHEST, WRIST)
@@ -192,9 +213,10 @@ def view():
         clouds = [node.create_publisher(PointCloud2, topic, qos_profile_sensor_data)
                   for topic in ("/cod_grasp/cloud", "/cod_grasp/fixture_cloud", "/cod_grasp/pouch_cloud")]
         last_map = 0
-        detections = [None]
+        showing_map = False
+        detections = deque(maxlen=48)
         node.create_subscription(String, "/cod_grasp/detections",
-                                 lambda msg: detections.__setitem__(0, json.loads(msg.data)),
+                                 lambda msg: detections.append(json.loads(msg.data)),
                                  qos_profile_sensor_data)
         state = {"stopped": None}
 
@@ -208,6 +230,7 @@ def view():
         window = subprocess.Popen(["rviz2", "-d", str(HERE / "grasp-test.rviz"), *tf_remap], env=env)
         stack.callback(lambda: window.terminate() if window.poll() is None else None)
         last = {}
+        last_status = None
         light = Marker(id=2, type=Marker.SPHERE)
         light.header.frame_id = "openarm_body_link0"
         light.pose.position.x, light.pose.position.z = .42, .93
@@ -218,35 +241,58 @@ def view():
             rclpy.spin_once(node, timeout_sec=.08)
             current = state["stopped"] if node.count_publishers(STOP_TOPIC) else None
             status = {None: "WAITING FOR TEST", False: "HAND CLEAR", True: "HAND STOP"}[current]
+            if current is False and (not detections or time.time_ns() - min(detections[-1][0]) > FRESH_NS):
+                status = "WAITING FOR HAND RGB"
+                current = None
             source = robot.update(joint_frame[0], node.get_clock().now().to_msg())
-            marker = labels(f"{status}  |  {source}", [])
-            badge = marker.markers[0]
-            badge.pose.position.x, badge.pose.position.z = .42, .87
-            badge.scale.z = .029
-            if current is True:
-                badge.color.g = badge.color.b = .25
-            light.color.r, light.color.g, light.color.b = {
-                None: (.55, .55, .55), True: (1., .10, .06), False: (.12, .85, .28)
-            }[current]
-            marker.markers.append(light)
-            markers.publish(marker)
+            if (status, source) != last_status:
+                marker = labels(status if source == "live joints" else f"{status}\n{source}", [])
+                badge = marker.markers[0]
+                badge.ns = "hand_status"
+                badge.pose.position.x, badge.pose.position.z = .42, .97
+                badge.scale.z = .03
+                if current is True:
+                    badge.color.g = badge.color.b = .25
+                light.color.r, light.color.g, light.color.b = {
+                    None: (.55, .55, .55), True: (1., .10, .06), False: (.12, .85, .28)
+                }[current]
+                marker.markers.append(light)
+                markers.publish(marker)
+                last_status = status, source
             result = temporal.latest
-            fresh = result is not None and 0 <= time.time_ns() - result[0] <= 2_000_000_000
-            if fresh and result[0] > last_map:
-                last_map, layers = result
-                for publisher, (xyz, colors) in zip(clouds, layers):
+            now = time.time_ns()
+            fresh = result is not None and 0 <= now - result.stamp <= MAP_AGE_NS
+            if fresh and result.stamp > last_map:
+                last_map = result.stamp
+                for publisher, (xyz, colors) in zip(clouds, result.layers):
                     message = cloud(xyz, colors)
                     message.header.stamp = rclpy.time.Time(nanoseconds=last_map).to_msg()
                     publisher.publish(message)
+                recognition.publish(recognition_markers(result.objects, last_map))
+                showing_map = True
+            elif showing_map and not fresh:
+                for index, publisher in enumerate(clouds):
+                    empty = np.empty((0, 3))
+                    message = cloud(empty, empty.astype("u1") if index == 0 else None)
+                    message.header.stamp = rclpy.time.Time(nanoseconds=now).to_msg()
+                    publisher.publish(message)
+                recognition.publish(recognition_markers([], now))
+                showing_map = False
             frames, _, _, _, _ = images.snapshot()
             for index, name in enumerate((CHEST, WRIST)):
                 if name not in frames:
                     continue
                 stamp, frame = frames[name]
-                if stamp == last.get(name):
+                annotated = result.chest if fresh else temporal.chest_image
+                if name == CHEST and annotated is not None and 0 <= now - annotated[0] <= MAP_AGE_NS:
+                    stamp, frame = annotated
+                expired = now - stamp > MAP_AGE_NS
+                if (stamp, expired) == last.get(name):
                     continue
-                detection = detections[0]
-                if detection and current is not None and abs(stamp - detection[0][index]) <= 50_000_000:
+                detection = next((row for row in reversed(detections) if row[0][index] == stamp), None)
+                if expired:
+                    frame = np.zeros_like(frame)
+                elif detection and current is not None:
                     frame = frame.copy()
                     scale = np.array(frame.shape[1::-1]) / [320, 180]
                     for x, y, w, h in detection[index + 1]:
@@ -259,8 +305,11 @@ def view():
                     if result is not None and not fresh and model_status.startswith("RGB PAIR"):
                         model_status = "WAITING FOR FRESH MAP"
                     suffix = f"   |   THOR MASt3R: {model_status}"
-                cameras[name].publish(image_msg(frame, status + suffix))
-                last[name] = stamp
+                message = image_msg(frame, "WAITING FOR CURRENT RGB" if expired else status + suffix)
+                message.header.frame_id = name + "_color_optical_frame"
+                message.header.stamp = rclpy.time.Time(nanoseconds=stamp).to_msg()
+                cameras[name].publish(message)
+                last[name] = (stamp, expired)
 
 
 def open_view(node):

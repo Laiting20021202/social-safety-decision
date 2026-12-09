@@ -143,21 +143,33 @@ class HandStopTests(unittest.TestCase):
     def test_455ms_during_left_endpoint_trim_rechecks_before_first_send(self):
         self.recheck_lift([], delayed=True)
 
+    def test_workstation_multisecond_image_loss_rejoins_observer_without_hand_stop(self):
+        self.recheck_lift([], delayed=True, workstation=True)
+
     @patch("active.session.report")
-    def recheck_lift(self, outside, report, *, delayed=False):
+    def recheck_lift(self, outside, report, *, delayed=False, workstation=False):
         from active.lift import Lift
         from active.session import Active
+        from active.vision import Cameras
 
         p, g = self.player, self.guard
         node = p.node
         task = p.active = Active(node, p.command, [])
         task.player, task.transit, task.lift_guard = p, True, Lift(p.command)
         g.stop_only = g.auto_resume = True
+        if workstation:
+            g.grasp_test = task.grasp_test = True
+            g.read_pair = lambda: json.loads(self.path.read_bytes())
+            g.hand_status = Mock()
         task.stage("left_observe")
         task.request = Mock()
         task.vision = Mock(enabled=True)
         task.vision.blocked.return_value = False
         task.vision.fresh_pair.return_value = (100, 101)
+        if workstation:
+            task.vision.ros_only = True
+            task.vision.hand_guard = g
+            task.vision.fresh_pair = lambda **kwargs: Cameras.fresh_pair(task.vision, **kwargs)
         sweep = task.vision.prepare_sweep.return_value.result.return_value
         sweep.wrist_intersection.return_value = "unknown wrist"
         sweep.hand_intersection.return_value = None
@@ -174,7 +186,7 @@ class HandStopTests(unittest.TestCase):
             clock.nanoseconds = 1796725171177193604 + 183695964
         def frame(wrist=False):
             t = clock.nanoseconds
-            if delayed and t <= poll:
+            if delayed and t <= poll + (2_000_000_000 if workstation else 0):
                 self.put(stamps=[1796725171177193604, 1796725171212216064],
                          sam_stamp=1796725168826433105)
                 return
@@ -182,7 +194,7 @@ class HandStopTests(unittest.TestCase):
                 self.put(stamps=[1796725171378684814, 1796725171413657471],
                          sam_stamp=1796725168826433105, gaps=1)
                 return
-            self.put(stamps=[t - 10_000_000, t], sam_stamp=t - 100_000_000, gaps=int(delayed),
+            self.put(stamps=[t - 10_000_000, t], sam_stamp=0 if workstation else t - 100_000_000, gaps=int(delayed),
                      hands=outside if g.paused or p.scene_resumes else [],
                      wrist=[[t, [t, [0.] * 16], [[4, 148, 26, 19]]]] if wrist else [])
         def pump(dt):
@@ -221,10 +233,14 @@ class HandStopTests(unittest.TestCase):
         self.assertTrue(left.publisher.publish.called)
         first = left.publisher.publish.call_args_list[0].args[0].header.stamp
         self.assertGreaterEqual(first.sec * 10**9 + first.nanosec,
-                                (poll if delayed else 10_000_000_000) + 100_000_000)
+                                (poll if delayed else 10_000_000_000) + 100_000_000
+                                + (2_000_000_000 if workstation else 0))
         self.assertLess(checks[0]["clear_seconds"], 1.)
         self.assertGreaterEqual(checks[0]["pairs"], 6)
-        self.assertGreaterEqual(checks[0]["masks"], 2)
+        if workstation:
+            self.assertEqual(checks[0]["masks"], 0)
+        else:
+            self.assertGreaterEqual(checks[0]["masks"], 2)
         if not delayed:
             self.assertEqual([c.kwargs["rate"] for c in profiles.call_args_list], [4., 4.])
         if delayed:
@@ -233,6 +249,69 @@ class HandStopTests(unittest.TestCase):
         p.arm["right"].publisher.publish.assert_not_called()
         p.finger.publisher.publish.assert_not_called()
         self.assertFalse(g.paused or g.failed)
+        if workstation:
+            g.hand_status.assert_not_called()
+
+    def test_workstation_stale_pair_cannot_assert_or_clear_a_hand_threat(self):
+        from active.hand_stop import LiftHold
+
+        g = self.guard
+        g.read_pair = lambda: json.loads(self.path.read_bytes())
+        g.grasp_test = g.auto_resume = g.stop_only = g.in_transit = g.polling_transit = True
+        g.hand_status, g.route, g.pose = Mock(), Mock(), (0.,) * 15
+        g.route.hand_intersection.return_value = ("planned", "openarm_right_hand")
+        now = self.row["stamps"][1]
+        with patch("active.hand_stop.time.time_ns", return_value=now):
+            self.put(stamps=[now - 3_000_000_000] * 2, hands=[[2, 2, 12, 12]])
+            with self.assertRaises(LiftHold):
+                self.player.finger.publish("gap")
+            g.hand_status.assert_not_called()
+            self.put(hands=[[2, 2, 12, 12]])
+            with self.assertRaises(LiftHold):
+                self.player.finger.publish("threat")
+            g.hand_status.assert_called_once_with(True)
+        with patch("active.hand_stop.time.time_ns", return_value=now + 4_000_000_000):
+            self.put()
+            with self.assertRaises(LiftHold):
+                self.player.finger.publish("gap during threat")
+        g.hand_status.assert_called_once_with(True)
+        self.player.finger.publisher.publish.assert_not_called()
+
+    def test_workstation_gap_at_rest_before_right_pickup(self):
+        from active.hand_pause import wait_clear
+        from active.hand_stop import LiftHold
+        from active.vision import Cameras
+
+        g, p = self.guard, self.player
+        clock = self.row["stamps"][1]
+        g.read_pair = lambda: json.loads(self.path.read_bytes())
+        g.grasp_test = g.auto_resume = g.stop_only = True
+        g.route, g.hand_status, g.pose = Mock(), Mock(), p.command
+        self.put(stamps=[clock - 2_000_000_000] * 2)
+        camera = Mock(ros_only=True, hand_guard=g, enabled=True)
+        camera.blocked.return_value = False
+        camera.fresh_pair = lambda **kwargs: Cameras.fresh_pair(camera, **kwargs)
+        task = SimpleNamespace(node=p.node, vision=camera, phase="left_aim", sweep=None, transit=False)
+        def pump(dt):
+            nonlocal clock
+            clock += int(dt * 1e9)
+            self.put(stamps=[clock - 5_000_000, clock])
+        def feedback(**kwargs):
+            g.check()
+            return p.command, (0.,) * 15
+        p.node.pump, p.feedback = pump, feedback
+        with patch("active.hand_stop.time.time_ns", side_effect=lambda: clock):
+            g.check()
+            self.assertTrue(g.paused and g.stale)
+            with self.assertRaises(LiftHold):
+                p.finger.publish("withheld between arm and gripper commands")
+            p.finger.publisher.publish.assert_not_called()
+            wait_clear(task, p, g, Mock())
+            self.assertFalse(g.paused or g.stale or g.failed)
+            self.assertEqual(p.scene_resumes, 1)
+            p.arm["right"].publisher.publish.assert_not_called()
+            p.arm["right"].publish("next checked pickup command")
+        g.hand_status.assert_not_called()
 
     @patch("active.session.report")
     def test_carry_trim_rechecks_forecast_before_reissuing(self, report):

@@ -42,7 +42,9 @@ def validate(row, run, now, *, max_age=FRESH_NS):
     ):
         raise HandStop("Missing RGB pair or wrong camera identities")
     skew = max(stamps) - min(stamps)
-    if skew > 45_000_000 or not all(0 <= now - s <= max_age for s in stamps):
+    if skew > 45_000_000 or not all(0 < s <= now for s in stamps) or (
+        max_age is not None and now - min(stamps) > max_age
+    ):
         raise HandStop(
             f"Invalid current RGB pair: age_ms={(now - min(stamps)) / 1e6:.1f} skew_ms={skew / 1e6:.1f}"
         )
@@ -263,7 +265,7 @@ class Guard:
         self.conflict = True
         if self.grasp_test and projection:
             self.set_hand_stop(True)
-            if self.polling_transit:
+            if self.polling_transit or self.read_pair is not None and self.route is not None:
                 self.paused = True
                 return
         if self.stop_only:
@@ -317,7 +319,11 @@ class Guard:
             )
             # A delayed pair can only request a hold. The original age
             # limit remains mandatory for every arm and gripper publication.
-            stamps = validate(row, self.run, now, max_age=MAX_GAP_NS if recover else FRESH_NS)
+            workstation_hold = self.grasp_test and self.read_pair is not None and (recover or self.route is not None)
+            if self.grasp_test:
+                recover = workstation_hold
+            max_age = None if workstation_hold else MAX_GAP_NS if recover else FRESH_NS
+            stamps = validate(row, self.run, now, max_age=max_age)
             gaps = row.get("gaps", 0)
             if type(gaps) is not int or gaps < self.gaps:
                 raise HandStop("Invalid hand gap counter")
@@ -325,8 +331,6 @@ class Guard:
             if self.stale or gaps != self.gaps:
                 if not recover:
                     raise HandStop("Hand update gap outside transit")
-                if self.grasp_test:
-                    raise HandStop("Hand observations interrupted")
                 self.gaps = gaps
                 self.gap_hold = self.paused = True
             if row.get("any_hand", False) is not self.any_hand:
@@ -337,10 +341,9 @@ class Guard:
             if type(self.exposure) is not int or not 0 <= self.exposure <= min(stamps):
                 raise HandStop("Invalid hand evidence time")
             unlocated_wrist = self.read_pair is not None and row.get("unlocated_wrist") is True
-            if unlocated_wrist:
-                self.assess(rectangles(row), unlocated_wrist=True)
-            else:
-                self.assess(rectangles(row), wrist_regions(row), row.get("hand_shapes"))
+            boxes, wrist = rectangles(row), wrist_regions(row)
+            if not (workstation_hold and self.stale):
+                self.assess(boxes, wrist, row.get("hand_shapes"), unlocated_wrist=unlocated_wrist)
             if self.require_3d:
                 from active.hand_forecast import verified
                 packet = row.get("hand3d")
@@ -373,14 +376,14 @@ class Guard:
             # exactly as if the first poll had observed the same age.
             age = time.time_ns() - min(stamps)
             if age > FRESH_NS:
-                if not recover or self.grasp_test or age > MAX_GAP_NS:
+                if not recover or (max_age is not None and age > max_age):
                     raise HandStop("Hand observation expired during route check")
                 self.stale = self.gap_hold = self.paused = True
             self.last = stamps
             self.sam_stamp = row.get("sam_stamp", 0)
             if type(self.sam_stamp) is not int or not 0 <= self.sam_stamp <= stamps[0]:
                 raise HandStop("Invalid semantic exposure")
-            if self.paused and not (self.polling_transit or self.gap_hold or self.lift_endpoint):
+            if self.paused and not (self.polling_transit or self.gap_hold or self.lift_endpoint or workstation_hold):
                 raise HandStop("Unresolved transit hold")
         except (OSError, ValueError, TypeError, HandStop) as exc:
             self.failed = f"hand_stop {time.time_ns()} {exc}"
@@ -396,7 +399,9 @@ class GuardedPublisher:
         if (self.guard.paused and self.guard.observing and self.guard.polling_transit
                 and self.guard.stop_only and self.guard.auto_resume and not self.guard.waiting_return):
             raise LiftHold("Observer publication withheld")
-        if self.guard.paused and self.guard.grasp_test and self.guard.polling_transit:
+        if self.guard.paused and self.guard.grasp_test and (
+            self.guard.polling_transit or self.guard.read_pair is not None and self.guard.route is not None
+        ):
             raise LiftHold("Grasp test publication withheld")
         if self.guard.paused or self.guard.waiting_return:
             raise HandStop("Publication during hand hold")

@@ -173,12 +173,12 @@ def check_time(stamp, previous, now):
         raise RuntimeError("stale or reversed camera timestamp")
 
 
-def matched_exposures(history, now):
+def matched_exposures(history, now, *, after=(0, 0)):
     """Newest complete pair of valid decoded exposures, irrespective of callback order."""
     candidates = (
         (a, b)
         for a, b in product(history[CHEST], history[WRIST])
-        if abs(a - b) <= PAIR_SKEW_NS
+        if a > after[0] and b > after[1] and abs(a - b) <= PAIR_SKEW_NS
         and -25_000_000 <= now - max(a, b)
         and now - min(a, b) <= MAX_AGE_NS
     )
@@ -590,7 +590,7 @@ class Cameras:
     def fresh_pair(self, *, synchronized=False):
         if self.ros_only:
             self.hand_guard.check()
-            return tuple(self.hand_guard.last)
+            return None if self.hand_guard.stale else tuple(self.hand_guard.last)
         now = time.time_ns()
         if self.errors or any(name not in self.frames for name in (CHEST, WRIST)):
             return None

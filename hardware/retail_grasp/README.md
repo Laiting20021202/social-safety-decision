@@ -6,7 +6,7 @@
 
 ## grasp-test 固定工位單包夾取
 
-沿用第一包示教取料位及固定底座、貨架和胸鏡。現場操作員手動啟動 NUC `openarm-dev` 的原生雙臂驅動，確認雙臂綠燈、獨立支撐和路線淨空。工作站終端執行下列指令，維持急停可及。左臂先抬起觀察，右臂沿示教路線夾取、抬袋後保持。
+沿用第一包示教取料位及固定底座、貨架和胸鏡。每輪由現場操作員復位至原支撐垂姿後重播。現場操作員手動啟動 NUC `openarm-dev` 的原生雙臂驅動，確認雙臂綠燈、獨立支撐和路線淨空。工作站終端執行下列指令，維持急停可及。左臂先抬起觀察，右臂沿示教路線夾取、抬袋後保持。
 
 ```bash
 ./hardware/retail_grasp/openarm-cod-test grasp-test --start
@@ -30,9 +30,9 @@
 
 隔離回放沿用該輪左手已抬升 80.588 mm 的實測姿勢，以模擬的新鮮雙鏡及手部淨空條件通過 776 次 MoveIt 取料狀態檢查，驗到首段右臂 `taught_start` 入口。回放未送出實機指令。
 
-胸鏡和左腕 RGB 的手部觀測與當前姿勢及剩餘路徑比對。動作與淨空檢查使用偵手採用的同一對曝光，並核對其時效。手部可能與路線相交，或腕鏡看見手但無法確認與路線分離時，停止送出後續指令。停穩並取得新的淨空證據後，重驗並接續剩餘路段。工作站在控制 domain 發布 `/cod_grasp/hand_stop`（`std_msgs/msg/Bool`），暫停為 `true`，淨空並續送為 `false`。RViz 訂閱 `/cod_grasp/status`（`visualization_msgs/msg/MarkerArray`）顯示紅燈 `HAND STOP`、綠燈 `HAND CLEAR` 或灰燈 `WAITING FOR TEST`。工作站也由同一 `/joint_states` 本機產生 `/cod_grasp/tf` 與 `/cod_grasp/tf_static` 供 RViz 顯示雙臂。已送的短段仍可能移動，現場請勿伸手測停。
+胸鏡和左腕 RGB 的手部觀測與當前姿勢及剩餘路徑比對。工作站直連測試遇雙鏡曝光過期時先暫停送出，待手臂停穩且有新的雙鏡淨空證據後，重驗並沿原示教路點接續。只有新鮮手部觀測有路徑威脅時，`/cod_grasp/hand_stop`（`std_msgs/msg/Bool`）才切為 `true`。威脅解除並續送後切回 `false`。腕鏡看到手但無法排除路徑交會時視為威脅。RViz 開啟即從 transient-local 的 `/cod_grasp/status` 取得現值。燈號與文字依暫停值及雙鏡時效顯示紅燈 `HAND STOP`、綠燈 `HAND CLEAR` 或灰燈等待。工作站由同一 `/joint_states` 產生 `/cod_grasp/tf` 和 `/cod_grasp/tf_static` 供 RViz 顯示雙臂。已送的短段仍可能移動，現場請勿伸手測停。
 
-工作站將兩鏡 JPEG、`CameraInfo` 及時間配對的 `/joint_states` 傳到 Thor GPU，以雙視角 Temporal MASt3R 的 `rgb` 模式和 `mast3r_joint_rgb.pt` 推論。胸鏡採已鎖定工位外參，腕鏡採模型名義安裝與曝光時實測關節的正運動學。同一組曝光產出的表面、設施與袋體點雲分別從工作站發到 `/cod_grasp/cloud`、`/cod_grasp/fixture_cloud`、`/cod_grasp/pouch_cloud`，供 RViz 顯示。雙鏡 RGB 與手框持續顯示。RViz 使用 `Move Camera` 與 `Orbit`，在中央 3D 視窗按住左鍵拖曳即可旋轉。
+工作站將兩鏡 JPEG、`CameraInfo` 及時間配對的 `/joint_states` 傳到 Thor GPU，以雙視角 Temporal MASt3R 的 `rgb` 模式和 `mast3r_joint_rgb.pt` 推論。胸鏡採已鎖定工位外參，腕鏡名義安裝與實測正運動學僅供視覺顯示。RViz 每次顯示最新一組曝光的點雲。胸鏡沿用既有包裝印花辨識，從同曝光的 MASt3R RGB 點圖取對應三維點，發布 `/cod_grasp/pouch_cloud` 與 `/cod_grasp/recognition` 的藍色 Pouch 線框及文字。點雲、三維標記及過時的 RGB 辨識顯示會清空。雙鏡 RGB 與手框持續更新。RViz 中央 3D 視窗可按住左鍵拖曳旋轉。
 
 ```mermaid
 flowchart LR
@@ -47,17 +47,18 @@ flowchart LR
     end
     subgraph Station["Workstation"]
         Test["grasp_test.py / hand guard and waypoint recheck"]
-        Pair["grasp_cloud.py / exposure and encoder pairing"]
+        Pair["grasp_cloud.py / exposure pairing and chest print recognition"]
         Display["RViz publisher"]
         RViz["RViz"]
         Display -->|"/cod_grasp/input/{camera1,fixed_left}"| Test
         Display -->|"/cod_grasp/input/{camera1,fixed_left}"| Pair
         Test -->|"/cod_grasp/hand_stop · std_msgs/msg/Bool"| Display
         Test -->|"/cod_grasp/detections · dual-camera hand boxes"| Display
-        Display -->|"/cod_grasp/status · MarkerArray"| RViz
+        Display -->|"/cod_grasp/status · transient-local MarkerArray"| RViz
         Display -->|"/cod_grasp/tf and /cod_grasp/tf_static"| RViz
         Display -->|"/cod_grasp/rgb/{camera1,fixed_left}"| RViz
         Display -->|"/cod_grasp/cloud, /cod_grasp/fixture_cloud, /cod_grasp/pouch_cloud"| RViz
+        Display -->|"/cod_grasp/recognition · current Pouch wireframe"| RViz
     end
     Cameras -->|"/camera/{camera1,fixed_left}/color/camera_info"| Pair
     Echo -->|"Read-only RGB stream / SSH stdout"| Display
@@ -65,12 +66,17 @@ flowchart LR
     Driver -->|"/joint_states / DDS"| Display
     Display -->|"Exposure-matched joint states"| Pair
     Pair -->|"JPEG pair, intrinsics, camera poses and joints / SSH"| Temporal
-    Temporal -->|"Surface and semantic evidence / SSH stdout"| Display
+    Temporal -->|"Current surface and image-aligned points / SSH stdout"| Pair
+    Pair -->|"Single exposure pair / scene and recognized pouch"| Display
     Test -->|"/{left,right}_joint_trajectory_controller/joint_trajectory / DDS"| Driver
     Test -->|"/right_gripper_controller/commands / DDS"| Driver
 ```
 
-兩組實錄雙鏡資料在 Thor 完成推論，表面、設施與袋體分別輸出 1,813／5,830／39 點及 1,838／5,683／9 點。隔離 ROS 2 domain 176 的 RViz 回放收到 5 組各自共用曝光時間戳的三層點雲，並顯示 `HAND STOP` → `HAND CLEAR`。本機 `~/.local/state/openarm-guarded-grasp-artifacts/grasp-thor-rviz-SByToWhY/` 保存 `rgb-replay.json`、`rviz-replay.json`、`rviz-thor-recorded.png`、`rviz-hand-stop.png` 及 `right-handoff.json`。ROS 2 Humble 隔離測試通過 494 項，涵蓋角差續送、夾取端點、偵手與 Temporal MASt3R 介面。控制器未發布 `/joint_states` 時，RViz 顯示等待回授，完整實機夾袋仍待驗收。
+兩組實錄雙鏡資料在 Thor 完成推論，表面、設施與袋體分別輸出 1,813／5,830／39 點及 1,838／5,683／9 點。隔離 ROS 2 domain 176 的 RViz 回放收到 5 組各自共用曝光時間戳的三層點雲，並顯示 `HAND STOP` → `HAND CLEAR`。本機 `~/.local/state/openarm-guarded-grasp-artifacts/grasp-thor-rviz-SByToWhY/` 保存 `rgb-replay.json`、`rviz-replay.json`、`rviz-thor-recorded.png`、`rviz-hand-stop.png` 及 `right-handoff.json`。該版 ROS 2 Humble 隔離測試通過 494 項。控制器未發布 `/joint_states` 時，RViz 顯示等待回授。
+
+本輪唯讀現場驗證在 28 秒收到 29 幀 3D Pouch 線框，最後一幀的 12 條邊與同時間戳的 1,489 個袋面點均已收到。另在 24 秒收到 359 對偵手結果。隔離回放確認過時 RGB、點雲與線框均清空，並顯示停等至恢復順序。完整迴歸共 499 項通過。本機紀錄在 `~/.local/state/openarm-guarded-grasp-artifacts/hand-gap-cloud-82MXNEAU/`。
+
+現場 `--preview` 因左臂停在上一輪姿勢而結束，當時左肩 J1 約 24.7°、左肘約 54°，超出支撐垂姿起點。離線以該實測姿勢試算至原觀察目標的路徑，通過 322 次 MoveIt 取樣檢查。完整實機夾袋待重跑。
 
 預檢使用本機 `~/.local/state/openarm-cod-grasp/20261209-143523-esqITx3a/active-data` 的固定工位參考。12/09 15:42 的前版在 NUC 啟動，右肘 J4 停在 −0.001335 rad，未入界即中止。操作員手動調整後，15:53 經 ROS 2 DDS 直讀 J4 為 +0.003624 rad，已入界。工作站直連唯讀回合 `direct-grasp-27t3r6zl` 通過 3,499 次 MoveIt 狀態檢查。
 

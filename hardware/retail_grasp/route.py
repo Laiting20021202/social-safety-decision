@@ -104,7 +104,8 @@ def active_rest_target(pose, limits, previous=None):
                                    f'超出自動向內校正範圍（最多偏出 {math.degrees(ACTIVE_MAX_OFFSET):.2f}°）。')
             bound = {0: .20, 1: .20, 3: .28}.get(i % 7)
             if bound and abs(x) > bound:
-                raise RuntimeError(f'{name} 偏離支撐垂姿。')
+                raise RuntimeError(f'{name} 偏離支撐垂姿。實測 {math.degrees(x):.1f}°，'
+                                   f'垂姿啟動範圍 ±{math.degrees(bound):.1f}°。')
         if recovering and previous is not None and abs(previous[i] - q) > REST_ENCODER_BAND:
             raise RuntimeError(f'{name} 支撐起點兩筆讀值仍在移動 ({previous[i]:.6f}, {q:.6f} rad)。')
         edge = min(hi, max(lo, q))

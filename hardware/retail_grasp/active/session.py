@@ -1702,10 +1702,12 @@ class Active:
 
                 if not self.grasp_test:
                     check_reference(plan)
-                self.vision.refresh()
-                if not self.vision.fresh_pair(synchronized=True):
-                    raise ValueError("No synchronized raised RGB pair")
-                self.node.hand_guard.check()
+                    self.vision.refresh()
+                    if not self.vision.fresh_pair(synchronized=True):
+                        raise ValueError("No synchronized raised RGB pair")
+                    self.node.hand_guard.check()
+                else:
+                    self.player.monitor()
             else:
                 from active.raised_check import confirm
 

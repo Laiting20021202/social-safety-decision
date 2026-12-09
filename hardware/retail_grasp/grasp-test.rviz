@@ -30,7 +30,7 @@ Visualization Manager:
       Style: Flat Squares
       Size (m): 0.012
       Alpha: 0.68
-      Decay Time: 1.5
+      Decay Time: 0
     - Class: rviz_default_plugins/PointCloud2
       Name: Thor fixture candidates
       Enabled: true
@@ -43,9 +43,9 @@ Visualization Manager:
       Style: Flat Squares
       Size (m): 0.007
       Alpha: 0.32
-      Decay Time: 1.5
+      Decay Time: 0
     - Class: rviz_default_plugins/PointCloud2
-      Name: Thor pouch candidates
+      Name: Pouch surface
       Enabled: true
       Topic:
         Value: /cod_grasp/pouch_cloud
@@ -56,13 +56,20 @@ Visualization Manager:
       Style: Flat Squares
       Size (m): 0.009
       Alpha: 0.9
-      Decay Time: 1.5
+      Decay Time: 0
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Pouch recognition
+      Enabled: true
+      Topic:
+        Value: /cod_grasp/recognition
+        Reliability Policy: Reliable
     - Class: rviz_default_plugins/MarkerArray
       Name: Hand stop
       Enabled: true
       Topic:
         Value: /cod_grasp/status
         Reliability Policy: Reliable
+        Durability Policy: Transient Local
     - Class: rviz_default_plugins/Image
       Name: Chest RGB
       Enabled: true

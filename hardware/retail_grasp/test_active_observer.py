@@ -309,6 +309,14 @@ class LiftExposureTests(unittest.TestCase):
         self.assertEqual(matched_exposures(history, b + 150_000_000), (c, b))
         self.assertIsNone(matched_exposures(history, b + 220_000_001))
 
+    def test_detector_pair_uses_two_unseen_exposures(self):
+        from active.vision import CHEST, WRIST, matched_exposures
+
+        history = {CHEST: [100_000_000, 120_000_000], WRIST: [125_000_000, 141_000_000]}
+        self.assertEqual(matched_exposures(history, 150_000_000), (120_000_000, 125_000_000))
+        self.assertEqual(matched_exposures(history, 150_000_000, after=(100_000_000, 125_000_000)),
+                         (120_000_000, 141_000_000))
+
     def test_current_fault_or_covered_wrist_cannot_be_hidden_by_history(self):
         camera = Cameras.__new__(Cameras)
         img = np.zeros((180, 320), "u1")

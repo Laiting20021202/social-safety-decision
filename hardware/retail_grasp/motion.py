@@ -650,7 +650,12 @@ class Player:
                     next_send = elapsed + PERIOD / path.window_scale
                 if getattr(active, 'lift_guard', None) is None and (
                         self.finger_command is None or abs(reference[-1] - self.finger_command) > .000008):
-                    self.finger.publish(Float64MultiArray(data=[reference[-1]]))
+                    try:
+                        self.finger.publish(Float64MultiArray(data=[reference[-1]]))
+                    except LiftHold:
+                        if not grasp_test:
+                            raise
+                        continue
                     self.finger_command = reference[-1]
                 self.command = reference
                 if t >= path.duration:
