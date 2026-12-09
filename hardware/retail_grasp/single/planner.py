@@ -762,7 +762,47 @@ class Planning:
         except ValueError as exc:
             return dict(hold=[str(exc)])
 
-    def transfer(self, *, start=None, verify_exit=None, connect=None, tip_from_bag=None):
+    def raised_alignment(self, above, goal, bag, rise):
+        """Build backwards from the reachable slot. Cross its lip at constant pouch height."""
+        from active.pouch import SHELF_RISES, pouch_bottom
+
+        if rise not in SHELF_RISES:
+            raise ValueError("invalid shelf overflight height")
+        over = goal.copy()
+        over[2, 3] += 0.044 + rise
+        front = over.copy()
+        front[0, 3] -= 0.022
+        path = [above]
+        inv_bag = np.linalg.inv(bag)
+        for first, last in ((goal, over), (over, front)):
+            length = np.linalg.norm(last[:3, 3] - first[:3, 3])
+            for fraction in np.linspace(0, 1, int(np.ceil(length / .005)) + 1)[1:]:
+                target = first + fraction * (last - first)
+                q = self.ik(path[-1], target @ inv_bag)
+                if np.max(abs(q - path[-1])) > .13:
+                    raise ValueError("raised alignment changed IK branch")
+                path.append(q)
+            if last is over:
+                over_index = len(path) - 1
+        deck = self.req["scene"]["deck_z_m"]
+
+        def bottom(q):
+            return pouch_bottom(self.fk("right", q, TIP) @ bag) - deck
+
+        for q in dense(path, spacing=.008):
+            if not self.valid("right", q, bag):
+                raise ValueError("raised alignment collision " + self.failure)
+        crossing = min(bottom(q) for q in dense(path[over_index:], spacing=.008))
+        if crossing < bottom(above) + .044 + rise - .003:
+            raise ValueError("pouch did not clear the raised crossing")
+        return np.array(path[::-1]), dict(rise_m=rise, crossing_gap_mm=round(1000 * crossing, 2),
+                                           over_index=len(path) - 1 - over_index)
+
+    def transfer(self, *, start=None, verify_exit=None, connect=None, tip_from_bag=None,
+                 rise_m=0., verify_carry=None):
+        if self.req.get("grasp_test"):
+            from active.pouch import pouch_hits_shelf
+
         record = self.record()
         if connect is None:
             connect = self.plan
@@ -799,7 +839,9 @@ class Planning:
             if keep < 2:
                 return dict(hold=["no usable recorded carry"])
             try:
-                prefix, repairs = follow_knots(self, start, reference[1:keep], tip_from_bag)
+                raised_knots = []
+                prefix, repairs = follow_knots(self, start, reference[1:keep], tip_from_bag,
+                                              raised_knots=raised_knots)
             except ValueError as exc:
                 return dict(hold=["recorded carry: " + str(exc)])
         fallback = None
@@ -838,7 +880,11 @@ class Planning:
                         info = dict(initial=descent["recoverable_ik"], tilt_rad=tilt, yaw_rad=yaw)
                         candidates.appendleft((slot, *fitted, 8, info))
                     raise ValueError("descent " + reason)
-                high = self.ik(end, pre @ np.linalg.inv(tip_from_bag))
+                if rise_m:
+                    lowering, crossing = self.raised_alignment(end, goal, tip_from_bag, rise_m)
+                    high = lowering[0]
+                else:
+                    high = self.ik(end, pre @ np.linalg.inv(tip_from_bag))
                 if reference is None:
                     path = connect("right", start, high, tip_from_bag)
                 else:
@@ -846,9 +892,12 @@ class Planning:
                     path = np.vstack((prefix, tail[1:]))
                     if np.linalg.norm(np.diff(path, axis=0), axis=1).sum() > 6.0:
                         raise ValueError("excessive recorded carry adjustment")
-                lowering = connect("right", high, end, tip_from_bag)
-                if np.sum(np.linalg.norm(np.diff(lowering, axis=0), axis=1)) > 1.1:
-                    raise ValueError("excessive final alignment movement")
+                if not rise_m:
+                    lowering = connect("right", high, end, tip_from_bag)
+                    if np.sum(np.linalg.norm(np.diff(lowering, axis=0), axis=1)) > 1.1:
+                        raise ValueError("excessive final alignment movement")
+                if verify_carry is not None:
+                    path, carry_repairs = verify_carry(path)
                 result = dict(
                     slot_m=slot,
                     tilt_rad=tilt,
@@ -860,10 +909,16 @@ class Planning:
                     ends_before_contact=True,
                     release=False,
                 )
+                if rise_m:
+                    result["raised_crossing"] = crossing
+                if verify_carry is not None and carry_repairs:
+                    result["repaired_spans"] = carry_repairs
                 if reference is not None:
                     result["carry_reference"] = dict(packet=1, knots=len(reference),
                                                      kept=keep - sum(b - a for a, b in repairs),
                                                      repaired_spans=repairs, tail_segments=len(tail)-1)
+                    if raised_knots:
+                        result["carry_reference"]["raised_knots"] = raised_knots
                 result["final_descent"] = descent
                 if verify_exit is not None:
                     seat = np.array(descent["waypoints"][-1])
@@ -882,6 +937,8 @@ class Planning:
                 if verify_exit is not None:
                     reason = f"x={slot[0]:.4f}, tilt={tilt:.2f}, yaw={yaw:.2f}, n={divisions}: {reason}"
                 failures.append(reason)
+                if self.req.get("grasp_test") and not rise_m and pouch_hits_shelf(exc):
+                    return dict(hold=[reason])
                 continue
             if "hold" in result["final_descent"]:
                 if fallback is None:
@@ -956,10 +1013,10 @@ def sequence(task):
         if "hold" in result["assisted_pickup"]:
             result["right_transfer"] = {"hold": ["pickup geometry failed"]}
         elif task.req.get("active"):
-            from active.worker import checked_transfer
+            from active.worker import forecast_transfer
 
             rest = [task.req["joints"][n] for n in JOINTS]
-            result["right_transfer"] = checked_transfer(task, rest)
+            result["right_transfer"] = forecast_transfer(task, rest)
         else:
             result["right_transfer"] = task.transfer()
     result["state_checks"] = task.count

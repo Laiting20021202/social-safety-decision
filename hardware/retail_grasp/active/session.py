@@ -15,6 +15,7 @@ from active.client import curve_samples, planning
 from active.hand_pause import DIRECT_RIGHT, HAND_TRANSITS, hand_transit
 from active.lift import ObserverPathRejected
 from active.obstacle import ObservationWindow, Region
+from active.pouch import SHELF_RISES, pouch_hits_shelf
 from active.recovery import align
 from kinematics import tip_error
 from native import report
@@ -139,6 +140,7 @@ class Active:
         self.registered_epoch = None
         self.selected = None
         self.descent_steps = None
+        self.placement_rise = 0.
         self.at_observer_stop = False
         self.wrist_refreshes = 0
         self.recovery_axes = ()
@@ -594,6 +596,8 @@ class Active:
                 except ValueError as exc:
                     # A rejected plan from a superseded scene has no authority either.
                     if epoch == self.player.scene_resumes:
+                        if self.grasp_test and self.loaded and pouch_hits_shelf(exc):
+                            raise
                         metric_blocked = (
                             self.metric is not None and "temporal_workspace" in str(exc)
                         )
@@ -942,9 +946,10 @@ class Active:
         )
         return self.targets(side, result["path"][1:], target[-1])
 
-    def refine_carry(self, path):
+    def refine_carry(self, path, *, shelf_first=False):
         """Reconnect only to the inspection stop or the already registered goal."""
-        result = self.request("refine", path=path, trim=list(self.player.trim[:-1]))
+        result = self.request("refine", path=path, trim=list(self.player.trim[:-1]),
+                              **({"shelf_first": True} if shelf_first else {}))
         if not self.node.mock and "strategy" in result:
             print(
                 f"搬運路線已核對（{result['strategy']}），接著檢查補償後的實際指令。",
@@ -1665,20 +1670,51 @@ class Active:
                     raise ReplanPlacement
                 return plan
 
-    def transfer(self, *, preview=False):
+    def transfer(self, *, preview=False, higher=False):
         # Re-solve from actual feedback once the pouch is lifted. An earlier
         # forecast has no authority to release or drive the controller.
-        for attempt in range(2):
+        rise = self.placement_rise
+        if higher:
+            rise = next((r for r in SHELF_RISES if r > rise), SHELF_RISES[-1])
+        minimum_rise = max(rise, SHELF_RISES[0])
+        attempt = 0
+        while True:
             try:
-                return self.request(
+                plan = self.request(
                     "transfer",
                     rest=self.rest,
                     preview=preview,
                     trim=list(self.player.trim[:-1]),
+                    **({"rise_m": rise} if rise else {}),
                 )
-            except ValueError:
-                if attempt:
-                    raise
+            except ValueError as exc:
+                raised_geometry = rise and str(exc).startswith((
+                    "no supported transfer:", "raised carry collision", "raised standoff transition collision",
+                    "carry endpoint collision", "no checked connection:", "excessive carry repair",
+                ))
+                if not (self.grasp_test and self.loaded and (pouch_hits_shelf(exc) or raised_geometry)):
+                    if attempt:
+                        raise
+                    attempt += 1
+                    continue
+                larger = next((r for r in SHELF_RISES if r > rise), None)
+                if larger is None:
+                    # Preserve the grip and service hands/feedback while awaiting a feasible scene.
+                    if not attempt:
+                        report("awaiting_raised_shelf_path", rise_m=rise, reason=str(exc))
+                    self.player.wait(.5)
+                    if not preview and self.registered_epoch is not None:
+                        self.register_pouch()
+                    rise = minimum_rise
+                    attempt += 1
+                else:
+                    rise = larger
+                continue
+            if rise:
+                self.placement_rise = rise
+                report("raised_shelf_crossing", **plan["raised_crossing"],
+                       landing_gap_mm=plan["final_descent"]["modeled_gap_mm"])
+            return plan
 
     def check_closure(self):
         """Recheck both measured and commanded finger sweeps in the new scene."""
@@ -1763,11 +1799,15 @@ class Active:
             check_reference(plan)
         try:
             plan = {**plan, "carry": self.refine_carry(plan["carry"])}
-        except ValueError:
-            if self.shelf_stop:
+        except ValueError as exc:
+            if self.grasp_test and pouch_hits_shelf(exc):
+                plan = self.transfer(preview=True, higher=True)
+                check_reference(plan)
+            elif self.shelf_stop:
                 raise
-            # The proposed observation pose itself may now be obstructed.
-            plan = self.transfer()
+            else:
+                # The proposed observation pose itself may now be obstructed.
+                plan = self.transfer()
         if not self.grasp_test:
             plan = self.watch_after_lift(observer, plan)
         while True:
@@ -1792,33 +1832,51 @@ class Active:
         self.move("natural_rest", "left", plan["return_paths"]["left"][1:])
 
     def carry_and_seat(self, plan):
-        for attempt in range(3):
+        attempt = 0
+        while True:
             down = plan["final_descent"]["waypoints"][1:]
             self.descent_steps = len(down)
             try:
                 trim = tuple(self.player.trim[:-1]) if self.loaded else ()
                 self.move("carry_to_shelf", "right", plan["carry"][1:])
                 if self.loaded and self.registered_epoch != self.player.scene_resumes:
+                    if "raised_crossing" in plan:
+                        # The high transit ended. Register the pouch at the measured
+                        # pose before solving the landing with its own reference.
+                        self.player.trim[7:14] = [0.] * 7
                     plan = self.measured_placement()
                     down = plan["final_descent"]["waypoints"][1:]
                     self.descent_steps = len(down)
                 elif self.loaded and not self.grasp_test and trim != tuple(self.player.trim[:-1]):
                     raise ReplanPlacement
+                approach = plan["approach"][1:]
+                if "raised_crossing" in plan:
+                    # Move from the measured standoff to the neutral high pose before crossing.
+                    self.player.trim[7:14] = [0.] * 7
+                    approach = plan["approach"]
                 self.move(
                     "seat_on_shelf",
                     "right",
-                    plan["approach"][1:] + down,
+                    approach + down,
                     precision="seat",
                     dwell=1.2,
                 )
                 return plan
             except ReplanPlacement:
-                if attempt == 2:
+                attempt += 1
+                if attempt >= 3:
                     raise RuntimeError(
                         "tracking compensation did not stabilize"
                     ) from None
-                report("active_tracking_replan", phase=self.phase, attempt=attempt + 1)
+                report("active_tracking_replan", phase=self.phase, attempt=attempt)
                 plan = self.transfer()
+            except ValueError as exc:
+                if not (self.grasp_test and self.loaded and pouch_hits_shelf(exc)):
+                    raise
+                # A fresh command profile was rejected before transmission. Replan
+                # from feedback with the same closed jaw, then register again at height.
+                self.registered_epoch = None
+                plan = self.transfer(higher=True)
             finally:
                 self.descent_steps = None
 

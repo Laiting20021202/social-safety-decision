@@ -34,7 +34,9 @@
 
 給料時若胸鏡看不到路線或短暫缺幀，可由新鮮腕鏡畫面單獨確認。逐幀以固定紙箱估計腕鏡姿勢，再用獨立層板開孔、邊緣及光心安裝範圍複核。手進入右夾口即將通過的區域時暫停。區域隨夾爪移動，抬袋時納入已攜袋體。若看見手但定位不足以排除交會，維持暫停，待停穩並取得新的腕鏡淨空證據後驗路續走。純影像空窗仍需連續六組新鮮淨空觀測。手部停續狀態以 `/cod_grasp/hand_stop`（`std_msgs/msg/Bool`）發布，雙鏡時戳、手框與腕鏡配準狀態另記在當輪 `hand-stop.jsonl`。RViz 開啟即從 transient-local 的 `/cod_grasp/status` 取得現值。已送的短段仍可能移動，現場請勿伸手測停。
 
-右臂在架前用已知尺寸的胸鏡袋面印花估計持袋位姿。印花幾何足以辨識深度時，袋面法向修正限 ±8 mm，面內平移含高度修正限 12 mm。架前缺少可靠印花時可先維持示教姿勢。張爪前用新影像核對袋底位於已量測的層板支撐區，且模型間隙為 2–6 mm。若可信的持袋位姿使原放袋條件失效，從當下夾持姿勢重算落點、退爪與回程，重新確認後才張爪。
+工作站的私有 MoveIt 在預檢及抬袋後從實測姿勢重算時，若檢出貨架與持袋模型交會，會搜尋升高的越架路線。沿途保持夾持並重驗碰撞。在架前高位先撤去右臂搬運補償，再拍袋面重算，越架後垂直下降。手部暫停解除後仍從最新實測姿勢重驗剩餘路徑。
+
+右臂在架前用已知尺寸的胸鏡袋面印花估計持袋位姿與放置深度，腕鏡協助手部路線檢查。印花幾何足以辨識深度時，袋面法向修正限 ±8 mm，面內平移含高度修正限 12 mm。架前缺少可靠印花時可先維持示教姿勢。張爪前用新影像核對袋底位於已量測的層板支撐區，且模型間隙為 2–6 mm。若可信的持袋位姿使原放袋條件失效，從當下夾持姿勢重算落點、退爪與回程，重新確認後才張爪。
 
 實機回合 `direct-grasp-1t81oist` 第一次暫停後已續行，第二次在右臂進場時因工作站的停穩漂移檢查中止。當輪手框與實際手部影像未錄存。離線用該輪兩個實測姿勢及注入手框，沿原示教點重驗 39 與 136 個軌跡取樣。回歸另涵蓋同一次人手暫停遇影像空窗後須取得六對影像的情況。完整實機夾取待現場驗證。證據見本機 `~/.local/state/openarm-guarded-grasp-artifacts/repeated-hand-vtMIkk12/recorded-approach.json`。
 
@@ -53,6 +55,9 @@ flowchart LR
     end
     subgraph Station["Workstation"]
         Test["grasp_test.py / fast hand detection and taught pick-and-place"]
+        Planner["Private MoveIt / loopback domains 189 and 191"]
+        Test -->|"Measured joints, held pouch, and carry trim"| Planner
+        Planner -->|"Checked carry, shelf crossing, vertical descent, and return"| Test
         Wrist["Wrist registration / carton, deck holes, deck edge, mount bounds"]
         SAM["SAM3 on chest and wrist RGB / display only"]
         Pair["grasp_cloud.py / exposure pairing and chest print recognition"]
@@ -85,7 +90,9 @@ flowchart LR
     Test -->|"/right_gripper_controller/commands / DDS"| Driver
 ```
 
-本輪單包路徑的唯讀預檢通過 8,873 項 MoveIt 狀態檢查，完整保留 22／22 個示教搬運點。離線注入袋面低 6 mm、法向偏移 4 mm 時，重算的工具高度上移約 5.75 mm，袋底模型間隙仍約 4 mm。腕鏡配準以非同時的實拍畫面、實測姿勢及注入手框回放。現場唯讀收到兩路 RGB 和內參，本輪未送電機指令。
+實機回合 `direct-grasp-x9x1z4ym` 已抬袋，尚未進入放貨。用該輪回授與原搬運補償回放，MoveIt 重現 `shelf/carried_pouch` 碰撞。垂姿啟動預檢通過 8,422 次狀態檢查，採原高度。抬袋後含補償的預測與架前從實測姿勢重算，均選用升高 30 mm 的路徑，越架袋底模型間隙為 88.74 mm，保留 22／22 個搬運示教點，落點模型間隙約 4 mm。名義路線至雙臂回垂姿通過 6,595 個控制軌跡取樣。三組持袋偏差重算的越架間隙為 88.58–88.98 mm，落點模型間隙皆為 4 mm。證據在本機 `~/.local/state/openarm-guarded-grasp-artifacts/transfer-lift-8dVC23Rd/`。新版實機上架待現場驗證。
+
+前版單包路徑的唯讀預檢通過 8,873 項 MoveIt 狀態檢查，完整保留 22／22 個示教搬運點。離線注入袋面低 6 mm、法向偏移 4 mm 時，重算的工具高度上移約 5.75 mm，袋底模型間隙仍約 4 mm。腕鏡配準以非同時的實拍畫面、實測姿勢及注入手框回放。現場唯讀收到兩路 RGB 和內參，本輪未送電機指令。
 
 隔離 ROS 2 domain 197 在實錄插入 5.5 秒 RGB 空窗後，RViz 仍收到 6 組三層點雲、零筆空點雲，並顯示 `HAND STOP` 和 `HAND CLEAR`。腕鏡遞袋幀的快速手框涵蓋兩隻手，SAM3 得到 2 手、1 袋，另在使用者提供的腕鏡截圖辨識 2 袋。證據在本機 `~/.local/state/openarm-guarded-grasp-artifacts/dual-placement-oSWenVnP/`。
 

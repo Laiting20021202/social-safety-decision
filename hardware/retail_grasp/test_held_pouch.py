@@ -183,6 +183,76 @@ class PlacementTests(unittest.TestCase):
         self.events = report.start()
         self.addCleanup(report.stop)
 
+    def test_shelf_contact_selects_higher_crossing_and_keeps_it_after_registration(self):
+        t = self.t
+        t.grasp_test = t.loaded = True
+        raised = {"raised_crossing": {"rise_m": .05}, "final_descent": {"modeled_gap_mm": 4.}}
+        t.request = Mock(side_effect=[ValueError("descent collision shelf/carried_pouch"),
+                                      ValueError("no supported transfer: IK"), raised, raised])
+        self.assertIs(t.transfer(preview=True), raised)
+        self.assertIs(t.transfer(), raised)
+        self.assertEqual([c.kwargs.get("rise_m", 0.) for c in t.request.call_args_list], [0., .03, .05, .05])
+        self.assertEqual(t.player.grip.hold, .005)
+        self.assertFalse(t.request.call_args.kwargs["preview"])
+
+    def test_unreachable_crossings_keep_grip_and_service_feedback_until_one_is_clear(self):
+        t = self.t
+        t.grasp_test = t.loaded = True
+        t.placement_rise = .03
+        raised = {"raised_crossing": {"rise_m": .05}, "final_descent": {"modeled_gap_mm": 4.}}
+        t.request = Mock(side_effect=[ValueError("raised carry collision carried_pouch/shelf"),
+                                      ValueError("no supported transfer: IK"), raised])
+        self.assertIs(t.transfer(higher=True), raised)
+        self.assertEqual([c.kwargs["rise_m"] for c in t.request.call_args_list], [.05, .07, .05])
+        t.player.wait.assert_called_once()
+        self.assertEqual(t.player.grip.hold, .005)
+        t.request = Mock(side_effect=ValueError("invalid joint compensation"))
+        with self.assertRaisesRegex(ValueError, "invalid joint compensation"):
+            t.transfer()
+
+    def test_standoff_uses_measured_pose_and_zero_carry_bias_to_register_landing(self):
+        t = self.t
+        t.grasp_test = t.loaded = True
+        t.placement_rise = .03
+        t.player.trim[8] = .049
+        plan = dict(carry=[[0.]*7, [.1]*7], approach=[[.1]*7, [.04]*7],
+                    raised_crossing={"rise_m": .03}, final_descent={"waypoints": [[.04]*7, [.03]*7]})
+        t.move = Mock()
+
+        def registered():
+            self.assertEqual(t.player.trim[7:14], [0.]*7)
+            t.registered_epoch = t.player.scene_resumes
+            return plan
+
+        t.measured_placement = registered
+        self.assertIs(t.carry_and_seat(plan), plan)
+        self.assertEqual(t.move.call_args.args[2], plan["approach"] + [[.03]*7])
+
+    def test_profile_collision_replans_gripped_and_reacquires_pouch_before_descent(self):
+        t = self.t
+        t.grasp_test = t.loaded = True
+        t.registered_epoch = 0
+        t.player.trim[7] = .047
+        old = dict(carry=[[0.]*7, [.1]*7], approach=[[.1]*7, [.04]*7],
+                   final_descent={"waypoints": [[.04]*7, [.03]*7]})
+        new = {**old, "raised_crossing": {"rise_m": .03}, "approach": [[.2]*7, [.15]*7, [.04]*7]}
+        seen = []
+
+        def move(phase, side, path, **opts):
+            t.phase = phase
+            seen.append((phase, path, t.player.trim[7]))
+            if phase == "seat_on_shelf" and len(seen) == 2:
+                raise ValueError("seat_on_shelf collision: shelf/carried_pouch")
+
+        t.move = move
+        t.transfer = Mock(return_value=new)
+        t.measured_placement = Mock(return_value=new)
+        self.assertIs(t.carry_and_seat(old), new)
+        t.transfer.assert_called_once_with(higher=True)
+        t.measured_placement.assert_called_once()
+        self.assertEqual(seen[-1], ("seat_on_shelf", new["approach"] + [[.03]*7], 0.))
+        self.assertEqual(t.player.grip.hold, .005)
+
     def test_wrist_search_exhaustion_uses_taught_feed(self):
         t = self.t
         t.vision.quality.return_value = 0.0

@@ -16,7 +16,6 @@ from trajectory_profile import arm_window, Profile, ARM_SPEED, FINGER_SPEED, BRA
 from tracking import ToolProgress, tool_tolerance, TransitLag, TrackingProgress, ARM_TOL, MAX_LEAD, PAUSE_LEAD, TRANSIT_RATE, TRIM_STEP, EndpointCorrection
 from active.hand_pause import DIRECT_RIGHT, LiftEndpoint, hand_transit
 from active.hand_stop import LiftHold
-from active.lift import ObserverPathRejected
 from grip import Grip, GripContactLost, LOAD_BAND, MAX_WIDTH, TAKEUP_BUDGET, PRELOAD, FIRM_LEAD, MAX_CLOSING_SHAFT, CLOSE_SPEED
 from kinematics import ToolCorrection
 from route import PINCH
@@ -436,7 +435,12 @@ class Player:
         fixed = slice(7, 14) if side == 'left' else slice(0, 7)
         self.trim[fixed] = [0.] * 7
         correction = EndpointCorrection()
-        for target in targets:
+        active = getattr(self, 'active', None)
+        registered_landing = (side == 'right' and getattr(active, 'placement_rise', 0.)
+                              and active.phase == 'seat_on_shelf')
+        remaining = list(targets)
+        while remaining:
+            target = remaining.pop(0)
             actual, _ = self.monitor()
             start = list(self.command)
             measured = [min(hi, max(lo, q)) for q, (lo, hi) in zip(actual, self.node.limits)]
@@ -448,7 +452,23 @@ class Player:
                 start[:7] = measured[:7]
                 target = (*measured[:7], *target[7:])
             self.command = tuple(start)
-            self.follow([target])
+            try:
+                self.follow([target])
+            except ValueError as exc:
+                from active.pouch import pouch_hits_shelf
+
+                if not (side == 'right' and active is not None and active.phase == 'carry_to_shelf'
+                        and active.loaded and pouch_hits_shelf(exc)):
+                    raise
+                actual, _ = self.monitor()
+                suffix = [q[7:14] for q in (target, *remaining)]
+                path = active.refine_carry([actual[7:14], *suffix], shelf_first=True)
+                remaining = active.targets('right', path[1:], target[-1])
+                continue
+            if registered_landing:
+                # Each next span starts at feedback. Only the terminal TCP servo
+                # may add a new landing correction, validated before publishing.
+                continue
             actual, _ = self.monitor()
             offsets = correction.step(target, actual, self.trim, self.node.limits)
             self.trim[axes] = offsets[axes]
@@ -764,7 +784,8 @@ class Player:
                     self.trim = offsets
                     try:
                         self.follow([target], .014, FINGER_SPEED, correcting=True)
-                    except ObserverPathRejected:
+                    except ValueError:
+                        # A rejected servo target must not bias the next measured replan.
                         self.trim = previous_trim
                         raise
                     report('endpoint_trim', stage=self.node.stage, offsets=self.trim[:-1], error_before_rad=arm,

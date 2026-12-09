@@ -1,5 +1,7 @@
 """Bounded in-plane registration of the pouch held in front of the chest camera."""
 
+import re
+
 import cv2
 import numpy as np
 from scipy.spatial.transform import Rotation
@@ -9,6 +11,15 @@ HALF_THICKNESS = 0.007
 MAX_SHIFT, MAX_ROLL = 0.012, np.deg2rad(5.0)
 MAX_DEPTH = .008
 REPEAT_LIMIT = [.004, .004, np.deg2rad(1.5), .003]
+SHELF_RISES = (.030, .050, .070)
+
+
+def pouch_hits_shelf(reason):
+    return re.search(r"(?<![\w/])(?:shelf/carried_pouch|carried_pouch/shelf)(?![\w/])", str(reason)) is not None
+
+
+def pouch_bottom(frame):
+    return frame[2, 3] - np.abs(frame[2, :3]) @ [.020, .075, .100]
 
 
 def corrected_grasp(nominal, adjustment):

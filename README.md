@@ -12,7 +12,7 @@
 | 規劃胸口與左夾爪後方相機外參、免現場校正的主動觀測 | [相機配置與啟動感知設計](research/camera_extrinsics/README.md)（提案，實機驗證待完成） |
 | 錄製雙 RGB-D 與關節示範、檢查同步、取回回合 | [示教採集與回看](hardware/hand_guided/README.md) |
 | 下載 OpenArm 三包取放權重、原生控制參考、新版軟袋 USD 與示範影片 | [OpenArm 夾取模型](results/three_bag_imitation/README.md) |
-| 第一包示教取放與人手暫停 | 每輪人工復位至支撐垂姿。左臂觀察後，右臂沿示教路線取袋、上架、退爪，最後雙臂回垂姿。給料可用已驗證的腕鏡續走，手擋住夾口時暫停。RViz 顯示雙鏡 SAM3、Thor 地圖及停送狀態。冷啟動會等待 ROS 2 端點，並以仍新鮮且已到時的回授核對起姿。實機取放待驗。[grasp-test 固定工位單包夾取](hardware/retail_grasp/README.md#grasp-test-固定工位單包夾取) |
+| 第一包示教取放與人手暫停 | 每輪人工復位至支撐垂姿。左臂觀察後，右臂沿示教路線取袋、上架、退爪，最後雙臂回垂姿。給料可用已驗證的腕鏡續走，手擋住夾口時暫停。RViz 顯示雙鏡 SAM3、Thor 地圖及停送狀態。冷啟動會等待 ROS 2 端點，並以仍新鮮且已到時的回授核對起姿。預測持袋會碰架時由工作站重算越架路線，回放保留 22／22 個示教搬運點。實機上架待驗。[grasp-test 固定工位單包夾取](hardware/retail_grasp/README.md#grasp-test-固定工位單包夾取) |
 | 白桌第一包自動續走與放袋 | [shelf-auto 固定工位自動上架](hardware/retail_grasp/README.md#shelf-auto-固定工位自動上架) · [手動控制器與 Thor 感知](hardware/retail_grasp/active/README.md#手動控制器與-thor-感知)：沿用 `openarm-dev` 的原生驅動；Temporal MASt3R 程式預設 Thor 優先，本工作站依時效實測設定為本機 GPU。一般路段停穩、風險解除及重驗通過後續走；抬袋終點保留雙鏡連續 5 秒無手。新版待實機驗收。 |
 | 白桌第一包沿示教路線上架，遇手部風險鎖定停送 | [shelf-stop 固定工位上架](hardware/retail_grasp/README.md#shelf-stop-固定工位上架)使用啟動時的胸鏡深度量測。三筆封存資料都保留 22／22 個搬運點，尚未驗證實機取放或停距。 |
 | 查實體貨架取放、隔離演練與現場條件 | [auto-pick 取放預檢](hardware/retail_grasp/README.md#auto-pick-取放預檢) · [實機偵手資格前測](hardware/retail_grasp/README.md#實驗性雙鏡偵手鎖定) · [唯讀手部投影實驗](hardware/retail_grasp/README.md#唯讀手部投影實驗)（動態偵測只查人手，包裝對齊獨立處理。搬運起點有 113／115 個合成框樣本隨外參假設改判。腕鏡跨輪反向重定位 0／11，外參仍未合格。[示教搬運與中斷重播](hardware/retail_grasp/active/README.md#示教搬運與中斷重播)涵蓋取料保留節點與搬運延後重接。合成手盒近端保持暫停，另一位置能繞行重接。僅查首個預測窗與全段靜態掃掠，未驗證線上投影或實機繞手。固定架面另有 19.2 mm 預測交疊。實機夾取、停臂與續行尚未驗收） |

@@ -52,6 +52,35 @@ class CarryRecoveryTests(unittest.TestCase):
         self.target = (*self.q[:8], 1.2, *self.q[9:])
         self.tool = ToolProgress(t.phase)
 
+    def test_shelf_blocked_taught_knots_are_raised_over_their_original_xy(self):
+        task = NS(req={"grasp_test": True}, failure="shelf/carried_pouch")
+        task.fk = lambda side, q, link: pose(np.eye(3), q[:3])
+        task.ik = lambda seed, target: np.r_[target[:3, 3], seed[3:]]
+        task.valid = lambda side, q, bag, finger=None: not (.009 < q[0] < .036 and q[2] < .026)
+        start = np.zeros(7)
+        targets = np.array([[.015, .012, 0., 0., 0., 0., 0.],
+                            [.032, .021, 0., 0., 0., 0., 0.],
+                            [.051, .018, 0., 0., 0., 0., 0.], [.06, .018, 0., 0., 0., 0., 0.]])
+        raised = []
+        path, repairs = follow_knots(task, start, targets, np.eye(4), .012, raised_knots=raised)
+        self.assertEqual(repairs, [[0, 2]])
+        self.assertEqual(raised, [1, 2])
+        for knot in targets[:2]:
+            self.assertTrue(any(np.allclose(q[:2], knot[:2]) and q[2] >= .029 for q in path))
+        np.testing.assert_allclose(path[-2:], targets[-2:])
+
+    def test_raised_descent_starts_at_each_measurement_without_relearning_the_carry_bias(self):
+        p, t = self.p, self.t
+        p.active = t
+        t.grasp_test, t.placement_rise, t.phase = True, .03, "seat_on_shelf"
+        p.monitor = Mock(return_value=(self.q, self.q))
+        p.follow = Mock()
+        targets = [self.target, self.target]
+        p.follow_grasp_waypoints(targets, "right")
+        self.assertEqual(p.follow.call_count, 2)
+        self.assertEqual(list(p.trim[7:14]), [0.]*7)
+        self.assertEqual(p.command, self.q)
+
     def test_after_hand_hold_rejoin_only_unissued_right_knots(self):
         from taught import load_route
 

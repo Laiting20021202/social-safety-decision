@@ -230,8 +230,12 @@ def grasp_fixture(rgb, k):
 
 def check_reference(plan):
     ref = plan.get("carry_reference", {})
+    raised = ref.get("raised_knots", [])
+    if (not isinstance(raised, list) or any(type(k) is not int or not 1 <= k < 22 for k in raised)
+            or len(set(raised)) != len(raised)):
+        raise ValueError("Invalid raised carry reference")
     if (ref.get("packet") != 1 or ref.get("knots") != 22
-            or not 19 <= ref.get("kept", 0) <= 22):
+            or not 19 <= ref.get("kept", 0) + len(raised) <= 22):
         raise ValueError("搬運段偏離第一包示教路線，停止本輪")
 
 

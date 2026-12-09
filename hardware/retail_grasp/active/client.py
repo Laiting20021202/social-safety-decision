@@ -33,6 +33,10 @@ class Planner:
 
     def request(self, cmd, poll, timeout=35):
         if cmd is not None:
+            if cmd.get("rise_m") or cmd.get("shelf_first"):
+                # A higher crossing can try several supported slots and complete exits.
+                # Continue polling encoders and the hand guard throughout the solve.
+                timeout = max(timeout, 120)
             self.sequence += 1
             cmd = {**cmd, "request_id": self.sequence}
             self.worker.stdin.write(json.dumps(cmd, allow_nan=False) + "\n")
