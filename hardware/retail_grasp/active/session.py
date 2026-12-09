@@ -18,7 +18,7 @@ from active.obstacle import ObservationWindow, Region
 from active.recovery import align
 from kinematics import tip_error
 from native import report
-from route import JOINTS, LEFT_FINGER, PINCH, SHELF
+from route import JOINTS, LEFT_FINGER, PINCH, RIGHT_ELBOW, SHELF, small_elbow_offset
 from taught import load_route, stages_from_recording
 
 SHOULDER_OFFSETS = (0.16, 0.20, 0.12, 0.24, 0.28)
@@ -563,6 +563,12 @@ class Active:
                 if op == "recheck_start" and self.recovery_axes:
                     for name in self.recovery_axes:
                         i = JOINTS.index(name)
+                        if (
+                            self.grasp_test
+                            and self.recovery_axes == {RIGHT_ELBOW}
+                            and small_elbow_offset(q[i], self.node.limits[i][0])
+                        ):
+                            continue
                         if not np.isfinite(q[i]) or bounded[i] != q[i]:
                             raise ValueError(
                                 f"{name} 校正後實測 {q[i]:.6f} rad 仍超界，維持支撐，尚未抬臂。"

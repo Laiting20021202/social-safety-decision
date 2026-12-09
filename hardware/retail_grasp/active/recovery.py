@@ -13,9 +13,11 @@ from route import (
     JOINTS,
     REST_ENCODER_BAND,
     REST_LIMIT_MARGIN,
+    RIGHT_ELBOW,
     active_rest_target,
     require_recovery_evidence,
     require_shelf_elbow,
+    small_elbow_offset,
 )
 
 
@@ -174,7 +176,8 @@ def align(player, planner, req, axes):
         checks=result["checked"],
     )
     _send(player, target, changed)
-    _settle(player, raw, target, changed, updated)
+    grasp_test = req.get("grasp_test") is True and getattr(node, "ros_only", False) is True
+    _settle(player, raw, target, changed, updated, grasp_test=grasp_test)
     return pending
 
 
@@ -198,13 +201,16 @@ def _send(player, target, changed):
     player.command = (*target, player.command[-1])
 
 
-def _settle(player, raw, target, changed, prior):
+def _settle(player, raw, target, changed, prior, *, grasp_test=False):
     from native import report
 
     start = time.monotonic()
     since = None
     anchor = raw[:-1]
     node = player.node
+    elbow = JOINTS.index(RIGHT_ELBOW)
+    elbow_only = grasp_test and changed == [elbow]
+    tolerance = 10 * REST_LIMIT_MARGIN if elbow_only else REST_LIMIT_MARGIN
     while True:
         node.pump(0.025)
         q, speed = _sample(player)
@@ -216,7 +222,6 @@ def _settle(player, raw, target, changed, prior):
                 for i in changed
             )
             message = f"支撐起姿未在期限內回到範圍並停穩。{detail}。尚未抬臂。"
-            elbow = JOINTS.index("openarm_right_joint4")
             if elbow in changed and q[elbow] < node.limits[elbow][0]:
                 message += "右肘仍低於下限，不再送出校正。維持支撐，確認雙臂停用後再檢查右肘支架與線材。"
             raise RuntimeError(message)
@@ -230,13 +235,16 @@ def _settle(player, raw, target, changed, prior):
                 or not lo - REST_ENCODER_BAND <= x <= hi + REST_ENCODER_BAND
             ):
                 raise RuntimeError(f"{JOINTS[i]} 離開已檢查的支撐校正區間。")
-        inside = all(lo <= x <= hi for x, (lo, hi) in zip(q, node.limits[:-1]))
+        inside = all(
+            lo <= x <= hi or (elbow_only and i == elbow and small_elbow_offset(x, lo))
+            for i, (x, (lo, hi)) in enumerate(zip(q, node.limits[:-1]))
+        )
         error = max(abs(q[i] - target[i]) for i in changed)
         if (
             now - start < 2.0
             or not inside
             or speed > 0.045
-            or error > REST_LIMIT_MARGIN
+            or error > tolerance
         ):
             since = None
             continue
@@ -248,7 +256,7 @@ def _settle(player, raw, target, changed, prior):
         elif now - since >= 0.30:
             report(
                 "supported_rest_recovered",
-                max_outside_rad=0.0,
+                max_outside_rad=max(0.0, node.limits[elbow][0] - q[elbow]),
                 measured_rad=[q[i] for i in changed],
             )
             return

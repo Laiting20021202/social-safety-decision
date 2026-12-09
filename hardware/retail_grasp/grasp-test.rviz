@@ -64,12 +64,15 @@ Visualization Manager:
       Topic:
         Value: /cod_grasp/rgb/fixed_left
         Reliability Policy: Best Effort
+  Tools:
+    - Class: rviz_default_plugins/MoveCamera
   Views:
     Current:
       Class: rviz_default_plugins/Orbit
       Distance: 1.62
       Focal Point: {X: 0.05, Y: 0, Z: 0.30}
       Pitch: 0.58
+      Target Frame: <Fixed Frame>
       Yaw: 0.25
 Window Geometry:
   Hide Left Dock: false

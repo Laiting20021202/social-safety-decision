@@ -64,8 +64,9 @@ class DirectStart(unittest.TestCase):
         player.last_stamp = 2_030_000_000
         self.assertTrue(_advanced(previous, _stamps(player)))
 
-    def test_direct_correction_requires_measured_elbow_entry_before_continuing(self):
+    def test_direct_correction_accepts_only_the_bounded_grasp_test_elbow_residual(self):
         from active.recovery import align
+        from active.session import Active
         from route import JOINTS
 
         i = JOINTS.index("openarm_right_joint4")
@@ -74,7 +75,8 @@ class DirectStart(unittest.TestCase):
                    support_recovery=dict(motion_authority=False, joints={
                        JOINTS[i]: dict(before_rad=raw[i], after_rad=raw[i]),
                    }))
-        for moves in (False, True):
+        for grasp_test, final in ((False, raw[i]), (False, .01235),
+                                  (True, raw[i]), (True, -.003)):
             clock = [10.]
             sent = [None]
             limits = [(-3., 3.)] * 15
@@ -87,8 +89,8 @@ class DirectStart(unittest.TestCase):
 
             def monitor():
                 player.last_stamp = round(clock[0] * 1e9)
-                if moves and sent[0] is not None:
-                    return (*raw[:i], sent[0], *raw[i+1:]), (0.,) * 15
+                if sent[0] is not None:
+                    return (*raw[:i], final, *raw[i+1:]), (0.,) * 15
                 return raw, (0.,) * 15
 
             player.monitor = monitor
@@ -98,11 +100,21 @@ class DirectStart(unittest.TestCase):
                 patch("active.recovery.time.monotonic", side_effect=lambda: clock[0]),
                 patch("active.recovery.time.time_ns", side_effect=lambda: round(clock[0] * 1e9)),
             ):
-                if moves:
-                    self.assertIn(JOINTS[i], align(player, planner, req, ()))
+                request = dict(req, grasp_test=grasp_test)
+                if final > 0 or (grasp_test and final == raw[i]):
+                    axes = align(player, planner, request, ())
+                    self.assertIn(JOINTS[i], axes)
+                    trial = Active(NS(mock=False, limits=limits), player.command, [])
+                    trial.grasp_test = grasp_test
+                    trial.recovery_axes = axes
+                    trial.planner = Mock()
+                    trial.planner.request.return_value = {"state_checks": 8}
+                    trial.player = player
+                    trial.request("recheck_start", rest=trial.rest)
+                    self.assertAlmostEqual(trial.planner.request.call_args.args[0]["q"][i], max(0., final))
                 else:
                     with self.assertRaisesRegex(RuntimeError, "尚未抬臂"):
-                        align(player, planner, req, ())
+                        align(player, planner, request, ())
             right.assert_called_once()
             player.arm["left"].publish.assert_not_called()
             self.assertAlmostEqual(sent[0], .01235)

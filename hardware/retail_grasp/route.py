@@ -10,6 +10,7 @@ ARM = {s: tuple(f'openarm_{s}_joint{i}' for i in range(1, 8)) for s in SIDES}
 FINGER = 'openarm_right_finger_joint1'
 LEFT_FINGER = 'openarm_left_finger_joint1'
 JOINTS = ARM['left'] + ARM['right'] + (FINGER,)
+RIGHT_ELBOW = ARM['right'][3]
 REST_LIMIT_MARGIN = math.radians(.5)
 # The largest supported boundary residual in the four incident traces was
 # 0.002480 rad. Use this tighter band to verify recovery and sample stability.
@@ -113,7 +114,7 @@ def active_rest_target(pose, limits, previous=None):
         # The observed right J5 can stay one encoder count outside a goal
         # exactly on the limit. Reserve at least four counts inside it.
         inset = 2 * REST_ENCODER_BAND
-        if name == "openarm_right_joint4" and small_elbow_offset(q, lo):
+        if name == RIGHT_ELBOW and small_elbow_offset(q, lo):
             # The supported right elbow stayed below zero at +0.005 rad.
             # The earlier +0.01234 crossing was during multi-joint taught_start.
             # This reference alone does not prove motion. Verify the encoder.
@@ -128,7 +129,7 @@ def active_rest_target(pose, limits, previous=None):
 
 def require_shelf_elbow(pose, limits, request, *, swept_from=None):
     """Only a small deficit observed on both sides of the exposure may be corrected."""
-    name = 'openarm_right_joint4'
+    name = RIGHT_ELBOW
     i = JOINTS.index(name)
     q, lo = pose[i], limits[i][0]
     if request.get('shelf_auto') is not True or q >= lo:
