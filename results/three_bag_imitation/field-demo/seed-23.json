@@ -1,0 +1,5317 @@
+{
+  "inputs": {
+    "rollout_sha256": "13776c15088c5dad59fd46315556c93736fd02d78c018b65aac917ad22ef44e8",
+    "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+    "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+    "limits_sha256": "98d37cda5681167a18b4a396fc2040e0b01ab6d019461023c7d3a84dd44fd97a",
+    "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+    "fixture_sha256": "8a338e485ab2cc3af27df4858671b918a5d5f18a9af79cc24baf10049b9744e6",
+    "grip_response_sha256": "67e4bd56ca980614efcd62066610ce5c4d8796a2d574107f22363fd75d296c64",
+    "response_code_sha256": "ad37e331f2d4739e65566460d1df928931a711fef037ec5e1c43030be6b6e565",
+    "grip_code_sha256": "a951751200850b4028443dba521c94dda5f264d635b62baa8b5d220d629bfbb0",
+    "transport_sha256": "eab1e6bf2f7b073e9fd06e93407526c947e4dc0fba2b5a34f73a4dce4b3fabd4",
+    "tracking_sha256": "f1455133c7dea412076220e01fc418284bab99ba042e819d23dcb60568e279a6",
+    "native_profile_sha256": "837454edcdf4f8c412f45a10dcdab70e57a5b1f48383c816fdf4ee85fd44a29a",
+    "native_export_sha256": "4646bc0ab66d94793df7f509f0581c0cc2d084caad7ce93de4c50baadfdb7a44",
+    "pouch_body_sha256": "6066bb50f526520b6efb5d9fe161369614fd7d13ce2dfa0bfc8f946214d04fc3",
+    "pouch_profile_sha256": "950bb8ee8d7ed6330a9cf7f39f0c54660f4f3ea99d8611c90f74e04045c26d66",
+    "trial_sha256": "3742754289e95c40988917b879fde7f0fd8861bb1c72394cd905c494e5c2795d"
+  },
+  "motion_policy": "seam",
+  "grip_policy": "adaptive",
+  "condition": "nominal",
+  "grip_events": [
+    {
+      "bag": 1,
+      "event": "release_at_shelf",
+      "tick": 1894,
+      "tool_error_m": 7.006848993313176e-05,
+      "tool_error_rad": 0.0004357769669586346
+    },
+    {
+      "bag": 1,
+      "event": "opening_verified",
+      "tick": 3432,
+      "measured_m": [
+        0.03399986773729324,
+        0.03399984538555145
+      ],
+      "target_m": 0.034
+    },
+    {
+      "bag": 2,
+      "event": "release_at_shelf",
+      "tick": 8391,
+      "tool_error_m": 5.2406333663082975e-05,
+      "tool_error_rad": 0.0002912406938819689
+    },
+    {
+      "bag": 2,
+      "event": "opening_verified",
+      "tick": 9929,
+      "measured_m": [
+        0.033999860286712646,
+        0.03399984538555145
+      ],
+      "target_m": 0.034
+    },
+    {
+      "bag": 3,
+      "event": "release_at_shelf",
+      "tick": 14472,
+      "tool_error_m": 5.6377612422090483e-05,
+      "tool_error_rad": 0.00030819334821059757
+    },
+    {
+      "bag": 3,
+      "event": "opening_verified",
+      "tick": 16010,
+      "measured_m": [
+        0.03399990126490593,
+        0.033999841660261154
+      ],
+      "target_m": 0.034
+    }
+  ],
+  "disturbances": [],
+  "seed": 23,
+  "parameters": {
+    "offsets": [
+      [
+        0.0011635984839441851,
+        0.0016974986505387665,
+        -0.029708462054589102
+      ],
+      [
+        -0.002317751699212024,
+        0.0018401462560150485,
+        0.028276568477212848
+      ],
+      [
+        -0.0017893251933575622,
+        -0.003383776354971168,
+        0.01732677087388662
+      ]
+    ],
+    "friction": 0.7155010440473636,
+    "materials": [
+      {
+        "seed": 230,
+        "mass_kg": 0.045123899283104764,
+        "fill_modulus_pa": 34352.96457618833,
+        "insert_rigidity_Nm": 0.038394862512160344,
+        "insert_width_m": 0.088,
+        "insert_length_m": 0.132,
+        "friction": 0.6577719522338604,
+        "fill_poisson": 0.32,
+        "filled_thickness_m": 0.01360447033719915,
+        "seal_width_m": 0.006774134298013443,
+        "sealed_thickness_m": 0.0008453843777464879
+      },
+      {
+        "seed": 231,
+        "mass_kg": 0.05321651968012661,
+        "fill_modulus_pa": 42151.08114680197,
+        "insert_rigidity_Nm": 0.0162957959568281,
+        "insert_width_m": 0.088,
+        "insert_length_m": 0.132,
+        "friction": 0.47074080602295243,
+        "fill_poisson": 0.32,
+        "filled_thickness_m": 0.014205021023815788,
+        "seal_width_m": 0.0052756673085015944,
+        "sealed_thickness_m": 0.0007022940755723869
+      },
+      {
+        "seed": 232,
+        "mass_kg": 0.05369333307252819,
+        "fill_modulus_pa": 37695.413828097095,
+        "insert_rigidity_Nm": 0.027844153408635518,
+        "insert_width_m": 0.088,
+        "insert_length_m": 0.132,
+        "friction": 0.4263183720399386,
+        "fill_poisson": 0.32,
+        "filled_thickness_m": 0.013461831174401521,
+        "seal_width_m": 0.004830563692823731,
+        "sealed_thickness_m": 0.0005885795239743191
+      }
+    ],
+    "effective_jaw_stiffness_n_per_m": 4000.0
+  },
+  "supply_events": [
+    {
+      "bag": 1,
+      "tick": 0,
+      "source": "first packet presented",
+      "commanded_slot_y_m": -0.14500000000000002,
+      "settled_center_m": [
+        0.05483562499284744,
+        -0.2152860313653946,
+        0.09974588453769684
+      ],
+      "settled_long_axis": [
+        0.02836824280866626,
+        0.9995891271878544,
+        -0.004101171512183643
+      ],
+      "settled_face_normal": [
+        0.9931609015639831,
+        -0.02865018768492876,
+        -0.11318387849086406
+      ],
+      "long_edge_on_table": true
+    },
+    {
+      "bag": 2,
+      "tick": 6502,
+      "source": "operator refill after prior packet and tool cleared receiving table",
+      "clearance_m": 0.19247739797454416,
+      "commanded_slot_y_m": -0.14500000000000002,
+      "settled_center_m": [
+        0.05328523367643356,
+        -0.2151615470647812,
+        0.09989026933908463
+      ],
+      "settled_long_axis": [
+        -0.025055363796435096,
+        0.9996773421409934,
+        -0.004176165100636564
+      ],
+      "settled_face_normal": [
+        0.9958571014256246,
+        0.02459390344129196,
+        -0.08754298060766305
+      ],
+      "long_edge_on_table": true
+    },
+    {
+      "bag": 3,
+      "tick": 12584,
+      "source": "operator refill after prior packet and tool cleared receiving table",
+      "clearance_m": 0.18262200579304505,
+      "commanded_slot_y_m": -0.14400000000000002,
+      "settled_center_m": [
+        0.054112378507852554,
+        -0.2204204946756363,
+        0.09982355684041977
+      ],
+      "settled_long_axis": [
+        -0.012279563667780102,
+        0.9999154361069205,
+        -0.004281699573316589
+      ],
+      "settled_face_normal": [
+        0.9950435575287635,
+        0.011796932761956182,
+        -0.09873778910787977
+      ],
+      "long_edge_on_table": true
+    }
+  ],
+  "bag_results": [
+    {
+      "bag": 1,
+      "center_m": [
+        0.3590415418148041,
+        -0.14090855419635773,
+        0.2105441391468048
+      ],
+      "lift_m": 0.11449999511241912,
+      "bottom_m": 0.12666343880263758,
+      "rest_drift_m": 0.0,
+      "bilateral_ticks": 2278,
+      "support_ticks": {
+        "deck": 120,
+        "rear": 120
+      },
+      "support_windows": {
+        "deck": 10,
+        "rear": 10
+      },
+      "reported_support_impulse_ns": {
+        "deck": 0.04807945075454256,
+        "rear": 0.021841011723154224
+      },
+      "face_yaw_deg": -1.2885978942344056,
+      "backward_lean_deg": 3.084873914718628,
+      "side_tilt_deg": -0.07403774559497833,
+      "grip_contact": {
+        "left": {
+          "height_from_upright_bottom_m": 0.07456298184431456,
+          "nearest_side_edge_m": 0.04656932726225458
+        },
+        "right": {
+          "height_from_upright_bottom_m": 0.0676375354214844,
+          "nearest_side_edge_m": 0.0571025315789747
+        }
+      },
+      "observed_fold_max_deg": 13.488711062256794,
+      "checks": {
+        "lift": true,
+        "pinch": true,
+        "facing": true,
+        "row_y": true,
+        "lean": true,
+        "side_tilt": true,
+        "bottom": true,
+        "deck_load": true,
+        "rear_load": true,
+        "stable": true,
+        "filled_lower_grip": true
+      },
+      "passed": true
+    },
+    {
+      "bag": 2,
+      "center_m": [
+        0.3317564129829407,
+        -0.1401008665561676,
+        0.20648078620433807
+      ],
+      "lift_m": 0.11369999647140502,
+      "bottom_m": 0.12666190877608557,
+      "rest_drift_m": 0.0,
+      "bilateral_ticks": 2165,
+      "support_ticks": {
+        "deck": 120,
+        "rear": 120
+      },
+      "support_windows": {
+        "deck": 10,
+        "rear": 10
+      },
+      "reported_support_impulse_ns": {
+        "deck": 0.05627836228268279,
+        "rear": 0.02312585750769358
+      },
+      "face_yaw_deg": -1.1450334065419963,
+      "backward_lean_deg": 17.686561584472656,
+      "side_tilt_deg": -0.368775874376297,
+      "grip_contact": {
+        "left": {
+          "height_from_upright_bottom_m": 0.07233032929378996,
+          "nearest_side_edge_m": 0.04615694630019623
+        },
+        "right": {
+          "height_from_upright_bottom_m": 0.06696569864571401,
+          "nearest_side_edge_m": 0.0553301041220936
+        }
+      },
+      "observed_fold_max_deg": 17.651211127149825,
+      "checks": {
+        "lift": true,
+        "pinch": true,
+        "facing": true,
+        "row_y": true,
+        "lean": true,
+        "side_tilt": true,
+        "bottom": true,
+        "deck_load": true,
+        "rear_load": true,
+        "stable": true,
+        "filled_lower_grip": true
+      },
+      "passed": true
+    },
+    {
+      "bag": 3,
+      "center_m": [
+        0.31644347310066223,
+        -0.14069359004497528,
+        0.20638759434223175
+      ],
+      "lift_m": 0.11439999341964721,
+      "bottom_m": 0.12666228079023573,
+      "rest_drift_m": 0.0,
+      "bilateral_ticks": 2297,
+      "support_ticks": {
+        "deck": 120,
+        "rear": 120
+      },
+      "support_windows": {
+        "deck": 10,
+        "rear": 10
+      },
+      "reported_support_impulse_ns": {
+        "deck": 0.06718159912219335,
+        "rear": 0.01792702329112217
+      },
+      "face_yaw_deg": -1.0894276574201434,
+      "backward_lean_deg": 18.423673629760742,
+      "side_tilt_deg": -0.3622327148914337,
+      "grip_contact": {
+        "left": {
+          "height_from_upright_bottom_m": 0.07470289877017433,
+          "nearest_side_edge_m": 0.04595475012924697
+        },
+        "right": {
+          "height_from_upright_bottom_m": 0.06630021556036164,
+          "nearest_side_edge_m": 0.058706235189535445
+        }
+      },
+      "observed_fold_max_deg": 12.347794342017076,
+      "checks": {
+        "lift": true,
+        "pinch": true,
+        "facing": true,
+        "row_y": true,
+        "lean": true,
+        "side_tilt": true,
+        "bottom": true,
+        "deck_load": true,
+        "rear_load": true,
+        "stable": true,
+        "filled_lower_grip": true
+      },
+      "passed": true
+    }
+  ],
+  "row_order_and_spread_passed": true,
+  "row_y_spread_m": 0.0008076876401901245,
+  "failure_reason": null,
+  "passed": true,
+  "return_joint_max_error_rad": 2.2579405429823396e-05,
+  "unexpected_packet_contacts": [],
+  "arm_fixture_or_self_contacts": [],
+  "phases": [
+    {
+      "bag": 1,
+      "phase": "approach",
+      "bottom_m": 0.041,
+      "ends_m": [
+        [
+          0.05290000140666962,
+          -0.2872999906539917,
+          0.10000000149011612
+        ],
+        [
+          0.05700000002980232,
+          -0.14329999685287476,
+          0.09939999878406525
+        ]
+      ],
+      "fold_deg": [
+        0.0,
+        0.1,
+        0.1,
+        0.1,
+        0.1,
+        0.0
+      ],
+      "tool_from_film": [
+        [
+          -0.005098,
+          0.491024,
+          0.871131
+        ],
+        [
+          0.903776,
+          -0.370569,
+          0.214165
+        ],
+        [
+          0.427974,
+          0.7884,
+          -0.441887
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          -0.035904,
+          0.945633,
+          0.323249
+        ],
+        [
+          0.870493,
+          0.188471,
+          -0.454665
+        ],
+        [
+          -0.490869,
+          0.265061,
+          -0.829934
+        ]
+      ],
+      "packet_m": [
+        0.05480000004172325,
+        -0.21529999375343323,
+        0.09969999641180038
+      ],
+      "finger_mm": [
+        22.5,
+        22.5
+      ],
+      "tip_m": [
+        0.0547,
+        -0.2351,
+        0.2257
+      ],
+      "dual_contacts": 0,
+      "contacts": {
+        "/World/OffCellStorage|/World/Pouch2/Band3": 302,
+        "/World/OffCellStorage|/World/Pouch3/Band4": 288,
+        "/World/OffCellStorage|/World/Pouch3/Band6": 299,
+        "/World/OffCellStorage|/World/Pouch3/Band3": 315,
+        "/World/PickupDesk|/World/Pouch1/Band0": 300,
+        "/World/Pouch1/Band4|/World/ReceivingEdge": 300,
+        "/World/PickupDesk|/World/Pouch1/Band1": 300,
+        "/World/PickupDesk|/World/Pouch1/Band6": 300,
+        "/World/OffCellStorage|/World/Pouch3/Band5": 435,
+        "/World/OffCellStorage|/World/Pouch2/Band4": 233,
+        "/World/OffCellStorage|/World/Pouch2/Band6": 464,
+        "/World/OffCellStorage|/World/Pouch2/Band5": 456,
+        "/World/OffCellStorage|/World/Pouch3/Band1": 12,
+        "/World/OffCellStorage|/World/Pouch3/Band2": 3,
+        "/World/OffCellStorage|/World/Pouch2/Band1": 1,
+        "/World/OffCellStorage|/World/Pouch2/Band0": 2
+      },
+      "catchups": 0,
+      "reference_normal_force_n": null,
+      "filtered_normal_force_n": null,
+      "max_tracking_error_rad": 0.0,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 1,
+      "phase": "descend",
+      "bottom_m": 0.041,
+      "ends_m": [
+        [
+          0.05290000140666962,
+          -0.2872999906539917,
+          0.10000000149011612
+        ],
+        [
+          0.05700000002980232,
+          -0.14329999685287476,
+          0.09939999878406525
+        ]
+      ],
+      "fold_deg": [
+        0.0,
+        0.1,
+        0.1,
+        0.1,
+        0.1,
+        0.0
+      ],
+      "tool_from_film": [
+        [
+          -0.020706,
+          0.471705,
+          0.881513
+        ],
+        [
+          0.908539,
+          -0.359124,
+          0.213512
+        ],
+        [
+          0.417287,
+          0.80531,
+          -0.421126
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          -0.048923,
+          0.949048,
+          0.31131
+        ],
+        [
+          0.881336,
+          0.187671,
+          -0.433621
+        ],
+        [
+          -0.469951,
+          0.253155,
+          -0.845612
+        ]
+      ],
+      "packet_m": [
+        0.05480000004172325,
+        -0.21529999375343323,
+        0.09969999641180038
+      ],
+      "finger_mm": [
+        22.5,
+        22.5
+      ],
+      "tip_m": [
+        0.0556,
+        -0.235,
+        0.1097
+      ],
+      "dual_contacts": 0,
+      "contacts": {
+        "/World/OffCellStorage|/World/Pouch3/Band6": 144,
+        "/World/OffCellStorage|/World/Pouch3/Band4": 196,
+        "/World/OffCellStorage|/World/Pouch2/Band6": 288,
+        "/World/OffCellStorage|/World/Pouch3/Band3": 144,
+        "/World/OffCellStorage|/World/Pouch2/Band4": 144,
+        "/World/PickupDesk|/World/Pouch1/Band0": 144,
+        "/World/Pouch1/Band4|/World/ReceivingEdge": 144,
+        "/World/PickupDesk|/World/Pouch1/Band1": 144,
+        "/World/PickupDesk|/World/Pouch1/Band6": 144,
+        "/World/OffCellStorage|/World/Pouch2/Band3": 144,
+        "/World/OffCellStorage|/World/Pouch2/Band5": 288,
+        "/World/OffCellStorage|/World/Pouch3/Band5": 288
+      },
+      "catchups": 0,
+      "reference_normal_force_n": null,
+      "filtered_normal_force_n": null,
+      "max_tracking_error_rad": 0.0,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 1,
+      "phase": "close",
+      "bottom_m": 0.0409,
+      "ends_m": [
+        [
+          0.04740000143647194,
+          -0.2879999876022339,
+          0.09929999709129333
+        ],
+        [
+          0.032499998807907104,
+          -0.14499999582767487,
+          0.09889999777078629
+        ]
+      ],
+      "fold_deg": [
+        1.0,
+        5.5,
+        3.7,
+        1.5,
+        1.0,
+        0.1
+      ],
+      "tool_from_film": [
+        [
+          0.020076,
+          0.466602,
+          0.88424
+        ],
+        [
+          0.997485,
+          -0.069479,
+          0.014016
+        ],
+        [
+          0.067976,
+          0.881734,
+          -0.466823
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          -0.044932,
+          0.952945,
+          0.299794
+        ],
+        [
+          0.882451,
+          0.178525,
+          -0.435212
+        ],
+        [
+          -0.468254,
+          0.244998,
+          -0.848949
+        ]
+      ],
+      "packet_m": [
+        0.04129999876022339,
+        -0.21639999747276306,
+        0.09929999709129333
+      ],
+      "finger_mm": [
+        19.350000381469727,
+        3.700000047683716
+      ],
+      "tip_m": [
+        0.0515,
+        -0.2357,
+        0.1091
+      ],
+      "dual_contacts": 59,
+      "contacts": {
+        "/World/OffCellStorage|/World/Pouch3/Band6": 90,
+        "/World/OffCellStorage|/World/Pouch3/Band4": 98,
+        "/World/OffCellStorage|/World/Pouch2/Band6": 180,
+        "/World/OffCellStorage|/World/Pouch3/Band3": 90,
+        "/World/OffCellStorage|/World/Pouch2/Band4": 90,
+        "/World/PickupDesk|/World/Pouch1/Band0": 97,
+        "/World/Pouch1/Band4|/World/ReceivingEdge": 9,
+        "/World/PickupDesk|/World/Pouch1/Band1": 50,
+        "/World/PickupDesk|/World/Pouch1/Band6": 86,
+        "/World/OffCellStorage|/World/Pouch2/Band3": 90,
+        "/World/OffCellStorage|/World/Pouch2/Band5": 180,
+        "/World/OffCellStorage|/World/Pouch3/Band5": 180,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch1/Band3": 81,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch1/Band2": 58,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch1/Band1": 56,
+        "/World/Pouch1/Band2|/World/ReceivingEdge": 72,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch1/Band2": 66,
+        "/World/Pouch1/Band1|/World/ReceivingEdge": 79,
+        "/World/Pouch1/Band0|/World/ReceivingEdge": 56,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch1/Band3": 2
+      },
+      "catchups": 0,
+      "reference_normal_force_n": null,
+      "filtered_normal_force_n": null,
+      "max_tracking_error_rad": 0.0,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 1,
+      "phase": "lift",
+      "bottom_m": 0.1555,
+      "ends_m": [
+        [
+          0.06109999865293503,
+          -0.28679999709129333,
+          0.21660000085830688
+        ],
+        [
+          0.03370000049471855,
+          -0.14550000429153442,
+          0.21250000596046448
+        ]
+      ],
+      "fold_deg": [
+        0.4,
+        0.8,
+        0.1,
+        0.6,
+        1.1,
+        0.6
+      ],
+      "tool_from_film": [
+        [
+          -0.006701,
+          0.486424,
+          0.873697
+        ],
+        [
+          0.99996,
+          -0.001908,
+          0.008732
+        ],
+        [
+          0.005914,
+          0.873721,
+          -0.486392
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          -0.040408,
+          0.944561,
+          0.325839
+        ],
+        [
+          0.86864,
+          0.194369,
+          -0.455725
+        ],
+        [
+          -0.493793,
+          0.264622,
+          -0.828338
+        ]
+      ],
+      "packet_m": [
+        0.04740000143647194,
+        -0.21610000729560852,
+        0.21449999511241913
+      ],
+      "finger_mm": [
+        17.360000610351562,
+        4.730000019073486
+      ],
+      "tip_m": [
+        0.055,
+        -0.2353,
+        0.2255
+      ],
+      "dual_contacts": 291,
+      "contacts": {
+        "/World/OffCellStorage|/World/Pouch3/Band6": 232,
+        "/World/OffCellStorage|/World/Pouch3/Band4": 232,
+        "/World/OffCellStorage|/World/Pouch2/Band6": 464,
+        "/World/OffCellStorage|/World/Pouch3/Band3": 232,
+        "/World/OffCellStorage|/World/Pouch2/Band4": 232,
+        "/World/PickupDesk|/World/Pouch1/Band0": 35,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch1/Band2": 232,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch1/Band1": 112,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch1/Band3": 232,
+        "/World/PickupDesk|/World/Pouch1/Band6": 34,
+        "/World/OffCellStorage|/World/Pouch2/Band3": 232,
+        "/World/OffCellStorage|/World/Pouch2/Band5": 464,
+        "/World/OffCellStorage|/World/Pouch3/Band5": 464,
+        "/World/Pouch1/Band2|/World/ReceivingEdge": 148,
+        "/World/Pouch1/Band0|/World/ReceivingEdge": 153,
+        "/World/Pouch1/Band1|/World/ReceivingEdge": 178,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch1/Band2": 232,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch1/Band3": 129
+      },
+      "catchups": 3,
+      "reference_normal_force_n": null,
+      "filtered_normal_force_n": null,
+      "max_tracking_error_rad": 0.10211244225502014,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 1,
+      "phase": "carry",
+      "bottom_m": 0.2826,
+      "ends_m": [
+        [
+          0.298799991607666,
+          -0.17339999973773956,
+          0.30250000953674316
+        ],
+        [
+          0.3246000111103058,
+          -0.16509999334812164,
+          0.4438999891281128
+        ]
+      ],
+      "fold_deg": [
+        0.2,
+        0.3,
+        0.2,
+        0.2,
+        0.2,
+        0.4
+      ],
+      "tool_from_film": [
+        [
+          -0.006847,
+          0.4865,
+          0.873654
+        ],
+        [
+          0.999959,
+          -0.001854,
+          0.008869
+        ],
+        [
+          0.005934,
+          0.873679,
+          -0.486467
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          0.384955,
+          0.860174,
+          0.334529
+        ],
+        [
+          0.473965,
+          -0.495263,
+          0.728061
+        ],
+        [
+          0.791939,
+          -0.121716,
+          -0.598346
+        ]
+      ],
+      "packet_m": [
+        0.3116999864578247,
+        -0.16920000314712524,
+        0.373199999332428
+      ],
+      "finger_mm": [
+        8.100000381469727,
+        14.039999961853027
+      ],
+      "tip_m": [
+        0.3016,
+        -0.177,
+        0.3545
+      ],
+      "dual_contacts": 831,
+      "contacts": {
+        "/World/OffCellStorage|/World/Pouch3/Band6": 540,
+        "/World/OffCellStorage|/World/Pouch3/Band4": 540,
+        "/World/OffCellStorage|/World/Pouch2/Band6": 1080,
+        "/World/OffCellStorage|/World/Pouch3/Band3": 540,
+        "/World/OffCellStorage|/World/Pouch2/Band4": 540,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch1/Band2": 540,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch1/Band3": 540,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch1/Band3": 540,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch1/Band2": 540,
+        "/World/OffCellStorage|/World/Pouch2/Band3": 540,
+        "/World/OffCellStorage|/World/Pouch2/Band5": 1080,
+        "/World/OffCellStorage|/World/Pouch3/Band5": 1080
+      },
+      "catchups": 3,
+      "reference_normal_force_n": 9.988731775175841,
+      "filtered_normal_force_n": 10.00409545021991,
+      "max_tracking_error_rad": 0.10211244225502014,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 1,
+      "phase": "align",
+      "bottom_m": 0.2054,
+      "ends_m": [
+        [
+          0.29330000281333923,
+          -0.12610000371932983,
+          0.21950000524520874
+        ],
+        [
+          0.33079999685287476,
+          -0.1446000039577484,
+          0.3573000133037567
+        ]
+      ],
+      "fold_deg": [
+        0.4,
+        0.8,
+        0.3,
+        0.8,
+        0.9,
+        0.5
+      ],
+      "tool_from_film": [
+        [
+          -0.006721,
+          0.486239,
+          0.8738
+        ],
+        [
+          0.99996,
+          -0.00189,
+          0.008743
+        ],
+        [
+          0.005903,
+          0.873824,
+          -0.486207
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          0.498255,
+          0.781213,
+          0.376096
+        ],
+        [
+          0.290912,
+          -0.55926,
+          0.776272
+        ],
+        [
+          0.81677,
+          -0.277371,
+          -0.505918
+        ]
+      ],
+      "packet_m": [
+        0.31209999322891235,
+        -0.13539999723434448,
+        0.28839999437332153
+      ],
+      "finger_mm": [
+        4.760000228881836,
+        17.329999923706055
+      ],
+      "tip_m": [
+        0.2971,
+        -0.1369,
+        0.2707
+      ],
+      "dual_contacts": 993,
+      "contacts": {
+        "/World/OffCellStorage|/World/Pouch3/Band6": 162,
+        "/World/OffCellStorage|/World/Pouch3/Band4": 162,
+        "/World/OffCellStorage|/World/Pouch2/Band6": 324,
+        "/World/OffCellStorage|/World/Pouch3/Band3": 162,
+        "/World/OffCellStorage|/World/Pouch2/Band4": 162,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch1/Band2": 162,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch1/Band3": 162,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch1/Band3": 162,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch1/Band2": 162,
+        "/World/OffCellStorage|/World/Pouch2/Band3": 162,
+        "/World/OffCellStorage|/World/Pouch2/Band5": 324,
+        "/World/OffCellStorage|/World/Pouch3/Band5": 324,
+        "/World/BackPanel|/World/Pouch1/Band6": 25
+      },
+      "catchups": 3,
+      "reference_normal_force_n": 9.988731775175841,
+      "filtered_normal_force_n": 9.9745356199298,
+      "max_tracking_error_rad": 0.10211244225502014,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 1,
+      "phase": "seat",
+      "bottom_m": 0.1312,
+      "ends_m": [
+        [
+          0.2824000120162964,
+          -0.13279999792575836,
+          0.15629999339580536
+        ],
+        [
+          0.326200008392334,
+          -0.12790000438690186,
+          0.29350000619888306
+        ]
+      ],
+      "fold_deg": [
+        0.8,
+        0.7,
+        0.5,
+        0.9,
+        0.5,
+        0.3
+      ],
+      "tool_from_film": [
+        [
+          -0.006762,
+          0.486855,
+          0.873457
+        ],
+        [
+          0.999959,
+          -0.001921,
+          0.008812
+        ],
+        [
+          0.005968,
+          0.873481,
+          -0.486822
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          0.577108,
+          0.700968,
+          0.419036
+        ],
+        [
+          0.38651,
+          -0.686437,
+          0.615966
+        ],
+        [
+          0.719414,
+          -0.193517,
+          -0.667079
+        ]
+      ],
+      "packet_m": [
+        0.3043999969959259,
+        -0.13040000200271606,
+        0.2249000072479248
+      ],
+      "finger_mm": [
+        4.860000133514404,
+        17.280000686645508
+      ],
+      "tip_m": [
+        0.2883,
+        -0.1338,
+        0.2084
+      ],
+      "dual_contacts": 1233,
+      "contacts": {
+        "/World/OffCellStorage|/World/Pouch3/Band6": 240,
+        "/World/OffCellStorage|/World/Pouch3/Band4": 240,
+        "/World/OffCellStorage|/World/Pouch2/Band6": 480,
+        "/World/OffCellStorage|/World/Pouch3/Band3": 240,
+        "/World/OffCellStorage|/World/Pouch2/Band4": 240,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch1/Band2": 240,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch1/Band3": 240,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch1/Band3": 240,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch1/Band2": 240,
+        "/World/OffCellStorage|/World/Pouch2/Band3": 240,
+        "/World/OffCellStorage|/World/Pouch2/Band5": 480,
+        "/World/OffCellStorage|/World/Pouch3/Band5": 480,
+        "/World/BackPanel|/World/Pouch1/Band6": 108
+      },
+      "catchups": 3,
+      "reference_normal_force_n": 9.988731775175841,
+      "filtered_normal_force_n": 9.9745356199298,
+      "max_tracking_error_rad": 0.10211244225502014,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 1,
+      "phase": "press",
+      "bottom_m": 0.1281,
+      "ends_m": [
+        [
+          0.2831000089645386,
+          -0.13269999623298645,
+          0.15389999747276306
+        ],
+        [
+          0.32589998841285706,
+          -0.125,
+          0.29120001196861267
+        ]
+      ],
+      "fold_deg": [
+        0.1,
+        0.7,
+        0.5,
+        0.9,
+        0.0,
+        0.1
+      ],
+      "tool_from_film": [
+        [
+          -0.000976,
+          0.487913,
+          0.872892
+        ],
+        [
+          0.999982,
+          -0.004764,
+          0.003781
+        ],
+        [
+          0.006003,
+          0.872879,
+          -0.487899
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          0.581746,
+          0.693509,
+          0.424991
+        ],
+        [
+          0.393009,
+          -0.697132,
+          0.599626
+        ],
+        [
+          0.71212,
+          -0.181805,
+          -0.678109
+        ]
+      ],
+      "packet_m": [
+        0.30469998717308044,
+        -0.1290999948978424,
+        0.2224999964237213
+      ],
+      "finger_mm": [
+        6.369999885559082,
+        15.770000457763672
+      ],
+      "tip_m": [
+        0.2895,
+        -0.1335,
+        0.2058
+      ],
+      "dual_contacts": 1335,
+      "contacts": {
+        "/World/OffCellStorage|/World/Pouch3/Band6": 102,
+        "/World/OffCellStorage|/World/Pouch3/Band4": 102,
+        "/World/OffCellStorage|/World/Pouch2/Band6": 204,
+        "/World/OffCellStorage|/World/Pouch3/Band3": 102,
+        "/World/OffCellStorage|/World/Pouch2/Band4": 102,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch1/Band2": 102,
+        "/World/BackPanel|/World/Pouch1/Band6": 102,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch1/Band3": 102,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch1/Band3": 102,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch1/Band2": 102,
+        "/World/OffCellStorage|/World/Pouch2/Band3": 102,
+        "/World/OffCellStorage|/World/Pouch2/Band5": 204,
+        "/World/OffCellStorage|/World/Pouch3/Band5": 204
+      },
+      "catchups": 3,
+      "reference_normal_force_n": 9.988731775175841,
+      "filtered_normal_force_n": 9.9745356199298,
+      "max_tracking_error_rad": 0.10211244225502014,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 1,
+      "phase": "open",
+      "bottom_m": 0.1257,
+      "ends_m": [
+        [
+          0.2800999879837036,
+          -0.1273999959230423,
+          0.14509999752044678
+        ],
+        [
+          0.32010000944137573,
+          -0.1395999938249588,
+          0.28290000557899475
+        ]
+      ],
+      "fold_deg": [
+        0.1,
+        0.2,
+        0.1,
+        0.2,
+        0.1,
+        0.1
+      ],
+      "tool_from_film": [
+        [
+          -0.059219,
+          0.583673,
+          0.809826
+        ],
+        [
+          0.99724,
+          -0.001805,
+          0.074225
+        ],
+        [
+          0.044785,
+          0.811987,
+          -0.581955
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          0.581853,
+          0.693264,
+          0.425245
+        ],
+        [
+          0.39299,
+          -0.697434,
+          0.599287
+        ],
+        [
+          0.712044,
+          -0.18158,
+          -0.678249
+        ]
+      ],
+      "packet_m": [
+        0.3000999987125397,
+        -0.13349999487400055,
+        0.21400000154972076
+      ],
+      "finger_mm": [
+        34.0,
+        34.0
+      ],
+      "tip_m": [
+        0.2896,
+        -0.1335,
+        0.2057
+      ],
+      "dual_contacts": 1866,
+      "contacts": {
+        "/World/OffCellStorage|/World/Pouch3/Band6": 1538,
+        "/World/OffCellStorage|/World/Pouch3/Band4": 1538,
+        "/World/OffCellStorage|/World/Pouch2/Band6": 3076,
+        "/World/OffCellStorage|/World/Pouch3/Band3": 1538,
+        "/World/OffCellStorage|/World/Pouch2/Band4": 1538,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch1/Band2": 529,
+        "/World/BackPanel|/World/Pouch1/Band6": 330,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch1/Band3": 576,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch1/Band3": 529,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch1/Band2": 529,
+        "/World/OffCellStorage|/World/Pouch2/Band3": 1538,
+        "/World/OffCellStorage|/World/Pouch2/Band5": 3076,
+        "/World/OffCellStorage|/World/Pouch3/Band5": 3076,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 1963,
+        "/World/OpenArm/root_joint/openarm_right_hand|/World/Pouch1/Band6": 113,
+        "/World/OpenArm/root_joint/openarm_right_hand|/World/Pouch1/Band5": 858
+      },
+      "catchups": 3,
+      "reference_normal_force_n": 9.988731775175841,
+      "filtered_normal_force_n": 9.9745356199298,
+      "max_tracking_error_rad": 0.10211244225502014,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 1,
+      "phase": "withdraw",
+      "bottom_m": 0.1267,
+      "ends_m": [
+        [
+          0.2800000011920929,
+          -0.14259999990463257,
+          0.13819999992847443
+        ],
+        [
+          0.30959999561309814,
+          -0.16660000383853912,
+          0.27709999680519104
+        ]
+      ],
+      "fold_deg": [
+        0.0,
+        0.0,
+        0.3,
+        0.1,
+        0.1,
+        0.0
+      ],
+      "tool_from_film": [
+        [
+          0.008004,
+          0.672306,
+          0.74023
+        ],
+        [
+          0.99124,
+          -0.102925,
+          0.082763
+        ],
+        [
+          0.131831,
+          0.733083,
+          -0.66724
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          0.581856,
+          0.693258,
+          0.42525
+        ],
+        [
+          0.392978,
+          -0.697438,
+          0.59929
+        ],
+        [
+          0.712048,
+          -0.181587,
+          -0.678243
+        ]
+      ],
+      "packet_m": [
+        0.2948000133037567,
+        -0.15469999611377716,
+        0.20759999752044678
+      ],
+      "finger_mm": [
+        34.0,
+        34.0
+      ],
+      "tip_m": [
+        0.2407,
+        -0.2024,
+        0.2837
+      ],
+      "dual_contacts": 1866,
+      "contacts": {
+        "/World/OffCellStorage|/World/Pouch3/Band6": 1270,
+        "/World/OffCellStorage|/World/Pouch3/Band4": 1270,
+        "/World/OffCellStorage|/World/Pouch2/Band6": 2540,
+        "/World/OffCellStorage|/World/Pouch3/Band3": 1270,
+        "/World/OffCellStorage|/World/Pouch2/Band4": 1270,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 3466,
+        "/World/OpenArm/root_joint/openarm_right_hand|/World/Pouch1/Band5": 253,
+        "/World/OffCellStorage|/World/Pouch2/Band5": 2540,
+        "/World/OffCellStorage|/World/Pouch2/Band3": 1270,
+        "/World/OffCellStorage|/World/Pouch3/Band5": 2540,
+        "/World/BackPanel|/World/Pouch1/Band6": 571,
+        "/World/OpenArm/root_joint/openarm_right_hand|/World/Pouch1/Band6": 253,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch1/Band5": 422,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch1/Band6": 625
+      },
+      "catchups": 3,
+      "reference_normal_force_n": 9.988731775175841,
+      "filtered_normal_force_n": 9.9745356199298,
+      "max_tracking_error_rad": 0.10211244225502014,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 1,
+      "phase": "face_shelf",
+      "bottom_m": 0.1267,
+      "ends_m": [
+        [
+          0.2669999897480011,
+          -0.13490000367164612,
+          0.13770000636577606
+        ],
+        [
+          0.3370000123977661,
+          -0.1703999936580658,
+          0.25839999318122864
+        ]
+      ],
+      "fold_deg": [
+        0.2,
+        0.3,
+        0.3,
+        0.3,
+        0.2,
+        0.2
+      ],
+      "tool_from_film": [
+        [
+          -0.137887,
+          -0.267659,
+          -0.953596
+        ],
+        [
+          -0.410659,
+          0.891586,
+          -0.190874
+        ],
+        [
+          0.901303,
+          0.365284,
+          -0.232855
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          -0.683271,
+          -0.026853,
+          0.729671
+        ],
+        [
+          0.040902,
+          0.996347,
+          0.074968
+        ],
+        [
+          -0.729019,
+          0.081069,
+          -0.679676
+        ]
+      ],
+      "packet_m": [
+        0.30219998955726624,
+        -0.1527000069618225,
+        0.19789999723434448
+      ],
+      "finger_mm": [
+        40.0,
+        40.0099983215332
+      ],
+      "tip_m": [
+        0.2493,
+        -0.1477,
+        0.3256
+      ],
+      "dual_contacts": 1866,
+      "contacts": {
+        "/World/OffCellStorage|/World/Pouch3/Band6": 216,
+        "/World/OffCellStorage|/World/Pouch3/Band4": 216,
+        "/World/OffCellStorage|/World/Pouch2/Band6": 432,
+        "/World/OffCellStorage|/World/Pouch3/Band3": 216,
+        "/World/OffCellStorage|/World/Pouch2/Band4": 216,
+        "/World/OffCellStorage|/World/Pouch3/Band5": 432,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 399,
+        "/World/OffCellStorage|/World/Pouch2/Band5": 432,
+        "/World/OffCellStorage|/World/Pouch2/Band3": 216,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch1/Band6": 22,
+        "/World/BackPanel|/World/Pouch1/Band6": 143
+      },
+      "catchups": 3,
+      "reference_normal_force_n": 9.988731775175841,
+      "filtered_normal_force_n": 9.9745356199298,
+      "max_tracking_error_rad": 0.10211244225502014,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 1,
+      "phase": "lower_open_fingers",
+      "bottom_m": 0.1267,
+      "ends_m": [
+        [
+          0.26350000500679016,
+          -0.13459999859333038,
+          0.13979999721050262
+        ],
+        [
+          0.3409000039100647,
+          -0.17149999737739563,
+          0.25540000200271606
+        ]
+      ],
+      "fold_deg": [
+        0.5,
+        0.6,
+        0.5,
+        0.7,
+        0.6,
+        0.4
+      ],
+      "tool_from_film": [
+        [
+          -0.08979,
+          -0.285308,
+          -0.954221
+        ],
+        [
+          -0.248391,
+          0.934231,
+          -0.255958
+        ],
+        [
+          0.964489,
+          0.214038,
+          -0.154753
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          -0.682345,
+          0.000208,
+          0.73103
+        ],
+        [
+          0.000324,
+          1.0,
+          1.8e-05
+        ],
+        [
+          -0.73103,
+          0.000249,
+          -0.682345
+        ]
+      ],
+      "packet_m": [
+        0.302700012922287,
+        -0.15320000052452087,
+        0.1972000002861023
+      ],
+      "finger_mm": [
+        40.0,
+        40.0
+      ],
+      "tip_m": [
+        0.2486,
+        -0.1449,
+        0.168
+      ],
+      "dual_contacts": 1866,
+      "contacts": {
+        "/World/OffCellStorage|/World/Pouch3/Band6": 192,
+        "/World/OffCellStorage|/World/Pouch3/Band4": 192,
+        "/World/OffCellStorage|/World/Pouch2/Band6": 384,
+        "/World/OffCellStorage|/World/Pouch3/Band3": 192,
+        "/World/OffCellStorage|/World/Pouch2/Band4": 192,
+        "/World/OffCellStorage|/World/Pouch3/Band5": 384,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 192,
+        "/World/OffCellStorage|/World/Pouch2/Band5": 384,
+        "/World/OffCellStorage|/World/Pouch2/Band3": 192,
+        "/World/BackPanel|/World/Pouch1/Band6": 189,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch1/Band1": 23
+      },
+      "catchups": 3,
+      "reference_normal_force_n": 9.988731775175841,
+      "filtered_normal_force_n": 9.9745356199298,
+      "max_tracking_error_rad": 0.10211244225502014,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 1,
+      "phase": "seat_lower_seam",
+      "bottom_m": 0.1267,
+      "ends_m": [
+        [
+          0.3262999951839447,
+          -0.14229999482631683,
+          0.14030000567436218
+        ],
+        [
+          0.36250001192092896,
+          -0.1550000011920929,
+          0.27410000562667847
+        ]
+      ],
+      "fold_deg": [
+        8.1,
+        13.5,
+        13.1,
+        6.1,
+        1.0,
+        0.0
+      ],
+      "tool_from_film": [
+        [
+          -0.627372,
+          -0.074902,
+          -0.775109
+        ],
+        [
+          -0.012115,
+          0.996182,
+          -0.08646
+        ],
+        [
+          0.778626,
+          -0.044852,
+          -0.625884
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          -0.735901,
+          -0.000931,
+          0.677089
+        ],
+        [
+          0.001504,
+          0.999994,
+          0.00301
+        ],
+        [
+          -0.677087,
+          0.003234,
+          -0.735895
+        ]
+      ],
+      "packet_m": [
+        0.3522000014781952,
+        -0.1485999971628189,
+        0.2045000046491623
+      ],
+      "finger_mm": [
+        40.189998626708984,
+        40.09000015258789
+      ],
+      "tip_m": [
+        0.33,
+        -0.1457,
+        0.1824
+      ],
+      "dual_contacts": 2099,
+      "contacts": {
+        "/World/OffCellStorage|/World/Pouch3/Band6": 300,
+        "/World/OffCellStorage|/World/Pouch3/Band4": 300,
+        "/World/OffCellStorage|/World/Pouch2/Band6": 600,
+        "/World/OffCellStorage|/World/Pouch3/Band3": 300,
+        "/World/OffCellStorage|/World/Pouch2/Band4": 300,
+        "/World/OffCellStorage|/World/Pouch3/Band5": 600,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 300,
+        "/World/OffCellStorage|/World/Pouch2/Band5": 600,
+        "/World/OffCellStorage|/World/Pouch2/Band3": 300,
+        "/World/BackPanel|/World/Pouch1/Band6": 328,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch1/Band1": 155,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch1/Band0": 22,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch1/Band1": 142,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch1/Band2": 205,
+        "/World/BackPanel|/World/Pouch1/Band5": 238,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch1/Band2": 75,
+        "/World/BackPanel|/World/Pouch1/Band4": 118,
+        "/World/BackPanel|/World/Pouch1/Band3": 36
+      },
+      "catchups": 3,
+      "reference_normal_force_n": 9.988731775175841,
+      "filtered_normal_force_n": 9.9745356199298,
+      "max_tracking_error_rad": 0.10211244225502014,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 1,
+      "phase": "release_lower_seam",
+      "bottom_m": 0.1267,
+      "ends_m": [
+        [
+          0.3181000053882599,
+          -0.14100000262260437,
+          0.1379999965429306
+        ],
+        [
+          0.3637999892234802,
+          -0.14090000092983246,
+          0.27459999918937683
+        ]
+      ],
+      "fold_deg": [
+        0.2,
+        0.2,
+        0.1,
+        0.1,
+        0.0,
+        0.0
+      ],
+      "tool_from_film": [
+        [
+          -0.415277,
+          0.001755,
+          -0.909693
+        ],
+        [
+          0.002307,
+          0.999997,
+          0.000876
+        ],
+        [
+          0.909692,
+          -0.001735,
+          -0.41528
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          -0.682524,
+          0.000215,
+          0.730863
+        ],
+        [
+          0.000185,
+          1.0,
+          -0.000121
+        ],
+        [
+          -0.730863,
+          5.3e-05,
+          -0.682524
+        ]
+      ],
+      "packet_m": [
+        0.3409999907016754,
+        -0.14090000092983246,
+        0.20630000531673431
+      ],
+      "finger_mm": [
+        40.0,
+        40.0
+      ],
+      "tip_m": [
+        0.2489,
+        -0.145,
+        0.1675
+      ],
+      "dual_contacts": 2171,
+      "contacts": {
+        "/World/OffCellStorage|/World/Pouch3/Band6": 168,
+        "/World/OffCellStorage|/World/Pouch3/Band4": 168,
+        "/World/OffCellStorage|/World/Pouch2/Band6": 336,
+        "/World/OffCellStorage|/World/Pouch3/Band3": 168,
+        "/World/OffCellStorage|/World/Pouch2/Band4": 168,
+        "/World/OffCellStorage|/World/Pouch3/Band5": 336,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 337,
+        "/World/OffCellStorage|/World/Pouch2/Band5": 336,
+        "/World/OffCellStorage|/World/Pouch2/Band3": 168,
+        "/World/BackPanel|/World/Pouch1/Band3": 26,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch1/Band2": 60,
+        "/World/BackPanel|/World/Pouch1/Band6": 157,
+        "/World/BackPanel|/World/Pouch1/Band4": 41,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch1/Band2": 80,
+        "/World/BackPanel|/World/Pouch1/Band5": 117,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch1/Band1": 8
+      },
+      "catchups": 3,
+      "reference_normal_force_n": 9.988731775175841,
+      "filtered_normal_force_n": 9.9745356199298,
+      "max_tracking_error_rad": 0.10211244225502014,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 1,
+      "phase": "straighten_lower_seam",
+      "bottom_m": 0.1267,
+      "ends_m": [
+        [
+          0.3555999994277954,
+          -0.14100000262260437,
+          0.13860000669956207
+        ],
+        [
+          0.3626999855041504,
+          -0.14110000431537628,
+          0.2824000120162964
+        ]
+      ],
+      "fold_deg": [
+        0.4,
+        0.7,
+        0.5,
+        0.4,
+        0.0,
+        0.0
+      ],
+      "tool_from_film": [
+        [
+          -0.706799,
+          -0.015285,
+          -0.707249
+        ],
+        [
+          -0.024185,
+          0.999704,
+          0.002564
+        ],
+        [
+          0.707001,
+          0.018918,
+          -0.70696
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          -0.73877,
+          -0.002136,
+          0.673955
+        ],
+        [
+          0.001005,
+          0.99999,
+          0.00427
+        ],
+        [
+          -0.673957,
+          0.003832,
+          -0.73876
+        ]
+      ],
+      "packet_m": [
+        0.3596000075340271,
+        -0.14110000431537628,
+        0.21050000190734863
+      ],
+      "finger_mm": [
+        40.0099983215332,
+        40.0
+      ],
+      "tip_m": [
+        0.3355,
+        -0.1454,
+        0.1852
+      ],
+      "dual_contacts": 2250,
+      "contacts": {
+        "/World/OffCellStorage|/World/Pouch3/Band6": 216,
+        "/World/OffCellStorage|/World/Pouch3/Band4": 216,
+        "/World/OffCellStorage|/World/Pouch2/Band6": 432,
+        "/World/OffCellStorage|/World/Pouch3/Band3": 216,
+        "/World/OffCellStorage|/World/Pouch2/Band4": 216,
+        "/World/OffCellStorage|/World/Pouch3/Band5": 432,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 524,
+        "/World/OffCellStorage|/World/Pouch2/Band5": 432,
+        "/World/OffCellStorage|/World/Pouch2/Band3": 216,
+        "/World/BackPanel|/World/Pouch1/Band6": 197,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch1/Band2": 83,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch1/Band2": 76,
+        "/World/BackPanel|/World/Pouch1/Band5": 61
+      },
+      "catchups": 3,
+      "reference_normal_force_n": 9.988731775175841,
+      "filtered_normal_force_n": 9.9745356199298,
+      "max_tracking_error_rad": 0.10211244225502014,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 1,
+      "phase": "unload_lower_seam",
+      "bottom_m": 0.1267,
+      "ends_m": [
+        [
+          0.3553999960422516,
+          -0.14090000092983246,
+          0.13860000669956207
+        ],
+        [
+          0.3628000020980835,
+          -0.14110000431537628,
+          0.2824999988079071
+        ]
+      ],
+      "fold_deg": [
+        0.1,
+        0.1,
+        0.0,
+        0.0,
+        0.0,
+        0.1
+      ],
+      "tool_from_film": [
+        [
+          -0.643766,
+          -0.014796,
+          -0.765079
+        ],
+        [
+          -0.021705,
+          0.999764,
+          -0.001071
+        ],
+        [
+          0.764914,
+          0.015916,
+          -0.643935
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          -0.682475,
+          0.0002,
+          0.730909
+        ],
+        [
+          0.000172,
+          1.0,
+          -0.000113
+        ],
+        [
+          -0.730909,
+          4.9e-05,
+          -0.682475
+        ]
+      ],
+      "packet_m": [
+        0.35910001397132874,
+        -0.14100000262260437,
+        0.21050000190734863
+      ],
+      "finger_mm": [
+        40.0,
+        40.0
+      ],
+      "tip_m": [
+        0.2489,
+        -0.145,
+        0.1675
+      ],
+      "dual_contacts": 2278,
+      "contacts": {
+        "/World/OffCellStorage|/World/Pouch3/Band6": 180,
+        "/World/OffCellStorage|/World/Pouch3/Band4": 180,
+        "/World/OffCellStorage|/World/Pouch2/Band6": 360,
+        "/World/OffCellStorage|/World/Pouch3/Band3": 180,
+        "/World/OffCellStorage|/World/Pouch2/Band4": 180,
+        "/World/OffCellStorage|/World/Pouch3/Band5": 360,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 756,
+        "/World/OffCellStorage|/World/Pouch2/Band5": 360,
+        "/World/OffCellStorage|/World/Pouch2/Band3": 180,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch1/Band2": 24,
+        "/World/BackPanel|/World/Pouch1/Band5": 65,
+        "/World/BackPanel|/World/Pouch1/Band6": 28,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch1/Band2": 25
+      },
+      "catchups": 3,
+      "reference_normal_force_n": 9.988731775175841,
+      "filtered_normal_force_n": 9.9745356199298,
+      "max_tracking_error_rad": 0.10211244225502014,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 1,
+      "phase": "clear_shelf",
+      "bottom_m": 0.1267,
+      "ends_m": [
+        [
+          0.3553999960422516,
+          -0.14090000092983246,
+          0.13860000669956207
+        ],
+        [
+          0.3628000020980835,
+          -0.14110000431537628,
+          0.2824999988079071
+        ]
+      ],
+      "fold_deg": [
+        0.1,
+        0.1,
+        0.0,
+        0.0,
+        0.0,
+        0.1
+      ],
+      "tool_from_film": [
+        [
+          -0.637792,
+          0.016944,
+          -0.770022
+        ],
+        [
+          -0.060563,
+          0.995559,
+          0.07207
+        ],
+        [
+          0.767824,
+          0.092601,
+          -0.633934
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          -0.676068,
+          -0.034924,
+          0.736011
+        ],
+        [
+          0.031779,
+          0.996565,
+          0.076478
+        ],
+        [
+          -0.736153,
+          0.075094,
+          -0.672636
+        ]
+      ],
+      "packet_m": [
+        0.35910001397132874,
+        -0.14100000262260437,
+        0.21050000190734863
+      ],
+      "finger_mm": [
+        40.0,
+        40.0
+      ],
+      "tip_m": [
+        0.2496,
+        -0.1469,
+        0.3261
+      ],
+      "dual_contacts": 2278,
+      "contacts": {
+        "/World/OffCellStorage|/World/Pouch3/Band6": 216,
+        "/World/OffCellStorage|/World/Pouch3/Band4": 216,
+        "/World/OffCellStorage|/World/Pouch2/Band6": 432,
+        "/World/OffCellStorage|/World/Pouch3/Band3": 216,
+        "/World/OffCellStorage|/World/Pouch2/Band4": 216,
+        "/World/OffCellStorage|/World/Pouch3/Band5": 432,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 1080,
+        "/World/OffCellStorage|/World/Pouch2/Band5": 432,
+        "/World/OffCellStorage|/World/Pouch2/Band3": 216,
+        "/World/BackPanel|/World/Pouch1/Band5": 120
+      },
+      "catchups": 3,
+      "reference_normal_force_n": 9.988731775175841,
+      "filtered_normal_force_n": 9.9745356199298,
+      "max_tracking_error_rad": 0.10211244225502014,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 1,
+      "phase": "return_wrist",
+      "bottom_m": 0.1267,
+      "ends_m": [
+        [
+          0.3553999960422516,
+          -0.14090000092983246,
+          0.13860000669956207
+        ],
+        [
+          0.3628000020980835,
+          -0.14110000431537628,
+          0.2824999988079071
+        ]
+      ],
+      "fold_deg": [
+        0.1,
+        0.1,
+        0.0,
+        0.0,
+        0.0,
+        0.1
+      ],
+      "tool_from_film": [
+        [
+          0.535355,
+          0.405563,
+          0.740887
+        ],
+        [
+          0.716442,
+          -0.682618,
+          -0.144025
+        ],
+        [
+          0.447332,
+          0.607907,
+          -0.656006
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          0.581558,
+          0.692933,
+          0.426186
+        ],
+        [
+          0.392903,
+          -0.697983,
+          0.598705
+        ],
+        [
+          0.712333,
+          -0.180731,
+          -0.678173
+        ]
+      ],
+      "packet_m": [
+        0.35910001397132874,
+        -0.14100000262260437,
+        0.21050000190734863
+      ],
+      "finger_mm": [
+        23.0,
+        23.0
+      ],
+      "tip_m": [
+        0.2406,
+        -0.2026,
+        0.284
+      ],
+      "dual_contacts": 2278,
+      "contacts": {
+        "/World/OffCellStorage|/World/Pouch3/Band6": 216,
+        "/World/OffCellStorage|/World/Pouch3/Band4": 216,
+        "/World/OffCellStorage|/World/Pouch2/Band6": 432,
+        "/World/OffCellStorage|/World/Pouch3/Band3": 216,
+        "/World/OffCellStorage|/World/Pouch2/Band4": 216,
+        "/World/OffCellStorage|/World/Pouch3/Band5": 432,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 1080,
+        "/World/OffCellStorage|/World/Pouch2/Band5": 432,
+        "/World/OffCellStorage|/World/Pouch2/Band3": 216,
+        "/World/BackPanel|/World/Pouch1/Band5": 109
+      },
+      "catchups": 3,
+      "reference_normal_force_n": 9.988731775175841,
+      "filtered_normal_force_n": 9.9745356199298,
+      "max_tracking_error_rad": 0.10211244225502014,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 2,
+      "phase": "approach",
+      "bottom_m": 0.041,
+      "ends_m": [
+        [
+          0.054999999701976776,
+          -0.287200003862381,
+          0.10019999742507935
+        ],
+        [
+          0.051500000059604645,
+          -0.14319999516010284,
+          0.09960000216960907
+        ]
+      ],
+      "fold_deg": [
+        0.1,
+        0.2,
+        0.0,
+        0.1,
+        0.1,
+        0.1
+      ],
+      "tool_from_film": [
+        [
+          -0.007668,
+          0.488155,
+          0.872723
+        ],
+        [
+          0.903672,
+          -0.370301,
+          0.215067
+        ],
+        [
+          0.428156,
+          0.790305,
+          -0.438293
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          -0.072173,
+          0.926909,
+          0.368281
+        ],
+        [
+          0.869152,
+          0.239574,
+          -0.432642
+        ],
+        [
+          -0.48925,
+          0.288867,
+          -0.822915
+        ]
+      ],
+      "packet_m": [
+        0.053300000727176666,
+        -0.2152000069618225,
+        0.09989999979734421
+      ],
+      "finger_mm": [
+        22.5,
+        22.5
+      ],
+      "tip_m": [
+        0.0539,
+        -0.2349,
+        0.2253
+      ],
+      "dual_contacts": 0,
+      "contacts": {
+        "/World/OffCellStorage|/World/Pouch3/Band6": 300,
+        "/World/OffCellStorage|/World/Pouch3/Band4": 300,
+        "/World/OffCellStorage|/World/Pouch3/Band3": 300,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 1500,
+        "/World/OffCellStorage|/World/Pouch3/Band5": 600,
+        "/World/PickupDesk|/World/Pouch2/Band0": 300,
+        "/World/PickupDesk|/World/Pouch2/Band6": 300,
+        "/World/Pouch2/Band1|/World/ReceivingEdge": 300,
+        "/World/BackPanel|/World/Pouch1/Band5": 159
+      },
+      "catchups": 0,
+      "reference_normal_force_n": null,
+      "filtered_normal_force_n": null,
+      "max_tracking_error_rad": 0.0,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 2,
+      "phase": "descend",
+      "bottom_m": 0.041,
+      "ends_m": [
+        [
+          0.054999999701976776,
+          -0.287200003862381,
+          0.10019999742507935
+        ],
+        [
+          0.051500000059604645,
+          -0.14319999516010284,
+          0.09960000216960907
+        ]
+      ],
+      "fold_deg": [
+        0.1,
+        0.2,
+        0.0,
+        0.1,
+        0.1,
+        0.1
+      ],
+      "tool_from_film": [
+        [
+          -0.023078,
+          0.467786,
+          0.883541
+        ],
+        [
+          0.910985,
+          -0.35419,
+          0.211319
+        ],
+        [
+          0.411794,
+          0.809769,
+          -0.417972
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          -0.08601,
+          0.932877,
+          0.349777
+        ],
+        [
+          0.879716,
+          0.235905,
+          -0.412853
+        ],
+        [
+          -0.467655,
+          0.272195,
+          -0.840957
+        ]
+      ],
+      "packet_m": [
+        0.053300000727176666,
+        -0.2152000069618225,
+        0.09989999979734421
+      ],
+      "finger_mm": [
+        22.5,
+        22.5
+      ],
+      "tip_m": [
+        0.055,
+        -0.2348,
+        0.1107
+      ],
+      "dual_contacts": 0,
+      "contacts": {
+        "/World/OffCellStorage|/World/Pouch3/Band6": 144,
+        "/World/OffCellStorage|/World/Pouch3/Band4": 144,
+        "/World/OffCellStorage|/World/Pouch3/Band3": 144,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 720,
+        "/World/BackPanel|/World/Pouch1/Band5": 75,
+        "/World/OffCellStorage|/World/Pouch3/Band5": 288,
+        "/World/PickupDesk|/World/Pouch2/Band0": 144,
+        "/World/PickupDesk|/World/Pouch2/Band6": 144,
+        "/World/Pouch2/Band1|/World/ReceivingEdge": 144
+      },
+      "catchups": 0,
+      "reference_normal_force_n": null,
+      "filtered_normal_force_n": null,
+      "max_tracking_error_rad": 0.0,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 2,
+      "phase": "close",
+      "bottom_m": 0.041,
+      "ends_m": [
+        [
+          0.04610000178217888,
+          -0.2879999876022339,
+          0.09929999709129333
+        ],
+        [
+          0.027899999171495438,
+          -0.14560000598430634,
+          0.09880000352859497
+        ]
+      ],
+      "fold_deg": [
+        3.1,
+        8.5,
+        2.9,
+        2.1,
+        1.0,
+        0.2
+      ],
+      "tool_from_film": [
+        [
+          0.018179,
+          0.461233,
+          0.887093
+        ],
+        [
+          0.996078,
+          -0.085191,
+          0.023881
+        ],
+        [
+          0.086587,
+          0.88318,
+          -0.460973
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          -0.081977,
+          0.937609,
+          0.337889
+        ],
+        [
+          0.881426,
+          0.22644,
+          -0.414503
+        ],
+        [
+          -0.465153,
+          0.263845,
+          -0.844996
+        ]
+      ],
+      "packet_m": [
+        0.03880000114440918,
+        -0.2167000025510788,
+        0.09929999709129333
+      ],
+      "finger_mm": [
+        20.790000915527344,
+        3.740000009536743
+      ],
+      "tip_m": [
+        0.0508,
+        -0.2354,
+        0.11
+      ],
+      "dual_contacts": 60,
+      "contacts": {
+        "/World/OffCellStorage|/World/Pouch3/Band6": 90,
+        "/World/OffCellStorage|/World/Pouch3/Band4": 90,
+        "/World/OffCellStorage|/World/Pouch3/Band3": 90,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 450,
+        "/World/BackPanel|/World/Pouch1/Band5": 49,
+        "/World/OffCellStorage|/World/Pouch3/Band5": 180,
+        "/World/PickupDesk|/World/Pouch2/Band0": 108,
+        "/World/PickupDesk|/World/Pouch2/Band6": 74,
+        "/World/Pouch2/Band1|/World/ReceivingEdge": 104,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch2/Band3": 81,
+        "/World/PickupDesk|/World/Pouch2/Band1": 27,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch2/Band1": 60,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch2/Band2": 60,
+        "/World/Pouch2/Band2|/World/ReceivingEdge": 93,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch2/Band2": 78,
+        "/World/Pouch2/Band0|/World/ReceivingEdge": 68
+      },
+      "catchups": 0,
+      "reference_normal_force_n": null,
+      "filtered_normal_force_n": null,
+      "max_tracking_error_rad": 0.0,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 2,
+      "phase": "lift",
+      "bottom_m": 0.1531,
+      "ends_m": [
+        [
+          0.06069999933242798,
+          -0.28700000047683716,
+          0.21660000085830688
+        ],
+        [
+          0.027400000020861626,
+          -0.14710000157356262,
+          0.2102999985218048
+        ]
+      ],
+      "fold_deg": [
+        0.7,
+        0.3,
+        2.5,
+        0.8,
+        1.5,
+        0.7
+      ],
+      "tool_from_film": [
+        [
+          0.016,
+          0.474927,
+          0.879879
+        ],
+        [
+          0.999763,
+          -0.020585,
+          -0.007069
+        ],
+        [
+          0.014755,
+          0.879784,
+          -0.475144
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          -0.074081,
+          0.925671,
+          0.371006
+        ],
+        [
+          0.865519,
+          0.244478,
+          -0.437157
+        ],
+        [
+          -0.495366,
+          0.288727,
+          -0.819298
+        ]
+      ],
+      "packet_m": [
+        0.04490000009536743,
+        -0.2168000042438507,
+        0.21369999647140503
+      ],
+      "finger_mm": [
+        18.149999618530273,
+        4.730000019073486
+      ],
+      "tip_m": [
+        0.0543,
+        -0.2351,
+        0.2257
+      ],
+      "dual_contacts": 293,
+      "contacts": {
+        "/World/OffCellStorage|/World/Pouch3/Band6": 233,
+        "/World/OffCellStorage|/World/Pouch3/Band4": 234,
+        "/World/OffCellStorage|/World/Pouch3/Band3": 233,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 1165,
+        "/World/BackPanel|/World/Pouch1/Band5": 130,
+        "/World/OffCellStorage|/World/Pouch3/Band5": 466,
+        "/World/PickupDesk|/World/Pouch2/Band0": 41,
+        "/World/PickupDesk|/World/Pouch2/Band6": 37,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch2/Band1": 114,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch2/Band2": 233,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch2/Band3": 233,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch2/Band2": 233,
+        "/World/Pouch2/Band1|/World/ReceivingEdge": 179,
+        "/World/Pouch2/Band2|/World/ReceivingEdge": 162,
+        "/World/Pouch2/Band0|/World/ReceivingEdge": 161,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch2/Band3": 122,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch2/Band1": 1
+      },
+      "catchups": 3,
+      "reference_normal_force_n": null,
+      "filtered_normal_force_n": null,
+      "max_tracking_error_rad": 0.11209869384765625,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 2,
+      "phase": "carry",
+      "bottom_m": 0.2823,
+      "ends_m": [
+        [
+          0.2727000117301941,
+          -0.1728000044822693,
+          0.302700012922287
+        ],
+        [
+          0.29989999532699585,
+          -0.163100004196167,
+          0.4438000023365021
+        ]
+      ],
+      "fold_deg": [
+        0.1,
+        0.4,
+        2.3,
+        0.1,
+        0.1,
+        0.1
+      ],
+      "tool_from_film": [
+        [
+          0.015578,
+          0.474805,
+          0.879953
+        ],
+        [
+          0.999767,
+          -0.020523,
+          -0.006625
+        ],
+        [
+          0.014914,
+          0.879851,
+          -0.475015
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          0.386517,
+          0.858072,
+          0.338107
+        ],
+        [
+          0.473362,
+          -0.499197,
+          0.725762
+        ],
+        [
+          0.791538,
+          -0.120472,
+          -0.599128
+        ]
+      ],
+      "packet_m": [
+        0.28690001368522644,
+        -0.16830000281333923,
+        0.373199999332428
+      ],
+      "finger_mm": [
+        8.979999542236328,
+        13.890000343322754
+      ],
+      "tip_m": [
+        0.2776,
+        -0.177,
+        0.3545
+      ],
+      "dual_contacts": 833,
+      "contacts": {
+        "/World/OffCellStorage|/World/Pouch3/Band6": 540,
+        "/World/OffCellStorage|/World/Pouch3/Band3": 540,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 2700,
+        "/World/OffCellStorage|/World/Pouch3/Band5": 1080,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch2/Band3": 540,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch2/Band3": 540,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch2/Band2": 540,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch2/Band2": 540,
+        "/World/OffCellStorage|/World/Pouch3/Band4": 540,
+        "/World/BackPanel|/World/Pouch1/Band5": 265
+      },
+      "catchups": 3,
+      "reference_normal_force_n": 9.90330461582402,
+      "filtered_normal_force_n": 9.904403521563264,
+      "max_tracking_error_rad": 0.11209869384765625,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 2,
+      "phase": "align",
+      "bottom_m": 0.2049,
+      "ends_m": [
+        [
+          0.28110000491142273,
+          -0.13249999284744263,
+          0.21860000491142273
+        ],
+        [
+          0.32120001316070557,
+          -0.15299999713897705,
+          0.3553999960422516
+        ]
+      ],
+      "fold_deg": [
+        0.2,
+        0.3,
+        2.3,
+        0.2,
+        0.6,
+        0.3
+      ],
+      "tool_from_film": [
+        [
+          0.016613,
+          0.474542,
+          0.880076
+        ],
+        [
+          0.999743,
+          -0.021442,
+          -0.00731
+        ],
+        [
+          0.015401,
+          0.879971,
+          -0.474777
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          0.512061,
+          0.768847,
+          0.382973
+        ],
+        [
+          0.26702,
+          -0.566256,
+          0.779778
+        ],
+        [
+          0.816391,
+          -0.297033,
+          -0.495255
+        ]
+      ],
+      "packet_m": [
+        0.30160000920295715,
+        -0.14300000667572021,
+        0.28690001368522644
+      ],
+      "finger_mm": [
+        4.739999771118164,
+        18.1299991607666
+      ],
+      "tip_m": [
+        0.2863,
+        -0.1445,
+        0.2693
+      ],
+      "dual_contacts": 995,
+      "contacts": {
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch2/Band2": 162,
+        "/World/OffCellStorage|/World/Pouch3/Band6": 162,
+        "/World/OffCellStorage|/World/Pouch3/Band3": 162,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 810,
+        "/World/OffCellStorage|/World/Pouch3/Band5": 324,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch2/Band3": 162,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch2/Band3": 162,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch2/Band2": 162,
+        "/World/OffCellStorage|/World/Pouch3/Band4": 162,
+        "/World/BackPanel|/World/Pouch1/Band5": 74
+      },
+      "catchups": 3,
+      "reference_normal_force_n": 9.90330461582402,
+      "filtered_normal_force_n": 9.878769158238473,
+      "max_tracking_error_rad": 0.11209869384765625,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 2,
+      "phase": "seat",
+      "bottom_m": 0.1296,
+      "ends_m": [
+        [
+          0.27059999108314514,
+          -0.13850000500679016,
+          0.15459999442100525
+        ],
+        [
+          0.3179999887943268,
+          -0.1363999992609024,
+          0.2906000018119812
+        ]
+      ],
+      "fold_deg": [
+        0.2,
+        0.4,
+        2.3,
+        0.4,
+        0.8,
+        0.2
+      ],
+      "tool_from_film": [
+        [
+          0.015545,
+          0.474966,
+          0.879867
+        ],
+        [
+          0.999763,
+          -0.020806,
+          -0.006432
+        ],
+        [
+          0.015251,
+          0.879758,
+          -0.475176
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          0.591072,
+          0.688103,
+          0.42089
+        ],
+        [
+          0.362516,
+          -0.692742,
+          0.623451
+        ],
+        [
+          0.720567,
+          -0.215925,
+          -0.658908
+        ]
+      ],
+      "packet_m": [
+        0.2948000133037567,
+        -0.1378999948501587,
+        0.2224999964237213
+      ],
+      "finger_mm": [
+        4.739999771118164,
+        18.1200008392334
+      ],
+      "tip_m": [
+        0.2783,
+        -0.1411,
+        0.2064
+      ],
+      "dual_contacts": 1235,
+      "contacts": {
+        "/World/OffCellStorage|/World/Pouch3/Band6": 240,
+        "/World/OffCellStorage|/World/Pouch3/Band3": 240,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 1200,
+        "/World/OffCellStorage|/World/Pouch3/Band5": 480,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch2/Band3": 240,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch2/Band3": 240,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch2/Band2": 240,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch2/Band2": 240,
+        "/World/OffCellStorage|/World/Pouch3/Band4": 240,
+        "/World/BackPanel|/World/Pouch1/Band5": 115
+      },
+      "catchups": 3,
+      "reference_normal_force_n": 9.90330461582402,
+      "filtered_normal_force_n": 9.878769158238473,
+      "max_tracking_error_rad": 0.11209869384765625,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 2,
+      "phase": "press",
+      "bottom_m": 0.1276,
+      "ends_m": [
+        [
+          0.2721000015735626,
+          -0.1388999968767166,
+          0.15299999713897705
+        ],
+        [
+          0.319599986076355,
+          -0.1354999989271164,
+          0.289000004529953
+        ]
+      ],
+      "fold_deg": [
+        0.5,
+        0.8,
+        2.3,
+        0.2,
+        0.5,
+        0.2
+      ],
+      "tool_from_film": [
+        [
+          0.015361,
+          0.475009,
+          0.879847
+        ],
+        [
+          0.999756,
+          -0.021249,
+          -0.005983
+        ],
+        [
+          0.015853,
+          0.879724,
+          -0.475219
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          0.594308,
+          0.682905,
+          0.424781
+        ],
+        [
+          0.367042,
+          -0.700277,
+          0.612284
+        ],
+        [
+          0.715596,
+          -0.207973,
+          -0.666835
+        ]
+      ],
+      "packet_m": [
+        0.2962999939918518,
+        -0.13760000467300415,
+        0.22089999914169312
+      ],
+      "finger_mm": [
+        4.739999771118164,
+        18.1299991607666
+      ],
+      "tip_m": [
+        0.2799,
+        -0.1409,
+        0.2048
+      ],
+      "dual_contacts": 1337,
+      "contacts": {
+        "/World/OffCellStorage|/World/Pouch3/Band6": 102,
+        "/World/OffCellStorage|/World/Pouch3/Band3": 102,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 510,
+        "/World/BackPanel|/World/Pouch1/Band5": 54,
+        "/World/OffCellStorage|/World/Pouch3/Band5": 204,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch2/Band3": 102,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch2/Band3": 102,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch2/Band2": 102,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch2/Band2": 102,
+        "/World/OffCellStorage|/World/Pouch3/Band4": 102
+      },
+      "catchups": 3,
+      "reference_normal_force_n": 9.90330461582402,
+      "filtered_normal_force_n": 9.878769158238473,
+      "max_tracking_error_rad": 0.11209869384765625,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 2,
+      "phase": "open",
+      "bottom_m": 0.1254,
+      "ends_m": [
+        [
+          0.26829999685287476,
+          -0.13910000026226044,
+          0.14650000631809235
+        ],
+        [
+          0.3179999887943268,
+          -0.15330000221729279,
+          0.2809000015258789
+        ]
+      ],
+      "fold_deg": [
+        0.1,
+        0.1,
+        0.3,
+        0.1,
+        0.2,
+        0.1
+      ],
+      "tool_from_film": [
+        [
+          -0.077026,
+          0.541396,
+          0.837232
+        ],
+        [
+          0.993853,
+          -0.025277,
+          0.10778
+        ],
+        [
+          0.079514,
+          0.840388,
+          -0.536121
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          0.594379,
+          0.682739,
+          0.424948
+        ],
+        [
+          0.367051,
+          -0.700489,
+          0.612037
+        ],
+        [
+          0.715533,
+          -0.207804,
+          -0.666956
+        ]
+      ],
+      "packet_m": [
+        0.29330000281333923,
+        -0.14630000293254852,
+        0.21369999647140503
+      ],
+      "finger_mm": [
+        34.0,
+        34.0
+      ],
+      "tip_m": [
+        0.2799,
+        -0.1409,
+        0.2048
+      ],
+      "dual_contacts": 1878,
+      "contacts": {
+        "/World/OffCellStorage|/World/Pouch3/Band6": 1538,
+        "/World/OffCellStorage|/World/Pouch3/Band3": 1538,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 7679,
+        "/World/OffCellStorage|/World/Pouch3/Band5": 3076,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch2/Band3": 539,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch2/Band3": 588,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch2/Band2": 539,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch2/Band2": 538,
+        "/World/OffCellStorage|/World/Pouch3/Band4": 1538,
+        "/World/BackPanel|/World/Pouch1/Band5": 1139,
+        "/World/Pouch1/Band6|/World/Pouch2/Band6": 708,
+        "/World/DisplayFoam|/World/Pouch2/Band0": 1974,
+        "/World/OpenArm/root_joint/openarm_right_hand|/World/Pouch2/Band5": 958,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch2/Band4": 32
+      },
+      "catchups": 3,
+      "reference_normal_force_n": 9.90330461582402,
+      "filtered_normal_force_n": 9.878769158238473,
+      "max_tracking_error_rad": 0.11209869384765625,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 2,
+      "phase": "withdraw",
+      "bottom_m": 0.1267,
+      "ends_m": [
+        [
+          0.25220000743865967,
+          -0.13369999825954437,
+          0.14429999887943268
+        ],
+        [
+          0.33059999346733093,
+          -0.18170000612735748,
+          0.2549999952316284
+        ]
+      ],
+      "fold_deg": [
+        0.7,
+        1.0,
+        1.1,
+        1.2,
+        1.0,
+        0.7
+      ],
+      "tool_from_film": [
+        [
+          -0.062984,
+          0.656187,
+          0.751965
+        ],
+        [
+          0.780938,
+          -0.436747,
+          0.446529
+        ],
+        [
+          0.621425,
+          0.615362,
+          -0.484934
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          0.594382,
+          0.682751,
+          0.424926
+        ],
+        [
+          0.367054,
+          -0.700472,
+          0.612054
+        ],
+        [
+          0.715529,
+          -0.207823,
+          -0.666955
+        ]
+      ],
+      "packet_m": [
+        0.2921999990940094,
+        -0.15790000557899475,
+        0.19900000095367432
+      ],
+      "finger_mm": [
+        34.0,
+        34.0
+      ],
+      "tip_m": [
+        0.2311,
+        -0.2113,
+        0.2815
+      ],
+      "dual_contacts": 1878,
+      "contacts": {
+        "/World/OffCellStorage|/World/Pouch3/Band6": 1251,
+        "/World/OffCellStorage|/World/Pouch3/Band3": 1251,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 6235,
+        "/World/BackPanel|/World/Pouch1/Band5": 931,
+        "/World/OffCellStorage|/World/Pouch3/Band5": 2502,
+        "/World/DisplayFoam|/World/Pouch2/Band0": 3545,
+        "/World/Pouch1/Band6|/World/Pouch2/Band6": 749,
+        "/World/OpenArm/root_joint/openarm_right_hand|/World/Pouch2/Band5": 159,
+        "/World/OffCellStorage|/World/Pouch3/Band4": 1250,
+        "/World/OpenArm/root_joint/openarm_right_hand|/World/Pouch2/Band6": 323,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch2/Band6": 424,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch2/Band5": 276
+      },
+      "catchups": 3,
+      "reference_normal_force_n": 9.90330461582402,
+      "filtered_normal_force_n": 9.878769158238473,
+      "max_tracking_error_rad": 0.11209869384765625,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 2,
+      "phase": "face_shelf",
+      "bottom_m": 0.1267,
+      "ends_m": [
+        [
+          0.2515000104904175,
+          -0.13279999792575836,
+          0.14169999957084656
+        ],
+        [
+          0.3296999931335449,
+          -0.17440000176429749,
+          0.2551000118255615
+        ]
+      ],
+      "fold_deg": [
+        0.5,
+        0.7,
+        0.6,
+        0.7,
+        0.6,
+        0.4
+      ],
+      "tool_from_film": [
+        [
+          -0.086783,
+          -0.26709,
+          -0.959756
+        ],
+        [
+          -0.299743,
+          0.92575,
+          -0.230523
+        ],
+        [
+          0.950065,
+          0.267675,
+          -0.160398
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          -0.682547,
+          -0.02662,
+          0.730357
+        ],
+        [
+          0.048441,
+          0.995491,
+          0.081553
+        ],
+        [
+          -0.729235,
+          0.091043,
+          -0.67818
+        ]
+      ],
+      "packet_m": [
+        0.29109999537467957,
+        -0.15369999408721924,
+        0.1981000006198883
+      ],
+      "finger_mm": [
+        40.0,
+        40.0099983215332
+      ],
+      "tip_m": [
+        0.2346,
+        -0.1481,
+        0.3253
+      ],
+      "dual_contacts": 1878,
+      "contacts": {
+        "/World/OffCellStorage|/World/Pouch3/Band6": 216,
+        "/World/OffCellStorage|/World/Pouch3/Band4": 216,
+        "/World/OffCellStorage|/World/Pouch3/Band3": 216,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 1067,
+        "/World/BackPanel|/World/Pouch1/Band5": 210,
+        "/World/OffCellStorage|/World/Pouch3/Band5": 432,
+        "/World/DisplayFoam|/World/Pouch2/Band0": 216,
+        "/World/Pouch1/Band6|/World/Pouch2/Band6": 112,
+        "/World/Pouch1/Band5|/World/Pouch2/Band6": 122
+      },
+      "catchups": 3,
+      "reference_normal_force_n": 9.90330461582402,
+      "filtered_normal_force_n": 9.878769158238473,
+      "max_tracking_error_rad": 0.11209869384765625,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 2,
+      "phase": "lower_open_fingers",
+      "bottom_m": 0.1267,
+      "ends_m": [
+        [
+          0.2515000104904175,
+          -0.13279999792575836,
+          0.14169999957084656
+        ],
+        [
+          0.3296999931335449,
+          -0.17440000176429749,
+          0.2551000118255615
+        ]
+      ],
+      "fold_deg": [
+        0.5,
+        0.7,
+        0.6,
+        0.7,
+        0.6,
+        0.4
+      ],
+      "tool_from_film": [
+        [
+          -0.074698,
+          -0.311955,
+          -0.947156
+        ],
+        [
+          -0.225087,
+          0.930572,
+          -0.288741
+        ],
+        [
+          0.971471,
+          0.191624,
+          -0.139728
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          -0.682338,
+          0.000229,
+          0.731037
+        ],
+        [
+          0.000333,
+          1.0,
+          -3e-06
+        ],
+        [
+          -0.731037,
+          0.000241,
+          -0.682338
+        ]
+      ],
+      "packet_m": [
+        0.29109999537467957,
+        -0.15369999408721924,
+        0.1981000006198883
+      ],
+      "finger_mm": [
+        40.0,
+        40.0
+      ],
+      "tip_m": [
+        0.2339,
+        -0.1449,
+        0.1681
+      ],
+      "dual_contacts": 1878,
+      "contacts": {
+        "/World/OffCellStorage|/World/Pouch3/Band6": 192,
+        "/World/OffCellStorage|/World/Pouch3/Band4": 192,
+        "/World/OffCellStorage|/World/Pouch3/Band3": 192,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 960,
+        "/World/BackPanel|/World/Pouch1/Band5": 192,
+        "/World/OffCellStorage|/World/Pouch3/Band5": 384,
+        "/World/DisplayFoam|/World/Pouch2/Band0": 192,
+        "/World/Pouch1/Band5|/World/Pouch2/Band6": 192
+      },
+      "catchups": 3,
+      "reference_normal_force_n": 9.90330461582402,
+      "filtered_normal_force_n": 9.878769158238473,
+      "max_tracking_error_rad": 0.11209869384765625,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 2,
+      "phase": "seat_lower_seam",
+      "bottom_m": 0.1267,
+      "ends_m": [
+        [
+          0.3140999972820282,
+          -0.14010000228881836,
+          0.13770000636577606
+        ],
+        [
+          0.3488999903202057,
+          -0.147599995136261,
+          0.27230000495910645
+        ]
+      ],
+      "fold_deg": [
+        10.5,
+        17.7,
+        12.8,
+        0.9,
+        0.4,
+        0.3
+      ],
+      "tool_from_film": [
+        [
+          -0.664758,
+          -0.054622,
+          -0.745059
+        ],
+        [
+          -0.028096,
+          0.998446,
+          -0.04813
+        ],
+        [
+          0.746531,
+          -0.011062,
+          -0.665259
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          -0.721483,
+          -0.00055,
+          0.692432
+        ],
+        [
+          0.001241,
+          0.999997,
+          0.002087
+        ],
+        [
+          -0.692431,
+          0.002365,
+          -0.72148
+        ]
+      ],
+      "packet_m": [
+        0.3386000096797943,
+        -0.14399999380111694,
+        0.20239999890327454
+      ],
+      "finger_mm": [
+        40.06999969482422,
+        40.02000045776367
+      ],
+      "tip_m": [
+        0.316,
+        -0.1453,
+        0.1763
+      ],
+      "dual_contacts": 2097,
+      "contacts": {
+        "/World/OffCellStorage|/World/Pouch3/Band6": 300,
+        "/World/OffCellStorage|/World/Pouch3/Band4": 300,
+        "/World/OffCellStorage|/World/Pouch3/Band3": 300,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 845,
+        "/World/BackPanel|/World/Pouch1/Band5": 399,
+        "/World/OffCellStorage|/World/Pouch3/Band5": 600,
+        "/World/DisplayFoam|/World/Pouch2/Band0": 300,
+        "/World/Pouch1/Band5|/World/Pouch2/Band6": 202,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch2/Band1": 124,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch2/Band0": 91,
+        "/World/BackPanel|/World/Pouch1/Band6": 282,
+        "/World/Pouch1/Band6|/World/Pouch2/Band6": 66,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch2/Band1": 72,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch2/Band2": 135,
+        "/World/BackPanel|/World/Pouch1/Band3": 119,
+        "/World/Pouch1/Band5|/World/Pouch2/Band5": 116,
+        "/World/BackPanel|/World/Pouch1/Band4": 139,
+        "/World/Pouch1/Band4|/World/Pouch2/Band4": 75,
+        "/World/Pouch1/Band3|/World/Pouch2/Band4": 41,
+        "/World/Pouch1/Band3|/World/Pouch2/Band3": 57,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch2/Band2": 54
+      },
+      "catchups": 3,
+      "reference_normal_force_n": 9.90330461582402,
+      "filtered_normal_force_n": 9.878769158238473,
+      "max_tracking_error_rad": 0.11209869384765625,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 2,
+      "phase": "release_lower_seam",
+      "bottom_m": 0.1267,
+      "ends_m": [
+        [
+          0.3061000108718872,
+          -0.13950000703334808,
+          0.1378999948501587
+        ],
+        [
+          0.35350000858306885,
+          -0.14059999585151672,
+          0.27390000224113464
+        ]
+      ],
+      "fold_deg": [
+        0.2,
+        0.3,
+        0.3,
+        0.2,
+        0.4,
+        0.2
+      ],
+      "tool_from_film": [
+        [
+          -0.403707,
+          -0.015656,
+          -0.914755
+        ],
+        [
+          -0.021792,
+          0.999734,
+          -0.007493
+        ],
+        [
+          0.914629,
+          0.016909,
+          -0.403941
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          -0.682511,
+          0.000213,
+          0.730875
+        ],
+        [
+          0.000194,
+          1.0,
+          -0.00011
+        ],
+        [
+          -0.730875,
+          6.7e-05,
+          -0.682511
+        ]
+      ],
+      "packet_m": [
+        0.33000001311302185,
+        -0.14000000059604645,
+        0.20579999685287476
+      ],
+      "finger_mm": [
+        40.0,
+        40.0
+      ],
+      "tip_m": [
+        0.2341,
+        -0.145,
+        0.1675
+      ],
+      "dual_contacts": 2165,
+      "contacts": {
+        "/World/BackPanel|/World/Pouch1/Band3": 46,
+        "/World/OffCellStorage|/World/Pouch3/Band6": 168,
+        "/World/OffCellStorage|/World/Pouch3/Band4": 168,
+        "/World/OffCellStorage|/World/Pouch3/Band3": 168,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 650,
+        "/World/BackPanel|/World/Pouch1/Band4": 47,
+        "/World/BackPanel|/World/Pouch1/Band5": 174,
+        "/World/OffCellStorage|/World/Pouch3/Band5": 336,
+        "/World/BackPanel|/World/Pouch1/Band6": 76,
+        "/World/DisplayFoam|/World/Pouch2/Band0": 538,
+        "/World/Pouch1/Band3|/World/Pouch2/Band3": 31,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch2/Band2": 60,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch2/Band2": 64,
+        "/World/Pouch1/Band4|/World/Pouch2/Band4": 49,
+        "/World/Pouch1/Band3|/World/Pouch2/Band4": 4,
+        "/World/Pouch1/Band5|/World/Pouch2/Band6": 97,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch2/Band1": 3,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch2/Band1": 2
+      },
+      "catchups": 3,
+      "reference_normal_force_n": 9.90330461582402,
+      "filtered_normal_force_n": 9.878769158238473,
+      "max_tracking_error_rad": 0.11209869384765625,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 2,
+      "phase": "clear_shelf",
+      "bottom_m": 0.1267,
+      "ends_m": [
+        [
+          0.3061000108718872,
+          -0.13950000703334808,
+          0.1378999948501587
+        ],
+        [
+          0.35350000858306885,
+          -0.14059999585151672,
+          0.27390000224113464
+        ]
+      ],
+      "fold_deg": [
+        0.2,
+        0.3,
+        0.3,
+        0.2,
+        0.4,
+        0.2
+      ],
+      "tool_from_film": [
+        [
+          -0.395598,
+          0.024367,
+          -0.918101
+        ],
+        [
+          -0.083132,
+          0.994594,
+          0.062218
+        ],
+        [
+          0.914654,
+          0.100937,
+          -0.391434
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          -0.675062,
+          -0.034866,
+          0.736937
+        ],
+        [
+          0.040055,
+          0.995677,
+          0.0838
+        ],
+        [
+          -0.736673,
+          0.086088,
+          -0.670747
+        ]
+      ],
+      "packet_m": [
+        0.33000001311302185,
+        -0.14000000059604645,
+        0.20579999685287476
+      ],
+      "finger_mm": [
+        40.0,
+        40.0
+      ],
+      "tip_m": [
+        0.2348,
+        -0.1471,
+        0.3259
+      ],
+      "dual_contacts": 2165,
+      "contacts": {
+        "/World/OffCellStorage|/World/Pouch3/Band6": 216,
+        "/World/OffCellStorage|/World/Pouch3/Band4": 216,
+        "/World/OffCellStorage|/World/Pouch3/Band3": 216,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 1080,
+        "/World/BackPanel|/World/Pouch1/Band5": 216,
+        "/World/OffCellStorage|/World/Pouch3/Band5": 432,
+        "/World/DisplayFoam|/World/Pouch2/Band0": 1080,
+        "/World/Pouch1/Band5|/World/Pouch2/Band6": 216
+      },
+      "catchups": 3,
+      "reference_normal_force_n": 9.90330461582402,
+      "filtered_normal_force_n": 9.878769158238473,
+      "max_tracking_error_rad": 0.11209869384765625,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 2,
+      "phase": "return_wrist",
+      "bottom_m": 0.1267,
+      "ends_m": [
+        [
+          0.3061000108718872,
+          -0.13950000703334808,
+          0.1378999948501587
+        ],
+        [
+          0.35350000858306885,
+          -0.14059999585151672,
+          0.27390000224113464
+        ]
+      ],
+      "fold_deg": [
+        0.2,
+        0.3,
+        0.3,
+        0.2,
+        0.4,
+        0.2
+      ],
+      "tool_from_film": [
+        [
+          0.317014,
+          0.380752,
+          0.868637
+        ],
+        [
+          0.727775,
+          -0.684942,
+          0.034627
+        ],
+        [
+          0.60815,
+          0.621195,
+          -0.494237
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          0.59402,
+          0.682482,
+          0.425861
+        ],
+        [
+          0.367058,
+          -0.70101,
+          0.611435
+        ],
+        [
+          0.715827,
+          -0.206889,
+          -0.666925
+        ]
+      ],
+      "packet_m": [
+        0.33000001311302185,
+        -0.14000000059604645,
+        0.20579999685287476
+      ],
+      "finger_mm": [
+        23.0,
+        23.0
+      ],
+      "tip_m": [
+        0.231,
+        -0.2115,
+        0.2817
+      ],
+      "dual_contacts": 2165,
+      "contacts": {
+        "/World/OffCellStorage|/World/Pouch3/Band6": 216,
+        "/World/OffCellStorage|/World/Pouch3/Band4": 216,
+        "/World/OffCellStorage|/World/Pouch3/Band3": 216,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 1080,
+        "/World/BackPanel|/World/Pouch1/Band5": 216,
+        "/World/OffCellStorage|/World/Pouch3/Band5": 432,
+        "/World/DisplayFoam|/World/Pouch2/Band0": 1080,
+        "/World/Pouch1/Band5|/World/Pouch2/Band6": 216
+      },
+      "catchups": 3,
+      "reference_normal_force_n": 9.90330461582402,
+      "filtered_normal_force_n": 9.878769158238473,
+      "max_tracking_error_rad": 0.11209869384765625,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 3,
+      "phase": "approach",
+      "bottom_m": 0.041,
+      "ends_m": [
+        [
+          0.05510000139474869,
+          -0.2924000024795532,
+          0.10010000318288803
+        ],
+        [
+          0.053300000727176666,
+          -0.14839999377727509,
+          0.09950000047683716
+        ]
+      ],
+      "fold_deg": [
+        0.1,
+        0.3,
+        0.1,
+        0.1,
+        0.0,
+        0.3
+      ],
+      "tool_from_film": [
+        [
+          -0.007654,
+          0.488144,
+          0.87273
+        ],
+        [
+          0.903642,
+          -0.370365,
+          0.215082
+        ],
+        [
+          0.428219,
+          0.790282,
+          -0.438273
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          -0.066502,
+          0.93307,
+          0.353495
+        ],
+        [
+          0.869894,
+          0.227751,
+          -0.437509
+        ],
+        [
+          -0.488735,
+          0.278407,
+          -0.826818
+        ]
+      ],
+      "packet_m": [
+        0.054099999368190765,
+        -0.22040000557899475,
+        0.0997999981045723
+      ],
+      "finger_mm": [
+        22.5,
+        22.5
+      ],
+      "tip_m": [
+        0.0546,
+        -0.2402,
+        0.2252
+      ],
+      "dual_contacts": 0,
+      "contacts": {
+        "/World/DisplayFoam|/World/Pouch2/Band0": 1500,
+        "/World/Pouch1/Band5|/World/Pouch2/Band6": 300,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 1500,
+        "/World/BackPanel|/World/Pouch1/Band5": 300,
+        "/World/PickupDesk|/World/Pouch3/Band0": 300,
+        "/World/Pouch3/Band2|/World/ReceivingEdge": 300,
+        "/World/PickupDesk|/World/Pouch3/Band6": 300
+      },
+      "catchups": 0,
+      "reference_normal_force_n": null,
+      "filtered_normal_force_n": null,
+      "max_tracking_error_rad": 0.0,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 3,
+      "phase": "descend",
+      "bottom_m": 0.041,
+      "ends_m": [
+        [
+          0.05510000139474869,
+          -0.2924000024795532,
+          0.10010000318288803
+        ],
+        [
+          0.053300000727176666,
+          -0.14839999377727509,
+          0.09950000047683716
+        ]
+      ],
+      "fold_deg": [
+        0.1,
+        0.3,
+        0.1,
+        0.1,
+        0.0,
+        0.3
+      ],
+      "tool_from_film": [
+        [
+          -0.022001,
+          0.46956,
+          0.882626
+        ],
+        [
+          0.910167,
+          -0.355874,
+          0.212014
+        ],
+        [
+          0.413657,
+          0.808002,
+          -0.419549
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          -0.079066,
+          0.93817,
+          0.337026
+        ],
+        [
+          0.879722,
+          0.22468,
+          -0.419056
+        ],
+        [
+          -0.468868,
+          0.263356,
+          -0.843093
+        ]
+      ],
+      "packet_m": [
+        0.054099999368190765,
+        -0.22040000557899475,
+        0.0997999981045723
+      ],
+      "finger_mm": [
+        22.5,
+        22.5
+      ],
+      "tip_m": [
+        0.0556,
+        -0.24,
+        0.1104
+      ],
+      "dual_contacts": 0,
+      "contacts": {
+        "/World/DisplayFoam|/World/Pouch2/Band0": 720,
+        "/World/Pouch1/Band5|/World/Pouch2/Band6": 144,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 720,
+        "/World/BackPanel|/World/Pouch1/Band5": 144,
+        "/World/PickupDesk|/World/Pouch3/Band0": 144,
+        "/World/Pouch3/Band2|/World/ReceivingEdge": 144,
+        "/World/PickupDesk|/World/Pouch3/Band6": 144
+      },
+      "catchups": 0,
+      "reference_normal_force_n": null,
+      "filtered_normal_force_n": null,
+      "max_tracking_error_rad": 0.0,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 3,
+      "phase": "close",
+      "bottom_m": 0.041,
+      "ends_m": [
+        [
+          0.04699999839067459,
+          -0.29330000281333923,
+          0.09939999878406525
+        ],
+        [
+          0.028300000354647636,
+          -0.1509000062942505,
+          0.0989999994635582
+        ]
+      ],
+      "fold_deg": [
+        0.7,
+        8.1,
+        2.5,
+        1.0,
+        0.5,
+        0.2
+      ],
+      "tool_from_film": [
+        [
+          0.016325,
+          0.464898,
+          0.885214
+        ],
+        [
+          0.996031,
+          -0.085035,
+          0.02629
+        ],
+        [
+          0.087497,
+          0.881271,
+          -0.464441
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          -0.074976,
+          0.942652,
+          0.325247
+        ],
+        [
+          0.88118,
+          0.215313,
+          -0.420906
+        ],
+        [
+          -0.466798,
+          0.255043,
+          -0.84679
+        ]
+      ],
+      "packet_m": [
+        0.039500001817941666,
+        -0.22190000116825104,
+        0.09939999878406525
+      ],
+      "finger_mm": [
+        20.280000686645508,
+        3.680000066757202
+      ],
+      "tip_m": [
+        0.0514,
+        -0.2408,
+        0.1097
+      ],
+      "dual_contacts": 59,
+      "contacts": {
+        "/World/DisplayFoam|/World/Pouch2/Band0": 450,
+        "/World/Pouch1/Band5|/World/Pouch2/Band6": 90,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 450,
+        "/World/BackPanel|/World/Pouch1/Band5": 90,
+        "/World/PickupDesk|/World/Pouch3/Band0": 94,
+        "/World/Pouch3/Band2|/World/ReceivingEdge": 95,
+        "/World/PickupDesk|/World/Pouch3/Band6": 63,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch3/Band3": 84,
+        "/World/PickupDesk|/World/Pouch3/Band1": 42,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch3/Band1": 59,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch3/Band2": 59,
+        "/World/Pouch3/Band0|/World/ReceivingEdge": 44,
+        "/World/Pouch3/Band1|/World/ReceivingEdge": 95,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch3/Band2": 72
+      },
+      "catchups": 0,
+      "reference_normal_force_n": null,
+      "filtered_normal_force_n": null,
+      "max_tracking_error_rad": 0.0,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 3,
+      "phase": "lift",
+      "bottom_m": 0.1541,
+      "ends_m": [
+        [
+          0.061900001019239426,
+          -0.29249998927116394,
+          0.21770000457763672
+        ],
+        [
+          0.03180000185966492,
+          -0.15189999341964722,
+          0.2110999971628189
+        ]
+      ],
+      "fold_deg": [
+        0.2,
+        0.8,
+        0.3,
+        0.3,
+        1.2,
+        0.6
+      ],
+      "tool_from_film": [
+        [
+          -0.021167,
+          0.468889,
+          0.883003
+        ],
+        [
+          0.999673,
+          -0.002762,
+          0.02543
+        ],
+        [
+          0.014363,
+          0.883253,
+          -0.468677
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          -0.068557,
+          0.931927,
+          0.356106
+        ],
+        [
+          0.86627,
+          0.232659,
+          -0.442093
+        ],
+        [
+          -0.494849,
+          0.278175,
+          -0.823251
+        ]
+      ],
+      "packet_m": [
+        0.04699999839067459,
+        -0.22220000624656677,
+        0.21439999341964722
+      ],
+      "finger_mm": [
+        17.329999923706055,
+        4.739999771118164
+      ],
+      "tip_m": [
+        0.055,
+        -0.2404,
+        0.2256
+      ],
+      "dual_contacts": 291,
+      "contacts": {
+        "/World/DisplayFoam|/World/Pouch2/Band0": 1160,
+        "/World/Pouch1/Band5|/World/Pouch2/Band6": 232,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 1160,
+        "/World/BackPanel|/World/Pouch1/Band5": 232,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch3/Band3": 232,
+        "/World/PickupDesk|/World/Pouch3/Band0": 34,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch3/Band2": 234,
+        "/World/PickupDesk|/World/Pouch3/Band6": 29,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch3/Band1": 114,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch3/Band2": 231,
+        "/World/Pouch3/Band0|/World/ReceivingEdge": 171,
+        "/World/Pouch3/Band2|/World/ReceivingEdge": 153,
+        "/World/Pouch3/Band1|/World/ReceivingEdge": 171,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch3/Band3": 120,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch3/Band1": 1
+      },
+      "catchups": 3,
+      "reference_normal_force_n": null,
+      "filtered_normal_force_n": null,
+      "max_tracking_error_rad": 0.1028851866722107,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 3,
+      "phase": "carry",
+      "bottom_m": 0.2815,
+      "ends_m": [
+        [
+          0.24899999797344208,
+          -0.17249999940395355,
+          0.30219998955726624
+        ],
+        [
+          0.2766000032424927,
+          -0.163100004196167,
+          0.4431999921798706
+        ]
+      ],
+      "fold_deg": [
+        0.2,
+        0.3,
+        0.5,
+        0.4,
+        0.2,
+        0.8
+      ],
+      "tool_from_film": [
+        [
+          -0.021792,
+          0.468692,
+          0.883093
+        ],
+        [
+          0.999672,
+          -0.00167,
+          0.025555
+        ],
+        [
+          0.013452,
+          0.88336,
+          -0.468502
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          0.38008,
+          0.860233,
+          0.33991
+        ],
+        [
+          0.470961,
+          -0.49627,
+          0.729323
+        ],
+        [
+          0.796075,
+          -0.117117,
+          -0.593758
+        ]
+      ],
+      "packet_m": [
+        0.26269999146461487,
+        -0.16779999434947968,
+        0.3727000057697296
+      ],
+      "finger_mm": [
+        9.40999984741211,
+        12.760000228881836
+      ],
+      "tip_m": [
+        0.2536,
+        -0.176,
+        0.3545
+      ],
+      "dual_contacts": 831,
+      "contacts": {
+        "/World/DisplayFoam|/World/Pouch2/Band0": 2700,
+        "/World/Pouch1/Band5|/World/Pouch2/Band6": 540,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 2700,
+        "/World/BackPanel|/World/Pouch1/Band5": 540,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch3/Band2": 538,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch3/Band3": 540,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch3/Band3": 540,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch3/Band2": 524
+      },
+      "catchups": 3,
+      "reference_normal_force_n": 9.882809258038922,
+      "filtered_normal_force_n": 9.931209369138044,
+      "max_tracking_error_rad": 0.1028851866722107,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 3,
+      "phase": "align",
+      "bottom_m": 0.2058,
+      "ends_m": [
+        [
+          0.27459999918937683,
+          -0.13410000503063202,
+          0.21899999678134918
+        ],
+        [
+          0.31310001015663147,
+          -0.15489999949932098,
+          0.3560999929904938
+        ]
+      ],
+      "fold_deg": [
+        0.2,
+        0.5,
+        0.0,
+        0.8,
+        0.9,
+        0.6
+      ],
+      "tool_from_film": [
+        [
+          -0.016807,
+          0.469236,
+          0.882913
+        ],
+        [
+          0.999773,
+          -0.00371,
+          0.021003
+        ],
+        [
+          0.013131,
+          0.883065,
+          -0.469067
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          0.480629,
+          0.794284,
+          0.371629
+        ],
+        [
+          0.274098,
+          -0.538625,
+          0.796714
+        ],
+        [
+          0.832986,
+          -0.281061,
+          -0.476591
+        ]
+      ],
+      "packet_m": [
+        0.2939000129699707,
+        -0.1445000022649765,
+        0.2874999940395355
+      ],
+      "finger_mm": [
+        4.75,
+        17.309999465942383
+      ],
+      "tip_m": [
+        0.2791,
+        -0.1459,
+        0.2702
+      ],
+      "dual_contacts": 993,
+      "contacts": {
+        "/World/DisplayFoam|/World/Pouch2/Band0": 810,
+        "/World/Pouch1/Band5|/World/Pouch2/Band6": 162,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 810,
+        "/World/BackPanel|/World/Pouch1/Band5": 162,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch3/Band2": 160,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch3/Band3": 162,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch3/Band3": 162,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch3/Band2": 152
+      },
+      "catchups": 3,
+      "reference_normal_force_n": 9.882809258038922,
+      "filtered_normal_force_n": 9.97447168894592,
+      "max_tracking_error_rad": 0.1028851866722107,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 3,
+      "phase": "seat",
+      "bottom_m": 0.1296,
+      "ends_m": [
+        [
+          0.2646999955177307,
+          -0.1404000073671341,
+          0.1542000025510788
+        ],
+        [
+          0.3102000057697296,
+          -0.13750000298023224,
+          0.290800005197525
+        ]
+      ],
+      "fold_deg": [
+        0.1,
+        0.5,
+        0.3,
+        0.4,
+        0.6,
+        0.4
+      ],
+      "tool_from_film": [
+        [
+          -0.014036,
+          0.469776,
+          0.882674
+        ],
+        [
+          0.999806,
+          -0.005603,
+          0.018881
+        ],
+        [
+          0.013815,
+          0.882768,
+          -0.469607
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          0.560663,
+          0.716018,
+          0.415903
+        ],
+        [
+          0.380073,
+          -0.668765,
+          0.638982
+        ],
+        [
+          0.735664,
+          -0.200181,
+          -0.647091
+        ]
+      ],
+      "packet_m": [
+        0.2874999940395355,
+        -0.13910000026226044,
+        0.2224999964237213
+      ],
+      "finger_mm": [
+        4.78000020980835,
+        17.31999969482422
+      ],
+      "tip_m": [
+        0.2716,
+        -0.1423,
+        0.2065
+      ],
+      "dual_contacts": 1233,
+      "contacts": {
+        "/World/DisplayFoam|/World/Pouch2/Band0": 1200,
+        "/World/Pouch1/Band5|/World/Pouch2/Band6": 240,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 1200,
+        "/World/BackPanel|/World/Pouch1/Band5": 240,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch3/Band2": 240,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch3/Band3": 240,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch3/Band3": 240,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch3/Band2": 240
+      },
+      "catchups": 3,
+      "reference_normal_force_n": 9.882809258038922,
+      "filtered_normal_force_n": 9.97447168894592,
+      "max_tracking_error_rad": 0.1028851866722107,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 3,
+      "phase": "press",
+      "bottom_m": 0.1275,
+      "ends_m": [
+        [
+          0.2662000060081482,
+          -0.14069999754428864,
+          0.1527000069618225
+        ],
+        [
+          0.31200000643730164,
+          -0.13670000433921814,
+          0.2890999913215637
+        ]
+      ],
+      "fold_deg": [
+        0.1,
+        0.9,
+        0.1,
+        0.7,
+        1.0,
+        0.6
+      ],
+      "tool_from_film": [
+        [
+          -0.016779,
+          0.469937,
+          0.882541
+        ],
+        [
+          0.99975,
+          -0.005141,
+          0.021745
+        ],
+        [
+          0.014756,
+          0.882685,
+          -0.469733
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          0.564053,
+          0.711163,
+          0.419632
+        ],
+        [
+          0.385027,
+          -0.676078,
+          0.62823
+        ],
+        [
+          0.730478,
+          -0.192786,
+          -0.655161
+        ]
+      ],
+      "packet_m": [
+        0.2890999913215637,
+        -0.1387999951839447,
+        0.22089999914169312
+      ],
+      "finger_mm": [
+        4.800000190734863,
+        17.299999237060547
+      ],
+      "tip_m": [
+        0.2732,
+        -0.142,
+        0.2049
+      ],
+      "dual_contacts": 1335,
+      "contacts": {
+        "/World/DisplayFoam|/World/Pouch2/Band0": 510,
+        "/World/Pouch1/Band5|/World/Pouch2/Band6": 102,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 510,
+        "/World/BackPanel|/World/Pouch1/Band5": 102,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch3/Band2": 102,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch3/Band3": 102,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch3/Band3": 102,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch3/Band2": 98
+      },
+      "catchups": 3,
+      "reference_normal_force_n": 9.882809258038922,
+      "filtered_normal_force_n": 9.97447168894592,
+      "max_tracking_error_rad": 0.1028851866722107,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 3,
+      "phase": "open",
+      "bottom_m": 0.1267,
+      "ends_m": [
+        [
+          0.2612000107765198,
+          -0.13950000703334808,
+          0.14810000360012054
+        ],
+        [
+          0.30090001225471497,
+          -0.14380000531673431,
+          0.2863999903202057
+        ]
+      ],
+      "fold_deg": [
+        0.1,
+        0.1,
+        0.2,
+        0.1,
+        0.0,
+        0.1
+      ],
+      "tool_from_film": [
+        [
+          -0.031128,
+          0.53263,
+          0.845776
+        ],
+        [
+          0.999467,
+          0.008247,
+          0.031592
+        ],
+        [
+          0.009852,
+          0.846308,
+          -0.532603
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          0.564143,
+          0.710988,
+          0.419808
+        ],
+        [
+          0.385026,
+          -0.676303,
+          0.627988
+        ],
+        [
+          0.730409,
+          -0.192638,
+          -0.655281
+        ]
+      ],
+      "packet_m": [
+        0.2809999883174896,
+        -0.14159999787807465,
+        0.21719999611377716
+      ],
+      "finger_mm": [
+        34.0,
+        34.0
+      ],
+      "tip_m": [
+        0.2733,
+        -0.1421,
+        0.2049
+      ],
+      "dual_contacts": 1867,
+      "contacts": {
+        "/World/DisplayFoam|/World/Pouch2/Band0": 7663,
+        "/World/Pouch1/Band5|/World/Pouch2/Band6": 1538,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 7690,
+        "/World/BackPanel|/World/Pouch1/Band5": 1538,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch3/Band2": 530,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch3/Band3": 573,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch3/Band3": 529,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch3/Band2": 122,
+        "/World/Pouch2/Band0|/World/Pouch3/Band0": 4,
+        "/World/DisplayFoam|/World/Pouch3/Band0": 985,
+        "/World/OpenArm/root_joint/openarm_right_hand|/World/Pouch3/Band5": 951
+      },
+      "catchups": 3,
+      "reference_normal_force_n": 9.882809258038922,
+      "filtered_normal_force_n": 9.97447168894592,
+      "max_tracking_error_rad": 0.1028851866722107,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 3,
+      "phase": "withdraw",
+      "bottom_m": 0.1267,
+      "ends_m": [
+        [
+          0.24719999730587006,
+          -0.14219999313354492,
+          0.13660000264644623
+        ],
+        [
+          0.3276999890804291,
+          -0.15780000388622284,
+          0.2549000084400177
+        ]
+      ],
+      "fold_deg": [
+        0.2,
+        0.2,
+        0.4,
+        0.6,
+        0.4,
+        0.1
+      ],
+      "tool_from_film": [
+        [
+          -0.020228,
+          0.485365,
+          0.874077
+        ],
+        [
+          0.784586,
+          -0.534173,
+          0.314777
+        ],
+        [
+          0.61969,
+          0.692156,
+          -0.370005
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          0.564144,
+          0.710991,
+          0.419801
+        ],
+        [
+          0.385017,
+          -0.676297,
+          0.628
+        ],
+        [
+          0.730413,
+          -0.192652,
+          -0.655273
+        ]
+      ],
+      "packet_m": [
+        0.28780001401901245,
+        -0.1500999927520752,
+        0.19550000131130219
+      ],
+      "finger_mm": [
+        34.0,
+        34.0
+      ],
+      "tip_m": [
+        0.225,
+        -0.2143,
+        0.2802
+      ],
+      "dual_contacts": 1867,
+      "contacts": {
+        "/World/DisplayFoam|/World/Pouch2/Band0": 6274,
+        "/World/Pouch1/Band5|/World/Pouch2/Band6": 1267,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 6305,
+        "/World/BackPanel|/World/Pouch1/Band5": 1271,
+        "/World/DisplayFoam|/World/Pouch3/Band0": 2353,
+        "/World/OpenArm/root_joint/openarm_right_hand|/World/Pouch3/Band5": 224,
+        "/World/Pouch2/Band5|/World/Pouch3/Band6": 32,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch3/Band4": 374,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch3/Band3": 1,
+        "/World/OpenArm/root_joint/openarm_right_hand|/World/Pouch3/Band6": 278,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch3/Band5": 433,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch3/Band6": 289,
+        "/World/Pouch2/Band0|/World/Pouch3/Band0": 3,
+        "/World/Pouch2/Band0|/World/Pouch3/Band1": 1,
+        "/World/Pouch2/Band4|/World/Pouch3/Band4": 2,
+        "/World/Pouch2/Band5|/World/Pouch3/Band5": 4,
+        "/World/Pouch2/Band6|/World/Pouch3/Band6": 78
+      },
+      "catchups": 3,
+      "reference_normal_force_n": 9.882809258038922,
+      "filtered_normal_force_n": 9.97447168894592,
+      "max_tracking_error_rad": 0.1028851866722107,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 3,
+      "phase": "face_shelf",
+      "bottom_m": 0.1267,
+      "ends_m": [
+        [
+          0.23800000548362732,
+          -0.13979999721050262,
+          0.1356000006198883
+        ],
+        [
+          0.33180001378059387,
+          -0.14059999585151672,
+          0.24480000138282776
+        ]
+      ],
+      "fold_deg": [
+        0.3,
+        0.5,
+        0.5,
+        0.7,
+        0.4,
+        0.4
+      ],
+      "tool_from_film": [
+        [
+          -0.041913,
+          0.043247,
+          -0.998185
+        ],
+        [
+          -0.087877,
+          0.995031,
+          0.0468
+        ],
+        [
+          0.995249,
+          0.089679,
+          -0.037904
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          -0.682375,
+          -0.027591,
+          0.730482
+        ],
+        [
+          0.048983,
+          0.995316,
+          0.083351
+        ],
+        [
+          -0.729359,
+          0.092658,
+          -0.677827
+        ]
+      ],
+      "packet_m": [
+        0.28529998660087585,
+        -0.14020000398159027,
+        0.1898999959230423
+      ],
+      "finger_mm": [
+        40.0,
+        40.0099983215332
+      ],
+      "tip_m": [
+        0.2347,
+        -0.1471,
+        0.3252
+      ],
+      "dual_contacts": 1867,
+      "contacts": {
+        "/World/DisplayFoam|/World/Pouch2/Band0": 1071,
+        "/World/Pouch1/Band5|/World/Pouch2/Band6": 216,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 959,
+        "/World/BackPanel|/World/Pouch1/Band5": 216,
+        "/World/DisplayFoam|/World/Pouch3/Band0": 854,
+        "/World/Pouch2/Band5|/World/Pouch3/Band6": 218
+      },
+      "catchups": 3,
+      "reference_normal_force_n": 9.882809258038922,
+      "filtered_normal_force_n": 9.97447168894592,
+      "max_tracking_error_rad": 0.1028851866722107,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 3,
+      "phase": "lower_open_fingers",
+      "bottom_m": 0.1267,
+      "ends_m": [
+        [
+          0.23800000548362732,
+          -0.13979999721050262,
+          0.1356000006198883
+        ],
+        [
+          0.33180001378059387,
+          -0.14059999585151672,
+          0.24480000138282776
+        ]
+      ],
+      "fold_deg": [
+        0.3,
+        0.5,
+        0.5,
+        0.7,
+        0.4,
+        0.4
+      ],
+      "tool_from_film": [
+        [
+          -0.040472,
+          -0.005394,
+          -0.999166
+        ],
+        [
+          -0.006539,
+          0.999965,
+          -0.005133
+        ],
+        [
+          0.999159,
+          0.006326,
+          -0.040506
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          -0.682338,
+          0.00024,
+          0.731036
+        ],
+        [
+          0.00034,
+          1.0,
+          -1e-05
+        ],
+        [
+          -0.731036,
+          0.000242,
+          -0.682338
+        ]
+      ],
+      "packet_m": [
+        0.28529998660087585,
+        -0.14020000398159027,
+        0.1898999959230423
+      ],
+      "finger_mm": [
+        40.0,
+        40.0
+      ],
+      "tip_m": [
+        0.2338,
+        -0.1439,
+        0.1681
+      ],
+      "dual_contacts": 1867,
+      "contacts": {
+        "/World/DisplayFoam|/World/Pouch2/Band0": 960,
+        "/World/Pouch1/Band5|/World/Pouch2/Band6": 192,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 864,
+        "/World/BackPanel|/World/Pouch1/Band5": 192,
+        "/World/Pouch2/Band5|/World/Pouch3/Band6": 192,
+        "/World/DisplayFoam|/World/Pouch3/Band0": 672
+      },
+      "catchups": 3,
+      "reference_normal_force_n": 9.882809258038922,
+      "filtered_normal_force_n": 9.97447168894592,
+      "max_tracking_error_rad": 0.1028851866722107,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 3,
+      "phase": "seat_lower_seam",
+      "bottom_m": 0.1267,
+      "ends_m": [
+        [
+          0.27149999141693115,
+          -0.14059999585151672,
+          0.13379999995231628
+        ],
+        [
+          0.33719998598098755,
+          -0.14270000159740448,
+          0.2581999897956848
+        ]
+      ],
+      "fold_deg": [
+        9.5,
+        12.3,
+        8.2,
+        4.8,
+        2.7,
+        0.3
+      ],
+      "tool_from_film": [
+        [
+          -0.334258,
+          -0.022602,
+          -0.942211
+        ],
+        [
+          -0.032283,
+          0.9994,
+          -0.012521
+        ],
+        [
+          0.941929,
+          0.026232,
+          -0.334787
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          -0.682182,
+          6.5e-05,
+          0.731182
+        ],
+        [
+          -2e-06,
+          1.0,
+          -9.1e-05
+        ],
+        [
+          -0.731182,
+          -6.4e-05,
+          -0.682182
+        ]
+      ],
+      "packet_m": [
+        0.3100999891757965,
+        -0.14190000295639038,
+        0.19249999523162842
+      ],
+      "finger_mm": [
+        40.06999969482422,
+        40.060001373291016
+      ],
+      "tip_m": [
+        0.2793,
+        -0.144,
+        0.1676
+      ],
+      "dual_contacts": 2051,
+      "contacts": {
+        "/World/DisplayFoam|/World/Pouch2/Band0": 1335,
+        "/World/Pouch1/Band5|/World/Pouch2/Band6": 300,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 1441,
+        "/World/BackPanel|/World/Pouch1/Band5": 300,
+        "/World/Pouch2/Band5|/World/Pouch3/Band6": 278,
+        "/World/DisplayFoam|/World/Pouch3/Band0": 964,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch3/Band1": 196,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch3/Band1": 183,
+        "/World/Pouch2/Band4|/World/Pouch3/Band6": 57,
+        "/World/BackPanel|/World/Pouch1/Band6": 50,
+        "/World/Pouch2/Band4|/World/Pouch3/Band4": 25,
+        "/World/Pouch2/Band3|/World/Pouch3/Band4": 65,
+        "/World/Pouch2/Band3|/World/Pouch3/Band3": 26
+      },
+      "catchups": 3,
+      "reference_normal_force_n": 9.882809258038922,
+      "filtered_normal_force_n": 9.97447168894592,
+      "max_tracking_error_rad": 0.1028851866722107,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 3,
+      "phase": "release_lower_seam",
+      "bottom_m": 0.1267,
+      "ends_m": [
+        [
+          0.2660999894142151,
+          -0.1404000073671341,
+          0.13699999451637268
+        ],
+        [
+          0.3384000062942505,
+          -0.1421000063419342,
+          0.2615000009536743
+        ]
+      ],
+      "fold_deg": [
+        0.1,
+        0.3,
+        0.4,
+        0.2,
+        0.0,
+        0.1
+      ],
+      "tool_from_film": [
+        [
+          -0.224437,
+          -0.016155,
+          -0.974355
+        ],
+        [
+          -0.020579,
+          0.999718,
+          -0.011835
+        ],
+        [
+          0.974271,
+          0.017395,
+          -0.224706
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          -0.682278,
+          0.000132,
+          0.731093
+        ],
+        [
+          0.00012,
+          1.0,
+          -6.9e-05
+        ],
+        [
+          -0.731093,
+          4.1e-05,
+          -0.682278
+        ]
+      ],
+      "packet_m": [
+        0.30239999294281006,
+        -0.1412000060081482,
+        0.19910000264644623
+      ],
+      "finger_mm": [
+        40.0,
+        40.0
+      ],
+      "tip_m": [
+        0.2341,
+        -0.144,
+        0.1676
+      ],
+      "dual_contacts": 2126,
+      "contacts": {
+        "/World/DisplayFoam|/World/Pouch2/Band0": 618,
+        "/World/Pouch1/Band5|/World/Pouch2/Band6": 160,
+        "/World/DisplayFoam|/World/Pouch3/Band0": 733,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 657,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch3/Band1": 77,
+        "/World/BackPanel|/World/Pouch1/Band5": 162,
+        "/World/BackPanel|/World/Pouch1/Band6": 58,
+        "/World/Pouch2/Band5|/World/Pouch3/Band6": 154,
+        "/World/Pouch2/Band3|/World/Pouch3/Band4": 45,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch3/Band1": 75,
+        "/World/Pouch2/Band3|/World/Pouch3/Band3": 15,
+        "/World/Pouch2/Band4|/World/Pouch3/Band4": 25,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch3/Band2": 4
+      },
+      "catchups": 3,
+      "reference_normal_force_n": 9.882809258038922,
+      "filtered_normal_force_n": 9.97447168894592,
+      "max_tracking_error_rad": 0.1028851866722107,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 3,
+      "phase": "straighten_lower_seam",
+      "bottom_m": 0.1267,
+      "ends_m": [
+        [
+          0.2985000014305115,
+          -0.1404999941587448,
+          0.13680000603199005
+        ],
+        [
+          0.3391999900341034,
+          -0.14169999957084656,
+          0.273499995470047
+        ]
+      ],
+      "fold_deg": [
+        5.3,
+        8.9,
+        4.6,
+        3.0,
+        1.6,
+        0.3
+      ],
+      "tool_from_film": [
+        [
+          -0.498307,
+          -0.020901,
+          -0.866749
+        ],
+        [
+          -0.0305,
+          0.999513,
+          -0.006567
+        ],
+        [
+          0.866464,
+          0.023164,
+          -0.498702
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          -0.690792,
+          -0.000174,
+          0.723054
+        ],
+        [
+          0.000298,
+          1.0,
+          0.000526
+        ],
+        [
+          -0.723054,
+          0.000579,
+          -0.690791
+        ]
+      ],
+      "packet_m": [
+        0.3228999972343445,
+        -0.1412000060081482,
+        0.2037000060081482
+      ],
+      "finger_mm": [
+        40.06999969482422,
+        40.060001373291016
+      ],
+      "tip_m": [
+        0.2926,
+        -0.144,
+        0.1691
+      ],
+      "dual_contacts": 2231,
+      "contacts": {
+        "/World/DisplayFoam|/World/Pouch2/Band0": 581,
+        "/World/Pouch1/Band5|/World/Pouch2/Band6": 216,
+        "/World/DisplayFoam|/World/Pouch3/Band0": 899,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 741,
+        "/World/BackPanel|/World/Pouch1/Band5": 217,
+        "/World/Pouch2/Band5|/World/Pouch3/Band6": 180,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch3/Band1": 35,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch3/Band1": 106,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch3/Band2": 94,
+        "/World/Pouch2/Band4|/World/Pouch3/Band4": 32,
+        "/World/Pouch2/Band3|/World/Pouch3/Band3": 68,
+        "/World/Pouch2/Band3|/World/Pouch3/Band4": 13,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch3/Band2": 25,
+        "/World/BackPanel|/World/Pouch1/Band6": 48,
+        "/World/Pouch2/Band2|/World/Pouch3/Band2": 53,
+        "/World/Pouch2/Band2|/World/Pouch3/Band3": 11,
+        "/World/Pouch2/Band6|/World/Pouch3/Band6": 35,
+        "/World/Pouch2/Band1|/World/Pouch3/Band1": 34,
+        "/World/Pouch1/Band4|/World/Pouch2/Band4": 27,
+        "/World/BackPanel|/World/Pouch1/Band3": 7,
+        "/World/BackPanel|/World/Pouch1/Band4": 15
+      },
+      "catchups": 3,
+      "reference_normal_force_n": 9.882809258038922,
+      "filtered_normal_force_n": 9.97447168894592,
+      "max_tracking_error_rad": 0.1028851866722107,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 3,
+      "phase": "unload_lower_seam",
+      "bottom_m": 0.1267,
+      "ends_m": [
+        [
+          0.2937999963760376,
+          -0.14030000567436218,
+          0.1379999965429306
+        ],
+        [
+          0.33959999680519104,
+          -0.14110000431537628,
+          0.27459999918937683
+        ]
+      ],
+      "fold_deg": [
+        0.1,
+        0.1,
+        0.1,
+        0.4,
+        0.2,
+        0.3
+      ],
+      "tool_from_film": [
+        [
+          -0.41477,
+          -0.012534,
+          -0.90984
+        ],
+        [
+          -0.017395,
+          0.999832,
+          -0.005844
+        ],
+        [
+          0.90976,
+          0.013402,
+          -0.414918
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          -0.682301,
+          0.000138,
+          0.731071
+        ],
+        [
+          0.000125,
+          1.0,
+          -7.2e-05
+        ],
+        [
+          -0.731071,
+          4.3e-05,
+          -0.682301
+        ]
+      ],
+      "packet_m": [
+        0.31679999828338623,
+        -0.14069999754428864,
+        0.20630000531673431
+      ],
+      "finger_mm": [
+        40.0,
+        40.0
+      ],
+      "tip_m": [
+        0.2341,
+        -0.144,
+        0.1676
+      ],
+      "dual_contacts": 2297,
+      "contacts": {
+        "/World/DisplayFoam|/World/Pouch2/Band0": 692,
+        "/World/Pouch1/Band5|/World/Pouch2/Band6": 165,
+        "/World/DisplayFoam|/World/Pouch3/Band0": 710,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 668,
+        "/World/BackPanel|/World/Pouch1/Band4": 23,
+        "/World/BackPanel|/World/Pouch1/Band5": 80,
+        "/World/BackPanel|/World/Pouch1/Band6": 168,
+        "/World/Pouch2/Band2|/World/Pouch3/Band2": 48,
+        "/World/Pouch2/Band3|/World/Pouch3/Band3": 90,
+        "/World/Pouch2/Band6|/World/Pouch3/Band6": 47,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch3/Band1": 64,
+        "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch3/Band2": 28,
+        "/World/Pouch2/Band1|/World/Pouch3/Band1": 39,
+        "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch3/Band1": 61,
+        "/World/Pouch1/Band4|/World/Pouch2/Band4": 38,
+        "/World/Pouch2/Band4|/World/Pouch3/Band4": 46,
+        "/World/Pouch2/Band2|/World/Pouch3/Band3": 15,
+        "/World/Pouch2/Band5|/World/Pouch3/Band6": 8,
+        "/World/Pouch2/Band3|/World/Pouch3/Band4": 28
+      },
+      "catchups": 3,
+      "reference_normal_force_n": 9.882809258038922,
+      "filtered_normal_force_n": 9.97447168894592,
+      "max_tracking_error_rad": 0.1028851866722107,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 3,
+      "phase": "clear_shelf",
+      "bottom_m": 0.1267,
+      "ends_m": [
+        [
+          0.2937000095844269,
+          -0.14030000567436218,
+          0.13809999823570251
+        ],
+        [
+          0.3391999900341034,
+          -0.14110000431537628,
+          0.27469998598098755
+        ]
+      ],
+      "fold_deg": [
+        0.2,
+        0.1,
+        0.1,
+        0.1,
+        0.2,
+        0.2
+      ],
+      "tool_from_film": [
+        [
+          -0.407073,
+          0.028128,
+          -0.912962
+        ],
+        [
+          -0.079655,
+          0.994624,
+          0.066161
+        ],
+        [
+          0.909916,
+          0.099654,
+          -0.402644
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          -0.674935,
+          -0.035637,
+          0.737016
+        ],
+        [
+          0.040978,
+          0.995481,
+          0.085661
+        ],
+        [
+          -0.736739,
+          0.088017,
+          -0.670424
+        ]
+      ],
+      "packet_m": [
+        0.3163999915122986,
+        -0.14069999754428864,
+        0.20640000700950623
+      ],
+      "finger_mm": [
+        40.0,
+        40.0
+      ],
+      "tip_m": [
+        0.2348,
+        -0.1462,
+        0.3259
+      ],
+      "dual_contacts": 2297,
+      "contacts": {
+        "/World/DisplayFoam|/World/Pouch2/Band0": 510,
+        "/World/Pouch1/Band5|/World/Pouch2/Band6": 216,
+        "/World/DisplayFoam|/World/Pouch3/Band0": 1070,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 1028,
+        "/World/BackPanel|/World/Pouch1/Band6": 216,
+        "/World/Pouch2/Band3|/World/Pouch3/Band4": 215,
+        "/World/Pouch2/Band3|/World/Pouch3/Band3": 2
+      },
+      "catchups": 3,
+      "reference_normal_force_n": 9.882809258038922,
+      "filtered_normal_force_n": 9.97447168894592,
+      "max_tracking_error_rad": 0.1028851866722107,
+      "takeup_per_finger_m": 0.0
+    },
+    {
+      "bag": 3,
+      "phase": "return_wrist",
+      "bottom_m": 0.1267,
+      "ends_m": [
+        [
+          0.2937000095844269,
+          -0.14030000567436218,
+          0.13809999823570251
+        ],
+        [
+          0.3391999900341034,
+          -0.14110000431537628,
+          0.27469998598098755
+        ]
+      ],
+      "fold_deg": [
+        0.2,
+        0.1,
+        0.1,
+        0.1,
+        0.2,
+        0.2
+      ],
+      "tool_from_film": [
+        [
+          0.295918,
+          0.395649,
+          0.869422
+        ],
+        [
+          0.746873,
+          -0.663259,
+          0.047623
+        ],
+        [
+          0.595494,
+          0.635255,
+          -0.49177
+        ]
+      ],
+      "tcp_rotation": [
+        [
+          0.56379,
+          0.710679,
+          0.420804
+        ],
+        [
+          0.38499,
+          -0.676894,
+          0.627373
+        ],
+        [
+          0.730701,
+          -0.191701,
+          -0.655231
+        ]
+      ],
+      "packet_m": [
+        0.3163999915122986,
+        -0.14069999754428864,
+        0.20640000700950623
+      ],
+      "finger_mm": [
+        23.0,
+        23.0
+      ],
+      "tip_m": [
+        0.2249,
+        -0.2145,
+        0.2805
+      ],
+      "dual_contacts": 2297,
+      "contacts": {
+        "/World/DisplayFoam|/World/Pouch2/Band0": 432,
+        "/World/Pouch1/Band5|/World/Pouch2/Band6": 216,
+        "/World/DisplayFoam|/World/Pouch3/Band0": 1080,
+        "/World/DisplayFoam|/World/Pouch1/Band0": 1080,
+        "/World/BackPanel|/World/Pouch1/Band6": 216,
+        "/World/Pouch2/Band3|/World/Pouch3/Band4": 216
+      },
+      "catchups": 3,
+      "reference_normal_force_n": 9.882809258038922,
+      "filtered_normal_force_n": 9.97447168894592,
+      "max_tracking_error_rad": 0.1028851866722107,
+      "takeup_per_finger_m": 0.0
+    }
+  ],
+  "contact_pairs": {
+    "/World/PickupDesk|/World/Pouch1/Band1": 578,
+    "/World/PickupDesk|/World/Pouch1/Band0": 660,
+    "/World/Pouch1/Band5|/World/ReceivingEdge": 3,
+    "/World/Pouch1/Band4|/World/ReceivingEdge": 537,
+    "/World/OffCellStorage|/World/Pouch3/Band0": 51,
+    "/World/OffCellStorage|/World/Pouch3/Band1": 80,
+    "/World/OffCellStorage|/World/Pouch2/Band0": 53,
+    "/World/OffCellStorage|/World/Pouch2/Band1": 75,
+    "/World/OffCellStorage|/World/Pouch3/Band6": 12581,
+    "/World/OffCellStorage|/World/Pouch2/Band6": 12774,
+    "/World/PickupDesk|/World/Pouch1/Band6": 647,
+    "/World/Pouch1/Band6|/World/ReceivingEdge": 1,
+    "/World/OffCellStorage|/World/Pouch2/Band2": 9,
+    "/World/OffCellStorage|/World/Pouch3/Band2": 6,
+    "/World/OffCellStorage|/World/Pouch3/Band3": 12534,
+    "/World/OffCellStorage|/World/Pouch3/Band4": 12555,
+    "/World/OffCellStorage|/World/Pouch2/Band3": 6439,
+    "/World/OffCellStorage|/World/Pouch2/Band4": 6356,
+    "/World/OffCellStorage|/World/Pouch3/Band5": 24846,
+    "/World/OffCellStorage|/World/Pouch2/Band5": 12698,
+    "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch1/Band3": 1933,
+    "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch1/Band2": 2249,
+    "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch1/Band1": 346,
+    "/World/Pouch1/Band2|/World/ReceivingEdge": 220,
+    "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch1/Band2": 2113,
+    "/World/Pouch1/Band1|/World/ReceivingEdge": 257,
+    "/World/Pouch1/Band0|/World/ReceivingEdge": 209,
+    "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch1/Band3": 1704,
+    "/World/BackPanel|/World/Pouch1/Band6": 4312,
+    "/World/DisplayFoam|/World/Pouch1/Band0": 76071,
+    "/World/OpenArm/root_joint/openarm_right_hand|/World/Pouch1/Band6": 366,
+    "/World/OpenArm/root_joint/openarm_right_hand|/World/Pouch1/Band5": 1111,
+    "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch1/Band5": 422,
+    "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch1/Band6": 647,
+    "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch1/Band0": 22,
+    "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch1/Band1": 150,
+    "/World/BackPanel|/World/Pouch1/Band5": 11160,
+    "/World/BackPanel|/World/Pouch1/Band4": 383,
+    "/World/BackPanel|/World/Pouch1/Band3": 234,
+    "/World/Pouch2/Band1|/World/ReceivingEdge": 790,
+    "/World/PickupDesk|/World/Pouch2/Band0": 668,
+    "/World/PickupDesk|/World/Pouch2/Band6": 629,
+    "/World/Pouch2/Band0|/World/ReceivingEdge": 265,
+    "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch2/Band3": 1946,
+    "/World/PickupDesk|/World/Pouch2/Band1": 27,
+    "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch2/Band1": 300,
+    "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch2/Band2": 2074,
+    "/World/Pouch2/Band2|/World/ReceivingEdge": 255,
+    "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch2/Band2": 2008,
+    "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch2/Band3": 1705,
+    "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch2/Band1": 76,
+    "/World/Pouch1/Band6|/World/Pouch2/Band6": 1635,
+    "/World/DisplayFoam|/World/Pouch2/Band0": 41021,
+    "/World/OpenArm/root_joint/openarm_right_hand|/World/Pouch2/Band5": 1117,
+    "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch2/Band4": 32,
+    "/World/OpenArm/root_joint/openarm_right_hand|/World/Pouch2/Band6": 323,
+    "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch2/Band6": 424,
+    "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch2/Band5": 276,
+    "/World/Pouch1/Band5|/World/Pouch2/Band6": 8535,
+    "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch2/Band0": 91,
+    "/World/Pouch1/Band5|/World/Pouch2/Band5": 116,
+    "/World/Pouch1/Band4|/World/Pouch2/Band4": 189,
+    "/World/Pouch1/Band3|/World/Pouch2/Band4": 45,
+    "/World/Pouch1/Band3|/World/Pouch2/Band3": 88,
+    "/World/Pouch3/Band2|/World/ReceivingEdge": 745,
+    "/World/PickupDesk|/World/Pouch3/Band0": 647,
+    "/World/PickupDesk|/World/Pouch3/Band6": 610,
+    "/World/PickupDesk|/World/Pouch3/Band1": 48,
+    "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch3/Band3": 1934,
+    "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch3/Band1": 532,
+    "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch3/Band2": 1986,
+    "/World/Pouch3/Band0|/World/ReceivingEdge": 215,
+    "/World/Pouch3/Band1|/World/ReceivingEdge": 266,
+    "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch3/Band2": 1467,
+    "/World/OpenArm/root_joint/openarm_right_right_finger|/World/Pouch3/Band3": 1693,
+    "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch3/Band1": 439,
+    "/World/Pouch2/Band0|/World/Pouch3/Band0": 7,
+    "/World/DisplayFoam|/World/Pouch3/Band0": 15420,
+    "/World/OpenArm/root_joint/openarm_right_hand|/World/Pouch3/Band5": 1175,
+    "/World/Pouch2/Band5|/World/Pouch3/Band6": 1062,
+    "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch3/Band4": 374,
+    "/World/OpenArm/root_joint/openarm_right_hand|/World/Pouch3/Band6": 278,
+    "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch3/Band5": 433,
+    "/World/OpenArm/root_joint/openarm_right_left_finger|/World/Pouch3/Band6": 289,
+    "/World/Pouch2/Band0|/World/Pouch3/Band1": 1,
+    "/World/Pouch2/Band4|/World/Pouch3/Band4": 130,
+    "/World/Pouch2/Band5|/World/Pouch3/Band5": 4,
+    "/World/Pouch2/Band6|/World/Pouch3/Band6": 160,
+    "/World/Pouch2/Band4|/World/Pouch3/Band6": 57,
+    "/World/Pouch2/Band3|/World/Pouch3/Band4": 1602,
+    "/World/Pouch2/Band3|/World/Pouch3/Band3": 201,
+    "/World/Pouch2/Band2|/World/Pouch3/Band2": 101,
+    "/World/Pouch2/Band2|/World/Pouch3/Band3": 26,
+    "/World/Pouch2/Band1|/World/Pouch3/Band1": 73
+  }
+}

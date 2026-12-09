@@ -101,8 +101,17 @@ class Policy:
 
     def __init__(self, checkpoint):
         with np.load(checkpoint, allow_pickle=False) as f:
-            if int(f["format"]) != 1 or list(f["joint_names"]) != ARM + [FINGER]:
+            version = int(f["format"])
+            if version not in (1,2) or list(f["joint_names"]) != ARM + [FINGER]:
                 raise ValueError("Incompatible policy checkpoint")
+            self.return_clearance = 0.
+            if version == 2:
+                import hashlib
+                import empty_return
+                digest = hashlib.sha256(Path(empty_return.__file__).read_bytes()).hexdigest()
+                if str(f['empty_return_code_sha256']) != digest or float(f['empty_return_clearance_m']) != .014:
+                    raise ValueError("Incompatible V10 open-hand return geometry")
+                self.return_clearance = float(f['empty_return_clearance_m'])
             self.centres, self.weights = f["centres"], f["weights"]
             self.start_q, self.left_q = f["start_q"], f["left_q"]
 
@@ -117,4 +126,8 @@ class Policy:
         u = np.linspace(0.0, 1.0, samples)
         raw = self.learned(kind, u)[:, :7]
         path = raw + (1 - u[:, None]) * (qa - raw[0]) + u[:, None] * (qb - raw[-1])
-        return np.clip(path, arm.lower, arm.upper)
+        path = np.clip(path, arm.lower, arm.upper)
+        if kind == 'return' and self.return_clearance:
+            from empty_return import protect
+            return protect(arm,path,self.return_clearance)
+        return path

@@ -1,0 +1,113 @@
+{
+  "method": "Temporal MASt3R ViTLarge with the thin-pair RGB-D occupancy head on the workstation. Both camera poses are re-estimated in the observed shelf frame. Registration to robot FK is evaluated independently.",
+  "head_sha256": "96892a3b98607b26229a857d36e3e8df4cf57cda0948b43ccd741f6dfa4b8419",
+  "cameras": {
+    "chest": "319522065801",
+    "fixed_left": "241222061342"
+  },
+  "source": "Archived hand-guided physical RGB-D and encoders from 2026-12-01. The replay graph used ROS domain 187 on localhost. No physical motion or current-site acceptance is represented.",
+  "reproduce": "./hardware/retail_grasp/openarm-cod-test rviz-fused --replay /home/david/openarm-demos/20261201-201708-tubt5d21",
+  "rviz_observation": {
+    "session": "20261201-201708-tubt5d21",
+    "replay_ros_stamp_ns": "1796306856710836944",
+    "chest_measured_xyzrgb_points": 7106,
+    "fixed_left_measured_xyzrgb_points": 5242,
+    "merged_xyzrgb_points": 12348,
+    "fixture_surface_voxels": 2881,
+    "pouch_candidate_surface_voxels": 254,
+    "both_views_print_fit_count": 0,
+    "robot_fk_registered": false
+  },
+  "model_frame": {
+    "session": "20261201-201708-tubt5d21",
+    "frame_index": 332,
+    "chest_measured_points": 7393,
+    "fixed_left_measured_points": 4963,
+    "fixture_surface_voxels": 3069,
+    "pouch_candidate_surface_voxels": 75,
+    "both_views_print_fit_count": 0
+  },
+  "archive_registration_audit": {
+    "sampling": "46 evenly spaced rows per session with a 45 ms intercamera RGB stamp gate. The wrist audit uses the fixed-left multiview estimate after the independent observed backboard and hand checks. Multiple rows in a recording can observe the same wrist pose.",
+    "sessions": [
+      {
+        "session": "20261201-201708-tubt5d21",
+        "sampled_pairs": 46,
+        "dual_shelf": 20,
+        "independent_backboard": 17,
+        "hand_observed": 8,
+        "clear_after_board": 9,
+        "wrist_distinct_accepted": 1,
+        "both_views_print_fit_pairs": 0,
+        "robot_base_locked": false
+      },
+      {
+        "session": "20261201-201901-peut63q7",
+        "sampled_pairs": 46,
+        "dual_shelf": 14,
+        "independent_backboard": 11,
+        "hand_observed": 11,
+        "clear_after_board": 0,
+        "wrist_distinct_accepted": 0,
+        "both_views_print_fit_pairs": 0,
+        "robot_base_locked": false
+      },
+      {
+        "session": "20261201-202017-ee3eum6f",
+        "sampled_pairs": 46,
+        "dual_shelf": 19,
+        "independent_backboard": 7,
+        "hand_observed": 7,
+        "clear_after_board": 0,
+        "wrist_distinct_accepted": 0,
+        "both_views_print_fit_pairs": 0,
+        "robot_base_locked": false
+      },
+      {
+        "session": "20261201-202203-jg58smbc",
+        "sampled_pairs": 46,
+        "dual_shelf": 9,
+        "independent_backboard": 9,
+        "hand_observed": 9,
+        "clear_after_board": 0,
+        "wrist_distinct_accepted": 0,
+        "both_views_print_fit_pairs": 0,
+        "robot_base_locked": false
+      }
+    ],
+    "sampled_pairs": 184,
+    "dual_shelf_pairs": 62,
+    "independent_backboard_pairs": 44,
+    "both_views_print_fit_pairs": 0,
+    "robot_base_registered_sessions": 0
+  },
+  "simulated_controller": {
+    "method": "ROS 2 GenericSystem and synthetic optical and contact fixtures in the isolated rehearsal. The same auto-visual task controller was exercised under simulated inputs.",
+    "grasps": 3,
+    "shelf_releases": 3,
+    "returned_to_rest": true
+  },
+  "field_acceptance": {
+    "live_cameras_on_current_setup_verified": false,
+    "physical_release_or_hand_avoidance_tested": false,
+    "actual_three_bag_transfer_verified": false
+  },
+  "visualization": {
+    "native_model_voxel_pitch_m": 0.0125,
+    "display_surface_pitch_m": 0.00625,
+    "display_method": "Trilinear 2x upsampling at isovalue 0.5 and surface-normal shading, matching the simulation film. The status and model_frame counts refer to the outside native model voxels. The PointCloud2 fixture and pouch topics carry the interpolated display samples.",
+    "measured_xyzrgb_upsampled": false,
+    "workstation_replay": {
+      "replay_ros_stamp_ns": "1796307565169812122",
+      "measured_xyzrgb_points": 12239,
+      "measured_chest": 7098,
+      "measured_fixed_left": 5141,
+      "fixture_model_surface_voxels": 2896,
+      "pouch_model_surface_voxels": 180,
+      "fixture_display_points": 18078,
+      "pouch_display_points": 995,
+      "both_views_print_fits": 0,
+      "robot_fk_registered": false
+    }
+  }
+}

@@ -21,6 +21,14 @@ Visualization Manager:
         Depth: 1
         Reliability Policy: Reliable
         Durability Policy: Volatile
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Taught fixture and lower pinch
+      Enabled: true
+      Topic:
+        Value: /cod_grasp/view/scene
+        Depth: 1
+        Reliability Policy: Reliable
+        Durability Policy: Volatile
     - Class: rviz_default_plugins/PointCloud2
       Name: Temporal MASt3R surface
       Enabled: true

@@ -1,0 +1,202 @@
+{
+  "evidence": "Real archived aligned D415 RGB-D, 4 completed three-bag teaching recordings; offline CPU MediaPipe 0.10.21 through the project wrapper.",
+  "sample": {
+    "timestamp_pairs": 36,
+    "views": 72,
+    "unambiguous_images": 70,
+    "excluded_border_cases": 2,
+    "visibly_positive_pairs": 20,
+    "visibly_negative_pairs": 16
+  },
+  "unit": "An image is positive if a recognizable hand is visible, regardless of hand count. Either-view metrics count a time pair once. No metric is a per-finger or per-person localization guarantee.",
+  "metrics": {
+    "chest": {
+      "fresh_landmark": {
+        "n": 34,
+        "tp": 0,
+        "fp": 0,
+        "tn": 27,
+        "fn": 7,
+        "precision": null,
+        "recall": 0.0
+      },
+      "temporal_detection": {
+        "n": 34,
+        "tp": 3,
+        "fp": 0,
+        "tn": 27,
+        "fn": 4,
+        "precision": 1.0,
+        "recall": 0.42857142857142855
+      },
+      "depth_supported": {
+        "n": 34,
+        "tp": 1,
+        "fp": 0,
+        "tn": 27,
+        "fn": 6,
+        "precision": 1.0,
+        "recall": 0.14285714285714285
+      }
+    },
+    "left": {
+      "fresh_landmark": {
+        "n": 36,
+        "tp": 13,
+        "fp": 0,
+        "tn": 16,
+        "fn": 7,
+        "precision": 1.0,
+        "recall": 0.65
+      },
+      "temporal_detection": {
+        "n": 36,
+        "tp": 17,
+        "fp": 0,
+        "tn": 16,
+        "fn": 3,
+        "precision": 1.0,
+        "recall": 0.85
+      },
+      "depth_supported": {
+        "n": 36,
+        "tp": 12,
+        "fp": 0,
+        "tn": 16,
+        "fn": 8,
+        "precision": 1.0,
+        "recall": 0.6
+      }
+    },
+    "all_image_views": {
+      "fresh_landmark": {
+        "n": 70,
+        "tp": 13,
+        "fp": 0,
+        "tn": 43,
+        "fn": 14,
+        "precision": 1.0,
+        "recall": 0.48148148148148145
+      },
+      "temporal_detection": {
+        "n": 70,
+        "tp": 20,
+        "fp": 0,
+        "tn": 43,
+        "fn": 7,
+        "precision": 1.0,
+        "recall": 0.7407407407407407
+      },
+      "depth_supported": {
+        "n": 70,
+        "tp": 13,
+        "fp": 0,
+        "tn": 43,
+        "fn": 14,
+        "precision": 1.0,
+        "recall": 0.48148148148148145
+      }
+    },
+    "either_view_per_pair": {
+      "fresh_landmark": {
+        "n": 36,
+        "tp": 13,
+        "fp": 0,
+        "tn": 16,
+        "fn": 7,
+        "precision": 1.0,
+        "recall": 0.65
+      },
+      "temporal_detection": {
+        "n": 36,
+        "tp": 17,
+        "fp": 0,
+        "tn": 16,
+        "fn": 3,
+        "precision": 1.0,
+        "recall": 0.85
+      },
+      "depth_supported": {
+        "n": 36,
+        "tp": 12,
+        "fp": 0,
+        "tn": 16,
+        "fn": 8,
+        "precision": 1.0,
+        "recall": 0.6
+      }
+    }
+  },
+  "example_frames": [
+    {
+      "frame": 305,
+      "camera": "left",
+      "label": true,
+      "relative_s": 20.494,
+      "fresh_landmark": false,
+      "temporal_detection": false,
+      "depth_supported": false,
+      "hands": [],
+      "recording_index": 1
+    },
+    {
+      "frame": 380,
+      "camera": "left",
+      "label": true,
+      "relative_s": 25.534,
+      "fresh_landmark": true,
+      "temporal_detection": true,
+      "depth_supported": true,
+      "hands": [
+        {
+          "confidence": 0.9748759865760803,
+          "flow_prediction": false,
+          "valid_mask_depth_pixels": 6486,
+          "mask_pixels": 6495,
+          "qualified_depth_count": 6486,
+          "median_qualified_optical_depth_m": 0.473,
+          "depth_reason": null
+        }
+      ],
+      "recording_index": 2
+    },
+    {
+      "frame": 380,
+      "camera": "chest",
+      "label": true,
+      "relative_s": 25.604,
+      "fresh_landmark": false,
+      "temporal_detection": false,
+      "depth_supported": false,
+      "hands": [],
+      "recording_index": 2
+    },
+    {
+      "frame": 507,
+      "camera": "left",
+      "label": true,
+      "relative_s": 34.068,
+      "fresh_landmark": true,
+      "temporal_detection": true,
+      "depth_supported": false,
+      "hands": [
+        {
+          "confidence": 0.9335828423500061,
+          "flow_prediction": false,
+          "valid_mask_depth_pixels": 1500,
+          "mask_pixels": 3328,
+          "qualified_depth_count": 0,
+          "median_qualified_optical_depth_m": null,
+          "depth_reason": "insufficient depth on detected hand"
+        }
+      ],
+      "recording_index": 2
+    }
+  ],
+  "limitations": [
+    "The four episodes use the same workstation, camera placements and demonstration behavior. Frames within each sequence are correlated.",
+    "A human review of the detected rectangles found at least one correctly placed hand box at each positive detection, but fingers or the second hand can be missed.",
+    "Depth support is measured in the camera optical frame, with the project flood-fill and validity criterion. No accuracy of a fixed-left to base transform is established.",
+    "A missing detection, occluded hand or unusable depth gives no evidence of clearance."
+  ]
+}

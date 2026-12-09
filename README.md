@@ -14,7 +14,10 @@
 | 規劃胸口與左夾爪後方相機外參、免現場校正的主動觀測 | [相機配置與啟動感知設計](research/camera_extrinsics/README.md)（提案，實機驗證待完成） |
 | 錄製雙 RGB-D 與關節示範、檢查同步、取回回合 | [示教採集與回看](hardware/hand_guided/README.md) |
 | 下載 OpenArm 三包取放權重、原生控制參考、新版軟袋 USD 與示範影片 | [OpenArm 夾取模型](results/three_bag_imitation/README.md) |
-| 查實體貨架取放、隔離演練與現場條件 | [取放程式](hardware/retail_grasp/README.md) · [實機啟動與驗證紀錄](hardware/retail_grasp/NOTES.md) |
+| 比較 ACT 與 RBF 如何用雙機位、袋面幾何及關節回授搬貨 | [多模態三包研究](research/three_bag_imitation/README.md#多模態搬運與空手回程) · [工作站模擬架構](docs/ARCHITECTURE.md#三包上架的模擬規劃) · [三種相機位置的撤手對照](research/three_bag_imitation/MULTIMODAL.md#第二機位與撤手後的遮蔽) |
+| 在 Isaac 測試逐包上架，查看右爪或後一包碰到前包後，前包是否站穩、整列是否擺齊 | [持袋後的視覺伺服與重跑方法](research/three_bag_imitation/MULTIMODAL.md#夾住後的視覺伺服) |
+| 在工作站校正兩台 D415、檢查袋身與袋底，再做貨架取放 | [視覺路線的校正與操作](hardware/retail_grasp/NOTES.md#雙機校正與視覺上架) · [取放程式與隔離演練](hardware/retail_grasp/README.md#實機視覺放置路線) |
+| 在 RViz 看胸口與固定左側共同量到的貨架和包裝，或用舊示教重播 | [雙機融合預覽與自動對位指令](hardware/retail_grasp/NOTES.md#雙機融合預覽與自動對位) |
 | 提交變更、更新 README、合併與清理分支 | [版本控制與歷史分支](docs/BRANCHES_AND_PROGRESS.md) |
 
 新工作由 `research_scout` 查核既有實驗、可重用基線及當期一手來源；編輯後由 `project_steward` 整理檔案、更新 README 與流程圖。兩個角色隨此專案提供。新 checkout 可執行 `python3 scripts/install_research_skills.py --install` 補齊固定版本的 19 個研究與 Isaac Sim 技能，再用同一指令省略 `--install` 核對。提交前用 `python3 scripts/check_delivery.py --staged` 檢查文件是否與更新同一個提交。[代理設定](.codex/agents/) · [技能版本](.agents/skills/skill-sources.lock.json)
@@ -31,6 +34,12 @@
 
 ### 貨架取放的感知與回授
 
+12 月 3 日的 `taught` 實機基準完成三次架面張爪並回到支撐位，影片中人員扶正了第一包，第三包靠架時又扶回傾倒的背板。`adaptive` 候選在同一份示教路線上加入雙 D415 觀測，握點改變時重算放置位置，搬運中遇手先停再核對繞道路徑。在另外四組模擬場景中，原回程與預留 14 mm 機身間隙的空爪回程都未通過三包驗收。實機尚待相機外參與雙視野驗證。[三包示教模型、模擬與實機紀錄](research/three_bag_imitation/README.md#實機基準與自適應候選) · [雙機位待機驗證](hardware/retail_grasp/README.md#自適應候選的待機驗證)
+
+`--route visual` 沿用示教取放的大方向。兩台相機在 ROS domain 4 量測原包裝的印花與袋底，NUC 以實測袋身和指尖姿態修正落架高度與角度，退爪後再查看站姿。這條路線使用幾何與夾持回授做閉迴路控制，ACT／RBF 的研究結果另見上方模擬入口。現場兩台相機仍待使用白盒標記完成獨立外參檢核。[視覺放置流程與工作站指令](hardware/retail_grasp/NOTES.md#雙機校正與視覺上架)
+
+`rviz-fused` 在工作站用兩台 D415 的實測深度產生彩色點雲，另以雙機位 `thin-pair` 顯示設施與包裝候選。`--route auto-visual` 適用於底座已停靠並固定的示教工位，每輪以貨架紋理、獨立深度及腕部／指尖觀測自動對位，免手量七點。抬起後仍缺少基座或持袋觀測時，手臂保持在抬起點。舊示教重播已在 RViz 顯示約 1.2 萬個實測點，該幀的商品與基座對位仍待確認。新路線尚未完成實機取放驗證。[點雲圖層與定位條件](hardware/retail_grasp/README.md#雙機融合與貨架自動對位)
+
 取放從有支撐的自然垂姿啟動時，若編碼器穩定地稍微超出關節限位，程式會先算出限位上的起步目標，等操作員確認綠燈後才緩慢校正該關節，並以實測回授確認收斂才開始取物。四輪起點紀錄已用示教及舊版路線離線重播。[支撐位的關節限位修正](hardware/retail_grasp/NOTES.md#支撐位的關節限位修正)
 
 工作站的 `./hardware/retail_grasp/openarm-cod-test stop-all` 可辨識 NUC `openarm-dev` 在 domain 4 手動啟動、載入 `fe99c8d3458d` 診斷版外掛的雙臂驅動。雙臂及手中物品的全重在目前高度由獨立支撐承接後，依提示輸入 `SUPPORTED`，再以兩路各 8/8 個停用回報及左右關節紅燈確認卸力。[貨架取放的卸力步驟](hardware/retail_grasp/NOTES.md#結束所有取放任務並確認紅燈)
@@ -44,6 +53,8 @@ flowchart TB
         Chest -->|"/camera/camera1/color/image_raw/compressed"| RGBSender["JPEG preview sender · domain 4"]
         Left["Fixed left D415 · 241222061342"] -->|"/camera/fixed_left/color/image_raw/compressed"| RGBSender
         Driver["ros2_control · domain 4"] -->|"/joint_states"| Grasp["Retail grasp node"]
+        Guard["Adaptive and visual routes · scene guard and FCL checks"] -->|"Checked motion segments"| Grasp
+        Shelf["Visual route · measured pouch and shelf correction"] -->|"Bounded shelf targets"| Grasp
     end
     subgraph Thor["Jetson Thor · openarm-teach-temporal"]
         Model["Temporal MASt3R"]
@@ -51,7 +62,13 @@ flowchart TB
     subgraph Station["Workstation"]
         Relay["Thor input relay"]
         RGBViewer["RViz preview publisher"]
+        Observe["openarm-retail-rgbd-observer · domain 4"]
+        Pouches["Printed pouch and lower edge observer · domain 4"]
         Bridge["Temporal bridge"]
+        Fused["Workstation GPU · thin-pair and optical docking"]
+        FusedRViz["Fused RViz · observed shelf frame"]
+        Fused -->|"/cod_grasp/fused/* · preview"| FusedRViz
+        Fused -->|"/cod_grasp/fused/run_{token12}/* · active run"| FusedRViz
         Viewer["Encoder viewer"]
         RViz["Retail RViz · domain 4"]
         Bridge -->|"/cod_grasp/temporal/*"| RViz
@@ -62,11 +79,21 @@ flowchart TB
     Relay -->|"RGB-D over SSH"| Model
     Model -->|"Three cloud layers over SSH"| Bridge
     RGBSender -->|"JPEG over SSH · up to 5 fps per camera"| RGBViewer
+    Chest -->|"/camera/camera1 · RGB, aligned depth, camera_info"| Observe
+    Left -->|"/camera/fixed_left · RGB, aligned depth, camera_info"| Observe
+    Chest -->|"Registered chest RGB-D"| Pouches
+    Left -->|"Registered left RGB-D"| Pouches
+    Chest -->|"Chest RGB-D and intrinsics"| Fused
+    Left -->|"Fixed-left RGB-D and intrinsics"| Fused
+    Grasp -->|"/cod_grasp/encoders"| Fused
+    Fused -->|"/cod_grasp/auto_{token}/{guard,pouches} · auto-visual"| Grasp
+    Pouches -->|"/cod_grasp/pouch_poses · domain 4"| Shelf
+    Observe -->|"/cod_grasp/observations · domain 4"| Guard
     Grasp -->|"/cod_grasp/encoders"| Viewer
     classDef sensor fill:#efe5f3,stroke:#8e68a0,color:#242338
     classDef node fill:#e5eefb,stroke:#6886ad,color:#1b2940
     class Chest,Left sensor
-    class Sender,RGBSender,Driver,Grasp,Model,Relay,RGBViewer,Bridge,Viewer,RViz node
+    class Sender,RGBSender,Driver,Grasp,Guard,Shelf,Model,Relay,RGBViewer,Observe,Pouches,Bridge,Viewer,RViz,Fused,FusedRViz node
     style NUC fill:#edf5e9,stroke:#779775,color:#243929
     style Thor fill:#fff4e3,stroke:#aa8858,color:#392d20
     style Station fill:#f1f2f5,stroke:#818892,color:#202b3b

@@ -1,0 +1,1193 @@
+{
+  "seed": 75253,
+  "hz": 120,
+  "raw_sample_sha256": "9015f64a85574c9099c83de60f03c64ac4014003021899562efa9e315d29177f",
+  "source": "Isaac Sim 4.5 --effort-probe --motion-policy seam --seeds 75253",
+  "gauge": "Positive opens both prismatic joints. Sum of projected slider efforts in N is conjugate to their common displacement. Separate per-pad impulse divided by physics dt measures contact force. No pad-area model.",
+  "lift_samples": 10,
+  "fully_open_samples": 8,
+  "lift_median_jaw_efforts_N": [
+    -10.000004291534424,
+    -8.43677806854248
+  ],
+  "lift_median_pad_normal_N": [
+    8.41344853277424,
+    9.967065720570165
+  ],
+  "open_median_jaw_efforts_N": [
+    1.0631707482389174e-05,
+    -1.0630568795022555e-05
+  ],
+  "samples": [
+    {
+      "tick": 528,
+      "bag": 1,
+      "phase": "close",
+      "projected_jaw_effort_n": [
+        -0.005175742320716381,
+        0.006799523252993822
+      ],
+      "requested_width_m": 0.022499730810523033,
+      "measured_width_m": 0.02250038832426071,
+      "normal_force_n": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "tick": 552,
+      "bag": 1,
+      "phase": "close",
+      "projected_jaw_effort_n": [
+        -0.005679112859070301,
+        -0.0012036047410219908
+      ],
+      "requested_width_m": 0.01980097033083439,
+      "measured_width_m": 0.020193254575133324,
+      "normal_force_n": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "tick": 576,
+      "bag": 1,
+      "phase": "close",
+      "projected_jaw_effort_n": [
+        -10.000049591064453,
+        -5.080577850341797
+      ],
+      "requested_width_m": 0.010842092335224152,
+      "measured_width_m": 0.014913581311702728,
+      "normal_force_n": [
+        5.372556903818375,
+        9.696854622058233
+      ]
+    },
+    {
+      "tick": 600,
+      "bag": 1,
+      "phase": "close",
+      "projected_jaw_effort_n": [
+        -9.999958038330078,
+        -6.684016227722168
+      ],
+      "requested_width_m": 0.0034948308020830154,
+      "measured_width_m": 0.012849117629230022,
+      "normal_force_n": [
+        6.7573028781428786,
+        10.70449789055745
+      ]
+    },
+    {
+      "tick": 624,
+      "bag": 1,
+      "phase": "lift",
+      "projected_jaw_effort_n": [
+        -10.000130653381348,
+        -6.761563301086426
+      ],
+      "requested_width_m": 0.0024999999441206455,
+      "measured_width_m": 0.012439955957233906,
+      "normal_force_n": [
+        6.887032794758326,
+        10.538858577676024
+      ]
+    },
+    {
+      "tick": 648,
+      "bag": 1,
+      "phase": "lift",
+      "projected_jaw_effort_n": [
+        -9.999369621276855,
+        -4.39122200012207
+      ],
+      "requested_width_m": 0.0024999999441206455,
+      "measured_width_m": 0.012483273632824421,
+      "normal_force_n": [
+        4.332833921128577,
+        10.276695621731195
+      ]
+    },
+    {
+      "tick": 672,
+      "bag": 1,
+      "phase": "lift",
+      "projected_jaw_effort_n": [
+        -10.0,
+        -5.022968769073486
+      ],
+      "requested_width_m": 0.0024999999441206455,
+      "measured_width_m": 0.012968551367521286,
+      "normal_force_n": [
+        5.09726651122133,
+        9.758921348137306
+      ]
+    },
+    {
+      "tick": 696,
+      "bag": 1,
+      "phase": "lift",
+      "projected_jaw_effort_n": [
+        -9.999191284179688,
+        -4.872392654418945
+      ],
+      "requested_width_m": 0.0024999999441206455,
+      "measured_width_m": 0.012432247400283813,
+      "normal_force_n": [
+        4.749465413406164,
+        9.969339047798561
+      ]
+    },
+    {
+      "tick": 720,
+      "bag": 1,
+      "phase": "lift",
+      "projected_jaw_effort_n": [
+        -9.999929428100586,
+        -6.917506217956543
+      ],
+      "requested_width_m": 0.0024999999441206455,
+      "measured_width_m": 0.01225882675498724,
+      "normal_force_n": [
+        6.896711303570381,
+        10.087521782646593
+      ]
+    },
+    {
+      "tick": 744,
+      "bag": 1,
+      "phase": "lift",
+      "projected_jaw_effort_n": [
+        -10.000123977661133,
+        -10.00009822845459
+      ],
+      "requested_width_m": 0.0024999999441206455,
+      "measured_width_m": 0.01200665719807148,
+      "normal_force_n": [
+        10.05520379586956,
+        9.94100750287448
+      ]
+    },
+    {
+      "tick": 768,
+      "bag": 1,
+      "phase": "lift",
+      "projected_jaw_effort_n": [
+        -10.000017166137695,
+        -10.000015258789062
+      ],
+      "requested_width_m": 0.0024999999441206455,
+      "measured_width_m": 0.012008321471512318,
+      "normal_force_n": [
+        9.932645594933145,
+        9.964792393341767
+      ]
+    },
+    {
+      "tick": 792,
+      "bag": 1,
+      "phase": "lift",
+      "projected_jaw_effort_n": [
+        -10.000004768371582,
+        -9.98107624053955
+      ],
+      "requested_width_m": 0.0024999999441206455,
+      "measured_width_m": 0.01200866885483265,
+      "normal_force_n": [
+        9.932779229192569,
+        9.955288309002034
+      ]
+    },
+    {
+      "tick": 816,
+      "bag": 1,
+      "phase": "lift",
+      "projected_jaw_effort_n": [
+        -10.000003814697266,
+        -9.97350788116455
+      ],
+      "requested_width_m": 0.0024999999441206455,
+      "measured_width_m": 0.012008494697511196,
+      "normal_force_n": [
+        9.9301857619781,
+        9.950552703228109
+      ]
+    },
+    {
+      "tick": 840,
+      "bag": 1,
+      "phase": "lift",
+      "projected_jaw_effort_n": [
+        -10.000012397766113,
+        -9.956049919128418
+      ],
+      "requested_width_m": 0.0024999999441206455,
+      "measured_width_m": 0.012005830183625221,
+      "normal_force_n": [
+        10.00678426809729,
+        10.011529935224678
+      ]
+    },
+    {
+      "tick": 1896,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -9.999945640563965,
+        -9.999940872192383
+      ],
+      "requested_width_m": 0.002500002970919013,
+      "measured_width_m": 0.012017175555229187,
+      "normal_force_n": [
+        10.089630158827884,
+        10.07724699697012
+      ]
+    },
+    {
+      "tick": 1920,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -9.992528915405273,
+        -9.999998092651367
+      ],
+      "requested_width_m": 0.0025021128822118044,
+      "measured_width_m": 0.012015897780656815,
+      "normal_force_n": [
+        9.994534673861725,
+        9.994195389351713
+      ]
+    },
+    {
+      "tick": 1944,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -9.992609977722168,
+        -10.0
+      ],
+      "requested_width_m": 0.002513875951990485,
+      "measured_width_m": 0.012009783647954464,
+      "normal_force_n": [
+        9.996478013456997,
+        9.981553871525035
+      ]
+    },
+    {
+      "tick": 1968,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -9.990345001220703,
+        -10.000008583068848
+      ],
+      "requested_width_m": 0.0025429888628423214,
+      "measured_width_m": 0.012011753395199776,
+      "normal_force_n": [
+        10.013049506730086,
+        10.003792783613605
+      ]
+    },
+    {
+      "tick": 1992,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -9.987956047058105,
+        -10.000006675720215
+      ],
+      "requested_width_m": 0.0025962854269891977,
+      "measured_width_m": 0.0120119359344244,
+      "normal_force_n": [
+        9.99710058231477,
+        9.98116328609671
+      ]
+    },
+    {
+      "tick": 2016,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -9.98710823059082,
+        -10.000004768371582
+      ],
+      "requested_width_m": 0.0026797661557793617,
+      "measured_width_m": 0.012011796236038208,
+      "normal_force_n": [
+        9.99663012460003,
+        9.979803442091955
+      ]
+    },
+    {
+      "tick": 2040,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -9.986688613891602,
+        -10.000004768371582
+      ],
+      "requested_width_m": 0.0027986320201307535,
+      "measured_width_m": 0.012011926621198654,
+      "normal_force_n": [
+        9.997543425768644,
+        9.98020339379643
+      ]
+    },
+    {
+      "tick": 2064,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -9.987507820129395,
+        -10.000005722045898
+      ],
+      "requested_width_m": 0.002957314485684037,
+      "measured_width_m": 0.01201202254742384,
+      "normal_force_n": [
+        9.99618337973621,
+        9.978714731808697
+      ]
+    },
+    {
+      "tick": 2088,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -9.985092163085938,
+        -10.000003814697266
+      ],
+      "requested_width_m": 0.003159506944939494,
+      "measured_width_m": 0.0120120570063591,
+      "normal_force_n": [
+        9.998047524268777,
+        9.9786605429669
+      ]
+    },
+    {
+      "tick": 2112,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -9.984661102294922,
+        -10.000005722045898
+      ],
+      "requested_width_m": 0.0034081973135471344,
+      "measured_width_m": 0.01201197225600481,
+      "normal_force_n": [
+        9.99707262965367,
+        9.97737162368788
+      ]
+    },
+    {
+      "tick": 2136,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -9.995111465454102,
+        -10.00001049041748
+      ],
+      "requested_width_m": 0.0037056985311210155,
+      "measured_width_m": 0.012012035585939884,
+      "normal_force_n": [
+        9.996333285936108,
+        9.996917709122256
+      ]
+    },
+    {
+      "tick": 2160,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -9.980844497680664,
+        -10.000003814697266
+      ],
+      "requested_width_m": 0.0040536802262067795,
+      "measured_width_m": 0.012013949453830719,
+      "normal_force_n": [
+        10.018062797647485,
+        9.9810772556507
+      ]
+    },
+    {
+      "tick": 2184,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -9.996561050415039,
+        -10.0
+      ],
+      "requested_width_m": 0.004453200846910477,
+      "measured_width_m": 0.012011628597974777,
+      "normal_force_n": [
+        9.977400873913115,
+        9.957039793245254
+      ]
+    },
+    {
+      "tick": 2208,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -9.999597549438477,
+        -9.999999046325684
+      ],
+      "requested_width_m": 0.004904738627374172,
+      "measured_width_m": 0.012012148275971413,
+      "normal_force_n": [
+        9.998393955896132,
+        9.988186498352578
+      ]
+    },
+    {
+      "tick": 2232,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -9.996590614318848,
+        -10.000003814697266
+      ],
+      "requested_width_m": 0.005408222787082195,
+      "measured_width_m": 0.012012027204036713,
+      "normal_force_n": [
+        9.997918035843163,
+        9.978860645111494
+      ]
+    },
+    {
+      "tick": 2256,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -9.967964172363281,
+        -10.000005722045898
+      ],
+      "requested_width_m": 0.005963065195828676,
+      "measured_width_m": 0.01201335433870554,
+      "normal_force_n": [
+        10.018043318807534,
+        9.966743829597338
+      ]
+    },
+    {
+      "tick": 2280,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -9.999344825744629,
+        -10.000007629394531
+      ],
+      "requested_width_m": 0.006568193435668945,
+      "measured_width_m": 0.012012381106615067,
+      "normal_force_n": [
+        9.98242759215226,
+        9.969404269039002
+      ]
+    },
+    {
+      "tick": 2304,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -9.98742961883545,
+        -10.000004768371582
+      ],
+      "requested_width_m": 0.0072220792062580585,
+      "measured_width_m": 0.012012895196676254,
+      "normal_force_n": [
+        10.000918964623262,
+        9.972241030501346
+      ]
+    },
+    {
+      "tick": 2328,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -9.979135513305664,
+        -10.000005722045898
+      ],
+      "requested_width_m": 0.007922773249447346,
+      "measured_width_m": 0.012012897059321404,
+      "normal_force_n": [
+        9.983259213533831,
+        9.974638793302994
+      ]
+    },
+    {
+      "tick": 2352,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -10.000000953674316,
+        -10.000000953674316
+      ],
+      "requested_width_m": 0.008667933754622936,
+      "measured_width_m": 0.01201213151216507,
+      "normal_force_n": [
+        10.005148141858859,
+        9.957011919673487
+      ]
+    },
+    {
+      "tick": 2376,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -9.842039108276367,
+        -9.840801239013672
+      ],
+      "requested_width_m": 0.009454859420657158,
+      "measured_width_m": 0.011930398643016815,
+      "normal_force_n": [
+        9.858995737120589,
+        9.82063661802056
+      ]
+    },
+    {
+      "tick": 2400,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -6.749769687652588,
+        -6.769371032714844
+      ],
+      "requested_width_m": 0.010280522517859936,
+      "measured_width_m": 0.011973945423960686,
+      "normal_force_n": [
+        6.767669422540471,
+        6.743893947885172
+      ]
+    },
+    {
+      "tick": 2424,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -3.3839361667633057,
+        -3.40354061126709
+      ],
+      "requested_width_m": 0.011141596361994743,
+      "measured_width_m": 0.011991268955171108,
+      "normal_force_n": [
+        3.400459652640636,
+        3.3798830067529892
+      ]
+    },
+    {
+      "tick": 2448,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        0.004108824767172337,
+        -0.011797480285167694
+      ],
+      "requested_width_m": 0.012034490704536438,
+      "measured_width_m": 0.01202157698571682,
+      "normal_force_n": [
+        0.016518014319194686,
+        0.0
+      ]
+    },
+    {
+      "tick": 2472,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -0.1683584451675415,
+        -0.0019531003199517727
+      ],
+      "requested_width_m": 0.012955380603671074,
+      "measured_width_m": 0.012910034507513046,
+      "normal_force_n": [
+        0.0,
+        0.1610301252922082
+      ]
+    },
+    {
+      "tick": 2496,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -6.699309597024694e-05,
+        -0.020166095346212387
+      ],
+      "requested_width_m": 0.013900240883231163,
+      "measured_width_m": 0.013838016428053379,
+      "normal_force_n": [
+        0.020598583730099235,
+        0.0
+      ]
+    },
+    {
+      "tick": 2520,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -2.7943859095103107e-05,
+        -0.014924319460988045
+      ],
+      "requested_width_m": 0.014864873141050339,
+      "measured_width_m": 0.014800428412854671,
+      "normal_force_n": [
+        0.015210364025823563,
+        0.0
+      ]
+    },
+    {
+      "tick": 2544,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        0.00014608063793275505,
+        -0.01368750911206007
+      ],
+      "requested_width_m": 0.01584494113922119,
+      "measured_width_m": 0.015779215842485428,
+      "normal_force_n": [
+        0.014114802439095539,
+        0.0
+      ]
+    },
+    {
+      "tick": 2568,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        2.4331689928658307e-05,
+        -0.01711231656372547
+      ],
+      "requested_width_m": 0.016836002469062805,
+      "measured_width_m": 0.016770025715231895,
+      "normal_force_n": [
+        0.017365582038359584,
+        0.0
+      ]
+    },
+    {
+      "tick": 2592,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        2.855887396435719e-05,
+        -0.006094419397413731
+      ],
+      "requested_width_m": 0.017833534628152847,
+      "measured_width_m": 0.017766831442713737,
+      "normal_force_n": [
+        0.0069534377878812765,
+        0.0
+      ]
+    },
+    {
+      "tick": 2616,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        8.658439037390053e-05,
+        -0.016954835504293442
+      ],
+      "requested_width_m": 0.01883297599852085,
+      "measured_width_m": 0.018766433000564575,
+      "normal_force_n": [
+        0.017746987174465212,
+        0.0
+      ]
+    },
+    {
+      "tick": 2640,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        0.00034226468414999545,
+        -0.0021072058007121086
+      ],
+      "requested_width_m": 0.019829746335744858,
+      "measured_width_m": 0.019762270152568817,
+      "normal_force_n": [
+        0.002486515121985184,
+        0.0
+      ]
+    },
+    {
+      "tick": 2664,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -0.0001100089430110529,
+        0.00022217897640075535
+      ],
+      "requested_width_m": 0.0208192877471447,
+      "measured_width_m": 0.020752400159835815,
+      "normal_force_n": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "tick": 2688,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        1.5612346032867208e-05,
+        -3.007946907018777e-05
+      ],
+      "requested_width_m": 0.021797088906168938,
+      "measured_width_m": 0.02173074148595333,
+      "normal_force_n": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "tick": 2712,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -3.114749461019528e-06,
+        -2.8015327188768424e-05
+      ],
+      "requested_width_m": 0.022758724167943,
+      "measured_width_m": 0.02269360050559044,
+      "normal_force_n": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "tick": 2736,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -1.390243778587319e-05,
+        -1.8171538613387384e-05
+      ],
+      "requested_width_m": 0.02369987592101097,
+      "measured_width_m": 0.02363627217710018,
+      "normal_force_n": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "tick": 2760,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -2.3300906832446344e-05,
+        -1.897403853945434e-05
+      ],
+      "requested_width_m": 0.02461637556552887,
+      "measured_width_m": 0.024554572999477386,
+      "normal_force_n": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "tick": 2784,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -1.582520781084895e-05,
+        -2.276463419548236e-05
+      ],
+      "requested_width_m": 0.025504225865006447,
+      "measured_width_m": 0.025444481521844864,
+      "normal_force_n": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "tick": 2808,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -1.5912053640931845e-05,
+        -3.8329311792040244e-05
+      ],
+      "requested_width_m": 0.026359640061855316,
+      "measured_width_m": 0.026302214711904526,
+      "normal_force_n": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "tick": 2832,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -1.9286426322651096e-05,
+        -4.252299549989402e-05
+      ],
+      "requested_width_m": 0.027179069817066193,
+      "measured_width_m": 0.027124207466840744,
+      "normal_force_n": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "tick": 2856,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -1.7561891581863165e-05,
+        -3.8440852222265676e-05
+      ],
+      "requested_width_m": 0.02795923687517643,
+      "measured_width_m": 0.02790713682770729,
+      "normal_force_n": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "tick": 2880,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -2.1248197299428284e-05,
+        -4.127451393287629e-05
+      ],
+      "requested_width_m": 0.028697164729237556,
+      "measured_width_m": 0.028648026287555695,
+      "normal_force_n": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "tick": 2904,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -2.275831502629444e-05,
+        -4.633871867554262e-05
+      ],
+      "requested_width_m": 0.029390210285782814,
+      "measured_width_m": 0.02934419736266136,
+      "normal_force_n": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "tick": 2928,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -2.3551470803795382e-05,
+        -4.820863250643015e-05
+      ],
+      "requested_width_m": 0.030036093667149544,
+      "measured_width_m": 0.029993362724781036,
+      "normal_force_n": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "tick": 2952,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -2.568385752965696e-05,
+        -4.98696172144264e-05
+      ],
+      "requested_width_m": 0.03063293546438217,
+      "measured_width_m": 0.03059360384941101,
+      "normal_force_n": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "tick": 2976,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -2.247680095024407e-05,
+        -4.519098001765087e-05
+      ],
+      "requested_width_m": 0.031179279088974,
+      "measured_width_m": 0.031143423169851303,
+      "normal_force_n": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "tick": 3000,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -2.3998893084353767e-05,
+        -4.7437482862733305e-05
+      ],
+      "requested_width_m": 0.031674131751060486,
+      "measured_width_m": 0.03164180368185043,
+      "normal_force_n": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "tick": 3024,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -3.1250812753569335e-05,
+        -4.285945760784671e-05
+      ],
+      "requested_width_m": 0.03211699053645134,
+      "measured_width_m": 0.032088227570056915,
+      "normal_force_n": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "tick": 3048,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -2.7859983674716204e-05,
+        -5.2163435611873865e-05
+      ],
+      "requested_width_m": 0.03250787407159805,
+      "measured_width_m": 0.03248264640569687,
+      "normal_force_n": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "tick": 3072,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -2.6408471967442892e-05,
+        -4.1182163840858266e-05
+      ],
+      "requested_width_m": 0.03284735232591629,
+      "measured_width_m": 0.03282560408115387,
+      "normal_force_n": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "tick": 3096,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -2.1408019165392034e-05,
+        -5.003729893360287e-05
+      ],
+      "requested_width_m": 0.03313658758997917,
+      "measured_width_m": 0.03311823308467865,
+      "normal_force_n": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "tick": 3120,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -2.334529381187167e-05,
+        -4.218353205942549e-05
+      ],
+      "requested_width_m": 0.03337734937667847,
+      "measured_width_m": 0.0333622470498085,
+      "normal_force_n": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "tick": 3144,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -1.9371849703020416e-05,
+        -3.982707858085632e-05
+      ],
+      "requested_width_m": 0.033572062849998474,
+      "measured_width_m": 0.03356001526117325,
+      "normal_force_n": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "tick": 3168,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -1.59512237587478e-05,
+        -4.043517401441932e-05
+      ],
+      "requested_width_m": 0.03372383490204811,
+      "measured_width_m": 0.033714622259140015,
+      "normal_force_n": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "tick": 3192,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -1.4433246178668924e-05,
+        -3.595987072912976e-05
+      ],
+      "requested_width_m": 0.033836472779512405,
+      "measured_width_m": 0.033829811960458755,
+      "normal_force_n": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "tick": 3216,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -1.2145977052568924e-05,
+        -3.321373151266016e-05
+      ],
+      "requested_width_m": 0.03391453996300697,
+      "measured_width_m": 0.03391009569168091,
+      "normal_force_n": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "tick": 3240,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -5.298982614476699e-06,
+        -2.3807289835531265e-05
+      ],
+      "requested_width_m": 0.033963367342948914,
+      "measured_width_m": 0.03396075218915939,
+      "normal_force_n": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "tick": 3264,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        -4.779393748322036e-06,
+        -2.5996152544394135e-05
+      ],
+      "requested_width_m": 0.03398909419775009,
+      "measured_width_m": 0.03398787975311279,
+      "normal_force_n": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "tick": 3288,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        1.1041963261959609e-05,
+        -9.992178092943504e-06
+      ],
+      "requested_width_m": 0.03399868682026863,
+      "measured_width_m": 0.0339982733130455,
+      "normal_force_n": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "tick": 3312,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        1.0629060852807015e-05,
+        -1.0627787560224533e-05
+      ],
+      "requested_width_m": 0.03400000184774399,
+      "measured_width_m": 0.03399984538555145,
+      "normal_force_n": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "tick": 3336,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        1.0631903023750056e-05,
+        -1.0630577889969572e-05
+      ],
+      "requested_width_m": 0.03400000184774399,
+      "measured_width_m": 0.03399984538555145,
+      "normal_force_n": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "tick": 3360,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        1.0631853001541458e-05,
+        -1.0630559700075537e-05
+      ],
+      "requested_width_m": 0.03400000184774399,
+      "measured_width_m": 0.03399984538555145,
+      "normal_force_n": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "tick": 3384,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        1.063156196323689e-05,
+        -1.063026866177097e-05
+      ],
+      "requested_width_m": 0.03400000184774399,
+      "measured_width_m": 0.03399984538555145,
+      "normal_force_n": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "tick": 3408,
+      "bag": 1,
+      "phase": "open",
+      "projected_jaw_effort_n": [
+        1.0631904842739459e-05,
+        -1.0630632459651679e-05
+      ],
+      "requested_width_m": 0.03400000184774399,
+      "measured_width_m": 0.03399984538555145,
+      "normal_force_n": [
+        0.0,
+        0.0
+      ]
+    }
+  ]
+}

@@ -31,6 +31,7 @@ assert all(root.find(f"./joint[@name='openarm_{s}_joint{i}']") is not None
 PYCHK
 model="$models/$(sha256sum "$urdf" | cut -d' ' -f1).urdf"
 if [[ ! -e $model ]]; then mv "$urdf" "$model"; fi
+route=${OPENARM_ROUTE:-taught}
 left_rgb=${OPENARM_LEFT_RGB_TOPIC:-/camera/fixed_left/color/image_raw}
 left_rgb=${left_rgb%/compressed}
 [[ $left_rgb =~ ^(/[a-zA-Z_][a-zA-Z0-9_]*)+$ ]] || { echo 'Invalid external camera image topic' >&2; exit 2; }
@@ -38,7 +39,7 @@ viewer_alive() {
     docker exec "$name" sh -c 'pgrep -x rviz2 >/dev/null && pgrep -f "^python3 /trial/viewer.py$" >/dev/null && pgrep -f "^python3 /trial/temporal_bridge.py$" >/dev/null' 2>/dev/null
 }
 camera_hash=$(sha256sum "$here/../hand_guided/camera_domains.py" | cut -d' ' -f1)
-version=$(cd "$here" && { printf '%s\n' "$station_ip" "$nuc_ip" "$left_rgb" "$camera_hash"; sha256sum ros-domain-id rviz.sh temporal_bridge.py temporal_packet.py preview_receiver.py viewer.py kinematics.py live-encoders.rviz route.py shelf-route.json "$model"; } | sha256sum | cut -d' ' -f1)
+version=$(cd "$here" && { sha256sum ros-domain-id rviz.sh temporal_bridge.py temporal_packet.py preview_receiver.py viewer.py kinematics.py live-encoders.rviz route.py shelf-route.json taught.py taught_scene.py taught-route.json "$model"; printf '%s\n' "$here" "$station_ip" "$nuc_ip" "$left_rgb" "$route" "$camera_hash"; } | sha256sum | cut -d' ' -f1)
 preview_dir="${XDG_RUNTIME_DIR:-/tmp}/openarm-retail-view-$(id -u)-$version"
 mkdir -p -m 700 "$preview_dir"
 start_receiver() {
@@ -81,7 +82,7 @@ fi
 docker run --rm -d --init --name "$name" --label org.openarm.trial.role=cod-grasp-viewer \
     --label "org.openarm.trial.version=$version" --network host --cap-drop ALL --security-opt no-new-privileges \
     --user "$(id -u):$(id -g)" -e HOME=/tmp -e ROS_HOME=/tmp/ros -e PYTHONDONTWRITEBYTECODE=1 \
-    -e "OPENARM_LEFT_RGB_TOPIC=$left_rgb" -e OPENARM_RVIZ_MODEL=/trial-native.urdf -v "$model:/trial-native.urdf:ro" -e ROS_DOMAIN_ID="$domain" -e ROS_LOCALHOST_ONLY=0 -e DISPLAY -e XAUTHORITY=/tmp/display.xauth \
+    -e "OPENARM_LEFT_RGB_TOPIC=$left_rgb" -e OPENARM_ROUTE="$route" -e OPENARM_RVIZ_MODEL=/trial-native.urdf -v "$model:/trial-native.urdf:ro" -e ROS_DOMAIN_ID="$domain" -e ROS_LOCALHOST_ONLY=0 -e DISPLAY -e XAUTHORITY=/tmp/display.xauth \
     -e LIBGL_ALWAYS_SOFTWARE=1 -e QT_X11_NO_MITSHM=1 \
     -v "$auth:/tmp/display.xauth:ro" -v /tmp/.X11-unix:/tmp/.X11-unix:ro -v "$here:/trial:ro" \
     -v "$preview_dir:/run/retail-cloud:ro" -e VIEWER_ENV="$viewer_env" --entrypoint bash "$viewer_image" "${viewer_prefix[@]}" -ec '

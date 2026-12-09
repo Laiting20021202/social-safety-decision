@@ -1,0 +1,360 @@
+{
+  "seed": 81223,
+  "policy": "Taught seam carry with MoveIt and dual RGB-D monitoring.",
+  "intervention": "Only the left camera pose changes. Same original shelf and materials, simulated matte backdrops, deep hand reach followed by full withdrawal. Coordinates are in the V10 base frame in metres.",
+  "layouts": [
+    {
+      "label": "surveyed",
+      "left_base_from_optical": [
+        [
+          -0.9996212630626075,
+          0.00022119485290919734,
+          -0.027518748262866134,
+          0.29563078404434967
+        ],
+        [
+          0.024759159140303036,
+          0.4437427443776733,
+          -0.8958121236346583,
+          0.3075794635362428
+        ],
+        [
+          0.012013095845080903,
+          -0.8961541875620558,
+          -0.44358015920824173,
+          0.49100317679033356
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "trial": {
+        "mode": "withdraw",
+        "seed": 81223,
+        "rendering_video": false,
+        "trial_sha256": "8f7dd54a7f623dfcbb16a2bf8c330ff4226f835496d10b60687e97e1a38a9b11",
+        "source_inputs": {
+          "rollout_sha256": "a81f4b1de305ccf0b5379111a5524db32578fc46194be5a5c101d76fd9b8d511",
+          "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+          "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+          "limits_sha256": "98d37cda5681167a18b4a396fc2040e0b01ab6d019461023c7d3a84dd44fd97a",
+          "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+          "fixture_sha256": "8a338e485ab2cc3af27df4858671b918a5d5f18a9af79cc24baf10049b9744e6",
+          "grip_response_sha256": "67e4bd56ca980614efcd62066610ce5c4d8796a2d574107f22363fd75d296c64",
+          "response_code_sha256": "ad37e331f2d4739e65566460d1df928931a711fef037ec5e1c43030be6b6e565",
+          "grip_code_sha256": "a951751200850b4028443dba521c94dda5f264d635b62baa8b5d220d629bfbb0",
+          "transport_sha256": "eab1e6bf2f7b073e9fd06e93407526c947e4dc0fba2b5a34f73a4dce4b3fabd4",
+          "tracking_sha256": "f1455133c7dea412076220e01fc418284bab99ba042e819d23dcb60568e279a6",
+          "native_profile_sha256": "837454edcdf4f8c412f45a10dcdab70e57a5b1f48383c816fdf4ee85fd44a29a",
+          "native_export_sha256": "4646bc0ab66d94793df7f509f0581c0cc2d084caad7ce93de4c50baadfdb7a44",
+          "pouch_body_sha256": "6066bb50f526520b6efb5d9fe161369614fd7d13ce2dfa0bfc8f946214d04fc3",
+          "pouch_profile_sha256": "950bb8ee8d7ed6330a9cf7f39f0c54660f4f3ea99d8611c90f74e04045c26d66",
+          "trial_sha256": "a7ac53055e8be21960d0f38065332abe8b57cbd9246f31683624c0a8f03c3c63"
+        },
+        "physics_hz": 120,
+        "depth_backdrop": true,
+        "completed": false,
+        "reason": "Independent RGB-D guard holding: ['hand_volume_not_yet_clear']",
+        "verified_openings": 0,
+        "qualified_pouches": 0,
+        "row_y_spread_m": null,
+        "visitor_contacts": [],
+        "hand_mesh_clearance": {
+          "samples": 1441,
+          "physics_hz": 120,
+          "minimum_surface_distance_m": 0.11207962349183043,
+          "closest_link": "openarm_left_hand",
+          "closest_tick": 1200,
+          "trace_sha256": "538c1ed0508e782eaeefdf37d8e0cfa91eade6ce58346e14459089be3a7ba21f"
+        },
+        "measured_holds": [
+          {
+            "phase": "carry",
+            "hold_from_tick": 1215,
+            "stationary_tick": 1223,
+            "maximum_right_excursion_rad": 0.010898962616920471,
+            "causes": [
+              "chest_hand",
+              "chest_occupied_entry",
+              "hand_volume_not_yet_clear",
+              "opening_occluded"
+            ]
+          }
+        ],
+        "observed_state_changes": [
+          {
+            "tick": 0,
+            "phase": "settle",
+            "clear": false,
+            "causes": [
+              "Waiting for first rendered RGB-D pair"
+            ],
+            "visible_rays": 0,
+            "unlocated": false
+          },
+          {
+            "tick": 105,
+            "phase": "settle",
+            "clear": true,
+            "causes": [],
+            "visible_rays": 125,
+            "unlocated": false
+          },
+          {
+            "tick": 1215,
+            "phase": "carry",
+            "clear": false,
+            "causes": [
+              "chest_hand",
+              "chest_occupied_entry",
+              "hand_volume_not_yet_clear",
+              "opening_occluded"
+            ],
+            "visible_rays": 123,
+            "unlocated": false
+          }
+        ],
+        "maximum_observation_wall_s": 0.12455463499645703
+      }
+    },
+    {
+      "label": "overhead",
+      "left_base_from_optical": [
+        [
+          -0.9701425001453319,
+          0.24129858219658226,
+          -0.024464742828892463,
+          0.245
+        ],
+        [
+          0.24253562503633277,
+          0.9651943287863298,
+          -0.09785897131556993,
+          -0.05
+        ],
+        [
+          0.0,
+          -0.10087071878709591,
+          -0.9948995417082946,
+          0.8
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "trial": {
+        "mode": "withdraw",
+        "seed": 81223,
+        "rendering_video": false,
+        "trial_sha256": "c4771c0aeb3a2899ef9f9285a163bf453718c29b5e5bf0d28e75624d012bdc90",
+        "source_inputs": {
+          "rollout_sha256": "a81f4b1de305ccf0b5379111a5524db32578fc46194be5a5c101d76fd9b8d511",
+          "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+          "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+          "limits_sha256": "98d37cda5681167a18b4a396fc2040e0b01ab6d019461023c7d3a84dd44fd97a",
+          "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+          "fixture_sha256": "2c1e2a0ce6f6d1a74352a6c9376572657e9615540e77e3a7659209c5eca5c91f",
+          "grip_response_sha256": "67e4bd56ca980614efcd62066610ce5c4d8796a2d574107f22363fd75d296c64",
+          "response_code_sha256": "ad37e331f2d4739e65566460d1df928931a711fef037ec5e1c43030be6b6e565",
+          "grip_code_sha256": "a951751200850b4028443dba521c94dda5f264d635b62baa8b5d220d629bfbb0",
+          "transport_sha256": "eab1e6bf2f7b073e9fd06e93407526c947e4dc0fba2b5a34f73a4dce4b3fabd4",
+          "tracking_sha256": "f1455133c7dea412076220e01fc418284bab99ba042e819d23dcb60568e279a6",
+          "native_profile_sha256": "837454edcdf4f8c412f45a10dcdab70e57a5b1f48383c816fdf4ee85fd44a29a",
+          "native_export_sha256": "4646bc0ab66d94793df7f509f0581c0cc2d084caad7ce93de4c50baadfdb7a44",
+          "pouch_body_sha256": "6066bb50f526520b6efb5d9fe161369614fd7d13ce2dfa0bfc8f946214d04fc3",
+          "pouch_profile_sha256": "950bb8ee8d7ed6330a9cf7f39f0c54660f4f3ea99d8611c90f74e04045c26d66",
+          "trial_sha256": "a7ac53055e8be21960d0f38065332abe8b57cbd9246f31683624c0a8f03c3c63"
+        },
+        "physics_hz": 120,
+        "depth_backdrop": true,
+        "completed": false,
+        "reason": "Independent RGB-D guard holding: ['hand_volume_not_yet_clear']",
+        "verified_openings": 0,
+        "qualified_pouches": 0,
+        "row_y_spread_m": null,
+        "visitor_contacts": [],
+        "hand_mesh_clearance": {
+          "samples": 1441,
+          "physics_hz": 120,
+          "minimum_surface_distance_m": 0.11207962349183043,
+          "closest_link": "openarm_left_hand",
+          "closest_tick": 1200,
+          "trace_sha256": "538c1ed0508e782eaeefdf37d8e0cfa91eade6ce58346e14459089be3a7ba21f"
+        },
+        "measured_holds": [
+          {
+            "phase": "carry",
+            "hold_from_tick": 1215,
+            "stationary_tick": 1223,
+            "maximum_right_excursion_rad": 0.010898962616920471,
+            "causes": [
+              "chest_hand",
+              "chest_occupied_entry",
+              "hand_volume_not_yet_clear",
+              "left_occupied_entry",
+              "opening_occluded"
+            ]
+          }
+        ],
+        "observed_state_changes": [
+          {
+            "tick": 0,
+            "phase": "settle",
+            "clear": false,
+            "causes": [
+              "Waiting for first rendered RGB-D pair"
+            ],
+            "visible_rays": 0,
+            "unlocated": false
+          },
+          {
+            "tick": 105,
+            "phase": "settle",
+            "clear": true,
+            "causes": [],
+            "visible_rays": 125,
+            "unlocated": false
+          },
+          {
+            "tick": 1215,
+            "phase": "carry",
+            "clear": false,
+            "causes": [
+              "chest_hand",
+              "chest_occupied_entry",
+              "hand_volume_not_yet_clear",
+              "left_occupied_entry",
+              "opening_occluded"
+            ],
+            "visible_rays": 124,
+            "unlocated": false
+          }
+        ],
+        "maximum_observation_wall_s": 0.09748442098498344
+      }
+    },
+    {
+      "label": "outboard",
+      "left_base_from_optical": [
+        [
+          0.9985422732775082,
+          0.04128563987069377,
+          -0.03476815235604629,
+          0.25
+        ],
+        [
+          0.053975258015000416,
+          -0.7637843376078352,
+          0.6432108185868568,
+          -0.48
+        ],
+        [
+          -0.0,
+          -0.6441498129825294,
+          -0.7648993518330188,
+          0.63
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "trial": {
+        "mode": "withdraw",
+        "seed": 81223,
+        "rendering_video": false,
+        "trial_sha256": "8a4cffeada09c879cda0265ccb09d07aabc36b6b24cd397954d64b09cafbc6b2",
+        "source_inputs": {
+          "rollout_sha256": "a81f4b1de305ccf0b5379111a5524db32578fc46194be5a5c101d76fd9b8d511",
+          "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+          "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+          "limits_sha256": "98d37cda5681167a18b4a396fc2040e0b01ab6d019461023c7d3a84dd44fd97a",
+          "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+          "fixture_sha256": "441c835903202e292653c90bf9a5a0a2abdcbc8187aeffd0cceb6a3aa10141df",
+          "grip_response_sha256": "67e4bd56ca980614efcd62066610ce5c4d8796a2d574107f22363fd75d296c64",
+          "response_code_sha256": "ad37e331f2d4739e65566460d1df928931a711fef037ec5e1c43030be6b6e565",
+          "grip_code_sha256": "a951751200850b4028443dba521c94dda5f264d635b62baa8b5d220d629bfbb0",
+          "transport_sha256": "eab1e6bf2f7b073e9fd06e93407526c947e4dc0fba2b5a34f73a4dce4b3fabd4",
+          "tracking_sha256": "f1455133c7dea412076220e01fc418284bab99ba042e819d23dcb60568e279a6",
+          "native_profile_sha256": "837454edcdf4f8c412f45a10dcdab70e57a5b1f48383c816fdf4ee85fd44a29a",
+          "native_export_sha256": "4646bc0ab66d94793df7f509f0581c0cc2d084caad7ce93de4c50baadfdb7a44",
+          "pouch_body_sha256": "6066bb50f526520b6efb5d9fe161369614fd7d13ce2dfa0bfc8f946214d04fc3",
+          "pouch_profile_sha256": "950bb8ee8d7ed6330a9cf7f39f0c54660f4f3ea99d8611c90f74e04045c26d66",
+          "trial_sha256": "a7ac53055e8be21960d0f38065332abe8b57cbd9246f31683624c0a8f03c3c63"
+        },
+        "physics_hz": 120,
+        "depth_backdrop": true,
+        "completed": false,
+        "reason": "Independent RGB-D guard holding: ['hand_volume_not_yet_clear']",
+        "verified_openings": 0,
+        "qualified_pouches": 0,
+        "row_y_spread_m": null,
+        "visitor_contacts": [],
+        "hand_mesh_clearance": {
+          "samples": 1441,
+          "physics_hz": 120,
+          "minimum_surface_distance_m": 0.11207962349183043,
+          "closest_link": "openarm_left_hand",
+          "closest_tick": 1200,
+          "trace_sha256": "538c1ed0508e782eaeefdf37d8e0cfa91eade6ce58346e14459089be3a7ba21f"
+        },
+        "measured_holds": [
+          {
+            "phase": "carry",
+            "hold_from_tick": 1215,
+            "stationary_tick": 1223,
+            "maximum_right_excursion_rad": 0.010898962616920471,
+            "causes": [
+              "chest_hand",
+              "chest_occupied_entry",
+              "hand_volume_not_yet_clear",
+              "opening_occluded"
+            ]
+          }
+        ],
+        "observed_state_changes": [
+          {
+            "tick": 0,
+            "phase": "settle",
+            "clear": false,
+            "causes": [
+              "Waiting for first rendered RGB-D pair"
+            ],
+            "visible_rays": 0,
+            "unlocated": false
+          },
+          {
+            "tick": 105,
+            "phase": "settle",
+            "clear": true,
+            "causes": [],
+            "visible_rays": 125,
+            "unlocated": false
+          },
+          {
+            "tick": 1215,
+            "phase": "carry",
+            "clear": false,
+            "causes": [
+              "chest_hand",
+              "chest_occupied_entry",
+              "hand_volume_not_yet_clear",
+              "opening_occluded"
+            ],
+            "visible_rays": 123,
+            "unlocated": false
+          }
+        ],
+        "maximum_observation_wall_s": 0.09812996699474752
+      }
+    }
+  ]
+}

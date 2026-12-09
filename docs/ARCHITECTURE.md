@@ -44,3 +44,103 @@ Isaac Sim、相機驅動與 OpenArm 驅動提供 ROS 2 I/O。控制容器依相�
 ## Isaac 場景模組
 
 `src/openarm_sim/config/scene.yaml` 描述環境與物件，`camera.yaml` 描述相機，`openarm.yaml` 描述機器人與控制介面，`hand_scenarios.yaml` 描述入侵位置與時序。場景由 `isaac_scene.py` 組裝，`hand_runtime.py` 以與 Isaac 無關的方式處理腳本及手動命令，`openarm_isaac_bridge` 專責感測與控制 I/O。硬體接入步驟見 [Docker 與 Sim-to-Real](DOCKER.md)。
+
+## 實機雙機視覺放置
+
+兩台 D415 由 NUC 的常駐容器提供 RGB-D。`visual` 在工作站使用白盒標記校正，NUC 以 domain 4 的袋面與指尖觀測修正示教動作。`auto-visual` 在底座固定後，以示教架面紋理與兩機實測深度建立貨架座標，再以原生運動學及獨立指尖深度確認底座位置。工作站用同時刻胸口與固定左側影像執行 `thin-pair`。Thor 的 `thin-chest` 預覽使用胸口連續影格。[自動對位與重播](../hardware/retail_grasp/NOTES.md#雙機融合預覽與自動對位) · [白盒校正流程](../hardware/retail_grasp/NOTES.md#雙機校正與視覺上架)
+
+```mermaid
+flowchart TB
+    subgraph NUC["OpenArm NUC · openarm-dev · ROS domain 4"]
+        Chest["Chest D415 · 319522065801"]
+        Left["Fixed left D415 · 241222061342"]
+        Native["Native ros2_control and gripper controllers"]
+        Cycle["Visual and auto-visual routes · taught path and shelf correction"]
+        FCL["FCL · robot, fixture and measured pouches"]
+        Native -->|"/joint_states · joints, finger position and effort"| Cycle
+        Cycle -->|"Adjusted shelf and facing paths"| FCL
+        FCL -->|"Checked geometry"| Cycle
+        Cycle -->|"/{left,right}_joint_trajectory_controller/joint_trajectory"| Native
+        Cycle -->|"/right_gripper_controller/commands"| Native
+    end
+    subgraph Station["Workstation · ROS domain 4"]
+        Survey["calibrate-camera both · 25h9 ID 0"]
+        Config["openarm/retail/chest.json and left.json"]
+        Survey -->|"4 fit and 3 independent validation positions"| Config
+        subgraph Observers["openarm-retail-rgbd-observer"]
+            Guard["retail_rgbd_observer · hand and backboard"]
+            Film["retail_pouch_vision · printed faces and lower edges"]
+        end
+        Config -->|"Chest transform"| Guard
+        Config -->|"Both camera transforms"| Film
+        Check["check-visual · streams or stationary shelf inspection"]
+        Pair["CUDA thin-pair · two RGB-D views"]
+        Dock["Shelf registration · texture and depth, wrist and held-out fingers"]
+        Auto["Auto-visual observer · per-run token"]
+        FusedRViz["Fused RViz · retail_observed_shelf"]
+        Pair -->|"Measured surface, fixture and pouch candidates"| Auto
+        Dock -->|"Shelf frame and verified base transform"| Auto
+        Auto -->|"/cod_grasp/fused/* · preview"| FusedRViz
+        Auto -->|"/cod_grasp/fused/run_{token12}/* · active run"| FusedRViz
+    end
+    Chest -->|"/camera/camera1 · color, aligned depth and CameraInfo"| Inputs["Two RGB-D streams"]
+    Left -->|"/camera/fixed_left · color, aligned depth and CameraInfo"| Inputs
+    Inputs --> Survey
+    Inputs --> Guard
+    Inputs --> Film
+    Inputs --> Pair
+    Inputs --> Dock
+    Cycle -->|"/cod_grasp/encoders"| Dock
+    Auto -->|"/cod_grasp/auto_{token}/{guard,pouches}"| Cycle
+    Guard -->|"/cod_grasp/observations"| Cycle
+    Film -->|"/cod_grasp/pouch_poses"| Cycle
+    Guard -->|"/cod_grasp/observations"| Check
+    Film -->|"/cod_grasp/pouch_poses"| Check
+```
+
+`rviz-fused --replay` 將示教錄下的 RGB-D、內參及關節樣本送入本機 ROS domain 187。即時預覽使用 domain 4。執行 `run --route auto-visual` 時，RViz 以當輪 token 的前 12 碼選取自己的融合圖層，NUC 的取放節點則訂閱以完整 token 命名的 `guard` 與 `pouches` 話題。
+
+## 三包上架的模擬規劃
+
+在工作站執行 `run_planned.sh` 時，Isaac 與 Humble MoveIt 各使用停用網路的容器，透過工作站掛載目錄交付帶識別碼的請求及結果。MoveIt 關閉軌跡執行，只回傳通過碰撞檢查的關節路徑。胸口時序重建和雙視角人手觀測在工作站處理。`run_visual.sh` 將這些程序一起啟動。持袋時，它還將底座座標中的袋子點雲送到 Isaac 的雙機估姿程序，無法確認淨空的格子保存在 MoveIt 搬運場景。[持袋視覺伺服與工作站指令](../research/three_bag_imitation/MULTIMODAL.md#夾住後的視覺伺服)
+
+```mermaid
+flowchart TB
+    subgraph Host["Workstation processes"]
+        Temporal["CUDA Python · temporal MASt3R"]
+        Watch["CPU · dual RGB-D hand observer"]
+    end
+    subgraph Isaac["Isaac Sim 4.5 Docker · network disabled"]
+        Plant["PhysX · dual RGB-D, arm and pouch contacts"]
+        Policy["ACT or multimodal RBF"]
+        Propose["Bounded arm proposal and scene hold"]
+        Plant -->|"Two RGB views, joints and drive feedback"| Policy
+        Policy -->|"Eight samples at 10 Hz"| Propose
+        Plant -->|"Per-finger normal force when contact refinement is enabled"| Propose
+        Plant -->|"Registered dual RGB-D and measured joints"| Film["Visual servo · pouch pose relative to tool"]
+        Plant -->|"Jaw-to-pouch and pouch-to-pouch contacts, 30 Hz pose and final shelf support"| Audit["Shelf audit · falls and final row alignment reported separately"]
+        Film -->|"Measured payload pose and visible seal edges"| Propose
+        Film -->|"Shelf alignment and seating targets from IK"| Action
+        Film -->|"Observed standing pouch and measured shelf centers"| Refill["Admit next pouch when receiving table clears"]
+        Plant -->|"Tool position from measured joints"| Refill
+        Refill -->|"Next single-pouch supply"| Plant
+        Action["Simulated arm and contact-controlled gripper"] --> Plant
+    end
+    subgraph Planner["ROS 2 Humble MoveIt Docker · domain 189 · network disabled"]
+        Scene["Stocking scene · moving arm, stationary arm and payload"]
+        MoveGroup["move_group · OMPL RRTConnect"]
+        Scene -->|"/apply_planning_scene and /check_state_validity"| MoveGroup
+        Scene -->|"/plan_kinematic_path if obstructed"| MoveGroup
+        MoveGroup -->|"State validity or RRT trajectory"| Scene
+    end
+    Plant -->|"Chest RGB-D and previous RGB · *.request.npz"| Temporal
+    Temporal -->|"Pouch and fixture grids · *.response.npz"| Policy
+    Temporal -->|"Base-frame pouch_xyz_m · *.response.npz"| Film
+    Plant -->|"Both RGB-D views · *.images"| Watch
+    Watch -->|"Observed hand bounds and unresolved boxes · *.detection"| Propose
+    Propose -->|"Carrying knots, pouch collision envelope and unresolved boxes · *.request"| Scene
+    Film -->|"Optional observation pose · straight joint path check"| Scene
+    Propose -->|"Visual servo empty return · *.request with empty_grip"| Scene
+    Propose -->|"Baseline bounded empty return"| Action
+    Scene -->|"Approved path or hold · *.reply"| Action
+```

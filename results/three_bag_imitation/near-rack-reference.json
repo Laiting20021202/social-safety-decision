@@ -1,0 +1,195 @@
+{
+  "seed": 81223,
+  "motion_policy": "seam",
+  "physics_hz": 120,
+  "fps": 15.0,
+  "frames": 2508,
+  "duration_s": 167.2,
+  "minimum_view_mean_brightness_per_second": [
+    138.80656005859376,
+    169.44215555555556,
+    134.7966
+  ],
+  "passed": true,
+  "bag_results": [
+    {
+      "bag": 1,
+      "center_m": [
+        0.3231325149536133,
+        -0.13577482104301453,
+        0.21044567227363586
+      ],
+      "lift_m": 0.11639999747276306,
+      "bottom_m": 0.12666099997946498,
+      "rest_drift_m": 0.0,
+      "bilateral_ticks": 2262,
+      "support_ticks": {
+        "deck": 120,
+        "rear": 120
+      },
+      "support_windows": {
+        "deck": 10,
+        "rear": 10
+      },
+      "reported_support_impulse_ns": {
+        "deck": 0.08785109560767523,
+        "rear": 0.020657665678299963
+      },
+      "face_yaw_deg": -0.9736900649931021,
+      "backward_lean_deg": 4.014333724975586,
+      "side_tilt_deg": -0.07055903226137161,
+      "grip_contact": {
+        "left": {
+          "height_from_upright_bottom_m": 0.07480524287628852,
+          "nearest_side_edge_m": 0.04762760476437827
+        },
+        "right": {
+          "height_from_upright_bottom_m": 0.06659799097302754,
+          "nearest_side_edge_m": 0.05767656230947715
+        }
+      },
+      "observed_fold_max_deg": 21.205873942900933,
+      "checks": {
+        "lift": true,
+        "pinch": true,
+        "facing": true,
+        "row_y": true,
+        "lean": true,
+        "side_tilt": true,
+        "bottom": true,
+        "deck_load": true,
+        "rear_load": true,
+        "stable": true,
+        "filled_lower_grip": true
+      },
+      "passed": true
+    },
+    {
+      "bag": 2,
+      "center_m": [
+        0.30728936195373535,
+        -0.12934575974941254,
+        0.2099834531545639
+      ],
+      "lift_m": 0.1143000066280365,
+      "bottom_m": 0.12666098206595172,
+      "rest_drift_m": 0.0,
+      "bilateral_ticks": 2393,
+      "support_ticks": {
+        "deck": 120,
+        "rear": 120
+      },
+      "support_windows": {
+        "deck": 10,
+        "rear": 10
+      },
+      "reported_support_impulse_ns": {
+        "deck": 0.05882439086317959,
+        "rear": 0.020394911683979444
+      },
+      "face_yaw_deg": -1.224376239444546,
+      "backward_lean_deg": 7.316908836364746,
+      "side_tilt_deg": -0.14204800128936768,
+      "grip_contact": {
+        "left": {
+          "height_from_upright_bottom_m": 0.07387531668732875,
+          "nearest_side_edge_m": 0.046286998688374846
+        },
+        "right": {
+          "height_from_upright_bottom_m": 0.0678335290407018,
+          "nearest_side_edge_m": 0.05625538015929227
+        }
+      },
+      "observed_fold_max_deg": 16.70587703287252,
+      "checks": {
+        "lift": true,
+        "pinch": true,
+        "facing": true,
+        "row_y": true,
+        "lean": true,
+        "side_tilt": true,
+        "bottom": true,
+        "deck_load": true,
+        "rear_load": true,
+        "stable": true,
+        "filled_lower_grip": true
+      },
+      "passed": true
+    },
+    {
+      "bag": 3,
+      "center_m": [
+        0.2793963551521301,
+        -0.13461507856845856,
+        0.20474091172218323
+      ],
+      "lift_m": 0.11389999985694885,
+      "bottom_m": 0.12666233675557226,
+      "rest_drift_m": 0.0,
+      "bilateral_ticks": 2739,
+      "support_ticks": {
+        "deck": 120,
+        "rear": 120
+      },
+      "support_windows": {
+        "deck": 10,
+        "rear": 10
+      },
+      "reported_support_impulse_ns": {
+        "deck": 0.06054562588610679,
+        "rear": 0.013886967633879976
+      },
+      "face_yaw_deg": -1.760151203726495,
+      "backward_lean_deg": 21.393918991088867,
+      "side_tilt_deg": -0.6879385113716125,
+      "grip_contact": {
+        "left": {
+          "height_from_upright_bottom_m": 0.07472015190694398,
+          "nearest_side_edge_m": 0.046059768792811054
+        },
+        "right": {
+          "height_from_upright_bottom_m": 0.06888170205506887,
+          "nearest_side_edge_m": 0.05867861463428793
+        }
+      },
+      "observed_fold_max_deg": 23.095800730255316,
+      "checks": {
+        "lift": true,
+        "pinch": true,
+        "facing": true,
+        "row_y": true,
+        "lean": true,
+        "side_tilt": true,
+        "bottom": true,
+        "deck_load": true,
+        "rear_load": true,
+        "stable": true,
+        "filled_lower_grip": true
+      },
+      "passed": true
+    }
+  ],
+  "row_y_spread_m": 0.00642906129360199,
+  "arm_fixture_or_self_contacts": [],
+  "unexpected_packet_contacts": [],
+  "joint_return_max_error_rad": 2.2579405429823396e-05,
+  "inputs": {
+    "rollout_sha256": "a81f4b1de305ccf0b5379111a5524db32578fc46194be5a5c101d76fd9b8d511",
+    "policy_sha256": "add8233999799e1e246dfc50454e050659ff0d7431ec947fa3e8fc5b51a50f4a",
+    "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+    "limits_sha256": "98d37cda5681167a18b4a396fc2040e0b01ab6d019461023c7d3a84dd44fd97a",
+    "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+    "fixture_sha256": "e1ab6e337b04dca3c14a34cde4e937a20347d7a601ed210a1fce19c76b2ee7a7",
+    "grip_response_sha256": "67e4bd56ca980614efcd62066610ce5c4d8796a2d574107f22363fd75d296c64",
+    "response_code_sha256": "ad37e331f2d4739e65566460d1df928931a711fef037ec5e1c43030be6b6e565",
+    "grip_code_sha256": "a951751200850b4028443dba521c94dda5f264d635b62baa8b5d220d629bfbb0",
+    "transport_sha256": "eab1e6bf2f7b073e9fd06e93407526c947e4dc0fba2b5a34f73a4dce4b3fabd4",
+    "tracking_sha256": "f1455133c7dea412076220e01fc418284bab99ba042e819d23dcb60568e279a6",
+    "native_profile_sha256": "837454edcdf4f8c412f45a10dcdab70e57a5b1f48383c816fdf4ee85fd44a29a",
+    "native_export_sha256": "4646bc0ab66d94793df7f509f0581c0cc2d084caad7ce93de4c50baadfdb7a44",
+    "pouch_body_sha256": "6066bb50f526520b6efb5d9fe161369614fd7d13ce2dfa0bfc8f946214d04fc3",
+    "pouch_profile_sha256": "950bb8ee8d7ed6330a9cf7f39f0c54660f4f3ea99d8611c90f74e04045c26d66",
+    "trial_sha256": "8e8581e73fc0240ac724bb336376fe799d19c7571ea6bf95ce7aeab1aba169cf"
+  },
+  "model": "Original seam + protected empty return using translated simulated fixture. Human-free reference. No independent visitor detector."
+}

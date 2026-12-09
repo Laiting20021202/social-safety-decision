@@ -1,0 +1,3577 @@
+{
+  "spline_seconds": {
+    "recorded": {
+      "by_phase": {
+        "taught_start": 8.089985021245845,
+        "right_approach": 120.73561047268626,
+        "lift": 35.3774608371624,
+        "carry_to_shelf": 82.94644361705974,
+        "seat_on_shelf": 44.91985061921343,
+        "release_on_shelf": 31.275000000000006,
+        "withdraw_from_shelf": 26.381181455143665,
+        "face_shelf": 109.44617519755023,
+        "lower_open_fingers": 45.758940105969316,
+        "seat_lower_seam": 27.507041944275933,
+        "release_lower_seam": 27.74227040538527,
+        "clear_shelf": 41.13369862832468,
+        "return_wrist": 85.56547182719449,
+        "level_with_facing": 9.530473337850765,
+        "square_the_facing": 3.9265936972198245,
+        "clear_before_home": 8.557914195011339,
+        "return_to_start": 10.68678276643991,
+        "natural_rest": 8.089984943310657
+      },
+      "total": 727.6708790710439
+    },
+    "adaptive": {
+      "by_phase": {
+        "taught_start": 6.786037732573929,
+        "right_approach": 118.48314926806205,
+        "lift": 34.577997045928406,
+        "carry_to_shelf": 76.59703592939901,
+        "seat_on_shelf": 44.91985061921343,
+        "release_on_shelf": 31.275000000000006,
+        "withdraw_from_shelf": 22.169974324527747,
+        "face_shelf": 71.33630714807849,
+        "lower_open_fingers": 45.758940105969316,
+        "seat_lower_seam": 27.507041944275933,
+        "release_lower_seam": 27.74227040538527,
+        "clear_shelf": 34.96408366631731,
+        "return_wrist": 76.96130714807848,
+        "level_with_facing": 9.530473337850765,
+        "square_the_facing": 3.9265936972198245,
+        "clear_before_home": 7.022204867724868,
+        "return_to_start": 8.677991534391534,
+        "natural_rest": 6.786037671957672
+      },
+      "total": 655.022296446954
+    }
+  },
+  "empty_wrist_turn_packets": [
+    1,
+    2,
+    3
+  ],
+  "height_replay": [
+    {
+      "packet": 1,
+      "offset_m": -0.008,
+      "shift_m": [
+        -0.0039220071653287576,
+        0.0005392203656139713,
+        -0.006951769626090613
+      ],
+      "tcp_error_m": 0.00046368399183729247,
+      "rotation_error_deg": 1.5163409588768513
+    },
+    {
+      "packet": 1,
+      "offset_m": 0.0,
+      "shift_m": [
+        0.0,
+        -0.0,
+        0.0
+      ],
+      "tcp_error_m": 4.186453483378489e-09,
+      "rotation_error_deg": 2.5023277600483433e-07
+    },
+    {
+      "packet": 1,
+      "offset_m": 0.008,
+      "shift_m": [
+        0.003922007165328754,
+        -0.0005392203656139708,
+        0.006951769626090608
+      ],
+      "tcp_error_m": 3.319716093407801e-05,
+      "rotation_error_deg": 0.016226845594455693
+    },
+    {
+      "packet": 2,
+      "offset_m": -0.008,
+      "shift_m": [
+        -0.004265755709098877,
+        0.000583036205049854,
+        -0.006742655148108104
+      ],
+      "tcp_error_m": 0.0004038585408057087,
+      "rotation_error_deg": 1.3870558885860214
+    },
+    {
+      "packet": 2,
+      "offset_m": 0.0,
+      "shift_m": [
+        0.0,
+        -0.0,
+        0.0
+      ],
+      "tcp_error_m": 2.4942704995737026e-09,
+      "rotation_error_deg": 1.2701441168499778e-07
+    },
+    {
+      "packet": 2,
+      "offset_m": 0.008,
+      "shift_m": [
+        0.004265755709098873,
+        -0.0005830362050498535,
+        0.006742655148108098
+      ],
+      "tcp_error_m": 3.337846498292065e-05,
+      "rotation_error_deg": 0.01698204355177833
+    },
+    {
+      "packet": 3,
+      "offset_m": -0.008,
+      "shift_m": [
+        -0.004229424742310522,
+        0.0008896572243616654,
+        -0.00673204850493835
+      ],
+      "tcp_error_m": 0.00038992289938303795,
+      "rotation_error_deg": 1.3947749506121925
+    },
+    {
+      "packet": 3,
+      "offset_m": 0.0,
+      "shift_m": [
+        0.0,
+        -0.0,
+        0.0
+      ],
+      "tcp_error_m": 7.25588630043214e-09,
+      "rotation_error_deg": 1.5926197599696585e-07
+    },
+    {
+      "packet": 3,
+      "offset_m": 0.008,
+      "shift_m": [
+        0.0042294247423105185,
+        -0.0008896572243616646,
+        0.006732048504938344
+      ],
+      "tcp_error_m": 3.360147888955476e-05,
+      "rotation_error_deg": 0.01779139835503068
+    }
+  ],
+  "hand_replay": {
+    "held": true,
+    "direct_blocked": true,
+    "detour_waypoints": 9,
+    "blocked_rejoin_held": true,
+    "stale_pair_held": true,
+    "bounds_m": [
+      [
+        0.20633,
+        -0.23866,
+        0.17223
+      ],
+      [
+        0.22633,
+        -0.21866,
+        0.20623
+      ]
+    ],
+    "frame": "openarm_body_link0"
+  },
+  "isaac": {
+    "prealignment": {
+      "summary": {
+        "recorded": {
+          "full": 2,
+          "scenes": 6,
+          "qualified_bags": 13,
+          "planned_bags": 18,
+          "median_first_lift_deg": 12.720800508730688
+        },
+        "measured": {
+          "full": 0,
+          "scenes": 6,
+          "qualified_bags": 3,
+          "planned_bags": 18,
+          "median_first_lift_deg": 12.720800508730688
+        }
+      },
+      "matched_lift_seeds": [
+        70841,
+        70949,
+        71119,
+        71293,
+        71429,
+        71563
+      ],
+      "scenes": {
+        "recorded": [
+          {
+            "seed": 70841,
+            "full": false,
+            "lifted": 3,
+            "motion_policy": "recorded",
+            "inputs": {
+              "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+              "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "da55e0187700baaba2c2df354ee81444a8f20afc344e55627c9849ecb7d9a677"
+            },
+            "verified_open": 3,
+            "qualified_bags": 2,
+            "failure": null,
+            "failed_checks": {
+              "1": [],
+              "2": [],
+              "3": [
+                "facing"
+              ]
+            },
+            "row_spread_m": 0.019191063940525055,
+            "arm_contacts": [],
+            "contact_phases": [],
+            "unintended_contacts": 0,
+            "close_to_lift_relative_film_deg": [
+              13.89627014111125,
+              11.865920166577562,
+              11.618815306792712
+            ],
+            "lift_to_align_relative_film_deg": [
+              0.22063348185813,
+              1.2917138766858123,
+              0.145661695382757
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 3.7361454053585277,
+                "radial_m": 0.0011367016931135288,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 2,
+                "angle_deg": 2.330779038962514,
+                "radial_m": 0.0009849667757041158,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 3,
+                "angle_deg": 3.8785712147969105,
+                "radial_m": 0.000803127713486812,
+                "carry_scale": 1.0
+              }
+            ]
+          },
+          {
+            "seed": 70949,
+            "full": false,
+            "lifted": 3,
+            "motion_policy": "recorded",
+            "inputs": {
+              "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+              "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "da55e0187700baaba2c2df354ee81444a8f20afc344e55627c9849ecb7d9a677"
+            },
+            "verified_open": 3,
+            "qualified_bags": 1,
+            "failure": null,
+            "failed_checks": {
+              "1": [],
+              "2": [
+                "row_y"
+              ],
+              "3": [
+                "row_y"
+              ]
+            },
+            "row_spread_m": 0.015289761126041412,
+            "arm_contacts": [],
+            "contact_phases": [],
+            "unintended_contacts": 0,
+            "close_to_lift_relative_film_deg": [
+              13.976704815507244,
+              12.34052829071338,
+              12.184514222958322
+            ],
+            "lift_to_align_relative_film_deg": [
+              0.7834656174898693,
+              1.683941672395413,
+              0.12295835348387285
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 5.149988489453513,
+                "radial_m": 0.0011129098201296955,
+                "carry_scale": 0.9962502877636622
+              },
+              {
+                "bag": 2,
+                "angle_deg": 3.9107261522355445,
+                "radial_m": 0.0009817365007031287,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 3,
+                "angle_deg": 3.286502971439202,
+                "radial_m": 0.0008677126842618482,
+                "carry_scale": 1.0
+              }
+            ]
+          },
+          {
+            "seed": 71119,
+            "full": false,
+            "lifted": 3,
+            "motion_policy": "recorded",
+            "inputs": {
+              "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+              "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "da55e0187700baaba2c2df354ee81444a8f20afc344e55627c9849ecb7d9a677"
+            },
+            "verified_open": 3,
+            "qualified_bags": 2,
+            "failure": null,
+            "failed_checks": {
+              "1": [],
+              "2": [],
+              "3": [
+                "facing"
+              ]
+            },
+            "row_spread_m": 0.014396943151950836,
+            "arm_contacts": [],
+            "contact_phases": [],
+            "unintended_contacts": 0,
+            "close_to_lift_relative_film_deg": [
+              12.467141956784005,
+              13.352669202390691,
+              11.11684836797941
+            ],
+            "lift_to_align_relative_film_deg": [
+              0.7895261977455584,
+              0.276554741164972,
+              0.4877663014876643
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 3.4761894489987495,
+                "radial_m": 0.0006891717208096088,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 2,
+                "angle_deg": 3.650520331824821,
+                "radial_m": 0.0009074105144313699,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 3,
+                "angle_deg": 3.901153663222503,
+                "radial_m": 0.0006026096337415493,
+                "carry_scale": 1.0
+              }
+            ]
+          },
+          {
+            "seed": 71293,
+            "full": true,
+            "lifted": 3,
+            "motion_policy": "recorded",
+            "inputs": {
+              "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+              "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "da55e0187700baaba2c2df354ee81444a8f20afc344e55627c9849ecb7d9a677"
+            },
+            "verified_open": 3,
+            "qualified_bags": 3,
+            "failure": null,
+            "failed_checks": {
+              "1": [],
+              "2": [],
+              "3": []
+            },
+            "row_spread_m": 0.01658608764410019,
+            "arm_contacts": [],
+            "contact_phases": [],
+            "unintended_contacts": 0,
+            "close_to_lift_relative_film_deg": [
+              12.906752491572579,
+              12.015557750370869,
+              12.711034055140333
+            ],
+            "lift_to_align_relative_film_deg": [
+              0.10577041738593337,
+              2.0815352301666055,
+              0.2368091664830596
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 2.0320231444117676,
+                "radial_m": 0.0009494504391454467,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 2,
+                "angle_deg": 2.053750417844614,
+                "radial_m": 0.0005107388310115202,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 3,
+                "angle_deg": 2.5552781498502863,
+                "radial_m": 0.0004923934717388917,
+                "carry_scale": 1.0
+              }
+            ]
+          },
+          {
+            "seed": 71429,
+            "full": false,
+            "lifted": 3,
+            "motion_policy": "recorded",
+            "inputs": {
+              "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+              "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "da55e0187700baaba2c2df354ee81444a8f20afc344e55627c9849ecb7d9a677"
+            },
+            "verified_open": 3,
+            "qualified_bags": 2,
+            "failure": null,
+            "failed_checks": {
+              "1": [],
+              "2": [
+                "row_y"
+              ],
+              "3": []
+            },
+            "row_spread_m": 0.02939309924840927,
+            "arm_contacts": [],
+            "contact_phases": [],
+            "unintended_contacts": 0,
+            "close_to_lift_relative_film_deg": [
+              12.534848525888798,
+              12.788467026119047,
+              16.023230892029428
+            ],
+            "lift_to_align_relative_film_deg": [
+              1.778939757675217,
+              0.43105372614103354,
+              0.9372412727366622
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 4.41871978354449,
+                "radial_m": 0.0012301434955624552,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 2,
+                "angle_deg": 5.4046963973542645,
+                "radial_m": 0.0010532818615492379,
+                "carry_scale": 0.9898825900661434
+              },
+              {
+                "bag": 3,
+                "angle_deg": 3.5317401313759578,
+                "radial_m": 0.00037727480588437,
+                "carry_scale": 1.0
+              }
+            ]
+          },
+          {
+            "seed": 71563,
+            "full": true,
+            "lifted": 3,
+            "motion_policy": "recorded",
+            "inputs": {
+              "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+              "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "da55e0187700baaba2c2df354ee81444a8f20afc344e55627c9849ecb7d9a677"
+            },
+            "verified_open": 3,
+            "qualified_bags": 3,
+            "failure": null,
+            "failed_checks": {
+              "1": [],
+              "2": [],
+              "3": []
+            },
+            "row_spread_m": 0.008312106132507324,
+            "arm_contacts": [],
+            "contact_phases": [],
+            "unintended_contacts": 0,
+            "close_to_lift_relative_film_deg": [
+              11.733496284064802,
+              9.940786473239047,
+              16.59242235608483
+            ],
+            "lift_to_align_relative_film_deg": [
+              2.1347756709585064,
+              0.9061251384209893,
+              0.8154244833008717
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 4.590160132495585,
+                "radial_m": 0.0010478306501698065,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 2,
+                "angle_deg": 3.761146792001634,
+                "radial_m": 0.0007567439787351943,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 3,
+                "angle_deg": 1.73424793255075,
+                "radial_m": 0.00041211777536948047,
+                "carry_scale": 1.0
+              }
+            ]
+          }
+        ],
+        "measured": [
+          {
+            "seed": 70841,
+            "full": false,
+            "lifted": 1,
+            "motion_policy": "measured",
+            "inputs": {
+              "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+              "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "da55e0187700baaba2c2df354ee81444a8f20afc344e55627c9849ecb7d9a677"
+            },
+            "verified_open": 1,
+            "qualified_bags": 0,
+            "failure": "Previous packet did not settle square against its support",
+            "failed_checks": {
+              "1": [
+                "lean"
+              ],
+              "2": [
+                "lift",
+                "pinch",
+                "facing",
+                "row_y",
+                "lean",
+                "side_tilt",
+                "bottom",
+                "deck_load",
+                "rear_load",
+                "filled_lower_grip"
+              ],
+              "3": [
+                "lift",
+                "pinch",
+                "facing",
+                "row_y",
+                "lean",
+                "side_tilt",
+                "bottom",
+                "deck_load",
+                "rear_load",
+                "filled_lower_grip"
+              ]
+            },
+            "row_spread_m": 0.12196597137517529,
+            "arm_contacts": [],
+            "contact_phases": [],
+            "unintended_contacts": 0,
+            "close_to_lift_relative_film_deg": [
+              13.89627014111125
+            ],
+            "lift_to_align_relative_film_deg": [
+              0.18005765390144363
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 3.7361454053585277,
+                "radial_m": 0.0011367016931135288,
+                "carry_scale": 1.0
+              }
+            ]
+          },
+          {
+            "seed": 70949,
+            "full": false,
+            "lifted": 3,
+            "motion_policy": "measured",
+            "inputs": {
+              "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+              "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "da55e0187700baaba2c2df354ee81444a8f20afc344e55627c9849ecb7d9a677"
+            },
+            "verified_open": 3,
+            "qualified_bags": 2,
+            "failure": null,
+            "failed_checks": {
+              "1": [],
+              "2": [],
+              "3": [
+                "facing"
+              ]
+            },
+            "row_spread_m": 0.02206302434206009,
+            "arm_contacts": [],
+            "contact_phases": [],
+            "unintended_contacts": 0,
+            "close_to_lift_relative_film_deg": [
+              13.976704815507244,
+              13.714432622582999,
+              12.403148834281646
+            ],
+            "lift_to_align_relative_film_deg": [
+              0.1394107080094333,
+              2.8145370057819568,
+              0.3220932563878193
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 5.149988489453513,
+                "radial_m": 0.0011129098201296955,
+                "carry_scale": 0.9962502877636622
+              },
+              {
+                "bag": 2,
+                "angle_deg": 4.590439620806782,
+                "radial_m": 0.0008878625728128836,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 3,
+                "angle_deg": 6.11091803709257,
+                "radial_m": 0.0014365524830332599,
+                "carry_scale": 0.9722270490726858
+              }
+            ]
+          },
+          {
+            "seed": 71119,
+            "full": false,
+            "lifted": 1,
+            "motion_policy": "measured",
+            "inputs": {
+              "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+              "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "da55e0187700baaba2c2df354ee81444a8f20afc344e55627c9849ecb7d9a677"
+            },
+            "verified_open": 1,
+            "qualified_bags": 0,
+            "failure": "Previous packet did not settle square against its support",
+            "failed_checks": {
+              "1": [
+                "facing",
+                "row_y",
+                "lean",
+                "side_tilt",
+                "rear_load"
+              ],
+              "2": [
+                "lift",
+                "pinch",
+                "facing",
+                "row_y",
+                "lean",
+                "side_tilt",
+                "bottom",
+                "deck_load",
+                "rear_load",
+                "filled_lower_grip"
+              ],
+              "3": [
+                "lift",
+                "pinch",
+                "facing",
+                "row_y",
+                "lean",
+                "side_tilt",
+                "bottom",
+                "deck_load",
+                "rear_load",
+                "filled_lower_grip"
+              ]
+            },
+            "row_spread_m": 0.19597428396809846,
+            "arm_contacts": [],
+            "contact_phases": [],
+            "unintended_contacts": 0,
+            "close_to_lift_relative_film_deg": [
+              12.467141956784005
+            ],
+            "lift_to_align_relative_film_deg": [
+              0.5225313680067717
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 3.4761894489987495,
+                "radial_m": 0.0006891717208096088,
+                "carry_scale": 1.0
+              }
+            ]
+          },
+          {
+            "seed": 71293,
+            "full": false,
+            "lifted": 2,
+            "motion_policy": "measured",
+            "inputs": {
+              "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+              "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "da55e0187700baaba2c2df354ee81444a8f20afc344e55627c9849ecb7d9a677"
+            },
+            "verified_open": 2,
+            "qualified_bags": 1,
+            "failure": "Previous packet did not settle square against its support",
+            "failed_checks": {
+              "1": [],
+              "2": [
+                "row_y",
+                "lean",
+                "side_tilt"
+              ],
+              "3": [
+                "lift",
+                "pinch",
+                "facing",
+                "row_y",
+                "lean",
+                "side_tilt",
+                "bottom",
+                "deck_load",
+                "rear_load",
+                "filled_lower_grip"
+              ]
+            },
+            "row_spread_m": 0.1570185284363106,
+            "arm_contacts": [],
+            "contact_phases": [],
+            "unintended_contacts": 0,
+            "close_to_lift_relative_film_deg": [
+              12.906752491572579,
+              10.861620635031212
+            ],
+            "lift_to_align_relative_film_deg": [
+              0.07717703497231783,
+              0.8220580375646988
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 2.0320231444117676,
+                "radial_m": 0.0009494504391454467,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 2,
+                "angle_deg": 2.569353827455703,
+                "radial_m": 0.0010520177980911094,
+                "carry_scale": 1.0
+              }
+            ]
+          },
+          {
+            "seed": 71429,
+            "full": false,
+            "lifted": 1,
+            "motion_policy": "measured",
+            "inputs": {
+              "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+              "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "da55e0187700baaba2c2df354ee81444a8f20afc344e55627c9849ecb7d9a677"
+            },
+            "verified_open": 1,
+            "qualified_bags": 0,
+            "failure": "Previous packet did not settle square against its support",
+            "failed_checks": {
+              "1": [
+                "facing"
+              ],
+              "2": [
+                "lift",
+                "pinch",
+                "facing",
+                "row_y",
+                "lean",
+                "side_tilt",
+                "bottom",
+                "deck_load",
+                "rear_load",
+                "filled_lower_grip"
+              ],
+              "3": [
+                "lift",
+                "pinch",
+                "facing",
+                "row_y",
+                "lean",
+                "side_tilt",
+                "bottom",
+                "deck_load",
+                "rear_load",
+                "filled_lower_grip"
+              ]
+            },
+            "row_spread_m": 0.1433580581797287,
+            "arm_contacts": [],
+            "contact_phases": [],
+            "unintended_contacts": 0,
+            "close_to_lift_relative_film_deg": [
+              12.534848525888798
+            ],
+            "lift_to_align_relative_film_deg": [
+              0.7079753181365455
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 4.41871978354449,
+                "radial_m": 0.0012301434955624552,
+                "carry_scale": 1.0
+              }
+            ]
+          },
+          {
+            "seed": 71563,
+            "full": false,
+            "lifted": 1,
+            "motion_policy": "measured",
+            "inputs": {
+              "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+              "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "da55e0187700baaba2c2df354ee81444a8f20afc344e55627c9849ecb7d9a677"
+            },
+            "verified_open": 1,
+            "qualified_bags": 0,
+            "failure": "Previous packet did not settle square against its support",
+            "failed_checks": {
+              "1": [
+                "lean"
+              ],
+              "2": [
+                "lift",
+                "pinch",
+                "facing",
+                "row_y",
+                "lean",
+                "side_tilt",
+                "bottom",
+                "deck_load",
+                "rear_load",
+                "filled_lower_grip"
+              ],
+              "3": [
+                "lift",
+                "pinch",
+                "facing",
+                "row_y",
+                "lean",
+                "side_tilt",
+                "bottom",
+                "deck_load",
+                "rear_load",
+                "filled_lower_grip"
+              ]
+            },
+            "row_spread_m": 0.14767002849839628,
+            "arm_contacts": [],
+            "contact_phases": [],
+            "unintended_contacts": 0,
+            "close_to_lift_relative_film_deg": [
+              11.733496284064802
+            ],
+            "lift_to_align_relative_film_deg": [
+              0.1496104093681088
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 4.590160132495585,
+                "radial_m": 0.0010478306501698065,
+                "carry_scale": 1.0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "centered": {
+      "summary": {
+        "recorded": {
+          "full": 2,
+          "scenes": 4,
+          "qualified_bags": 8,
+          "planned_bags": 12,
+          "median_first_lift_deg": 12.939040822304758
+        },
+        "centered": {
+          "full": 0,
+          "scenes": 4,
+          "qualified_bags": 0,
+          "planned_bags": 12,
+          "median_first_lift_deg": 3.9686038437547224
+        }
+      },
+      "matched_lift_seeds": [
+        72341,
+        72461,
+        72613,
+        72739
+      ],
+      "scenes": {
+        "recorded": [
+          {
+            "seed": 72341,
+            "full": false,
+            "lifted": 3,
+            "motion_policy": "recorded",
+            "inputs": {
+              "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+              "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "13776c15088c5dad59fd46315556c93736fd02d78c018b65aac917ad22ef44e8"
+            },
+            "verified_open": 3,
+            "qualified_bags": 2,
+            "failure": null,
+            "failed_checks": {
+              "1": [],
+              "2": [
+                "row_y"
+              ],
+              "3": []
+            },
+            "row_spread_m": 0.016826316714286804,
+            "arm_contacts": [],
+            "contact_phases": [],
+            "unintended_contacts": 0,
+            "close_to_lift_relative_film_deg": [
+              12.066231632444834,
+              12.547220246188918,
+              12.116280696515075
+            ],
+            "lift_to_align_relative_film_deg": [
+              0.37749089216379667,
+              0.511488162382496,
+              1.5170212678736483
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 4.076728530045062,
+                "radial_m": 0.0013366105273579648,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 2,
+                "angle_deg": 3.3935611015805254,
+                "radial_m": 0.0011085203172473412,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 3,
+                "angle_deg": 2.2812716419516788,
+                "radial_m": 0.00023628597807946738,
+                "carry_scale": 1.0
+              }
+            ]
+          },
+          {
+            "seed": 72461,
+            "full": false,
+            "lifted": 1,
+            "motion_policy": "recorded",
+            "inputs": {
+              "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+              "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "13776c15088c5dad59fd46315556c93736fd02d78c018b65aac917ad22ef44e8"
+            },
+            "verified_open": 1,
+            "qualified_bags": 0,
+            "failure": "Previous packet did not settle square against its support",
+            "failed_checks": {
+              "1": [
+                "facing",
+                "lean",
+                "side_tilt",
+                "rear_load"
+              ],
+              "2": [
+                "lift",
+                "pinch",
+                "facing",
+                "row_y",
+                "lean",
+                "side_tilt",
+                "bottom",
+                "deck_load",
+                "rear_load",
+                "filled_lower_grip"
+              ],
+              "3": [
+                "lift",
+                "pinch",
+                "facing",
+                "row_y",
+                "lean",
+                "side_tilt",
+                "bottom",
+                "deck_load",
+                "rear_load",
+                "filled_lower_grip"
+              ]
+            },
+            "row_spread_m": 0.13189270028033206,
+            "arm_contacts": [],
+            "contact_phases": [],
+            "unintended_contacts": 0,
+            "close_to_lift_relative_film_deg": [
+              13.81185001216468
+            ],
+            "lift_to_align_relative_film_deg": [
+              0.32428264356790165
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 4.149099871456332,
+                "radial_m": 0.0005638261875694911,
+                "carry_scale": 1.0
+              }
+            ]
+          },
+          {
+            "seed": 72613,
+            "full": true,
+            "lifted": 3,
+            "motion_policy": "recorded",
+            "inputs": {
+              "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+              "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "13776c15088c5dad59fd46315556c93736fd02d78c018b65aac917ad22ef44e8"
+            },
+            "verified_open": 3,
+            "qualified_bags": 3,
+            "failure": null,
+            "failed_checks": {
+              "1": [],
+              "2": [],
+              "3": []
+            },
+            "row_spread_m": 0.003918349742889404,
+            "arm_contacts": [],
+            "contact_phases": [],
+            "unintended_contacts": 0,
+            "close_to_lift_relative_film_deg": [
+              18.117492408705616,
+              17.721070346248762,
+              11.823749906568674
+            ],
+            "lift_to_align_relative_film_deg": [
+              1.606745848283842,
+              1.7344247932364842,
+              2.387543025150869
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 2.866213686028702,
+                "radial_m": 0.0006572588650068656,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 2,
+                "angle_deg": 5.1626350497215325,
+                "radial_m": 0.0001802921272163055,
+                "carry_scale": 0.9959341237569617
+              },
+              {
+                "bag": 3,
+                "angle_deg": 2.3300481711640812,
+                "radial_m": 0.0007853708119477665,
+                "carry_scale": 1.0
+              }
+            ]
+          },
+          {
+            "seed": 72739,
+            "full": true,
+            "lifted": 3,
+            "motion_policy": "recorded",
+            "inputs": {
+              "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+              "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "13776c15088c5dad59fd46315556c93736fd02d78c018b65aac917ad22ef44e8"
+            },
+            "verified_open": 3,
+            "qualified_bags": 3,
+            "failure": null,
+            "failed_checks": {
+              "1": [],
+              "2": [],
+              "3": []
+            },
+            "row_spread_m": 0.0022992342710494995,
+            "arm_contacts": [],
+            "contact_phases": [],
+            "unintended_contacts": 0,
+            "close_to_lift_relative_film_deg": [
+              11.544425932261953,
+              13.179304919136714,
+              13.016218752117881
+            ],
+            "lift_to_align_relative_film_deg": [
+              1.5159105151018328,
+              0.13790683264087977,
+              0.24835385121538037
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 3.7321244050519393,
+                "radial_m": 0.0010456959187800235,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 2,
+                "angle_deg": 4.4756723228552735,
+                "radial_m": 0.000801470301019,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 3,
+                "angle_deg": 2.3374670176437147,
+                "radial_m": 0.0005441111015050959,
+                "carry_scale": 1.0
+              }
+            ]
+          }
+        ],
+        "centered": [
+          {
+            "seed": 72341,
+            "full": false,
+            "lifted": 1,
+            "motion_policy": "centered",
+            "inputs": {
+              "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+              "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "13776c15088c5dad59fd46315556c93736fd02d78c018b65aac917ad22ef44e8"
+            },
+            "verified_open": 1,
+            "qualified_bags": 0,
+            "failure": "Previous packet did not settle square against its support",
+            "failed_checks": {
+              "1": [
+                "facing",
+                "row_y",
+                "lean",
+                "side_tilt",
+                "rear_load"
+              ],
+              "2": [
+                "lift",
+                "pinch",
+                "facing",
+                "row_y",
+                "lean",
+                "side_tilt",
+                "bottom",
+                "deck_load",
+                "rear_load",
+                "filled_lower_grip"
+              ],
+              "3": [
+                "lift",
+                "pinch",
+                "facing",
+                "row_y",
+                "lean",
+                "side_tilt",
+                "bottom",
+                "deck_load",
+                "rear_load",
+                "filled_lower_grip"
+              ]
+            },
+            "row_spread_m": 0.1706266924738884,
+            "arm_contacts": [],
+            "contact_phases": [],
+            "unintended_contacts": 0,
+            "close_to_lift_relative_film_deg": [
+              4.894851993441664
+            ],
+            "lift_to_align_relative_film_deg": [
+              0.18009352438679785
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 2.4585843622862207,
+                "radial_m": 0.0005883483884671498,
+                "carry_scale": 1.0
+              }
+            ]
+          },
+          {
+            "seed": 72461,
+            "full": false,
+            "lifted": 1,
+            "motion_policy": "centered",
+            "inputs": {
+              "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+              "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "13776c15088c5dad59fd46315556c93736fd02d78c018b65aac917ad22ef44e8"
+            },
+            "verified_open": 1,
+            "qualified_bags": 0,
+            "failure": "Previous packet did not settle square against its support",
+            "failed_checks": {
+              "1": [
+                "facing",
+                "row_y",
+                "lean",
+                "side_tilt",
+                "rear_load"
+              ],
+              "2": [
+                "lift",
+                "pinch",
+                "facing",
+                "row_y",
+                "lean",
+                "side_tilt",
+                "bottom",
+                "deck_load",
+                "rear_load",
+                "filled_lower_grip"
+              ],
+              "3": [
+                "lift",
+                "pinch",
+                "facing",
+                "row_y",
+                "lean",
+                "side_tilt",
+                "bottom",
+                "deck_load",
+                "rear_load",
+                "filled_lower_grip"
+              ]
+            },
+            "row_spread_m": 0.19186631270804355,
+            "arm_contacts": [],
+            "contact_phases": [],
+            "unintended_contacts": 0,
+            "close_to_lift_relative_film_deg": [
+              4.075311937715417
+            ],
+            "lift_to_align_relative_film_deg": [
+              0.18278792491475182
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 1.2136409356866358,
+                "radial_m": 0.0010134651961510865,
+                "carry_scale": 1.0
+              }
+            ]
+          },
+          {
+            "seed": 72613,
+            "full": false,
+            "lifted": 1,
+            "motion_policy": "centered",
+            "inputs": {
+              "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+              "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "13776c15088c5dad59fd46315556c93736fd02d78c018b65aac917ad22ef44e8"
+            },
+            "verified_open": 1,
+            "qualified_bags": 0,
+            "failure": "Previous packet did not settle square against its support",
+            "failed_checks": {
+              "1": [
+                "facing",
+                "row_y",
+                "lean",
+                "side_tilt",
+                "rear_load"
+              ],
+              "2": [
+                "lift",
+                "pinch",
+                "facing",
+                "row_y",
+                "lean",
+                "side_tilt",
+                "bottom",
+                "deck_load",
+                "rear_load",
+                "filled_lower_grip"
+              ],
+              "3": [
+                "lift",
+                "pinch",
+                "facing",
+                "row_y",
+                "lean",
+                "side_tilt",
+                "bottom",
+                "deck_load",
+                "rear_load",
+                "filled_lower_grip"
+              ]
+            },
+            "row_spread_m": 0.1713372798403725,
+            "arm_contacts": [],
+            "contact_phases": [],
+            "unintended_contacts": 0,
+            "close_to_lift_relative_film_deg": [
+              3.8618957497940274
+            ],
+            "lift_to_align_relative_film_deg": [
+              0.03667723622744737
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 1.5325397410776413,
+                "radial_m": 0.0006028472267688989,
+                "carry_scale": 1.0
+              }
+            ]
+          },
+          {
+            "seed": 72739,
+            "full": false,
+            "lifted": 1,
+            "motion_policy": "centered",
+            "inputs": {
+              "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+              "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "13776c15088c5dad59fd46315556c93736fd02d78c018b65aac917ad22ef44e8"
+            },
+            "verified_open": 1,
+            "qualified_bags": 0,
+            "failure": "Previous packet did not settle square against its support",
+            "failed_checks": {
+              "1": [
+                "row_y",
+                "lean"
+              ],
+              "2": [
+                "lift",
+                "pinch",
+                "facing",
+                "row_y",
+                "lean",
+                "side_tilt",
+                "bottom",
+                "deck_load",
+                "rear_load",
+                "filled_lower_grip"
+              ],
+              "3": [
+                "lift",
+                "pinch",
+                "facing",
+                "row_y",
+                "lean",
+                "side_tilt",
+                "bottom",
+                "deck_load",
+                "rear_load",
+                "filled_lower_grip"
+              ]
+            },
+            "row_spread_m": 0.18418952717911452,
+            "arm_contacts": [],
+            "contact_phases": [],
+            "unintended_contacts": 0,
+            "close_to_lift_relative_film_deg": [
+              3.823453148434473
+            ],
+            "lift_to_align_relative_film_deg": [
+              0.034411639369274154
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 1.2083508019877995,
+                "radial_m": 0.00042617023653572506,
+                "carry_scale": 1.0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "seam": {
+      "summary": {
+        "recorded": {
+          "full": 2,
+          "scenes": 4,
+          "qualified_bags": 8,
+          "planned_bags": 12,
+          "median_first_lift_deg": 12.291264966165013
+        },
+        "seam": {
+          "full": 1,
+          "scenes": 4,
+          "qualified_bags": 12,
+          "planned_bags": 12,
+          "median_first_lift_deg": 4.225792401519829
+        }
+      },
+      "matched_lift_seeds": [
+        73859,
+        73939,
+        74131,
+        74257
+      ],
+      "scenes": {
+        "recorded": [
+          {
+            "seed": 73859,
+            "full": false,
+            "lifted": 3,
+            "motion_policy": "recorded",
+            "inputs": {
+              "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+              "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "13776c15088c5dad59fd46315556c93736fd02d78c018b65aac917ad22ef44e8"
+            },
+            "verified_open": 3,
+            "qualified_bags": 1,
+            "failure": null,
+            "failed_checks": {
+              "1": [],
+              "2": [
+                "row_y"
+              ],
+              "3": [
+                "row_y"
+              ]
+            },
+            "row_spread_m": 0.016567736864089966,
+            "arm_contacts": [],
+            "contact_phases": [],
+            "unintended_contacts": 0,
+            "close_to_lift_relative_film_deg": [
+              12.239889775142474,
+              11.514042856151397,
+              13.928410834226376
+            ],
+            "lift_to_align_relative_film_deg": [
+              1.1328622957102268,
+              0.3890670506770166,
+              0.9583272008568239
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 1.2310896099879354,
+                "radial_m": 0.0004106130961249177,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 2,
+                "angle_deg": 4.474734142965596,
+                "radial_m": 0.0012684184687182104,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 3,
+                "angle_deg": 6.27609770836017,
+                "radial_m": 0.0007094430245834782,
+                "carry_scale": 0.9680975572909958
+              }
+            ]
+          },
+          {
+            "seed": 73939,
+            "full": false,
+            "lifted": 2,
+            "motion_policy": "recorded",
+            "inputs": {
+              "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+              "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "13776c15088c5dad59fd46315556c93736fd02d78c018b65aac917ad22ef44e8"
+            },
+            "verified_open": 2,
+            "qualified_bags": 1,
+            "failure": "Previous packet did not settle square against its support",
+            "failed_checks": {
+              "1": [],
+              "2": [
+                "facing"
+              ],
+              "3": [
+                "lift",
+                "pinch",
+                "facing",
+                "row_y",
+                "lean",
+                "side_tilt",
+                "bottom",
+                "deck_load",
+                "rear_load",
+                "filled_lower_grip"
+              ]
+            },
+            "row_spread_m": 0.13436813920270652,
+            "arm_contacts": [],
+            "contact_phases": [],
+            "unintended_contacts": 0,
+            "close_to_lift_relative_film_deg": [
+              13.41595968088917,
+              13.565472184877622
+            ],
+            "lift_to_align_relative_film_deg": [
+              0.2224058123791418,
+              0.4461051281249745
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 5.141238379065958,
+                "radial_m": 0.0009559642600736884,
+                "carry_scale": 0.9964690405233511
+              },
+              {
+                "bag": 2,
+                "angle_deg": 4.0584835589688995,
+                "radial_m": 0.0011984040729741685,
+                "carry_scale": 1.0
+              }
+            ]
+          },
+          {
+            "seed": 74131,
+            "full": true,
+            "lifted": 3,
+            "motion_policy": "recorded",
+            "inputs": {
+              "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+              "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "13776c15088c5dad59fd46315556c93736fd02d78c018b65aac917ad22ef44e8"
+            },
+            "verified_open": 3,
+            "qualified_bags": 3,
+            "failure": null,
+            "failed_checks": {
+              "1": [],
+              "2": [],
+              "3": []
+            },
+            "row_spread_m": 0.009864568710327148,
+            "arm_contacts": [],
+            "contact_phases": [],
+            "unintended_contacts": 0,
+            "close_to_lift_relative_film_deg": [
+              11.0708426776016,
+              14.893458792485893,
+              10.574032455672196
+            ],
+            "lift_to_align_relative_film_deg": [
+              2.045923797012061,
+              0.2463577638475438,
+              0.16964486017117586
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 5.366566616653329,
+                "radial_m": 0.0014535930641906003,
+                "carry_scale": 0.9908358345836668
+              },
+              {
+                "bag": 2,
+                "angle_deg": 3.365164757028362,
+                "radial_m": 0.0004080300357503369,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 3,
+                "angle_deg": 2.7750452487696204,
+                "radial_m": 0.0008661806146278567,
+                "carry_scale": 1.0
+              }
+            ]
+          },
+          {
+            "seed": 74257,
+            "full": true,
+            "lifted": 3,
+            "motion_policy": "recorded",
+            "inputs": {
+              "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+              "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "13776c15088c5dad59fd46315556c93736fd02d78c018b65aac917ad22ef44e8"
+            },
+            "verified_open": 3,
+            "qualified_bags": 3,
+            "failure": null,
+            "failed_checks": {
+              "1": [],
+              "2": [],
+              "3": []
+            },
+            "row_spread_m": 0.011630386114120483,
+            "arm_contacts": [],
+            "contact_phases": [],
+            "unintended_contacts": 0,
+            "close_to_lift_relative_film_deg": [
+              12.342640157187551,
+              16.999146158427536,
+              13.391870037714236
+            ],
+            "lift_to_align_relative_film_deg": [
+              2.2306355301390957,
+              0.25078840865990604,
+              0.5855357004168692
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 6.486747304756017,
+                "radial_m": 0.001065467951172669,
+                "carry_scale": 0.9628313173810996
+              },
+              {
+                "bag": 2,
+                "angle_deg": 2.8709674837417705,
+                "radial_m": 0.0005292048802578303,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 3,
+                "angle_deg": 5.52610579026773,
+                "radial_m": 0.001588423763453764,
+                "carry_scale": 0.9868473552433068
+              }
+            ]
+          }
+        ],
+        "seam": [
+          {
+            "seed": 73859,
+            "full": false,
+            "lifted": 3,
+            "motion_policy": "seam",
+            "inputs": {
+              "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+              "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "13776c15088c5dad59fd46315556c93736fd02d78c018b65aac917ad22ef44e8"
+            },
+            "verified_open": 3,
+            "qualified_bags": 3,
+            "failure": null,
+            "failed_checks": {
+              "1": [],
+              "2": [],
+              "3": []
+            },
+            "row_spread_m": 0.01172153651714325,
+            "arm_contacts": [
+              "/World/OpenArm/root_joint/openarm_body_link0|/World/OpenArm/root_joint/openarm_right_right_finger"
+            ],
+            "contact_phases": [
+              {
+                "bag": 3,
+                "phase": "approach"
+              }
+            ],
+            "unintended_contacts": 1,
+            "close_to_lift_relative_film_deg": [
+              4.044167040531368,
+              3.8438350041941742,
+              4.328671418611628
+            ],
+            "lift_to_align_relative_film_deg": [
+              0.09238046014343615,
+              0.09885839843635583,
+              0.06880472980703915
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 1.8118858745318434,
+                "radial_m": 0.0002131635080419858,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 2,
+                "angle_deg": 2.5221013045841723,
+                "radial_m": 0.00048445461032924075,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 3,
+                "angle_deg": 2.4583782471179334,
+                "radial_m": 0.000412334883884799,
+                "carry_scale": 1.0
+              }
+            ]
+          },
+          {
+            "seed": 73939,
+            "full": false,
+            "lifted": 3,
+            "motion_policy": "seam",
+            "inputs": {
+              "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+              "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "13776c15088c5dad59fd46315556c93736fd02d78c018b65aac917ad22ef44e8"
+            },
+            "verified_open": 3,
+            "qualified_bags": 3,
+            "failure": null,
+            "failed_checks": {
+              "1": [],
+              "2": [],
+              "3": []
+            },
+            "row_spread_m": 0.023772984743118286,
+            "arm_contacts": [
+              "/World/OpenArm/root_joint/openarm_body_link0|/World/OpenArm/root_joint/openarm_right_right_finger"
+            ],
+            "contact_phases": [
+              {
+                "bag": 2,
+                "phase": "approach"
+              }
+            ],
+            "unintended_contacts": 1,
+            "close_to_lift_relative_film_deg": [
+              4.40741776250829,
+              3.3291371975930364,
+              3.345887432253491
+            ],
+            "lift_to_align_relative_film_deg": [
+              0.09328944628148071,
+              0.23404551398353235,
+              0.020302317460975102
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 0.47438678386280053,
+                "radial_m": 0.0006070241721162217,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 2,
+                "angle_deg": 1.281863408346504,
+                "radial_m": 0.0004298876743782515,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 3,
+                "angle_deg": 2.0292694797755977,
+                "radial_m": 0.001039015247521577,
+                "carry_scale": 1.0
+              }
+            ]
+          },
+          {
+            "seed": 74131,
+            "full": true,
+            "lifted": 3,
+            "motion_policy": "seam",
+            "inputs": {
+              "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+              "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "13776c15088c5dad59fd46315556c93736fd02d78c018b65aac917ad22ef44e8"
+            },
+            "verified_open": 3,
+            "qualified_bags": 3,
+            "failure": null,
+            "failed_checks": {
+              "1": [],
+              "2": [],
+              "3": []
+            },
+            "row_spread_m": 0.0038307607173919678,
+            "arm_contacts": [],
+            "contact_phases": [],
+            "unintended_contacts": 0,
+            "close_to_lift_relative_film_deg": [
+              3.3629284365252357,
+              4.530996900651555,
+              3.276588989911347
+            ],
+            "lift_to_align_relative_film_deg": [
+              0.15873182987897372,
+              0.17367985991658716,
+              0.11480739411511096
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 0.9785746442446539,
+                "radial_m": 0.00047800394226002463,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 2,
+                "angle_deg": 1.8442292972451677,
+                "radial_m": 0.00029876887870558533,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 3,
+                "angle_deg": 1.2254317422706913,
+                "radial_m": 0.0004755314299738356,
+                "carry_scale": 1.0
+              }
+            ]
+          },
+          {
+            "seed": 74257,
+            "full": false,
+            "lifted": 3,
+            "motion_policy": "seam",
+            "inputs": {
+              "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+              "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "13776c15088c5dad59fd46315556c93736fd02d78c018b65aac917ad22ef44e8"
+            },
+            "verified_open": 3,
+            "qualified_bags": 3,
+            "failure": null,
+            "failed_checks": {
+              "1": [],
+              "2": [],
+              "3": []
+            },
+            "row_spread_m": 0.005451992154121399,
+            "arm_contacts": [
+              "/World/OpenArm/root_joint/openarm_body_link0|/World/OpenArm/root_joint/openarm_right_right_finger"
+            ],
+            "contact_phases": [
+              {
+                "bag": 3,
+                "phase": "approach"
+              }
+            ],
+            "unintended_contacts": 1,
+            "close_to_lift_relative_film_deg": [
+              5.049560960549751,
+              4.072331403287168,
+              3.7944712415757196
+            ],
+            "lift_to_align_relative_film_deg": [
+              0.11873713246350807,
+              0.05980200161784991,
+              0.19557446718327023
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 2.6755218200666544,
+                "radial_m": 0.00017890516295832048,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 2,
+                "angle_deg": 0.7310234181915293,
+                "radial_m": 0.0004771102605922034,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 3,
+                "angle_deg": 1.9950218430877122,
+                "radial_m": 0.0009729964173035288,
+                "carry_scale": 1.0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "empty_return": {
+      "summary": {
+        "seam": {
+          "full": 0,
+          "scenes": 4,
+          "qualified_bags": 0,
+          "planned_bags": 12,
+          "median_first_lift_deg": 3.7585694186735727
+        },
+        "clear_return": {
+          "full": 0,
+          "scenes": 4,
+          "qualified_bags": 2,
+          "planned_bags": 12,
+          "median_first_lift_deg": 3.7585694186735727
+        }
+      },
+      "matched_lift_seeds": [
+        75133,
+        75253,
+        75377,
+        75511
+      ],
+      "scenes": {
+        "seam": [
+          {
+            "seed": 75133,
+            "full": false,
+            "lifted": 2,
+            "motion_policy": "seam",
+            "inputs": {
+              "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+              "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "13776c15088c5dad59fd46315556c93736fd02d78c018b65aac917ad22ef44e8"
+            },
+            "verified_open": 2,
+            "qualified_bags": 0,
+            "failure": "Previous packet did not settle square against its support",
+            "failed_checks": {
+              "1": [
+                "rear_load"
+              ],
+              "2": [
+                "facing",
+                "lean",
+                "side_tilt",
+                "rear_load"
+              ],
+              "3": [
+                "lift",
+                "pinch",
+                "facing",
+                "row_y",
+                "lean",
+                "side_tilt",
+                "bottom",
+                "deck_load",
+                "rear_load",
+                "filled_lower_grip"
+              ]
+            },
+            "row_spread_m": 0.13765264621179085,
+            "arm_contacts": [],
+            "contact_phases": [],
+            "unintended_contacts": 0,
+            "close_to_lift_relative_film_deg": [
+              2.9837449688507136,
+              4.377932653960693
+            ],
+            "lift_to_align_relative_film_deg": [
+              0.041418508663320086,
+              0.18438045477360682
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 1.0943992438532593,
+                "radial_m": 0.0004626419908052015,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 2,
+                "angle_deg": 1.0200228682786299,
+                "radial_m": 6.925725436492114e-05,
+                "carry_scale": 1.0
+              }
+            ]
+          },
+          {
+            "seed": 75253,
+            "full": false,
+            "lifted": 1,
+            "motion_policy": "seam",
+            "inputs": {
+              "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+              "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "13776c15088c5dad59fd46315556c93736fd02d78c018b65aac917ad22ef44e8"
+            },
+            "verified_open": 1,
+            "qualified_bags": 0,
+            "failure": "Previous packet did not settle square against its support",
+            "failed_checks": {
+              "1": [
+                "lean"
+              ],
+              "2": [
+                "lift",
+                "pinch",
+                "facing",
+                "row_y",
+                "lean",
+                "side_tilt",
+                "bottom",
+                "deck_load",
+                "rear_load",
+                "filled_lower_grip"
+              ],
+              "3": [
+                "lift",
+                "pinch",
+                "facing",
+                "row_y",
+                "lean",
+                "side_tilt",
+                "bottom",
+                "deck_load",
+                "rear_load",
+                "filled_lower_grip"
+              ]
+            },
+            "row_spread_m": 0.13893697364255786,
+            "arm_contacts": [],
+            "contact_phases": [],
+            "unintended_contacts": 0,
+            "close_to_lift_relative_film_deg": [
+              4.227985540889317
+            ],
+            "lift_to_align_relative_film_deg": [
+              0.034572939238337014
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 4.299310927858292,
+                "radial_m": 0.0016191367726066386,
+                "carry_scale": 1.0
+              }
+            ]
+          },
+          {
+            "seed": 75377,
+            "full": false,
+            "lifted": 1,
+            "motion_policy": "seam",
+            "inputs": {
+              "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+              "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "13776c15088c5dad59fd46315556c93736fd02d78c018b65aac917ad22ef44e8"
+            },
+            "verified_open": 1,
+            "qualified_bags": 0,
+            "failure": "Previous packet did not settle square against its support",
+            "failed_checks": {
+              "1": [
+                "facing",
+                "lean",
+                "side_tilt",
+                "rear_load"
+              ],
+              "2": [
+                "lift",
+                "pinch",
+                "facing",
+                "row_y",
+                "lean",
+                "side_tilt",
+                "bottom",
+                "deck_load",
+                "rear_load",
+                "filled_lower_grip"
+              ],
+              "3": [
+                "lift",
+                "pinch",
+                "facing",
+                "row_y",
+                "lean",
+                "side_tilt",
+                "bottom",
+                "deck_load",
+                "rear_load",
+                "filled_lower_grip"
+              ]
+            },
+            "row_spread_m": 0.14389906718861312,
+            "arm_contacts": [],
+            "contact_phases": [],
+            "unintended_contacts": 0,
+            "close_to_lift_relative_film_deg": [
+              6.170580898660561
+            ],
+            "lift_to_align_relative_film_deg": [
+              0.07458958996878809
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 5.330508726981344,
+                "radial_m": 0.00041481576478855087,
+                "carry_scale": 0.9917372818254664
+              }
+            ]
+          },
+          {
+            "seed": 75511,
+            "full": false,
+            "lifted": 2,
+            "motion_policy": "seam",
+            "inputs": {
+              "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+              "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "13776c15088c5dad59fd46315556c93736fd02d78c018b65aac917ad22ef44e8"
+            },
+            "verified_open": 2,
+            "qualified_bags": 0,
+            "failure": "Previous packet did not settle square against its support",
+            "failed_checks": {
+              "1": [
+                "facing",
+                "lean",
+                "side_tilt",
+                "bottom",
+                "deck_load",
+                "rear_load",
+                "stable"
+              ],
+              "2": [
+                "facing",
+                "lean",
+                "side_tilt",
+                "stable"
+              ],
+              "3": [
+                "lift",
+                "pinch",
+                "facing",
+                "row_y",
+                "lean",
+                "side_tilt",
+                "bottom",
+                "deck_load",
+                "rear_load",
+                "filled_lower_grip"
+              ]
+            },
+            "row_spread_m": 0.13441251846961677,
+            "arm_contacts": [],
+            "contact_phases": [],
+            "unintended_contacts": 0,
+            "close_to_lift_relative_film_deg": [
+              3.2891532964578287,
+              4.464564522179477
+            ],
+            "lift_to_align_relative_film_deg": [
+              0.12004420178996636,
+              0.016029337811404094
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 1.2703766777783998,
+                "radial_m": 0.0003066879271601264,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 2,
+                "angle_deg": 2.3562796827025356,
+                "radial_m": 0.0012138600700609958,
+                "carry_scale": 1.0
+              }
+            ]
+          }
+        ],
+        "clear_return": [
+          {
+            "seed": 75133,
+            "full": false,
+            "lifted": 2,
+            "motion_policy": "seam",
+            "inputs": {
+              "policy_sha256": "add8233999799e1e246dfc50454e050659ff0d7431ec947fa3e8fc5b51a50f4a",
+              "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "13776c15088c5dad59fd46315556c93736fd02d78c018b65aac917ad22ef44e8"
+            },
+            "verified_open": 2,
+            "qualified_bags": 0,
+            "failure": "Previous packet did not settle square against its support",
+            "failed_checks": {
+              "1": [
+                "rear_load"
+              ],
+              "2": [
+                "facing",
+                "lean",
+                "side_tilt",
+                "rear_load"
+              ],
+              "3": [
+                "lift",
+                "pinch",
+                "facing",
+                "row_y",
+                "lean",
+                "side_tilt",
+                "bottom",
+                "deck_load",
+                "rear_load",
+                "filled_lower_grip"
+              ]
+            },
+            "row_spread_m": 0.13748211732308846,
+            "arm_contacts": [],
+            "contact_phases": [],
+            "unintended_contacts": 0,
+            "close_to_lift_relative_film_deg": [
+              2.9837449688507136,
+              4.72576653503683
+            ],
+            "lift_to_align_relative_film_deg": [
+              0.041418508663320086,
+              0.1330793485430597
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 1.0943992438532593,
+                "radial_m": 0.0004626419908052015,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 2,
+                "angle_deg": 2.5085221273809606,
+                "radial_m": 0.0010725543546905303,
+                "carry_scale": 1.0
+              }
+            ]
+          },
+          {
+            "seed": 75253,
+            "full": false,
+            "lifted": 1,
+            "motion_policy": "seam",
+            "inputs": {
+              "policy_sha256": "add8233999799e1e246dfc50454e050659ff0d7431ec947fa3e8fc5b51a50f4a",
+              "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "13776c15088c5dad59fd46315556c93736fd02d78c018b65aac917ad22ef44e8"
+            },
+            "verified_open": 1,
+            "qualified_bags": 0,
+            "failure": "Previous packet did not settle square against its support",
+            "failed_checks": {
+              "1": [
+                "lean"
+              ],
+              "2": [
+                "lift",
+                "pinch",
+                "facing",
+                "row_y",
+                "lean",
+                "side_tilt",
+                "bottom",
+                "deck_load",
+                "rear_load",
+                "filled_lower_grip"
+              ],
+              "3": [
+                "lift",
+                "pinch",
+                "facing",
+                "row_y",
+                "lean",
+                "side_tilt",
+                "bottom",
+                "deck_load",
+                "rear_load",
+                "filled_lower_grip"
+              ]
+            },
+            "row_spread_m": 0.13893697364255786,
+            "arm_contacts": [],
+            "contact_phases": [],
+            "unintended_contacts": 0,
+            "close_to_lift_relative_film_deg": [
+              4.227985540889317
+            ],
+            "lift_to_align_relative_film_deg": [
+              0.034572939238337014
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 4.299310927858292,
+                "radial_m": 0.0016191367726066386,
+                "carry_scale": 1.0
+              }
+            ]
+          },
+          {
+            "seed": 75377,
+            "full": false,
+            "lifted": 1,
+            "motion_policy": "seam",
+            "inputs": {
+              "policy_sha256": "add8233999799e1e246dfc50454e050659ff0d7431ec947fa3e8fc5b51a50f4a",
+              "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "13776c15088c5dad59fd46315556c93736fd02d78c018b65aac917ad22ef44e8"
+            },
+            "verified_open": 1,
+            "qualified_bags": 0,
+            "failure": "Previous packet did not settle square against its support",
+            "failed_checks": {
+              "1": [
+                "facing",
+                "lean",
+                "side_tilt",
+                "rear_load"
+              ],
+              "2": [
+                "lift",
+                "pinch",
+                "facing",
+                "row_y",
+                "lean",
+                "side_tilt",
+                "bottom",
+                "deck_load",
+                "rear_load",
+                "filled_lower_grip"
+              ],
+              "3": [
+                "lift",
+                "pinch",
+                "facing",
+                "row_y",
+                "lean",
+                "side_tilt",
+                "bottom",
+                "deck_load",
+                "rear_load",
+                "filled_lower_grip"
+              ]
+            },
+            "row_spread_m": 0.14389906718861312,
+            "arm_contacts": [],
+            "contact_phases": [],
+            "unintended_contacts": 0,
+            "close_to_lift_relative_film_deg": [
+              6.170580898660561
+            ],
+            "lift_to_align_relative_film_deg": [
+              0.07458958996878809
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 5.330508726981344,
+                "radial_m": 0.00041481576478855087,
+                "carry_scale": 0.9917372818254664
+              }
+            ]
+          },
+          {
+            "seed": 75511,
+            "full": false,
+            "lifted": 3,
+            "motion_policy": "seam",
+            "inputs": {
+              "policy_sha256": "add8233999799e1e246dfc50454e050659ff0d7431ec947fa3e8fc5b51a50f4a",
+              "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "13776c15088c5dad59fd46315556c93736fd02d78c018b65aac917ad22ef44e8"
+            },
+            "verified_open": 3,
+            "qualified_bags": 2,
+            "failure": null,
+            "failed_checks": {
+              "1": [],
+              "2": [],
+              "3": [
+                "facing",
+                "lean",
+                "side_tilt",
+                "rear_load"
+              ]
+            },
+            "row_spread_m": 0.0027702748775482178,
+            "arm_contacts": [],
+            "contact_phases": [],
+            "unintended_contacts": 0,
+            "close_to_lift_relative_film_deg": [
+              3.2891532964578287,
+              4.484404966260076,
+              4.382388864102502
+            ],
+            "lift_to_align_relative_film_deg": [
+              0.12004420178996636,
+              0.028432283647624443,
+              0.11418172542172868
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 1.2703766777783998,
+                "radial_m": 0.0003066879271601264,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 2,
+                "angle_deg": 1.8886684324065275,
+                "radial_m": 0.0008697622630379348,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 3,
+                "angle_deg": 2.6780117953676617,
+                "radial_m": 0.0008992978962311798,
+                "carry_scale": 1.0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "release_refit": {
+      "summary": {
+        "original": {
+          "full": 1,
+          "scenes": 4,
+          "qualified_bags": 12,
+          "planned_bags": 12,
+          "median_first_lift_deg": 4.225792401519829
+        },
+        "refit": {
+          "full": 1,
+          "scenes": 4,
+          "qualified_bags": 4,
+          "planned_bags": 12,
+          "median_first_lift_deg": 4.225792401519829
+        }
+      },
+      "matched_lift_seeds": [
+        73859,
+        73939,
+        74131,
+        74257
+      ],
+      "scenes": {
+        "original": [
+          {
+            "seed": 73859,
+            "full": false,
+            "lifted": 3,
+            "motion_policy": "seam",
+            "inputs": {
+              "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+              "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "13776c15088c5dad59fd46315556c93736fd02d78c018b65aac917ad22ef44e8"
+            },
+            "verified_open": 3,
+            "qualified_bags": 3,
+            "failure": null,
+            "failed_checks": {
+              "1": [],
+              "2": [],
+              "3": []
+            },
+            "row_spread_m": 0.01172153651714325,
+            "arm_contacts": [
+              "/World/OpenArm/root_joint/openarm_body_link0|/World/OpenArm/root_joint/openarm_right_right_finger"
+            ],
+            "contact_phases": [
+              {
+                "bag": 3,
+                "phase": "approach"
+              }
+            ],
+            "unintended_contacts": 1,
+            "close_to_lift_relative_film_deg": [
+              4.044167040531368,
+              3.8438350041941742,
+              4.328671418611628
+            ],
+            "lift_to_align_relative_film_deg": [
+              0.09238046014343615,
+              0.09885839843635583,
+              0.06880472980703915
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 1.8118858745318434,
+                "radial_m": 0.0002131635080419858,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 2,
+                "angle_deg": 2.5221013045841723,
+                "radial_m": 0.00048445461032924075,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 3,
+                "angle_deg": 2.4583782471179334,
+                "radial_m": 0.000412334883884799,
+                "carry_scale": 1.0
+              }
+            ]
+          },
+          {
+            "seed": 73939,
+            "full": false,
+            "lifted": 3,
+            "motion_policy": "seam",
+            "inputs": {
+              "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+              "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "13776c15088c5dad59fd46315556c93736fd02d78c018b65aac917ad22ef44e8"
+            },
+            "verified_open": 3,
+            "qualified_bags": 3,
+            "failure": null,
+            "failed_checks": {
+              "1": [],
+              "2": [],
+              "3": []
+            },
+            "row_spread_m": 0.023772984743118286,
+            "arm_contacts": [
+              "/World/OpenArm/root_joint/openarm_body_link0|/World/OpenArm/root_joint/openarm_right_right_finger"
+            ],
+            "contact_phases": [
+              {
+                "bag": 2,
+                "phase": "approach"
+              }
+            ],
+            "unintended_contacts": 1,
+            "close_to_lift_relative_film_deg": [
+              4.40741776250829,
+              3.3291371975930364,
+              3.345887432253491
+            ],
+            "lift_to_align_relative_film_deg": [
+              0.09328944628148071,
+              0.23404551398353235,
+              0.020302317460975102
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 0.47438678386280053,
+                "radial_m": 0.0006070241721162217,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 2,
+                "angle_deg": 1.281863408346504,
+                "radial_m": 0.0004298876743782515,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 3,
+                "angle_deg": 2.0292694797755977,
+                "radial_m": 0.001039015247521577,
+                "carry_scale": 1.0
+              }
+            ]
+          },
+          {
+            "seed": 74131,
+            "full": true,
+            "lifted": 3,
+            "motion_policy": "seam",
+            "inputs": {
+              "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+              "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "13776c15088c5dad59fd46315556c93736fd02d78c018b65aac917ad22ef44e8"
+            },
+            "verified_open": 3,
+            "qualified_bags": 3,
+            "failure": null,
+            "failed_checks": {
+              "1": [],
+              "2": [],
+              "3": []
+            },
+            "row_spread_m": 0.0038307607173919678,
+            "arm_contacts": [],
+            "contact_phases": [],
+            "unintended_contacts": 0,
+            "close_to_lift_relative_film_deg": [
+              3.3629284365252357,
+              4.530996900651555,
+              3.276588989911347
+            ],
+            "lift_to_align_relative_film_deg": [
+              0.15873182987897372,
+              0.17367985991658716,
+              0.11480739411511096
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 0.9785746442446539,
+                "radial_m": 0.00047800394226002463,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 2,
+                "angle_deg": 1.8442292972451677,
+                "radial_m": 0.00029876887870558533,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 3,
+                "angle_deg": 1.2254317422706913,
+                "radial_m": 0.0004755314299738356,
+                "carry_scale": 1.0
+              }
+            ]
+          },
+          {
+            "seed": 74257,
+            "full": false,
+            "lifted": 3,
+            "motion_policy": "seam",
+            "inputs": {
+              "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+              "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "13776c15088c5dad59fd46315556c93736fd02d78c018b65aac917ad22ef44e8"
+            },
+            "verified_open": 3,
+            "qualified_bags": 3,
+            "failure": null,
+            "failed_checks": {
+              "1": [],
+              "2": [],
+              "3": []
+            },
+            "row_spread_m": 0.005451992154121399,
+            "arm_contacts": [
+              "/World/OpenArm/root_joint/openarm_body_link0|/World/OpenArm/root_joint/openarm_right_right_finger"
+            ],
+            "contact_phases": [
+              {
+                "bag": 3,
+                "phase": "approach"
+              }
+            ],
+            "unintended_contacts": 1,
+            "close_to_lift_relative_film_deg": [
+              5.049560960549751,
+              4.072331403287168,
+              3.7944712415757196
+            ],
+            "lift_to_align_relative_film_deg": [
+              0.11873713246350807,
+              0.05980200161784991,
+              0.19557446718327023
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 2.6755218200666544,
+                "radial_m": 0.00017890516295832048,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 2,
+                "angle_deg": 0.7310234181915293,
+                "radial_m": 0.0004771102605922034,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 3,
+                "angle_deg": 1.9950218430877122,
+                "radial_m": 0.0009729964173035288,
+                "carry_scale": 1.0
+              }
+            ]
+          }
+        ],
+        "refit": [
+          {
+            "seed": 73859,
+            "full": false,
+            "lifted": 1,
+            "motion_policy": "seam",
+            "inputs": {
+              "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+              "release_calibration_sha256": "00c2c8b8856fa9a49c8c853f1b78e1064b5995daef974db7ae443232a64bb1ee",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "13776c15088c5dad59fd46315556c93736fd02d78c018b65aac917ad22ef44e8"
+            },
+            "verified_open": 1,
+            "qualified_bags": 0,
+            "failure": "Previous packet did not settle square against its support",
+            "failed_checks": {
+              "1": [
+                "facing",
+                "lean",
+                "rear_load"
+              ],
+              "2": [
+                "lift",
+                "pinch",
+                "facing",
+                "row_y",
+                "lean",
+                "side_tilt",
+                "bottom",
+                "deck_load",
+                "rear_load",
+                "filled_lower_grip"
+              ],
+              "3": [
+                "lift",
+                "pinch",
+                "facing",
+                "row_y",
+                "lean",
+                "side_tilt",
+                "bottom",
+                "deck_load",
+                "rear_load",
+                "filled_lower_grip"
+              ]
+            },
+            "row_spread_m": 0.14731263113208115,
+            "arm_contacts": [],
+            "contact_phases": [],
+            "unintended_contacts": 0,
+            "close_to_lift_relative_film_deg": [
+              4.044167040531368
+            ],
+            "lift_to_align_relative_film_deg": [
+              0.08247306833463793
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 1.8118858745318434,
+                "radial_m": 0.0002131635080419858,
+                "carry_scale": 1.0
+              }
+            ]
+          },
+          {
+            "seed": 73939,
+            "full": false,
+            "lifted": 2,
+            "motion_policy": "seam",
+            "inputs": {
+              "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+              "release_calibration_sha256": "00c2c8b8856fa9a49c8c853f1b78e1064b5995daef974db7ae443232a64bb1ee",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "13776c15088c5dad59fd46315556c93736fd02d78c018b65aac917ad22ef44e8"
+            },
+            "verified_open": 2,
+            "qualified_bags": 1,
+            "failure": "Previous packet did not settle square against its support",
+            "failed_checks": {
+              "1": [],
+              "2": [
+                "facing"
+              ],
+              "3": [
+                "lift",
+                "pinch",
+                "facing",
+                "row_y",
+                "lean",
+                "side_tilt",
+                "bottom",
+                "deck_load",
+                "rear_load",
+                "filled_lower_grip"
+              ]
+            },
+            "row_spread_m": 0.13903945952188224,
+            "arm_contacts": [],
+            "contact_phases": [],
+            "unintended_contacts": 0,
+            "close_to_lift_relative_film_deg": [
+              4.40741776250829,
+              3.0851463299966375
+            ],
+            "lift_to_align_relative_film_deg": [
+              0.10616283680553729,
+              0.46876987587404995
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 0.47438678386280053,
+                "radial_m": 0.0006070241721162217,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 2,
+                "angle_deg": 1.4768947053858144,
+                "radial_m": 0.0002737295483050267,
+                "carry_scale": 1.0
+              }
+            ]
+          },
+          {
+            "seed": 74131,
+            "full": true,
+            "lifted": 3,
+            "motion_policy": "seam",
+            "inputs": {
+              "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+              "release_calibration_sha256": "00c2c8b8856fa9a49c8c853f1b78e1064b5995daef974db7ae443232a64bb1ee",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "13776c15088c5dad59fd46315556c93736fd02d78c018b65aac917ad22ef44e8"
+            },
+            "verified_open": 3,
+            "qualified_bags": 3,
+            "failure": null,
+            "failed_checks": {
+              "1": [],
+              "2": [],
+              "3": []
+            },
+            "row_spread_m": 0.010756418108940125,
+            "arm_contacts": [],
+            "contact_phases": [],
+            "unintended_contacts": 0,
+            "close_to_lift_relative_film_deg": [
+              3.3629284365252357,
+              4.488342812639881,
+              3.2292460191260046
+            ],
+            "lift_to_align_relative_film_deg": [
+              0.4673835562950916,
+              0.049517765231660175,
+              0.07527919147216944
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 0.9785746442446539,
+                "radial_m": 0.00047800394226002463,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 2,
+                "angle_deg": 1.2250614574500764,
+                "radial_m": 0.00016776034405281692,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 3,
+                "angle_deg": 1.951819066884641,
+                "radial_m": 0.0002942721739956078,
+                "carry_scale": 1.0
+              }
+            ]
+          },
+          {
+            "seed": 74257,
+            "full": false,
+            "lifted": 2,
+            "motion_policy": "seam",
+            "inputs": {
+              "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+              "release_calibration_sha256": "00c2c8b8856fa9a49c8c853f1b78e1064b5995daef974db7ae443232a64bb1ee",
+              "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+              "rollout_sha256": "13776c15088c5dad59fd46315556c93736fd02d78c018b65aac917ad22ef44e8"
+            },
+            "verified_open": 2,
+            "qualified_bags": 0,
+            "failure": "Previous packet did not settle square against its support",
+            "failed_checks": {
+              "1": [
+                "facing",
+                "lean",
+                "bottom",
+                "deck_load",
+                "rear_load"
+              ],
+              "2": [
+                "lean",
+                "side_tilt",
+                "rear_load"
+              ],
+              "3": [
+                "lift",
+                "pinch",
+                "facing",
+                "row_y",
+                "lean",
+                "side_tilt",
+                "bottom",
+                "deck_load",
+                "rear_load",
+                "filled_lower_grip"
+              ]
+            },
+            "row_spread_m": 0.14301974221598357,
+            "arm_contacts": [],
+            "contact_phases": [],
+            "unintended_contacts": 0,
+            "close_to_lift_relative_film_deg": [
+              5.049560960549751,
+              4.102127670644347
+            ],
+            "lift_to_align_relative_film_deg": [
+              0.07437364201443879,
+              0.0933059797476166
+            ],
+            "virtual_seal_lift_replay": [
+              {
+                "bag": 1,
+                "angle_deg": 2.6755218200666544,
+                "radial_m": 0.00017890516295832048,
+                "carry_scale": 1.0
+              },
+              {
+                "bag": 2,
+                "angle_deg": 1.7239390974861093,
+                "radial_m": 0.0009242695381231347,
+                "carry_scale": 1.0
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "diagnosed_return_replay": {
+    "summary": {
+      "original": {
+        "full": 1,
+        "scenes": 4,
+        "qualified_bags": 12,
+        "planned_bags": 12,
+        "median_first_lift_deg": 4.225792401519829
+      },
+      "revised": {
+        "full": 2,
+        "scenes": 4,
+        "qualified_bags": 7,
+        "planned_bags": 12,
+        "median_first_lift_deg": 4.225792401519829
+      }
+    },
+    "matched_lift_seeds": [
+      73859,
+      73939,
+      74131,
+      74257
+    ],
+    "scenes": {
+      "original": [
+        {
+          "seed": 73859,
+          "full": false,
+          "lifted": 3,
+          "motion_policy": "seam",
+          "inputs": {
+            "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+            "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+            "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+            "rollout_sha256": "13776c15088c5dad59fd46315556c93736fd02d78c018b65aac917ad22ef44e8"
+          },
+          "verified_open": 3,
+          "qualified_bags": 3,
+          "failure": null,
+          "failed_checks": {
+            "1": [],
+            "2": [],
+            "3": []
+          },
+          "row_spread_m": 0.01172153651714325,
+          "arm_contacts": [
+            "/World/OpenArm/root_joint/openarm_body_link0|/World/OpenArm/root_joint/openarm_right_right_finger"
+          ],
+          "contact_phases": [
+            {
+              "bag": 3,
+              "phase": "approach"
+            }
+          ],
+          "unintended_contacts": 1,
+          "close_to_lift_relative_film_deg": [
+            4.044167040531368,
+            3.8438350041941742,
+            4.328671418611628
+          ],
+          "lift_to_align_relative_film_deg": [
+            0.09238046014343615,
+            0.09885839843635583,
+            0.06880472980703915
+          ],
+          "virtual_seal_lift_replay": [
+            {
+              "bag": 1,
+              "angle_deg": 1.8118858745318434,
+              "radial_m": 0.0002131635080419858,
+              "carry_scale": 1.0
+            },
+            {
+              "bag": 2,
+              "angle_deg": 2.5221013045841723,
+              "radial_m": 0.00048445461032924075,
+              "carry_scale": 1.0
+            },
+            {
+              "bag": 3,
+              "angle_deg": 2.4583782471179334,
+              "radial_m": 0.000412334883884799,
+              "carry_scale": 1.0
+            }
+          ]
+        },
+        {
+          "seed": 73939,
+          "full": false,
+          "lifted": 3,
+          "motion_policy": "seam",
+          "inputs": {
+            "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+            "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+            "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+            "rollout_sha256": "13776c15088c5dad59fd46315556c93736fd02d78c018b65aac917ad22ef44e8"
+          },
+          "verified_open": 3,
+          "qualified_bags": 3,
+          "failure": null,
+          "failed_checks": {
+            "1": [],
+            "2": [],
+            "3": []
+          },
+          "row_spread_m": 0.023772984743118286,
+          "arm_contacts": [
+            "/World/OpenArm/root_joint/openarm_body_link0|/World/OpenArm/root_joint/openarm_right_right_finger"
+          ],
+          "contact_phases": [
+            {
+              "bag": 2,
+              "phase": "approach"
+            }
+          ],
+          "unintended_contacts": 1,
+          "close_to_lift_relative_film_deg": [
+            4.40741776250829,
+            3.3291371975930364,
+            3.345887432253491
+          ],
+          "lift_to_align_relative_film_deg": [
+            0.09328944628148071,
+            0.23404551398353235,
+            0.020302317460975102
+          ],
+          "virtual_seal_lift_replay": [
+            {
+              "bag": 1,
+              "angle_deg": 0.47438678386280053,
+              "radial_m": 0.0006070241721162217,
+              "carry_scale": 1.0
+            },
+            {
+              "bag": 2,
+              "angle_deg": 1.281863408346504,
+              "radial_m": 0.0004298876743782515,
+              "carry_scale": 1.0
+            },
+            {
+              "bag": 3,
+              "angle_deg": 2.0292694797755977,
+              "radial_m": 0.001039015247521577,
+              "carry_scale": 1.0
+            }
+          ]
+        },
+        {
+          "seed": 74131,
+          "full": true,
+          "lifted": 3,
+          "motion_policy": "seam",
+          "inputs": {
+            "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+            "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+            "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+            "rollout_sha256": "13776c15088c5dad59fd46315556c93736fd02d78c018b65aac917ad22ef44e8"
+          },
+          "verified_open": 3,
+          "qualified_bags": 3,
+          "failure": null,
+          "failed_checks": {
+            "1": [],
+            "2": [],
+            "3": []
+          },
+          "row_spread_m": 0.0038307607173919678,
+          "arm_contacts": [],
+          "contact_phases": [],
+          "unintended_contacts": 0,
+          "close_to_lift_relative_film_deg": [
+            3.3629284365252357,
+            4.530996900651555,
+            3.276588989911347
+          ],
+          "lift_to_align_relative_film_deg": [
+            0.15873182987897372,
+            0.17367985991658716,
+            0.11480739411511096
+          ],
+          "virtual_seal_lift_replay": [
+            {
+              "bag": 1,
+              "angle_deg": 0.9785746442446539,
+              "radial_m": 0.00047800394226002463,
+              "carry_scale": 1.0
+            },
+            {
+              "bag": 2,
+              "angle_deg": 1.8442292972451677,
+              "radial_m": 0.00029876887870558533,
+              "carry_scale": 1.0
+            },
+            {
+              "bag": 3,
+              "angle_deg": 1.2254317422706913,
+              "radial_m": 0.0004755314299738356,
+              "carry_scale": 1.0
+            }
+          ]
+        },
+        {
+          "seed": 74257,
+          "full": false,
+          "lifted": 3,
+          "motion_policy": "seam",
+          "inputs": {
+            "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+            "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+            "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+            "rollout_sha256": "13776c15088c5dad59fd46315556c93736fd02d78c018b65aac917ad22ef44e8"
+          },
+          "verified_open": 3,
+          "qualified_bags": 3,
+          "failure": null,
+          "failed_checks": {
+            "1": [],
+            "2": [],
+            "3": []
+          },
+          "row_spread_m": 0.005451992154121399,
+          "arm_contacts": [
+            "/World/OpenArm/root_joint/openarm_body_link0|/World/OpenArm/root_joint/openarm_right_right_finger"
+          ],
+          "contact_phases": [
+            {
+              "bag": 3,
+              "phase": "approach"
+            }
+          ],
+          "unintended_contacts": 1,
+          "close_to_lift_relative_film_deg": [
+            5.049560960549751,
+            4.072331403287168,
+            3.7944712415757196
+          ],
+          "lift_to_align_relative_film_deg": [
+            0.11873713246350807,
+            0.05980200161784991,
+            0.19557446718327023
+          ],
+          "virtual_seal_lift_replay": [
+            {
+              "bag": 1,
+              "angle_deg": 2.6755218200666544,
+              "radial_m": 0.00017890516295832048,
+              "carry_scale": 1.0
+            },
+            {
+              "bag": 2,
+              "angle_deg": 0.7310234181915293,
+              "radial_m": 0.0004771102605922034,
+              "carry_scale": 1.0
+            },
+            {
+              "bag": 3,
+              "angle_deg": 1.9950218430877122,
+              "radial_m": 0.0009729964173035288,
+              "carry_scale": 1.0
+            }
+          ]
+        }
+      ],
+      "revised": [
+        {
+          "seed": 73859,
+          "full": false,
+          "lifted": 2,
+          "motion_policy": "seam",
+          "inputs": {
+            "policy_sha256": "add8233999799e1e246dfc50454e050659ff0d7431ec947fa3e8fc5b51a50f4a",
+            "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+            "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+            "rollout_sha256": "13776c15088c5dad59fd46315556c93736fd02d78c018b65aac917ad22ef44e8"
+          },
+          "verified_open": 2,
+          "qualified_bags": 0,
+          "failure": "Previous packet did not settle square against its support",
+          "failed_checks": {
+            "1": [
+              "rear_load"
+            ],
+            "2": [
+              "facing",
+              "lean",
+              "side_tilt",
+              "rear_load"
+            ],
+            "3": [
+              "lift",
+              "pinch",
+              "facing",
+              "row_y",
+              "lean",
+              "side_tilt",
+              "bottom",
+              "deck_load",
+              "rear_load",
+              "filled_lower_grip"
+            ]
+          },
+          "row_spread_m": 0.13317064940929413,
+          "arm_contacts": [],
+          "contact_phases": [],
+          "unintended_contacts": 0,
+          "close_to_lift_relative_film_deg": [
+            4.044167040531368,
+            5.6503732829788955
+          ],
+          "lift_to_align_relative_film_deg": [
+            0.09238046014343615,
+            0.1483989601592399
+          ],
+          "virtual_seal_lift_replay": [
+            {
+              "bag": 1,
+              "angle_deg": 1.8118858745318434,
+              "radial_m": 0.0002131635080419858,
+              "carry_scale": 1.0
+            },
+            {
+              "bag": 2,
+              "angle_deg": 3.598003404203369,
+              "radial_m": 0.0013158327056807945,
+              "carry_scale": 1.0
+            }
+          ]
+        },
+        {
+          "seed": 73939,
+          "full": true,
+          "lifted": 3,
+          "motion_policy": "seam",
+          "inputs": {
+            "policy_sha256": "add8233999799e1e246dfc50454e050659ff0d7431ec947fa3e8fc5b51a50f4a",
+            "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+            "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+            "rollout_sha256": "13776c15088c5dad59fd46315556c93736fd02d78c018b65aac917ad22ef44e8"
+          },
+          "verified_open": 3,
+          "qualified_bags": 3,
+          "failure": null,
+          "failed_checks": {
+            "1": [],
+            "2": [],
+            "3": []
+          },
+          "row_spread_m": 0.016810476779937744,
+          "arm_contacts": [],
+          "contact_phases": [],
+          "unintended_contacts": 0,
+          "close_to_lift_relative_film_deg": [
+            4.40741776250829,
+            3.0784814867342245,
+            3.255392260079093
+          ],
+          "lift_to_align_relative_film_deg": [
+            0.09328944628148071,
+            0.4038342650473587,
+            0.11499801769191549
+          ],
+          "virtual_seal_lift_replay": [
+            {
+              "bag": 1,
+              "angle_deg": 0.47438678386280053,
+              "radial_m": 0.0006070241721162217,
+              "carry_scale": 1.0
+            },
+            {
+              "bag": 2,
+              "angle_deg": 1.3924578164980705,
+              "radial_m": 0.00045183475256901917,
+              "carry_scale": 1.0
+            },
+            {
+              "bag": 3,
+              "angle_deg": 2.1125644436524107,
+              "radial_m": 0.000991091725100396,
+              "carry_scale": 1.0
+            }
+          ]
+        },
+        {
+          "seed": 74131,
+          "full": true,
+          "lifted": 3,
+          "motion_policy": "seam",
+          "inputs": {
+            "policy_sha256": "add8233999799e1e246dfc50454e050659ff0d7431ec947fa3e8fc5b51a50f4a",
+            "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+            "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+            "rollout_sha256": "13776c15088c5dad59fd46315556c93736fd02d78c018b65aac917ad22ef44e8"
+          },
+          "verified_open": 3,
+          "qualified_bags": 3,
+          "failure": null,
+          "failed_checks": {
+            "1": [],
+            "2": [],
+            "3": []
+          },
+          "row_spread_m": 0.010060623288154602,
+          "arm_contacts": [],
+          "contact_phases": [],
+          "unintended_contacts": 0,
+          "close_to_lift_relative_film_deg": [
+            3.3629284365252357,
+            4.7841853228122355,
+            2.9350929459578023
+          ],
+          "lift_to_align_relative_film_deg": [
+            0.15873182987897372,
+            0.5885360010116275,
+            0.10197252501938057
+          ],
+          "virtual_seal_lift_replay": [
+            {
+              "bag": 1,
+              "angle_deg": 0.9785746442446539,
+              "radial_m": 0.00047800394226002463,
+              "carry_scale": 1.0
+            },
+            {
+              "bag": 2,
+              "angle_deg": 2.3761500792457566,
+              "radial_m": 0.0003906434939670578,
+              "carry_scale": 1.0
+            },
+            {
+              "bag": 3,
+              "angle_deg": 1.1047971566046642,
+              "radial_m": 0.00012813543782105863,
+              "carry_scale": 1.0
+            }
+          ]
+        },
+        {
+          "seed": 74257,
+          "full": false,
+          "lifted": 2,
+          "motion_policy": "seam",
+          "inputs": {
+            "policy_sha256": "add8233999799e1e246dfc50454e050659ff0d7431ec947fa3e8fc5b51a50f4a",
+            "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+            "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+            "rollout_sha256": "13776c15088c5dad59fd46315556c93736fd02d78c018b65aac917ad22ef44e8"
+          },
+          "verified_open": 2,
+          "qualified_bags": 1,
+          "failure": "Previous packet did not settle square against its support",
+          "failed_checks": {
+            "1": [],
+            "2": [
+              "facing"
+            ],
+            "3": [
+              "lift",
+              "pinch",
+              "facing",
+              "row_y",
+              "lean",
+              "side_tilt",
+              "bottom",
+              "deck_load",
+              "rear_load",
+              "filled_lower_grip"
+            ]
+          },
+          "row_spread_m": 0.13896136626135558,
+          "arm_contacts": [],
+          "contact_phases": [],
+          "unintended_contacts": 0,
+          "close_to_lift_relative_film_deg": [
+            5.049560960549751,
+            4.056235302887068
+          ],
+          "lift_to_align_relative_film_deg": [
+            0.11873713246350807,
+            0.014874641768031046
+          ],
+          "virtual_seal_lift_replay": [
+            {
+              "bag": 1,
+              "angle_deg": 2.6755218200666544,
+              "radial_m": 0.00017890516295832048,
+              "carry_scale": 1.0
+            },
+            {
+              "bag": 2,
+              "angle_deg": 1.512930998800934,
+              "radial_m": 0.0007780473112818237,
+              "carry_scale": 1.0
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "release_calibration": {
+    "mean": [
+      0.7272727272727273,
+      0.9832016754150392,
+      0.7342365436120463,
+      -4.897777114073985,
+      1.817132684698116,
+      0.6066291741008268,
+      -1.0314807000206736
+    ],
+    "scale": [
+      0.7496555682941201,
+      0.1,
+      0.1,
+      0.1,
+      0.1,
+      0.1022068957239845,
+      1.244227881851024
+    ],
+    "offset_mm": 7.912385940551769,
+    "weights_mm": [
+      0.32610279561705713,
+      0.34594175643329905,
+      -0.22194119370807816,
+      0.8188735099616925,
+      -1.2967878127562922,
+      0.6346062653686922,
+      -0.45633368100288896
+    ],
+    "format": 2,
+    "selected": "ridge",
+    "ridge_cross_scene_rmse_mm": 9.639909587664704,
+    "simulation_training_seeds": [
+      22,
+      23,
+      437,
+      871,
+      1327,
+      2029
+    ],
+    "training_transfers": 11,
+    "raw_cross_scene_rmse_mm": 12.040608834363768,
+    "corrected_cross_scene_rmse_mm": 9.639909587664704
+  },
+  "study": {
+    "development_seeds": [
+      21,
+      22,
+      23,
+      437,
+      871
+    ],
+    "paired_seeds": [
+      70841,
+      70949,
+      71119,
+      71293,
+      71429,
+      71563
+    ],
+    "conditions": [
+      "recorded",
+      "measured"
+    ],
+    "material": "Both policies use the same seven-band pouch with compound seam and filling colliders.",
+    "metrics": [
+      "full three-bag qualification",
+      "bilateral lift",
+      "supported release",
+      "facing and row",
+      "return to rest",
+      "tool-relative film rotation"
+    ],
+    "selection": "Use small pre-alignment in free travel and keep the calibrated final wrist orientation. Results on these six new scenes do not change the acceptance thresholds in qualification.json.",
+    "centered_validation_seeds": [
+      72341,
+      72461,
+      72613,
+      72739
+    ],
+    "centered_comparator": "recorded on identical new seeds; same material, support, gripper and qualification thresholds",
+    "seam_validation_seeds": [
+      73859,
+      73939,
+      74131,
+      74257
+    ],
+    "seam_comparator": "recorded on the same four new seeds; centered pickup, a wider shelf opening and a withdrawal tangent to the released film. Seed 23 was development and counts only as a demonstration.",
+    "release_fit_additional_development_seeds": [
+      1327,
+      2029,
+      3019
+    ],
+    "release_fit": "Refit the existing bounded ridge lateral correction only to seam development transfers with stable contact and placement. Select bias versus zero by leave-one-scene-out RMSE. Use the seam_validation_seeds for a paired comparison against the unfitted seam policy. Retain failed placements in the task denominator.",
+    "return_validation_seeds": [
+      75133,
+      75253,
+      75377,
+      75511
+    ],
+    "return_comparator": "The seam policy with and without a 14 mm empty-hand torso clearance. The earlier seam_validation_seeds exposed a right finger/body contact on return; these four new scenes are reserved for this comparison. Use the original lateral calibration."
+  }
+}

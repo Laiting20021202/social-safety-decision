@@ -1,0 +1,341 @@
+{
+  "seed": 81223,
+  "layout": "near35mm",
+  "policy": "ACT plus MoveIt",
+  "scope": "Development on the 35 mm nearer, known-empty simulated scene. Speed and acceleration from 30 Hz measured joint positions. The opt-in carry additionally monitors peaks from physics velocities every 1/120 s.",
+  "timing": "Physical simulation time excludes policy computation and planning. Early-stop durations are partial. Only compare complete carries and complete tasks.",
+  "cases": {
+    "frozen_quintic": {
+      "seed": 81223,
+      "source_sha256": "2f66d602afbe31a64393072fe787477b30160f7c57645eef1b79f4c99aeae788",
+      "passed": true,
+      "bags_issued": 3,
+      "final_audit_present": true,
+      "bags_qualified": 3,
+      "verified_releases": 3,
+      "failure": null,
+      "failed_checks": {
+        "1": [],
+        "2": [],
+        "3": []
+      },
+      "arm_contacts": [],
+      "wrong_packet_contacts": [],
+      "planning_methods": {
+        "verified_policy": 9
+      },
+      "planning_checks": 1635,
+      "query_count": 15,
+      "common_opening_force_input_count": 15,
+      "common_opening_force_input_range_n": [
+        -19.99993896484375,
+        -1.4619465360521389e-10
+      ],
+      "temporal_previous_image_age_range_s": [
+        0.1083333333333325,
+        0.3916666666666657
+      ],
+      "nonempty_geometry_queries": 15,
+      "minimum_mean_RGB_by_camera": [
+        137.75279947916667,
+        176.59834346064815
+      ],
+      "observer": null,
+      "visitor_contacts": [],
+      "max_applied_joint_residual_rad": 0.04000000000000001,
+      "carry_per_finger_normal_force_N_range": [
+        [
+          9.88385349261114,
+          9.830876356812865
+        ],
+        [
+          10.089489906510554,
+          10.017349029681172
+        ]
+      ],
+      "first_carry": {
+        "duration_s": 4.466666666666666,
+        "max_speed_rad_s": 1.004165410995487,
+        "rms_joint_acceleration_rad_s2": 1.156867882940033
+      },
+      "inputs": {
+        "rollout_sha256": "e80738966c413ccd557e0d9295710437c050b08b89aaadd53a62c367e31ec814",
+        "policy_sha256": "add8233999799e1e246dfc50454e050659ff0d7431ec947fa3e8fc5b51a50f4a",
+        "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+        "limits_sha256": "98d37cda5681167a18b4a396fc2040e0b01ab6d019461023c7d3a84dd44fd97a",
+        "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+        "fixture_sha256": "e1ab6e337b04dca3c14a34cde4e937a20347d7a601ed210a1fce19c76b2ee7a7",
+        "grip_response_sha256": "67e4bd56ca980614efcd62066610ce5c4d8796a2d574107f22363fd75d296c64",
+        "response_code_sha256": "ad37e331f2d4739e65566460d1df928931a711fef037ec5e1c43030be6b6e565",
+        "grip_code_sha256": "a951751200850b4028443dba521c94dda5f264d635b62baa8b5d220d629bfbb0",
+        "transport_sha256": "eab1e6bf2f7b073e9fd06e93407526c947e4dc0fba2b5a34f73a4dce4b3fabd4",
+        "tracking_sha256": "f1455133c7dea412076220e01fc418284bab99ba042e819d23dcb60568e279a6",
+        "native_profile_sha256": "837454edcdf4f8c412f45a10dcdab70e57a5b1f48383c816fdf4ee85fd44a29a",
+        "native_export_sha256": "4646bc0ab66d94793df7f509f0581c0cc2d084caad7ce93de4c50baadfdb7a44",
+        "pouch_body_sha256": "6066bb50f526520b6efb5d9fe161369614fd7d13ce2dfa0bfc8f946214d04fc3",
+        "pouch_profile_sha256": "950bb8ee8d7ed6330a9cf7f39f0c54660f4f3ea99d8611c90f74e04045c26d66",
+        "trial_sha256": "c9d82bcb3123e1a81e2b7583cb851d18d5cf21c3e2389f188cada598af045339"
+      },
+      "all_carries": [
+        {
+          "duration_s": 4.466666666666666,
+          "max_speed_rad_s": 1.004165410995487,
+          "rms_joint_acceleration_rad_s2": 1.156867882940033
+        },
+        {
+          "duration_s": 4.4666666666666615,
+          "max_speed_rad_s": 0.9467697143555226,
+          "rms_joint_acceleration_rad_s2": 1.1377118030477567
+        },
+        {
+          "duration_s": 4.466666666666669,
+          "max_speed_rad_s": 0.9080457687378446,
+          "rms_joint_acceleration_rad_s2": 1.1011405630787539
+        }
+      ],
+      "full_run_trace_s": 172.5,
+      "physics_tick_limits": []
+    },
+    "encoder_reset": {
+      "seed": 81223,
+      "source_sha256": "bd35270413bb89b232abbc35747ba8164d3d289f9791d5fc2b3ac8ca13bdd469",
+      "passed": false,
+      "bags_issued": 1,
+      "final_audit_present": true,
+      "bags_qualified": 0,
+      "verified_releases": 0,
+      "failure": "Continuous carry exceeded its simulated joint dynamics envelope",
+      "failed_checks": {
+        "1": [
+          "row_y",
+          "lean",
+          "side_tilt",
+          "bottom",
+          "deck_load",
+          "rear_load"
+        ],
+        "2": [
+          "lift",
+          "pinch",
+          "facing",
+          "row_y",
+          "lean",
+          "side_tilt",
+          "bottom",
+          "deck_load",
+          "rear_load",
+          "filled_lower_grip"
+        ],
+        "3": [
+          "lift",
+          "pinch",
+          "facing",
+          "row_y",
+          "lean",
+          "side_tilt",
+          "bottom",
+          "deck_load",
+          "rear_load",
+          "filled_lower_grip"
+        ]
+      },
+      "arm_contacts": [],
+      "wrong_packet_contacts": [],
+      "planning_methods": {
+        "verified_policy": 2
+      },
+      "planning_checks": 375,
+      "query_count": 2,
+      "common_opening_force_input_count": 2,
+      "common_opening_force_input_range_n": [
+        -19.972843170166016,
+        -19.970233917236328
+      ],
+      "temporal_previous_image_age_range_s": [
+        0.10833333333333339,
+        0.15833333333333321
+      ],
+      "nonempty_geometry_queries": 2,
+      "minimum_mean_RGB_by_camera": [
+        137.3464771412037,
+        178.63969039351852
+      ],
+      "observer": null,
+      "visitor_contacts": [],
+      "max_applied_joint_residual_rad": 0.04,
+      "carry_per_finger_normal_force_N_range": [
+        [
+          9.980812340080492,
+          10.005114058982093
+        ],
+        [
+          9.996054428815047,
+          10.006108162174739
+        ]
+      ],
+      "first_carry": {
+        "duration_s": 1.3666666666666663,
+        "max_speed_rad_s": 0.7372355461120632,
+        "rms_joint_acceleration_rad_s2": 0.7854669009900063
+      },
+      "inputs": {
+        "rollout_sha256": "a81f4b1de305ccf0b5379111a5524db32578fc46194be5a5c101d76fd9b8d511",
+        "policy_sha256": "add8233999799e1e246dfc50454e050659ff0d7431ec947fa3e8fc5b51a50f4a",
+        "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+        "limits_sha256": "98d37cda5681167a18b4a396fc2040e0b01ab6d019461023c7d3a84dd44fd97a",
+        "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+        "fixture_sha256": "e1ab6e337b04dca3c14a34cde4e937a20347d7a601ed210a1fce19c76b2ee7a7",
+        "chunk_policy_code_sha256": "19ab2a850b332e6333b03f8791f1d47305410c0d98950722ad1228230a2d4aff",
+        "chunk_projection_sha256": "316be3c70f69c854447e95123fd9a01878b3a68c26ae32dfd93a07429163e382",
+        "multimodal_rbf_sha256": "cf74c7530085e5eedafc06414d77f286d318195ed4fde09e5ae6f5ff4967d992",
+        "multimodal_act_sha256": "106bc553f2fe70f6d5e74fe29fd56bfda85078460df8642970efbc11bd28c33e",
+        "grip_response_sha256": "67e4bd56ca980614efcd62066610ce5c4d8796a2d574107f22363fd75d296c64",
+        "response_code_sha256": "ad37e331f2d4739e65566460d1df928931a711fef037ec5e1c43030be6b6e565",
+        "grip_code_sha256": "a951751200850b4028443dba521c94dda5f264d635b62baa8b5d220d629bfbb0",
+        "transport_sha256": "eab1e6bf2f7b073e9fd06e93407526c947e4dc0fba2b5a34f73a4dce4b3fabd4",
+        "tracking_sha256": "f1455133c7dea412076220e01fc418284bab99ba042e819d23dcb60568e279a6",
+        "native_profile_sha256": "837454edcdf4f8c412f45a10dcdab70e57a5b1f48383c816fdf4ee85fd44a29a",
+        "native_export_sha256": "4646bc0ab66d94793df7f509f0581c0cc2d084caad7ce93de4c50baadfdb7a44",
+        "pouch_body_sha256": "6066bb50f526520b6efb5d9fe161369614fd7d13ce2dfa0bfc8f946214d04fc3",
+        "pouch_profile_sha256": "950bb8ee8d7ed6330a9cf7f39f0c54660f4f3ea99d8611c90f74e04045c26d66",
+        "trial_sha256": "7b489649983a758fc49cc794dfa35863a4da62f913beeba274a2cc74466838c0"
+      },
+      "all_carries": [
+        {
+          "duration_s": 1.3666666666666663,
+          "max_speed_rad_s": 0.7372355461120632,
+          "rms_joint_acceleration_rad_s2": 0.7854669009900063
+        },
+        null,
+        null
+      ],
+      "full_run_trace_s": 11.966666666666667,
+      "physics_tick_limits": [
+        {
+          "bag": 1,
+          "speed_limit_rad_s": 1.5,
+          "acceleration_limit_rad_s2": 25.0,
+          "peak_speed_rad_s": 0.7146763801574707,
+          "peak_acceleration_rad_s2": 50.949339866638184
+        }
+      ]
+    },
+    "continued_setpoint": {
+      "seed": 81223,
+      "source_sha256": "f8f3bcda6edf25be888a391b720a8d90bdd766fbc6c7762dac6b3b40f26f1c95",
+      "passed": true,
+      "bags_issued": 3,
+      "final_audit_present": true,
+      "bags_qualified": 3,
+      "verified_releases": 3,
+      "failure": null,
+      "failed_checks": {
+        "1": [],
+        "2": [],
+        "3": []
+      },
+      "arm_contacts": [],
+      "wrong_packet_contacts": [],
+      "planning_methods": {
+        "verified_policy": 9
+      },
+      "planning_checks": 1677,
+      "query_count": 15,
+      "common_opening_force_input_count": 15,
+      "common_opening_force_input_range_n": [
+        -19.99880599975586,
+        -2.8047894562455156e-10
+      ],
+      "temporal_previous_image_age_range_s": [
+        0.10833333333333339,
+        0.40833333333333144
+      ],
+      "nonempty_geometry_queries": 15,
+      "minimum_mean_RGB_by_camera": [
+        137.33618634259258,
+        175.49406828703704
+      ],
+      "observer": null,
+      "visitor_contacts": [],
+      "max_applied_joint_residual_rad": 0.04,
+      "carry_per_finger_normal_force_N_range": [
+        [
+          9.907182305971126,
+          9.950497318330418
+        ],
+        [
+          10.030449590921043,
+          10.015413840378505
+        ]
+      ],
+      "first_carry": {
+        "duration_s": 4.099999999999999,
+        "max_speed_rad_s": 0.8665359020233185,
+        "rms_joint_acceleration_rad_s2": 0.8780435430402402
+      },
+      "inputs": {
+        "rollout_sha256": "a81f4b1de305ccf0b5379111a5524db32578fc46194be5a5c101d76fd9b8d511",
+        "policy_sha256": "add8233999799e1e246dfc50454e050659ff0d7431ec947fa3e8fc5b51a50f4a",
+        "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+        "limits_sha256": "98d37cda5681167a18b4a396fc2040e0b01ab6d019461023c7d3a84dd44fd97a",
+        "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+        "fixture_sha256": "e1ab6e337b04dca3c14a34cde4e937a20347d7a601ed210a1fce19c76b2ee7a7",
+        "chunk_policy_code_sha256": "19ab2a850b332e6333b03f8791f1d47305410c0d98950722ad1228230a2d4aff",
+        "chunk_projection_sha256": "316be3c70f69c854447e95123fd9a01878b3a68c26ae32dfd93a07429163e382",
+        "multimodal_rbf_sha256": "cf74c7530085e5eedafc06414d77f286d318195ed4fde09e5ae6f5ff4967d992",
+        "multimodal_act_sha256": "106bc553f2fe70f6d5e74fe29fd56bfda85078460df8642970efbc11bd28c33e",
+        "grip_response_sha256": "67e4bd56ca980614efcd62066610ce5c4d8796a2d574107f22363fd75d296c64",
+        "response_code_sha256": "ad37e331f2d4739e65566460d1df928931a711fef037ec5e1c43030be6b6e565",
+        "grip_code_sha256": "a951751200850b4028443dba521c94dda5f264d635b62baa8b5d220d629bfbb0",
+        "transport_sha256": "eab1e6bf2f7b073e9fd06e93407526c947e4dc0fba2b5a34f73a4dce4b3fabd4",
+        "tracking_sha256": "f1455133c7dea412076220e01fc418284bab99ba042e819d23dcb60568e279a6",
+        "native_profile_sha256": "837454edcdf4f8c412f45a10dcdab70e57a5b1f48383c816fdf4ee85fd44a29a",
+        "native_export_sha256": "4646bc0ab66d94793df7f509f0581c0cc2d084caad7ce93de4c50baadfdb7a44",
+        "pouch_body_sha256": "6066bb50f526520b6efb5d9fe161369614fd7d13ce2dfa0bfc8f946214d04fc3",
+        "pouch_profile_sha256": "950bb8ee8d7ed6330a9cf7f39f0c54660f4f3ea99d8611c90f74e04045c26d66",
+        "trial_sha256": "91063d4519e9009784f341578e3cbed75fb81d59135ea9debce61ad154a9d08f"
+      },
+      "all_carries": [
+        {
+          "duration_s": 4.099999999999999,
+          "max_speed_rad_s": 0.8665359020233185,
+          "rms_joint_acceleration_rad_s2": 0.8780435430402402
+        },
+        {
+          "duration_s": 4.133333333333333,
+          "max_speed_rad_s": 0.8158028125761664,
+          "rms_joint_acceleration_rad_s2": 0.842196265068629
+        },
+        {
+          "duration_s": 4.099999999999994,
+          "max_speed_rad_s": 0.8047449588776092,
+          "rms_joint_acceleration_rad_s2": 0.7762668111973141
+        }
+      ],
+      "full_run_trace_s": 170.63333333333333,
+      "physics_tick_limits": [
+        {
+          "bag": 1,
+          "speed_limit_rad_s": 1.5,
+          "acceleration_limit_rad_s2": 25.0,
+          "peak_speed_rad_s": 0.8352397084236145,
+          "peak_acceleration_rad_s2": 12.227169871330261
+        },
+        {
+          "bag": 2,
+          "speed_limit_rad_s": 1.5,
+          "acceleration_limit_rad_s2": 25.0,
+          "peak_speed_rad_s": 0.784237265586853,
+          "peak_acceleration_rad_s2": 10.515698790550232
+        },
+        {
+          "bag": 3,
+          "speed_limit_rad_s": 1.5,
+          "acceleration_limit_rad_s2": 25.0,
+          "peak_speed_rad_s": 0.7820399403572083,
+          "peak_acceleration_rad_s2": 9.979328513145447
+        }
+      ]
+    }
+  }
+}

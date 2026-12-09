@@ -1,0 +1,44 @@
+{
+  "clear": {
+    "accepted": true,
+    "method": "verified_policy",
+    "samples": 267,
+    "discarded_plans": []
+  },
+  "entry": {
+    "accepted": false,
+    "reason": "hold for the hand observation"
+  },
+  "early_withdrawal": {
+    "accepted": false,
+    "reason": "hold for the hand observation"
+  },
+  "replanned": {
+    "accepted": true,
+    "method": "ompl_replan",
+    "samples": 1116,
+    "discarded_plans": [
+      "OMPL interpolated path obstructed: board/carried_pouch"
+    ]
+  },
+  "stale": {
+    "accepted": false,
+    "reason": "hold for the hand observation"
+  },
+  "blocked": {
+    "accepted": false,
+    "reason": "MoveIt hold: obstructed stationary arm: openarm_left_hand/withdrawn_hand,openarm_left_left_finger/withdrawn_hand,openarm_left_link1/withdrawn_hand,openarm_left_link2/withdrawn_hand,openarm_left_link3/withdrawn_hand,openarm_left_link4/withdrawn_hand,openarm_left_link5/withdrawn_hand,openarm_left_link6/withdrawn_hand,openarm_left_link7/withdrawn_hand,openarm_left_right_finger/withdrawn_hand"
+  },
+  "stationary_left": {
+    "accepted": false,
+    "reason": "MoveIt hold: obstructed stationary arm: openarm_left_hand/withdrawn_hand,openarm_left_left_finger/withdrawn_hand,openarm_left_link7/withdrawn_hand,openarm_left_right_finger/withdrawn_hand"
+  },
+  "unlocated": {
+    "accepted": false,
+    "reason": "hold for the hand observation"
+  },
+  "unlocated_withdrawn": {
+    "accepted": false,
+    "reason": "hold for the hand observation"
+  }
+}

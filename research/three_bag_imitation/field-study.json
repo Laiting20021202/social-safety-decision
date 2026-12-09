@@ -1,0 +1,44 @@
+{
+  "development_seeds": [
+    21,
+    22,
+    23,
+    437,
+    871
+  ],
+  "paired_seeds": [
+    70841,
+    70949,
+    71119,
+    71293,
+    71429,
+    71563
+  ],
+  "conditions": [
+    "recorded",
+    "measured"
+  ],
+  "material": "Both policies use the same seven-band pouch with compound seam and filling colliders.",
+  "metrics": [
+    "full three-bag qualification",
+    "bilateral lift",
+    "supported release",
+    "facing and row",
+    "return to rest",
+    "tool-relative film rotation"
+  ],
+  "selection": "Use small pre-alignment in free travel and keep the calibrated final wrist orientation. Results on these six new scenes do not change the acceptance thresholds in qualification.json.",
+  "centered_validation_seeds": [
+    72341,
+    72461,
+    72613,
+    72739
+  ],
+  "centered_comparator": "recorded on identical new seeds; same material, support, gripper and qualification thresholds",
+  "seam_validation_seeds": [73859, 73939, 74131, 74257],
+  "seam_comparator": "recorded on the same four new seeds; centered pickup, a wider shelf opening and a withdrawal tangent to the released film. Seed 23 was development and counts only as a demonstration.",
+  "release_fit_additional_development_seeds": [1327, 2029, 3019],
+  "release_fit": "Refit the existing bounded ridge lateral correction only to seam development transfers with stable contact and placement. Select bias versus zero by leave-one-scene-out RMSE. Use the seam_validation_seeds for a paired comparison against the unfitted seam policy. Retain failed placements in the task denominator.",
+  "return_validation_seeds": [75133, 75253, 75377, 75511],
+  "return_comparator": "The seam policy with and without a 14 mm empty-hand torso clearance. The earlier seam_validation_seeds exposed a right finger/body contact on return; these four new scenes are reserved for this comparison. Use the original lateral calibration."
+}

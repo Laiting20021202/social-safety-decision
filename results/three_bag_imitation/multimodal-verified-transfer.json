@@ -1,0 +1,1048 @@
+{
+  "seeds": [
+    82307,
+    82529,
+    82721,
+    82913
+  ],
+  "fixture": "original",
+  "scene": "No simulated visitor. Both RGB-D guards active.",
+  "method": "Pause early in the carry, verify stationary joints, bilateral force within 30% of lift reference for 0.5 s, and fresh paired camera observations. Replan from the measured joint pose.",
+  "comparison": {
+    "rbf": {
+      "full_success": 0,
+      "trials": 4,
+      "scenes_with_final_audit": 0,
+      "qualified_bags": 0,
+      "bag_denominator": 12,
+      "verified_releases": 1,
+      "runs": [
+        {
+          "seed": 82307,
+          "source_sha256": "27e22b26fe7f146c570c9254cce2f57ae24f89216afe13b8e9f6036ddbe7c3b6",
+          "passed": false,
+          "bags_issued": 1,
+          "final_audit_present": false,
+          "bags_qualified": 0,
+          "verified_releases": 0,
+          "failure": "Independent RGB-D guard holding: ['hand_volume_not_yet_clear']",
+          "failed_checks": {},
+          "arm_contacts": null,
+          "wrong_packet_contacts": null,
+          "planning_methods": {
+            "verified_policy": 2
+          },
+          "planning_checks": 757,
+          "query_count": 2,
+          "common_opening_force_input_count": 2,
+          "common_opening_force_input_range_n": [
+            -19.96240234375,
+            -19.91644287109375
+          ],
+          "temporal_previous_image_age_range_s": [
+            0.09166666666666679,
+            0.125
+          ],
+          "nonempty_geometry_queries": 2,
+          "minimum_mean_RGB_by_camera": [
+            139.95811487268517,
+            176.5223828125
+          ],
+          "observer": {
+            "samples": 216,
+            "events": [
+              {
+                "tick": 0,
+                "phase": "settle",
+                "clear": false,
+                "causes": [
+                  "Waiting for first rendered RGB-D pair"
+                ],
+                "visible_rays": 0,
+                "unlocated": false
+              },
+              {
+                "tick": 105,
+                "phase": "settle",
+                "clear": true,
+                "causes": [],
+                "visible_rays": 125,
+                "unlocated": false
+              },
+              {
+                "tick": 2025,
+                "phase": "carry",
+                "clear": false,
+                "causes": [
+                  "hand_volume_not_yet_clear",
+                  "left_hand"
+                ],
+                "visible_rays": 125,
+                "unlocated": false
+              }
+            ],
+            "max_render_and_observer_wall_s": 0.10144790800404735,
+            "last_causes": [
+              "hand_volume_not_yet_clear"
+            ],
+            "last_bounds": [
+              [
+                -0.052000000000000005,
+                -0.47200000000000003,
+                0.267
+              ],
+              [
+                0.24800000000000003,
+                0.16400000000000053,
+                0.47100000000000003
+              ]
+            ]
+          },
+          "visitor_contacts": [],
+          "max_applied_joint_residual_rad": 0.04,
+          "carry_per_finger_normal_force_N_range": [
+            [
+              9.969712036465332,
+              9.96187447109357
+            ],
+            [
+              10.024968118423082,
+              10.076251761911752
+            ]
+          ],
+          "first_carry": {
+            "duration_s": 18.866666666666667,
+            "max_speed_rad_s": 0.28999328613281355,
+            "rms_joint_acceleration_rad_s2": 0.3061123548536667
+          },
+          "inputs": {
+            "rollout_sha256": "a81f4b1de305ccf0b5379111a5524db32578fc46194be5a5c101d76fd9b8d511",
+            "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+            "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+            "limits_sha256": "98d37cda5681167a18b4a396fc2040e0b01ab6d019461023c7d3a84dd44fd97a",
+            "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+            "fixture_sha256": "8a338e485ab2cc3af27df4858671b918a5d5f18a9af79cc24baf10049b9744e6",
+            "chunk_policy_code_sha256": "19ab2a850b332e6333b03f8791f1d47305410c0d98950722ad1228230a2d4aff",
+            "chunk_projection_sha256": "316be3c70f69c854447e95123fd9a01878b3a68c26ae32dfd93a07429163e382",
+            "multimodal_rbf_sha256": "cf74c7530085e5eedafc06414d77f286d318195ed4fde09e5ae6f5ff4967d992",
+            "grip_response_sha256": "67e4bd56ca980614efcd62066610ce5c4d8796a2d574107f22363fd75d296c64",
+            "response_code_sha256": "ad37e331f2d4739e65566460d1df928931a711fef037ec5e1c43030be6b6e565",
+            "grip_code_sha256": "a951751200850b4028443dba521c94dda5f264d635b62baa8b5d220d629bfbb0",
+            "transport_sha256": "eab1e6bf2f7b073e9fd06e93407526c947e4dc0fba2b5a34f73a4dce4b3fabd4",
+            "tracking_sha256": "f1455133c7dea412076220e01fc418284bab99ba042e819d23dcb60568e279a6",
+            "native_profile_sha256": "837454edcdf4f8c412f45a10dcdab70e57a5b1f48383c816fdf4ee85fd44a29a",
+            "native_export_sha256": "4646bc0ab66d94793df7f509f0581c0cc2d084caad7ce93de4c50baadfdb7a44",
+            "pouch_body_sha256": "6066bb50f526520b6efb5d9fe161369614fd7d13ce2dfa0bfc8f946214d04fc3",
+            "pouch_profile_sha256": "950bb8ee8d7ed6330a9cf7f39f0c54660f4f3ea99d8611c90f74e04045c26d66",
+            "trial_sha256": "c6586a03a903e20d344c182e6c342f6cfa6ee8eed432832000571568e943d42a"
+          },
+          "grip_verifications": [
+            {
+              "bag": 1,
+              "event": "verified_loaded_transfer",
+              "tick": 1125,
+              "hold_s": 1.0666666666666667,
+              "stable_s": 0.5,
+              "pad_force_n": 9.969712036465332,
+              "reference_n": 9.955256969602601,
+              "fresh_observations": 9,
+              "moveit_method": "verified_policy",
+              "checked_states": 565
+            }
+          ]
+        },
+        {
+          "seed": 82529,
+          "source_sha256": "ea912e6a2bcb7087d0e0ac6e62f8894835d77d8998e02eab134efe59f91f26d0",
+          "passed": false,
+          "bags_issued": 1,
+          "final_audit_present": false,
+          "bags_qualified": 0,
+          "verified_releases": 0,
+          "failure": "Independent RGB-D guard holding: ['hand_volume_not_yet_clear']",
+          "failed_checks": {},
+          "arm_contacts": null,
+          "wrong_packet_contacts": null,
+          "planning_methods": {},
+          "planning_checks": 0,
+          "query_count": 0,
+          "common_opening_force_input_count": 0,
+          "common_opening_force_input_range_n": null,
+          "temporal_previous_image_age_range_s": null,
+          "nonempty_geometry_queries": 0,
+          "minimum_mean_RGB_by_camera": null,
+          "observer": {
+            "samples": 135,
+            "events": [
+              {
+                "tick": 0,
+                "phase": "settle",
+                "clear": false,
+                "causes": [
+                  "Waiting for first rendered RGB-D pair"
+                ],
+                "visible_rays": 0,
+                "unlocated": false
+              },
+              {
+                "tick": 105,
+                "phase": "settle",
+                "clear": true,
+                "causes": [],
+                "visible_rays": 125,
+                "unlocated": false
+              },
+              {
+                "tick": 810,
+                "phase": "lift",
+                "clear": false,
+                "causes": [
+                  "hand_volume_not_yet_clear",
+                  "left_hand"
+                ],
+                "visible_rays": 125,
+                "unlocated": false
+              }
+            ],
+            "max_render_and_observer_wall_s": 0.12113355900510214,
+            "last_causes": [
+              "hand_volume_not_yet_clear"
+            ],
+            "last_bounds": [
+              [
+                0.020000000000000007,
+                -0.3039999999999999,
+                0.015
+              ],
+              [
+                0.188,
+                -0.015999999999999636,
+                0.14700000000000002
+              ]
+            ]
+          },
+          "visitor_contacts": [],
+          "max_applied_joint_residual_rad": null,
+          "carry_per_finger_normal_force_N_range": null,
+          "first_carry": null,
+          "inputs": {
+            "rollout_sha256": "a81f4b1de305ccf0b5379111a5524db32578fc46194be5a5c101d76fd9b8d511",
+            "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+            "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+            "limits_sha256": "98d37cda5681167a18b4a396fc2040e0b01ab6d019461023c7d3a84dd44fd97a",
+            "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+            "fixture_sha256": "8a338e485ab2cc3af27df4858671b918a5d5f18a9af79cc24baf10049b9744e6",
+            "chunk_policy_code_sha256": "19ab2a850b332e6333b03f8791f1d47305410c0d98950722ad1228230a2d4aff",
+            "chunk_projection_sha256": "316be3c70f69c854447e95123fd9a01878b3a68c26ae32dfd93a07429163e382",
+            "multimodal_rbf_sha256": "cf74c7530085e5eedafc06414d77f286d318195ed4fde09e5ae6f5ff4967d992",
+            "grip_response_sha256": "67e4bd56ca980614efcd62066610ce5c4d8796a2d574107f22363fd75d296c64",
+            "response_code_sha256": "ad37e331f2d4739e65566460d1df928931a711fef037ec5e1c43030be6b6e565",
+            "grip_code_sha256": "a951751200850b4028443dba521c94dda5f264d635b62baa8b5d220d629bfbb0",
+            "transport_sha256": "eab1e6bf2f7b073e9fd06e93407526c947e4dc0fba2b5a34f73a4dce4b3fabd4",
+            "tracking_sha256": "f1455133c7dea412076220e01fc418284bab99ba042e819d23dcb60568e279a6",
+            "native_profile_sha256": "837454edcdf4f8c412f45a10dcdab70e57a5b1f48383c816fdf4ee85fd44a29a",
+            "native_export_sha256": "4646bc0ab66d94793df7f509f0581c0cc2d084caad7ce93de4c50baadfdb7a44",
+            "pouch_body_sha256": "6066bb50f526520b6efb5d9fe161369614fd7d13ce2dfa0bfc8f946214d04fc3",
+            "pouch_profile_sha256": "950bb8ee8d7ed6330a9cf7f39f0c54660f4f3ea99d8611c90f74e04045c26d66",
+            "trial_sha256": "c6586a03a903e20d344c182e6c342f6cfa6ee8eed432832000571568e943d42a"
+          },
+          "grip_verifications": []
+        },
+        {
+          "seed": 82721,
+          "source_sha256": "babe14f051d90b27bd4b117c278c4359d7196fca4c40178dd48ae416a1911f5b",
+          "passed": false,
+          "bags_issued": 1,
+          "final_audit_present": false,
+          "bags_qualified": 0,
+          "verified_releases": 0,
+          "failure": "Independent RGB-D guard holding: ['hand_volume_not_yet_clear']",
+          "failed_checks": {},
+          "arm_contacts": null,
+          "wrong_packet_contacts": null,
+          "planning_methods": {
+            "verified_policy": 2
+          },
+          "planning_checks": 757,
+          "query_count": 2,
+          "common_opening_force_input_count": 2,
+          "common_opening_force_input_range_n": [
+            -19.96759033203125,
+            -19.965700149536133
+          ],
+          "temporal_previous_image_age_range_s": [
+            0.08333333333333304,
+            0.1750000000000007
+          ],
+          "nonempty_geometry_queries": 2,
+          "minimum_mean_RGB_by_camera": [
+            139.97234375,
+            176.42139033564814
+          ],
+          "observer": {
+            "samples": 216,
+            "events": [
+              {
+                "tick": 0,
+                "phase": "settle",
+                "clear": false,
+                "causes": [
+                  "Waiting for first rendered RGB-D pair"
+                ],
+                "visible_rays": 0,
+                "unlocated": false
+              },
+              {
+                "tick": 105,
+                "phase": "settle",
+                "clear": true,
+                "causes": [],
+                "visible_rays": 125,
+                "unlocated": false
+              },
+              {
+                "tick": 2025,
+                "phase": "carry",
+                "clear": false,
+                "causes": [
+                  "hand_volume_not_yet_clear",
+                  "left_hand"
+                ],
+                "visible_rays": 125,
+                "unlocated": false
+              }
+            ],
+            "max_render_and_observer_wall_s": 0.12498753200634383,
+            "last_causes": [
+              "hand_volume_not_yet_clear"
+            ],
+            "last_bounds": [
+              [
+                -0.052000000000000005,
+                -0.47200000000000003,
+                0.303
+              ],
+              [
+                0.24800000000000003,
+                0.16400000000000053,
+                0.47100000000000003
+              ]
+            ]
+          },
+          "visitor_contacts": [],
+          "max_applied_joint_residual_rad": 0.04,
+          "carry_per_finger_normal_force_N_range": [
+            [
+              9.952827328304249,
+              9.983960655763081
+            ],
+            [
+              9.97442494446075,
+              9.989475189189962
+            ]
+          ],
+          "first_carry": {
+            "duration_s": 18.9,
+            "max_speed_rad_s": 0.30995965003967396,
+            "rms_joint_acceleration_rad_s2": 0.3476051980196569
+          },
+          "inputs": {
+            "rollout_sha256": "a81f4b1de305ccf0b5379111a5524db32578fc46194be5a5c101d76fd9b8d511",
+            "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+            "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+            "limits_sha256": "98d37cda5681167a18b4a396fc2040e0b01ab6d019461023c7d3a84dd44fd97a",
+            "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+            "fixture_sha256": "8a338e485ab2cc3af27df4858671b918a5d5f18a9af79cc24baf10049b9744e6",
+            "chunk_policy_code_sha256": "19ab2a850b332e6333b03f8791f1d47305410c0d98950722ad1228230a2d4aff",
+            "chunk_projection_sha256": "316be3c70f69c854447e95123fd9a01878b3a68c26ae32dfd93a07429163e382",
+            "multimodal_rbf_sha256": "cf74c7530085e5eedafc06414d77f286d318195ed4fde09e5ae6f5ff4967d992",
+            "grip_response_sha256": "67e4bd56ca980614efcd62066610ce5c4d8796a2d574107f22363fd75d296c64",
+            "response_code_sha256": "ad37e331f2d4739e65566460d1df928931a711fef037ec5e1c43030be6b6e565",
+            "grip_code_sha256": "a951751200850b4028443dba521c94dda5f264d635b62baa8b5d220d629bfbb0",
+            "transport_sha256": "eab1e6bf2f7b073e9fd06e93407526c947e4dc0fba2b5a34f73a4dce4b3fabd4",
+            "tracking_sha256": "f1455133c7dea412076220e01fc418284bab99ba042e819d23dcb60568e279a6",
+            "native_profile_sha256": "837454edcdf4f8c412f45a10dcdab70e57a5b1f48383c816fdf4ee85fd44a29a",
+            "native_export_sha256": "4646bc0ab66d94793df7f509f0581c0cc2d084caad7ce93de4c50baadfdb7a44",
+            "pouch_body_sha256": "6066bb50f526520b6efb5d9fe161369614fd7d13ce2dfa0bfc8f946214d04fc3",
+            "pouch_profile_sha256": "950bb8ee8d7ed6330a9cf7f39f0c54660f4f3ea99d8611c90f74e04045c26d66",
+            "trial_sha256": "c6586a03a903e20d344c182e6c342f6cfa6ee8eed432832000571568e943d42a"
+          },
+          "grip_verifications": [
+            {
+              "bag": 1,
+              "event": "verified_loaded_transfer",
+              "tick": 1056,
+              "hold_s": 0.5,
+              "stable_s": 0.5,
+              "pad_force_n": 9.97442494446075,
+              "reference_n": 9.955297546551778,
+              "fresh_observations": 4,
+              "moveit_method": "verified_policy",
+              "checked_states": 565
+            }
+          ]
+        },
+        {
+          "seed": 82913,
+          "source_sha256": "bb79d2ae41c5e90e14331a23982d7a222f35adc0f999efa217c772b9325e92d1",
+          "passed": false,
+          "bags_issued": 1,
+          "final_audit_present": false,
+          "bags_qualified": 0,
+          "verified_releases": 1,
+          "failure": "Independent RGB-D guard holding: ['hand_volume_not_yet_clear']",
+          "failed_checks": {},
+          "arm_contacts": null,
+          "wrong_packet_contacts": null,
+          "planning_methods": {
+            "verified_policy": 2
+          },
+          "planning_checks": 735,
+          "query_count": 2,
+          "common_opening_force_input_count": 2,
+          "common_opening_force_input_range_n": [
+            -19.986064910888672,
+            -19.971057891845703
+          ],
+          "temporal_previous_image_age_range_s": [
+            0.08333333333333304,
+            0.1999999999999993
+          ],
+          "nonempty_geometry_queries": 2,
+          "minimum_mean_RGB_by_camera": [
+            139.37839699074075,
+            177.09081452546297
+          ],
+          "observer": {
+            "samples": 648,
+            "events": [
+              {
+                "tick": 0,
+                "phase": "settle",
+                "clear": false,
+                "causes": [
+                  "Waiting for first rendered RGB-D pair"
+                ],
+                "visible_rays": 0,
+                "unlocated": false
+              },
+              {
+                "tick": 105,
+                "phase": "settle",
+                "clear": true,
+                "causes": [],
+                "visible_rays": 125,
+                "unlocated": false
+              },
+              {
+                "tick": 8505,
+                "phase": "square_the_facing",
+                "clear": false,
+                "causes": [
+                  "hand_volume_not_yet_clear",
+                  "left_hand"
+                ],
+                "visible_rays": 125,
+                "unlocated": false
+              }
+            ],
+            "max_render_and_observer_wall_s": 0.12638864500331692,
+            "last_causes": [
+              "hand_volume_not_yet_clear"
+            ],
+            "last_bounds": [
+              [
+                -0.052000000000000005,
+                -0.46,
+                0.195
+              ],
+              [
+                0.23600000000000002,
+                0.16400000000000053,
+                0.447
+              ]
+            ]
+          },
+          "visitor_contacts": [],
+          "max_applied_joint_residual_rad": 0.04,
+          "carry_per_finger_normal_force_N_range": [
+            [
+              9.846460680670393,
+              9.971474373290478
+            ],
+            [
+              9.857100106861296,
+              9.988822510440956
+            ]
+          ],
+          "first_carry": {
+            "duration_s": 22.93333333333333,
+            "max_speed_rad_s": 0.5364811420440407,
+            "rms_joint_acceleration_rad_s2": 0.40215238393840447
+          },
+          "inputs": {
+            "rollout_sha256": "a81f4b1de305ccf0b5379111a5524db32578fc46194be5a5c101d76fd9b8d511",
+            "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+            "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+            "limits_sha256": "98d37cda5681167a18b4a396fc2040e0b01ab6d019461023c7d3a84dd44fd97a",
+            "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+            "fixture_sha256": "8a338e485ab2cc3af27df4858671b918a5d5f18a9af79cc24baf10049b9744e6",
+            "chunk_policy_code_sha256": "19ab2a850b332e6333b03f8791f1d47305410c0d98950722ad1228230a2d4aff",
+            "chunk_projection_sha256": "316be3c70f69c854447e95123fd9a01878b3a68c26ae32dfd93a07429163e382",
+            "multimodal_rbf_sha256": "cf74c7530085e5eedafc06414d77f286d318195ed4fde09e5ae6f5ff4967d992",
+            "grip_response_sha256": "67e4bd56ca980614efcd62066610ce5c4d8796a2d574107f22363fd75d296c64",
+            "response_code_sha256": "ad37e331f2d4739e65566460d1df928931a711fef037ec5e1c43030be6b6e565",
+            "grip_code_sha256": "a951751200850b4028443dba521c94dda5f264d635b62baa8b5d220d629bfbb0",
+            "transport_sha256": "eab1e6bf2f7b073e9fd06e93407526c947e4dc0fba2b5a34f73a4dce4b3fabd4",
+            "tracking_sha256": "f1455133c7dea412076220e01fc418284bab99ba042e819d23dcb60568e279a6",
+            "native_profile_sha256": "837454edcdf4f8c412f45a10dcdab70e57a5b1f48383c816fdf4ee85fd44a29a",
+            "native_export_sha256": "4646bc0ab66d94793df7f509f0581c0cc2d084caad7ce93de4c50baadfdb7a44",
+            "pouch_body_sha256": "6066bb50f526520b6efb5d9fe161369614fd7d13ce2dfa0bfc8f946214d04fc3",
+            "pouch_profile_sha256": "950bb8ee8d7ed6330a9cf7f39f0c54660f4f3ea99d8611c90f74e04045c26d66",
+            "trial_sha256": "91063d4519e9009784f341578e3cbed75fb81d59135ea9debce61ad154a9d08f"
+          },
+          "grip_verifications": [
+            {
+              "bag": 1,
+              "event": "verified_loaded_transfer",
+              "tick": 1224,
+              "hold_s": 1.9,
+              "stable_s": 0.5,
+              "pad_force_n": 9.857100106861296,
+              "reference_n": 9.850947713291045,
+              "fresh_observations": 15,
+              "moveit_method": "verified_policy",
+              "checked_states": 546
+            }
+          ]
+        }
+      ]
+    },
+    "act": {
+      "full_success": 0,
+      "trials": 4,
+      "scenes_with_final_audit": 0,
+      "qualified_bags": 0,
+      "bag_denominator": 12,
+      "verified_releases": 1,
+      "runs": [
+        {
+          "seed": 82307,
+          "source_sha256": "b5fb2712f182bf319675c9f68a2d3f97ffee20390cca60bdee365d68e77c23a2",
+          "passed": false,
+          "bags_issued": 1,
+          "final_audit_present": false,
+          "bags_qualified": 0,
+          "verified_releases": 0,
+          "failure": "Independent RGB-D guard holding: ['hand_volume_not_yet_clear']",
+          "failed_checks": {},
+          "arm_contacts": null,
+          "wrong_packet_contacts": null,
+          "planning_methods": {
+            "verified_policy": 2
+          },
+          "planning_checks": 761,
+          "query_count": 2,
+          "common_opening_force_input_count": 2,
+          "common_opening_force_input_range_n": [
+            -19.975849151611328,
+            -19.96240234375
+          ],
+          "temporal_previous_image_age_range_s": [
+            0.09166666666666679,
+            0.09166666666666679
+          ],
+          "nonempty_geometry_queries": 2,
+          "minimum_mean_RGB_by_camera": [
+            139.8896310763889,
+            176.5197902199074
+          ],
+          "observer": {
+            "samples": 190,
+            "events": [
+              {
+                "tick": 0,
+                "phase": "settle",
+                "clear": false,
+                "causes": [
+                  "Waiting for first rendered RGB-D pair"
+                ],
+                "visible_rays": 0,
+                "unlocated": false
+              },
+              {
+                "tick": 105,
+                "phase": "settle",
+                "clear": true,
+                "causes": [],
+                "visible_rays": 125,
+                "unlocated": false
+              },
+              {
+                "tick": 1635,
+                "phase": "carry",
+                "clear": false,
+                "causes": [
+                  "hand_volume_not_yet_clear",
+                  "left_hand"
+                ],
+                "visible_rays": 125,
+                "unlocated": false
+              }
+            ],
+            "max_render_and_observer_wall_s": 0.1462564970133826,
+            "last_causes": [
+              "hand_volume_not_yet_clear"
+            ],
+            "last_bounds": [
+              [
+                -0.052000000000000005,
+                -0.47200000000000003,
+                0.015
+              ],
+              [
+                0.26,
+                0.17600000000000054,
+                0.43500000000000005
+              ]
+            ]
+          },
+          "visitor_contacts": [],
+          "max_applied_joint_residual_rad": 0.04,
+          "carry_per_finger_normal_force_N_range": [
+            [
+              9.968162696558394,
+              9.96187447109357
+            ],
+            [
+              10.024968118423082,
+              9.976376064130193
+            ]
+          ],
+          "first_carry": {
+            "duration_s": 15.600000000000001,
+            "max_speed_rad_s": 0.29015779495239363,
+            "rms_joint_acceleration_rad_s2": 0.27670094010737056
+          },
+          "inputs": {
+            "rollout_sha256": "a81f4b1de305ccf0b5379111a5524db32578fc46194be5a5c101d76fd9b8d511",
+            "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+            "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+            "limits_sha256": "98d37cda5681167a18b4a396fc2040e0b01ab6d019461023c7d3a84dd44fd97a",
+            "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+            "fixture_sha256": "8a338e485ab2cc3af27df4858671b918a5d5f18a9af79cc24baf10049b9744e6",
+            "chunk_policy_code_sha256": "19ab2a850b332e6333b03f8791f1d47305410c0d98950722ad1228230a2d4aff",
+            "chunk_projection_sha256": "316be3c70f69c854447e95123fd9a01878b3a68c26ae32dfd93a07429163e382",
+            "multimodal_rbf_sha256": "cf74c7530085e5eedafc06414d77f286d318195ed4fde09e5ae6f5ff4967d992",
+            "multimodal_act_sha256": "106bc553f2fe70f6d5e74fe29fd56bfda85078460df8642970efbc11bd28c33e",
+            "grip_response_sha256": "67e4bd56ca980614efcd62066610ce5c4d8796a2d574107f22363fd75d296c64",
+            "response_code_sha256": "ad37e331f2d4739e65566460d1df928931a711fef037ec5e1c43030be6b6e565",
+            "grip_code_sha256": "a951751200850b4028443dba521c94dda5f264d635b62baa8b5d220d629bfbb0",
+            "transport_sha256": "eab1e6bf2f7b073e9fd06e93407526c947e4dc0fba2b5a34f73a4dce4b3fabd4",
+            "tracking_sha256": "f1455133c7dea412076220e01fc418284bab99ba042e819d23dcb60568e279a6",
+            "native_profile_sha256": "837454edcdf4f8c412f45a10dcdab70e57a5b1f48383c816fdf4ee85fd44a29a",
+            "native_export_sha256": "4646bc0ab66d94793df7f509f0581c0cc2d084caad7ce93de4c50baadfdb7a44",
+            "pouch_body_sha256": "6066bb50f526520b6efb5d9fe161369614fd7d13ce2dfa0bfc8f946214d04fc3",
+            "pouch_profile_sha256": "950bb8ee8d7ed6330a9cf7f39f0c54660f4f3ea99d8611c90f74e04045c26d66",
+            "trial_sha256": "c6586a03a903e20d344c182e6c342f6cfa6ee8eed432832000571568e943d42a"
+          },
+          "grip_verifications": [
+            {
+              "bag": 1,
+              "event": "verified_loaded_transfer",
+              "tick": 1076,
+              "hold_s": 0.6583333333333333,
+              "stable_s": 0.5,
+              "pad_force_n": 9.968162696558394,
+              "reference_n": 9.955256969602601,
+              "fresh_observations": 5,
+              "moveit_method": "verified_policy",
+              "checked_states": 568
+            }
+          ]
+        },
+        {
+          "seed": 82529,
+          "source_sha256": "3b287557847419fbca100a99c9d7ef3b82c88d2d83e48b5fb1a94fa943931b67",
+          "passed": false,
+          "bags_issued": 1,
+          "final_audit_present": false,
+          "bags_qualified": 0,
+          "verified_releases": 0,
+          "failure": "Independent RGB-D guard holding: ['hand_volume_not_yet_clear']",
+          "failed_checks": {},
+          "arm_contacts": null,
+          "wrong_packet_contacts": null,
+          "planning_methods": {
+            "verified_policy": 2
+          },
+          "planning_checks": 763,
+          "query_count": 2,
+          "common_opening_force_input_count": 2,
+          "common_opening_force_input_range_n": [
+            -19.98125457763672,
+            -19.965831756591797
+          ],
+          "temporal_previous_image_age_range_s": [
+            0.09166666666666679,
+            0.18333333333333357
+          ],
+          "nonempty_geometry_queries": 2,
+          "minimum_mean_RGB_by_camera": [
+            139.9664207175926,
+            176.69034722222221
+          ],
+          "observer": {
+            "samples": 220,
+            "events": [
+              {
+                "tick": 0,
+                "phase": "settle",
+                "clear": false,
+                "causes": [
+                  "Waiting for first rendered RGB-D pair"
+                ],
+                "visible_rays": 0,
+                "unlocated": false
+              },
+              {
+                "tick": 105,
+                "phase": "settle",
+                "clear": true,
+                "causes": [],
+                "visible_rays": 125,
+                "unlocated": false
+              },
+              {
+                "tick": 2085,
+                "phase": "carry",
+                "clear": false,
+                "causes": [
+                  "hand_volume_not_yet_clear",
+                  "left_hand"
+                ],
+                "visible_rays": 125,
+                "unlocated": false
+              }
+            ],
+            "max_render_and_observer_wall_s": 0.11330802697921172,
+            "last_causes": [
+              "hand_volume_not_yet_clear"
+            ],
+            "last_bounds": [
+              [
+                -0.028,
+                -0.47200000000000003,
+                0.315
+              ],
+              [
+                0.23600000000000002,
+                0.1400000000000005,
+                0.47100000000000003
+              ]
+            ]
+          },
+          "visitor_contacts": [],
+          "max_applied_joint_residual_rad": 0.04,
+          "carry_per_finger_normal_force_N_range": [
+            [
+              9.949888964104378,
+              9.920168145426262
+            ],
+            [
+              9.957863019039245,
+              9.987152331654936
+            ]
+          ],
+          "first_carry": {
+            "duration_s": 19.366666666666667,
+            "max_speed_rad_s": 0.288316011428834,
+            "rms_joint_acceleration_rad_s2": 0.3129587557114112
+          },
+          "inputs": {
+            "rollout_sha256": "a81f4b1de305ccf0b5379111a5524db32578fc46194be5a5c101d76fd9b8d511",
+            "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+            "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+            "limits_sha256": "98d37cda5681167a18b4a396fc2040e0b01ab6d019461023c7d3a84dd44fd97a",
+            "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+            "fixture_sha256": "8a338e485ab2cc3af27df4858671b918a5d5f18a9af79cc24baf10049b9744e6",
+            "chunk_policy_code_sha256": "19ab2a850b332e6333b03f8791f1d47305410c0d98950722ad1228230a2d4aff",
+            "chunk_projection_sha256": "316be3c70f69c854447e95123fd9a01878b3a68c26ae32dfd93a07429163e382",
+            "multimodal_rbf_sha256": "cf74c7530085e5eedafc06414d77f286d318195ed4fde09e5ae6f5ff4967d992",
+            "multimodal_act_sha256": "106bc553f2fe70f6d5e74fe29fd56bfda85078460df8642970efbc11bd28c33e",
+            "grip_response_sha256": "67e4bd56ca980614efcd62066610ce5c4d8796a2d574107f22363fd75d296c64",
+            "response_code_sha256": "ad37e331f2d4739e65566460d1df928931a711fef037ec5e1c43030be6b6e565",
+            "grip_code_sha256": "a951751200850b4028443dba521c94dda5f264d635b62baa8b5d220d629bfbb0",
+            "transport_sha256": "eab1e6bf2f7b073e9fd06e93407526c947e4dc0fba2b5a34f73a4dce4b3fabd4",
+            "tracking_sha256": "f1455133c7dea412076220e01fc418284bab99ba042e819d23dcb60568e279a6",
+            "native_profile_sha256": "837454edcdf4f8c412f45a10dcdab70e57a5b1f48383c816fdf4ee85fd44a29a",
+            "native_export_sha256": "4646bc0ab66d94793df7f509f0581c0cc2d084caad7ce93de4c50baadfdb7a44",
+            "pouch_body_sha256": "6066bb50f526520b6efb5d9fe161369614fd7d13ce2dfa0bfc8f946214d04fc3",
+            "pouch_profile_sha256": "950bb8ee8d7ed6330a9cf7f39f0c54660f4f3ea99d8611c90f74e04045c26d66",
+            "trial_sha256": "c6586a03a903e20d344c182e6c342f6cfa6ee8eed432832000571568e943d42a"
+          },
+          "grip_verifications": [
+            {
+              "bag": 1,
+              "event": "verified_loaded_transfer",
+              "tick": 1057,
+              "hold_s": 0.5,
+              "stable_s": 0.5,
+              "pad_force_n": 9.957863019039245,
+              "reference_n": 9.91860512160617,
+              "fresh_observations": 4,
+              "moveit_method": "verified_policy",
+              "checked_states": 570
+            }
+          ]
+        },
+        {
+          "seed": 82721,
+          "source_sha256": "1abde14f8118134062ea7c2e85b15c0902c30afe376ab637712ff6c2862a40dd",
+          "passed": false,
+          "bags_issued": 1,
+          "final_audit_present": false,
+          "bags_qualified": 0,
+          "verified_releases": 0,
+          "failure": "Independent RGB-D guard holding: ['hand_volume_not_yet_clear']",
+          "failed_checks": {},
+          "arm_contacts": null,
+          "wrong_packet_contacts": null,
+          "planning_methods": {
+            "verified_policy": 2
+          },
+          "planning_checks": 758,
+          "query_count": 2,
+          "common_opening_force_input_count": 2,
+          "common_opening_force_input_range_n": [
+            -19.96759033203125,
+            -19.964557647705078
+          ],
+          "temporal_previous_image_age_range_s": [
+            0.08333333333333304,
+            0.1750000000000007
+          ],
+          "nonempty_geometry_queries": 2,
+          "minimum_mean_RGB_by_camera": [
+            139.8897337962963,
+            176.42184172453705
+          ],
+          "observer": {
+            "samples": 195,
+            "events": [
+              {
+                "tick": 0,
+                "phase": "settle",
+                "clear": false,
+                "causes": [
+                  "Waiting for first rendered RGB-D pair"
+                ],
+                "visible_rays": 0,
+                "unlocated": false
+              },
+              {
+                "tick": 105,
+                "phase": "settle",
+                "clear": true,
+                "causes": [],
+                "visible_rays": 125,
+                "unlocated": false
+              },
+              {
+                "tick": 1710,
+                "phase": "carry",
+                "clear": false,
+                "causes": [
+                  "hand_volume_not_yet_clear",
+                  "left_hand"
+                ],
+                "visible_rays": 125,
+                "unlocated": false
+              }
+            ],
+            "max_render_and_observer_wall_s": 0.16012714698445052,
+            "last_causes": [
+              "hand_volume_not_yet_clear"
+            ],
+            "last_bounds": [
+              [
+                -0.052000000000000005,
+                -0.47200000000000003,
+                0.015
+              ],
+              [
+                0.24800000000000003,
+                0.17600000000000054,
+                0.42300000000000004
+              ]
+            ]
+          },
+          "visitor_contacts": [],
+          "max_applied_joint_residual_rad": 0.04,
+          "carry_per_finger_normal_force_N_range": [
+            [
+              9.952827328304249,
+              9.983960655763081
+            ],
+            [
+              9.9684671149794,
+              9.988041016183809
+            ]
+          ],
+          "first_carry": {
+            "duration_s": 16.266666666666666,
+            "max_speed_rad_s": 0.3110826015472423,
+            "rms_joint_acceleration_rad_s2": 0.32004102535192214
+          },
+          "inputs": {
+            "rollout_sha256": "a81f4b1de305ccf0b5379111a5524db32578fc46194be5a5c101d76fd9b8d511",
+            "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+            "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+            "limits_sha256": "98d37cda5681167a18b4a396fc2040e0b01ab6d019461023c7d3a84dd44fd97a",
+            "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+            "fixture_sha256": "8a338e485ab2cc3af27df4858671b918a5d5f18a9af79cc24baf10049b9744e6",
+            "chunk_policy_code_sha256": "19ab2a850b332e6333b03f8791f1d47305410c0d98950722ad1228230a2d4aff",
+            "chunk_projection_sha256": "316be3c70f69c854447e95123fd9a01878b3a68c26ae32dfd93a07429163e382",
+            "multimodal_rbf_sha256": "cf74c7530085e5eedafc06414d77f286d318195ed4fde09e5ae6f5ff4967d992",
+            "multimodal_act_sha256": "106bc553f2fe70f6d5e74fe29fd56bfda85078460df8642970efbc11bd28c33e",
+            "grip_response_sha256": "67e4bd56ca980614efcd62066610ce5c4d8796a2d574107f22363fd75d296c64",
+            "response_code_sha256": "ad37e331f2d4739e65566460d1df928931a711fef037ec5e1c43030be6b6e565",
+            "grip_code_sha256": "a951751200850b4028443dba521c94dda5f264d635b62baa8b5d220d629bfbb0",
+            "transport_sha256": "eab1e6bf2f7b073e9fd06e93407526c947e4dc0fba2b5a34f73a4dce4b3fabd4",
+            "tracking_sha256": "f1455133c7dea412076220e01fc418284bab99ba042e819d23dcb60568e279a6",
+            "native_profile_sha256": "837454edcdf4f8c412f45a10dcdab70e57a5b1f48383c816fdf4ee85fd44a29a",
+            "native_export_sha256": "4646bc0ab66d94793df7f509f0581c0cc2d084caad7ce93de4c50baadfdb7a44",
+            "pouch_body_sha256": "6066bb50f526520b6efb5d9fe161369614fd7d13ce2dfa0bfc8f946214d04fc3",
+            "pouch_profile_sha256": "950bb8ee8d7ed6330a9cf7f39f0c54660f4f3ea99d8611c90f74e04045c26d66",
+            "trial_sha256": "91063d4519e9009784f341578e3cbed75fb81d59135ea9debce61ad154a9d08f"
+          },
+          "grip_verifications": [
+            {
+              "bag": 1,
+              "event": "verified_loaded_transfer",
+              "tick": 1056,
+              "hold_s": 0.5,
+              "stable_s": 0.5,
+              "pad_force_n": 9.9684671149794,
+              "reference_n": 9.955297546551778,
+              "fresh_observations": 4,
+              "moveit_method": "verified_policy",
+              "checked_states": 565
+            }
+          ]
+        },
+        {
+          "seed": 82913,
+          "source_sha256": "4fafeec07eb1dd756b03104330abd71b9b7cecab09894a2392bf21b934eecc37",
+          "passed": false,
+          "bags_issued": 2,
+          "final_audit_present": false,
+          "bags_qualified": 0,
+          "verified_releases": 1,
+          "failure": "Loaded transfer did not settle within the simulated observation window",
+          "failed_checks": {},
+          "arm_contacts": null,
+          "wrong_packet_contacts": null,
+          "planning_methods": {
+            "verified_policy": 3
+          },
+          "planning_checks": 922,
+          "query_count": 6,
+          "common_opening_force_input_count": 6,
+          "common_opening_force_input_range_n": [
+            -19.973461151123047,
+            -8.868525358529666e-11
+          ],
+          "temporal_previous_image_age_range_s": [
+            0.08333333333333304,
+            0.1999999999999993
+          ],
+          "nonempty_geometry_queries": 6,
+          "minimum_mean_RGB_by_camera": [
+            139.39738425925927,
+            176.49756076388888
+          ],
+          "observer": {
+            "samples": 694,
+            "events": [
+              {
+                "tick": 0,
+                "phase": "settle",
+                "clear": false,
+                "causes": [
+                  "Waiting for first rendered RGB-D pair"
+                ],
+                "visible_rays": 0,
+                "unlocated": false
+              },
+              {
+                "tick": 105,
+                "phase": "settle",
+                "clear": true,
+                "causes": [],
+                "visible_rays": 125,
+                "unlocated": false
+              }
+            ],
+            "max_render_and_observer_wall_s": 0.14882436001789756,
+            "last_causes": [],
+            "last_bounds": null
+          },
+          "visitor_contacts": [],
+          "max_applied_joint_residual_rad": 0.04,
+          "carry_per_finger_normal_force_N_range": [
+            [
+              9.846460680670393,
+              9.974467291672685
+            ],
+            [
+              9.973265489392967,
+              10.012014503376193
+            ]
+          ],
+          "first_carry": {
+            "duration_s": 21.53333333333333,
+            "max_speed_rad_s": 0.5367028713226624,
+            "rms_joint_acceleration_rad_s2": 0.41544642335911947
+          },
+          "inputs": {
+            "rollout_sha256": "a81f4b1de305ccf0b5379111a5524db32578fc46194be5a5c101d76fd9b8d511",
+            "policy_sha256": "ffde090813038057a10ace3241ade9d692c6d1dd0db42ec22e8f594db6f454ab",
+            "release_calibration_sha256": "24c587429ef3aae1f3e8117bead9b716b48f04ebdb6848b934303e990a059e45",
+            "limits_sha256": "98d37cda5681167a18b4a396fc2040e0b01ab6d019461023c7d3a84dd44fd97a",
+            "urdf_sha256": "4510943f3ef9afc052eae41c8ab3d14551b10e6223c871e621004e4e87213b8f",
+            "fixture_sha256": "8a338e485ab2cc3af27df4858671b918a5d5f18a9af79cc24baf10049b9744e6",
+            "chunk_policy_code_sha256": "19ab2a850b332e6333b03f8791f1d47305410c0d98950722ad1228230a2d4aff",
+            "chunk_projection_sha256": "316be3c70f69c854447e95123fd9a01878b3a68c26ae32dfd93a07429163e382",
+            "multimodal_rbf_sha256": "cf74c7530085e5eedafc06414d77f286d318195ed4fde09e5ae6f5ff4967d992",
+            "multimodal_act_sha256": "106bc553f2fe70f6d5e74fe29fd56bfda85078460df8642970efbc11bd28c33e",
+            "grip_response_sha256": "67e4bd56ca980614efcd62066610ce5c4d8796a2d574107f22363fd75d296c64",
+            "response_code_sha256": "ad37e331f2d4739e65566460d1df928931a711fef037ec5e1c43030be6b6e565",
+            "grip_code_sha256": "a951751200850b4028443dba521c94dda5f264d635b62baa8b5d220d629bfbb0",
+            "transport_sha256": "eab1e6bf2f7b073e9fd06e93407526c947e4dc0fba2b5a34f73a4dce4b3fabd4",
+            "tracking_sha256": "f1455133c7dea412076220e01fc418284bab99ba042e819d23dcb60568e279a6",
+            "native_profile_sha256": "837454edcdf4f8c412f45a10dcdab70e57a5b1f48383c816fdf4ee85fd44a29a",
+            "native_export_sha256": "4646bc0ab66d94793df7f509f0581c0cc2d084caad7ce93de4c50baadfdb7a44",
+            "pouch_body_sha256": "6066bb50f526520b6efb5d9fe161369614fd7d13ce2dfa0bfc8f946214d04fc3",
+            "pouch_profile_sha256": "950bb8ee8d7ed6330a9cf7f39f0c54660f4f3ea99d8611c90f74e04045c26d66",
+            "trial_sha256": "91063d4519e9009784f341578e3cbed75fb81d59135ea9debce61ad154a9d08f"
+          },
+          "grip_verifications": [
+            {
+              "bag": 1,
+              "event": "verified_loaded_transfer",
+              "tick": 1059,
+              "hold_s": 0.525,
+              "stable_s": 0.5,
+              "pad_force_n": 9.87007627208143,
+              "reference_n": 9.850947713291045,
+              "fresh_observations": 4,
+              "moveit_method": "verified_policy",
+              "checked_states": 544
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
