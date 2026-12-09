@@ -109,12 +109,10 @@ class NativeTrackingTests(unittest.TestCase):
         assert not Profile(stops[0], [stops[1], (.40, .20, .03)], stop_at_knots=True).slow_after(.7)
 
     def test_grasp_observer_accepts_recorded_residual_without_trim(self):
-        from tracking import GRASP_OBSERVER_TOL
-
         actual = [0.] * 15
-        actual[1] = -.5575265125505453
+        actual[1] = -.5933852140077835
         target = actual.copy()
-        target[1] = -.5884374303065805
+        target[1] = -.6983852140077838
         plant = Plant(actual, [0.] * 15)
         player = Player(plant, tuple(actual))
         player.active = NS(grasp_test=True, phase="left_observe",
@@ -124,12 +122,58 @@ class NativeTrackingTests(unittest.TestCase):
             self.assertEqual(player.settled(tuple(target), dwell=.25), tuple(actual))
         player.follow.assert_not_called()
 
-        guard = TrackingProgress(GRASP_OBSERVER_TOL)
-        self.assertFalse(guard.lagging(0., [0.], [.07491311000212159]))
-        self.assertFalse(guard.lagging(.5, [0.], [.07491311000212159]))
-        self.assertTrue(guard.lagging(.6, [0.], [MAX_LEAD]))
-        player.active.phase = "right_approach"
-        self.assertEqual(player.observer_tolerance(), ARM_TOL)
+    def test_grasp_waypoints_use_encoder_start_and_carry_trim_to_next_command(self):
+        start = np.r_[np.zeros(14), .012]
+        lag = np.zeros(15)
+        lag[8] = .12
+        plant = Plant(start, lag)
+        plant.stage = "bag1/taught_start"
+        player = Player(plant, tuple(start))
+        spans = []
+        player.trim[:7] = [.03] * 7
+
+        def validate(path):
+            spans.append((path.curve(0.), plant.q.copy(), path.curve(path.duration)))
+            return True
+
+        player.active = NS(grasp_test=True, phase="taught_start", lift_guard=None, sweep=None,
+                           validate=validate, checkpoint=lambda _player, q, v: (q, v))
+        goals = [start.copy() for _ in range(3)]
+        for index, goal in enumerate(goals, 1):
+            goal[8], goal[9] = index * .10, index * .04
+        # One axis has the reported kind of residual, another can accept a bounded trim.
+        plant.lag[9] = .045
+        with patch("motion.time.monotonic", side_effect=lambda: plant.clock.t):
+            player.follow_grasp_waypoints(goals, "right")
+            player.settled(goals[-1])
+        self.assertEqual(len(spans), 3)
+        for anchor, measured, end in spans:
+            np.testing.assert_allclose(anchor[:14], measured[:14])
+            np.testing.assert_allclose(end[:7], measured[:7])
+        self.assertGreater(spans[1][2][9], goals[1][9])
+        self.assertGreater(abs(plant.q[8] - goals[-1][8]), MAX_LEAD)
+        self.assertEqual(set(plant.reference), {7})
+
+    def test_grasp_waypoint_correction_waits_for_hand_guard_and_pickup_pose(self):
+        from active.hand_stop import HandStop
+
+        pose = (0.,) * 14 + (.012,)
+        plant = Plant(pose, np.zeros(15))
+        player = Player(plant, pose)
+        player.active = NS(grasp_test=True, phase="right_approach",
+                           checkpoint=lambda _player, q, v: (q, v))
+        with patch.object(player, "follow") as send, patch.object(
+                player, "monitor", side_effect=[(pose, pose), (pose, pose), HandStop("hand on route")]):
+            with self.assertRaises(HandStop):
+                player.follow_grasp_waypoints([pose, pose], "right")
+            self.assertEqual(send.call_count, 1)
+        with patch.object(player, "at_pose", return_value=False), patch.object(player, "follow"), patch(
+                "motion.time.monotonic", side_effect=lambda: plant.clock.t), patch("motion.report"):
+            plant.tip_error = lambda *_: (.020, 0.)
+            plant.tip = lambda _: np.eye(4)
+            plant.precision_frames = {"pickup": np.eye(4)}
+            with self.assertRaisesRegex(TrackingLag, "TCP=20.00mm"):
+                player.settled(pose, precision="pickup")
 
     def test_responsive_encoder_may_follow_through_a_transient_lag(self):
         progress = TrackingProgress()

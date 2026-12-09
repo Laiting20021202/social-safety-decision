@@ -2,7 +2,6 @@
 from math import copysign
 
 ARM_TOL = .030
-GRASP_OBSERVER_TOL = ARM_TOL * 2.5
 PAUSE_LEAD = .066
 MAX_LEAD = .105
 TRIM_STEP = .020

@@ -21,7 +21,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
 from rclpy.serialization import deserialize_message
 from sensor_msgs.msg import CameraInfo, CompressedImage, Image, JointState, PointCloud2
 from std_msgs.msg import Bool, String
-from visualization_msgs.msg import MarkerArray
+from visualization_msgs.msg import Marker, MarkerArray
 
 from active.hand_stop import FRESH_NS, SERIALS, Guard, HandStop
 from active.shelf_stop import GRASP_FIXTURE, grasp_fixture, verify
@@ -32,7 +32,7 @@ from route import JOINTS, LEFT_FINGER, active_rest_target, joint_limits, require
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE / "single"), str(HERE.parent / "hand_guided")]
 import station
-from capture import DEPTH, RGB, check_owner, ns
+from capture import RGB, check_owner, ns
 from live_view import Robot
 from map_viewer import cloud, image_msg, labels
 
@@ -166,23 +166,21 @@ def view():
         images = camera_reader(stack, relay=True)
         from grasp_cloud import GraspCloud
 
-        depth = GraspCloud(images)
-        stack.callback(depth.close)
-        images.node.create_subscription(CameraInfo, "/camera/camera1/color/camera_info",
-                                        depth.camera_info, qos_profile_sensor_data)
-        camera_echo(stack, CHEST, DEPTH, 200_000_000, depth.receive)
         tf_remap = ["--ros-args", "-r", "/tf:=/cod_grasp/tf", "-r",
                     "/tf_static:=/cod_grasp/tf_static"]
         node = rclpy.create_node("cod_grasp_rviz", cli_args=tf_remap)
         stack.callback(node.destroy_node)
         req = json.loads((REFERENCE / "request.json").read_text())
         robot = Robot(node, REFERENCE, req, description_topic="/cod_grasp/display_model")
+        temporal = GraspCloud(images.node, REFERENCE, req["chest"]["base_from_chest"])
+        stack.callback(temporal.close)
         joint_frame = [None]
 
         def read_joints(msg):
             result = dict(zip(msg.name, msg.position))
             if all(np.isfinite(result.get(name, np.nan)) for name in (*JOINTS, LEFT_FINGER)):
                 stamp = msg.header.stamp.sec * 10**9 + msg.header.stamp.nanosec
+                temporal.feedback(stamp, result)
                 joint_frame[0] = (time.monotonic(), stamp, result)
 
         node.create_subscription(JointState, "/joint_states", read_joints, qos_profile_sensor_data)
@@ -191,9 +189,9 @@ def view():
             name: node.create_publisher(Image, f"/cod_grasp/rgb/{name}", 1)
             for name in (CHEST, WRIST)
         }
-        surface = node.create_publisher(PointCloud2, "/cod_grasp/cloud", qos_profile_sensor_data)
-        pouch = node.create_publisher(PointCloud2, "/cod_grasp/pouch_cloud", qos_profile_sensor_data)
-        last_depth = 0
+        clouds = [node.create_publisher(PointCloud2, topic, qos_profile_sensor_data)
+                  for topic in ("/cod_grasp/cloud", "/cod_grasp/fixture_cloud", "/cod_grasp/pouch_cloud")]
+        last_map = 0
         detections = [None]
         node.create_subscription(String, "/cod_grasp/detections",
                                  lambda msg: detections.__setitem__(0, json.loads(msg.data)),
@@ -210,20 +208,35 @@ def view():
         window = subprocess.Popen(["rviz2", "-d", str(HERE / "grasp-test.rviz"), *tf_remap], env=env)
         stack.callback(lambda: window.terminate() if window.poll() is None else None)
         last = {}
+        light = Marker(id=2, type=Marker.SPHERE)
+        light.header.frame_id = "openarm_body_link0"
+        light.pose.position.x, light.pose.position.z = .42, .93
+        light.pose.orientation.w = 1.
+        light.scale.x = light.scale.y = light.scale.z = .047
+        light.color.a = 1.
         while rclpy.ok() and window.poll() is None:
             rclpy.spin_once(node, timeout_sec=.08)
             current = state["stopped"] if node.count_publishers(STOP_TOPIC) else None
             status = {None: "WAITING FOR TEST", False: "HAND CLEAR", True: "HAND STOP"}[current]
             source = robot.update(joint_frame[0], node.get_clock().now().to_msg())
             marker = labels(f"{status}  |  {source}", [])
+            badge = marker.markers[0]
+            badge.pose.position.x, badge.pose.position.z = .42, .87
+            badge.scale.z = .029
             if current is True:
-                marker.markers[0].color.g = marker.markers[0].color.b = .25
+                badge.color.g = badge.color.b = .25
+            light.color.r, light.color.g, light.color.b = {
+                None: (.55, .55, .55), True: (1., .10, .06), False: (.12, .85, .28)
+            }[current]
+            marker.markers.append(light)
             markers.publish(marker)
-            result = depth.latest
-            if result and result[0] != last_depth and time.time_ns() - result[0] <= 800_000_000:
-                last_depth, xyz, rgb, recognized = result
-                for publisher, message in ((surface, cloud(xyz, rgb)), (pouch, cloud(recognized, None))):
-                    message.header.stamp = node.get_clock().now().to_msg()
+            result = temporal.latest
+            fresh = result is not None and 0 <= time.time_ns() - result[0] <= 2_000_000_000
+            if fresh and result[0] > last_map:
+                last_map, layers = result
+                for publisher, (xyz, colors) in zip(clouds, layers):
+                    message = cloud(xyz, colors)
+                    message.header.stamp = rclpy.time.Time(nanoseconds=last_map).to_msg()
                     publisher.publish(message)
             frames, _, _, _, _ = images.snapshot()
             for index, name in enumerate((CHEST, WRIST)):
@@ -240,7 +253,12 @@ def view():
                         a = (np.array([x, y]) * scale).astype(int)
                         b = (np.array([x+w, y+h]) * scale).astype(int)
                         cv2.rectangle(frame, tuple(a), tuple(b), (50, 70, 235), 2)
-                suffix = f"   |   {depth.status}" if name == CHEST else ""
+                suffix = ""
+                if name == CHEST:
+                    model_status = temporal.status
+                    if result is not None and not fresh and model_status.startswith("RGB PAIR"):
+                        model_status = "WAITING FOR FRESH MAP"
+                    suffix = f"   |   THOR MASt3R: {model_status}"
                 cameras[name].publish(image_msg(frame, status + suffix))
                 last[name] = stamp
 

@@ -119,6 +119,34 @@ class DirectStart(unittest.TestCase):
             player.arm["left"].publish.assert_not_called()
             self.assertAlmostEqual(sent[0], .01235)
 
+    def test_direct_supported_handoff_uses_the_checked_settled_pose(self):
+        from active.recovery import _settle
+        from route import JOINTS, RIGHT_ELBOW
+
+        elbow = JOINTS.index(RIGHT_ELBOW)
+        axes = [3, elbow]
+        raw = list((0.,) * 15)
+        raw[3] = raw[elbow] = -.0013
+        target = raw[:14]
+        target[3], target[elbow] = .005, .01235
+        measured = raw.copy()
+        measured[3] = measured[elbow] = .001
+        limits = [(-3., 3.)] * 15
+        limits[3] = limits[elbow] = (0., 3.)
+
+        clock = [10.]
+        node = NS(ros_only=True, direct_start=True, startup_pose=raw, limits=limits)
+        player = NS(node=node, last_stamp=1, lease=NS(lamp=None), startup_interlock=Mock())
+        def pump(dt):
+            clock[0] += dt
+            player.last_stamp += 1
+        node.pump = pump
+        player.monitor = lambda: (measured, (0.,) * 15)
+        with patch("active.recovery.time.monotonic", side_effect=lambda: clock[0]):
+            _settle(player, raw, target, axes, (1,), grasp_test=True)
+            with self.assertRaisesRegex(RuntimeError, "尚未抬臂"):
+                _settle(player, raw, target, axes, (player.last_stamp,), grasp_test=False)
+
     def test_closed_left_gripper_residual_keeps_raw_feedback_and_plans_without_moving_it(self):
         for raw in (-.0004650101, -.002, 0., .012):
             task = self.planning(raw)

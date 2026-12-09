@@ -20,7 +20,7 @@ Visualization Manager:
         Durability Policy: Transient Local
         Reliability Policy: Reliable
     - Class: rviz_default_plugins/PointCloud2
-      Name: Chest RGB-D
+      Name: Thor Temporal MASt3R surface
       Enabled: true
       Topic:
         Value: /cod_grasp/cloud
@@ -28,11 +28,24 @@ Visualization Manager:
         Depth: 1
       Color Transformer: RGB8
       Style: Flat Squares
-      Size (m): 0.005
+      Size (m): 0.012
       Alpha: 0.68
-      Decay Time: 1.0
+      Decay Time: 1.5
     - Class: rviz_default_plugins/PointCloud2
-      Name: Detected pouch print
+      Name: Thor fixture candidates
+      Enabled: true
+      Topic:
+        Value: /cod_grasp/fixture_cloud
+        Reliability Policy: Best Effort
+        Depth: 1
+      Color Transformer: FlatColor
+      Color: 130; 172; 162
+      Style: Flat Squares
+      Size (m): 0.007
+      Alpha: 0.32
+      Decay Time: 1.5
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Thor pouch candidates
       Enabled: true
       Topic:
         Value: /cod_grasp/pouch_cloud
@@ -43,7 +56,7 @@ Visualization Manager:
       Style: Flat Squares
       Size (m): 0.009
       Alpha: 0.9
-      Decay Time: 0.8
+      Decay Time: 1.5
     - Class: rviz_default_plugins/MarkerArray
       Name: Hand stop
       Enabled: true
@@ -69,11 +82,11 @@ Visualization Manager:
   Views:
     Current:
       Class: rviz_default_plugins/Orbit
-      Distance: 1.62
-      Focal Point: {X: 0.05, Y: 0, Z: 0.30}
-      Pitch: 0.58
+      Distance: 2.15
+      Focal Point: {X: 0.24, Y: 0, Z: 0.32}
+      Pitch: 0.65
       Target Frame: <Fixed Frame>
-      Yaw: 0.25
+      Yaw: 0.66
 Window Geometry:
   Hide Left Dock: false
   Hide Right Dock: false

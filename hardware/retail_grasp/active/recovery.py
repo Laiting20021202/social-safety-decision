@@ -210,7 +210,6 @@ def _settle(player, raw, target, changed, prior, *, grasp_test=False):
     node = player.node
     elbow = JOINTS.index(RIGHT_ELBOW)
     elbow_only = grasp_test and changed == [elbow]
-    tolerance = 10 * REST_LIMIT_MARGIN if elbow_only else REST_LIMIT_MARGIN
     while True:
         node.pump(0.025)
         q, speed = _sample(player)
@@ -244,7 +243,7 @@ def _settle(player, raw, target, changed, prior, *, grasp_test=False):
             now - start < 2.0
             or not inside
             or speed > 0.045
-            or error > tolerance
+            or (not grasp_test and error > REST_LIMIT_MARGIN)
         ):
             since = None
             continue

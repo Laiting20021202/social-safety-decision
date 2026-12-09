@@ -653,7 +653,9 @@ class Active:
         return out
 
     def validate(self, path):
-        self.sweep = None
+        # The replay holds its last checked stance while the next waypoint is being validated.
+        if not self.grasp_test:
+            self.sweep = None
         epoch = self.player.scene_resumes
         times = []
         points = curve_samples(path, times=times)
@@ -713,6 +715,7 @@ class Active:
             # are being validated. Treat a future collision as a pause here
             # too, before the first window, while preserving current vetoes.
             recoverable = self.transit and hand_transit(self, guard) and self.sweep is not None
+            previous_polling = guard.polling_transit
             if recoverable:
                 guard.polling_transit = True
             try:
@@ -723,7 +726,7 @@ class Active:
                     return False
             finally:
                 if recoverable:
-                    guard.polling_transit = False
+                    guard.polling_transit = previous_polling
         if self.capture:
             trace = []
             link = "openarm_left_hand" if self.raised else SHELF["tip_link"]
@@ -1096,7 +1099,12 @@ class Active:
         try:
             if self.transit and self.obstacle is not None:
                 pts = self.resume(pts)
-            player.follow(pts)
+            if self.grasp_test:
+                self.sweep = guard.route
+                guard.polling_transit = True
+                player.follow_grasp_waypoints(pts, side)
+            else:
+                player.follow(pts)
             if guarded or self.grasp_test:
                 if self.grasp_test:
                     guard.polling_transit = True
@@ -1383,7 +1391,8 @@ class Active:
         if (not self.node.mock and getattr(self.node, "hand_guard", None) is not None
                 and self.vision is not None
                 and (self.shelf_stop or isinstance(self.vision.project.wrist_rgb, dict))):
-            observer = self.observation_center(observer)
+            if not self.grasp_test:
+                observer = self.observation_center(observer)
             self.hold_observer = True
             self.node.hand_guard.require_3d = not self.shelf_stop
             self.vision.watch_wrist = self.vision.require_wrist = True

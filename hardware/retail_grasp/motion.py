@@ -13,7 +13,7 @@ from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 from native import TOPICS, report
 from route import FEEDBACK_GUARD, REST_ENCODER_BAND, REST_LIMIT_MARGIN, supported_arm_command
 from trajectory_profile import arm_window, Profile, ARM_SPEED, FINGER_SPEED, BRAKE, HORIZON, taught_arm_rate
-from tracking import ToolProgress, tool_tolerance, TransitLag, TrackingProgress, ARM_TOL, GRASP_OBSERVER_TOL, MAX_LEAD, PAUSE_LEAD, TRANSIT_RATE, TRIM_STEP, EndpointCorrection
+from tracking import ToolProgress, tool_tolerance, TransitLag, TrackingProgress, ARM_TOL, MAX_LEAD, PAUSE_LEAD, TRANSIT_RATE, TRIM_STEP, EndpointCorrection
 from active.hand_pause import LiftEndpoint, hand_transit
 from active.hand_stop import LiftHold
 from active.lift import ObserverPathRejected
@@ -421,11 +421,28 @@ class Player:
                 raise TrackingLag(f'{self.node.stage}: buffered position did not converge, remaining {lead:.4f} rad')
             self.node.pump(.025)
 
-    def observer_tolerance(self):
-        active = getattr(self, 'active', None)
-        if getattr(active, 'grasp_test', False) is True and active.phase in ('left_observe', 'left_aim'):
-            return GRASP_OBSERVER_TOL
-        return ARM_TOL
+    def follow_grasp_waypoints(self, targets, side):
+        """Start each taught span at its measured position and carry residual into the next target."""
+        axes = slice(0, 7) if side == 'left' else slice(7, 14)
+        fixed = slice(7, 14) if side == 'left' else slice(0, 7)
+        self.trim[fixed] = [0.] * 7
+        correction = EndpointCorrection()
+        for target in targets:
+            actual, _ = self.monitor()
+            start = list(self.command)
+            measured = [min(hi, max(lo, q)) for q, (lo, hi) in zip(actual, self.node.limits)]
+            start[axes] = measured[axes]
+            if side == 'left':
+                target = (*target[:7], *start[7:])
+            else:
+                # The left JTC is holding. Include its measured stance in the right-arm sweep.
+                start[:7] = measured[:7]
+                target = (*measured[:7], *target[7:])
+            self.command = tuple(start)
+            self.follow([target])
+            actual, _ = self.monitor()
+            offsets = correction.step(target, actual, self.trim, self.node.limits)
+            self.trim[axes] = offsets[axes]
 
     def follow(self, targets, speed=ARM_SPEED, finger_speed=FINGER_SPEED, *, correcting=False):
         remaining = list(targets)
@@ -435,6 +452,7 @@ class Player:
             phase = self.node.stage.rsplit('/', 1)[-1]
             nominal_rate = taught_arm_rate(phase)
         active = getattr(self, 'active', None)
+        grasp_test = getattr(active, 'grasp_test', False) is True
         carrying = active is not None and active.phase == 'carry_to_shelf' and not correcting
         detour_phase = carrying or (active is not None and active.phase == 'right_approach'
                                      and not correcting)
@@ -463,10 +481,10 @@ class Player:
             origin = self.node.get_clock().now().nanoseconds
             next_send = next_progress = 0.
             covered = None
-            response = TrackingProgress(max(PAUSE_LEAD, self.observer_tolerance()))
+            response = TrackingProgress()
             pace = TransitLag() if carrying and self.taught else None
             tool = None
-            if not correcting and getattr(self, 'active', None) is not None and self.active.phase in (
+            if not grasp_test and not correcting and active is not None and active.phase in (
                     'right_approach', 'lift', 'carry_to_shelf', 'seat_on_shelf'):
                 tool = ToolProgress(self.active.phase)
             recovery = self.grip_recoveries
@@ -484,6 +502,7 @@ class Player:
                                and hand_transit(active, guard)
                                and active.transit and active.sweep is not None)
                 if recoverable:
+                    previous_polling = guard.polling_transit
                     if detour_phase:
                         active.hand_remaining = [q for knot, q in zip(path.knots[1:], remaining)
                                                  if knot > (covered or 0.) + 1e-8]
@@ -492,7 +511,7 @@ class Player:
                     actual, velocity = self.monitor()
                 finally:
                     if recoverable:
-                        guard.polling_transit = False
+                        guard.polling_transit = previous_polling
                 now_ns = self.node.get_clock().now().nanoseconds
                 elapsed = (now_ns - origin) * 1e-9
                 if elapsed < 0.:
@@ -534,19 +553,22 @@ class Player:
                 desired = tuple(q - bias for q, bias in zip(reference, self.trim))
                 lag, _ = errors(actual, desired)
                 lead, _ = errors(actual, reference)
-                if covered is None and lead > MAX_LEAD:
+                if not grasp_test and covered is None and lead > MAX_LEAD:
                     report('waiting_for_encoder_response', stage=self.node.stage, max_error_rad=lead)
                     self.wait_for_response()
                     slowdowns += 1
                     break
                 expired = covered is not None and covered < path.duration and elapsed >= covered
-                if self.taught and not correcting:
+                if grasp_test:
+                    lagging = False
+                elif self.taught and not correcting:
                     lagging = response.lagging(time.monotonic(), actual[:-1], desired[:-1])
                 else:
                     lagging = not correcting and lag > PAUSE_LEAD
                 drift = (tool is not None and covered is not None and not expired and t < path.duration
                          and tool.drifting(time.monotonic(), self.last_stamp, self.node.tip, actual, desired))
-                if covered is not None and (expired or (t < path.duration and (lead > MAX_LEAD or lagging or drift))):
+                catch_up = (not grasp_test and lead > MAX_LEAD) or lagging or drift
+                if covered is not None and (expired or (t < path.duration and catch_up)):
                     # Both JTCs already have the same finite braking tail. Let it
                     # finish before starting a new spline with zero derivatives.
                     finish = path.duration if covered == path.duration else covered + path.brake
@@ -564,7 +586,8 @@ class Player:
                     # The braking tail replaced the taught curve beyond covered.
                     remaining = [q for knot, q in zip(path.knots[1:], remaining) if knot > covered + 1e-8]
                     if correcting:
-                        self.wait_for_response()
+                        if not grasp_test:
+                            self.wait_for_response()
                     elif tool is not None and not expired:
                         remaining = self.active.correct_tracking(waypoint, remaining, tool)
                     else:
@@ -613,6 +636,7 @@ class Player:
                     lifting = recoverable and getattr(active, 'lift_guard', None) is not None
                     resume_guarded = lifting or (recoverable and guard.grasp_test)
                     if resume_guarded:
+                        previous_polling = guard.polling_transit
                         guard.polling_transit = True
                     try:
                         covered = self.send_window(path, t, origin)
@@ -622,7 +646,7 @@ class Player:
                         continue
                     finally:
                         if resume_guarded:
-                            guard.polling_transit = False
+                            guard.polling_transit = previous_polling
                     next_send = elapsed + PERIOD / path.window_scale
                 if getattr(active, 'lift_guard', None) is None and (
                         self.finger_command is None or abs(reference[-1] - self.finger_command) > .000008):
@@ -640,7 +664,7 @@ class Player:
         endpoint = None
         correction = EndpointCorrection()
         tool_correction = ToolCorrection()
-        arm_tolerance = ARM_TOL if precision else self.observer_tolerance()
+        grasp_test = getattr(getattr(self, 'active', None), 'grasp_test', False) is True
         started = last_progress = time.monotonic()
         next_trim = started + .65
         since = first = quiet_since = None
@@ -681,14 +705,16 @@ class Player:
                 finger_ready = True
                 finger = 0.  # Maintain the issued width while solving only the arm pose.
             pose_ok = not precision or self.at_pose(actual, precision)
-            if stable and arm <= arm_tolerance and finger_ready and pose_ok:
+            # For the workstation replay, handoff depends on a stationary arm and the task's TCP/grip.
+            arm_ready = grasp_test or arm <= ARM_TOL
+            if stable and arm_ready and finger_ready and pose_ok:
                 if first is None or errors(actual, first)[0] > .007 or errors(actual, first)[1] > .00065:
                     since, first = now, actual
                 if now - since >= dwell:
                     return actual
             else:
                 since = first = None
-            score = max(arm / arm_tolerance, 0. if finger_ready else finger / FINGER_TOL)
+            score = max(0. if grasp_test else arm / ARM_TOL, 0. if finger_ready else finger / FINGER_TOL)
             if precision:
                 distance, angle = self.node.tip_error(actual, precision)
                 xyz_tol, ang_tol = tool_tolerance(precision)
@@ -703,12 +729,12 @@ class Player:
                        target_rad=target[worst], measured_rad=actual[worst],
                        commanded_rad=self.command[worst], trim_rad=self.trim[worst])
                 raise TrackingLag(f'{self.node.stage}: tracking did not converge; arm={arm:.4f}rad finger={finger:.4f}m{detail} joint={joint}')
-            if not stable or (arm <= arm_tolerance and pose_ok):
+            if not stable or (arm_ready and pose_ok):
                 quiet_since = None
             elif quiet_since is None:
                 quiet_since = now
             elif now >= next_trim and now - quiet_since >= .45:
-                if precision and not pose_ok and arm <= ARM_TOL:
+                if precision and not pose_ok and arm_ready:
                     offsets = tool_correction.step(self.node.tip, self.node.precision_frames[precision],
                                  target, actual, self.trim, self.node.limits, ARM_TOL, TRIM_STEP, MAX_LEAD)
                 else:
