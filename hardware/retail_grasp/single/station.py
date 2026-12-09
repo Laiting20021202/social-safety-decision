@@ -46,6 +46,7 @@ def acquire(folder, encoders, seconds, *, baseline=False, chest_only=False, supp
             "shelf-route.json",
             "startup_feedback.py",
             "running_driver.py",
+            "ros_domains.py",
             "supported_stop.py",
         )
     ]

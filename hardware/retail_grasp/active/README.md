@@ -4,7 +4,9 @@
 
 ## 手動控制器與 Thor 感知
 
-`shelf-auto --verify-led --hand-stop` 接受 NUC `openarm-dev` 內由操作者啟動的唯一原生雙臂控制器。控制與相機使用 ROS domain 4。新的互動 shell 已設定讀取 [manual-driver-env.sh](../manual-driver-env.sh)；既有 shell 在操作者確認現場條件後，先執行 `source /root/openarm/environment.sh 4`，再執行既有的原生 launch。取像只被動讀取該驅動的 16 軸已使能回授，保存 PID、啟動時間與 domain。送命令前會比對同一程序、V10 實機 launch、實際載入的 stock 或已驗證 `fe99c8d3458d` 診斷版外掛、靜止參考值及起點；成功回位後由原控制器保持。程式不因既有控制器占用 CAN 而拒絕本輪。
+`shelf-auto --verify-led --hand-stop` 接受 NUC `openarm-dev` 內由操作者啟動的唯一原生 V10 實機控制器。從 `/proc` 讀取該 manager 的實際 ROS domain（`ROS_DOMAIN_ID` 未設定視為 0），釘住 PID、啟動時間、domain 與 stock／已驗證 `fe99c8d3458d` 外掛，`Native` 明確在此 domain 接入。取像只被動讀取其 16 軸已使能回授；送命令前比對同一程序、靜止參考值及本輪起點，成功回位後由原驅動保持。既有啟動終端可直接沿用；[manual-driver-env.sh](../manual-driver-env.sh) 與 `source /root/openarm/environment.sh 4` 可供新 shell 選擇 domain 4，並非接入既有程序的必要步驟。
+
+相機仍在 domain 4：`RGBReader` 使用獨立的 4 context；`rgb_stream.py`、`hand_camera_source.py` 以實際控制 domain 的唯讀 context 訂閱 `/joint_states`。這些訂閱只輸出影像／關節資料，控制命令直接發至原驅動，沒有跨 domain 控制橋。由此入口新啟動的驅動仍為 4，active viewer 保持 188，預檢與規劃保持 189、191。`stop-all` 也辨識實際控制 domain，仍須現場支撐並輸入 `SUPPORTED` 才送 SIGINT；指定舊回合的 `stop-supported` 只結束該回合自行啟動的驅動。
 
 此入口預設啟用固定版本的 thin-chest Temporal 3D。後端選擇依序讀取 `OPENARM_TEMPORAL_BACKEND`、`$XDG_CONFIG_HOME/openarm/temporal-backend`（未設 XDG 時為 `~/.config/openarm/temporal-backend`），都未設定時採 `auto`、優先 Thor。可明確指定 `thor` 或 `local`；本工作站已依下列時效實測將設定檔寫為 `local`。自動模式只在 Thor 啟動失敗時改用本機，本機啟動前會正常結束同使用者的 Isaac Kit 程序；本次原本沒有 Kit 程序。串流開始後出錯會停止續送，不在移動中切換後端。
 
@@ -16,18 +18,23 @@ Temporal 使用原始胸鏡 JPEG 與曝光時戳，初始化尺度與修正後�
 python3 hardware/retail_grasp/single/verify_inference.py "$CAPTURE" --seconds 30
 ```
 
-12/09 修復工作站時鐘後，`systemd-timesyncd` 回報已同步；同一 SSH 連線五次量測相對 NUC 為 7.8–8.8 ms、Thor 為 11.15–11.20 ms。Thor 即時 312 幀推論 P50／P95 為 277.2／287.1 ms，曝光至結果為 446.4／513.7 ms，162／312 幀在 450 ms 內；本機 151 幀分別為 236.6／248.5 ms、396.1／457.1 ms。因此當前選本機，450 ms 期限保持，較晚資料仍停止續送。兩個後端皆收到真實胸鏡並產生場景結果，但無運行中的手臂控制器，`matched_joints=false`，不代表已接管實機。隔離 Humble 測試 458 項通過（兩項既有警告）。[精選數據與重跑入口](../../../results/shelf_restock/20261209-manual-thor/README.md)，原始證據在 `~/.local/state/openarm-manual-thor-20261209/`；完整接管、實機運動、取放及停止距離尚未實測。
+12/09 修復工作站時鐘後，`systemd-timesyncd` 回報已同步；同一 SSH 連線五次量測相對 NUC 為 7.8–8.8 ms、Thor 為 11.15–11.20 ms。Thor 即時 312 幀推論 P50／P95 為 277.2／287.1 ms，曝光至結果為 446.4／513.7 ms，162／312 幀在 450 ms 內；本機 151 幀分別為 236.6／248.5 ms、396.1／457.1 ms。因此當前選本機，450 ms 期限保持，較晚資料仍停止續送。兩個後端皆收到真實胸鏡並產生場景結果，但無運行中的手臂控制器，`matched_joints=false`，不代表已接管實機。前批隔離 Humble 測試 458 項通過（兩項既有警告）。[精選數據與重跑入口](../../../results/shelf_restock/20261209-manual-thor/README.md)，原始證據在 `~/.local/state/openarm-manual-thor-20261209/`；完整接管、實機運動、取放及停止距離尚未實測。
+
+12/09 唯讀檢查曾確認原生 manager PID 2550698 在 domain 0，五個控制器為 active，16 軸 `/joint_states` 持續遞增；12:44:26 的 launch 紀錄顯示操作者 Ctrl+C 後正常退出。後續取像實際走閒置 CAN 的兩筆編碼器查詢，影像 relay 沒有關節資料是驅動已退出的狀態；這些證據沒有完成新的實機接管或運動驗收。domain 接線修正的 461 項隔離 Humble 測試通過，包含 control context 0 與獨立相機 context 4 的收圖／關閉、domain 0／4 關節訂閱及未設定 domain 的停用票證。[本批精選結果](../../../results/shelf_restock/20261209-manual-domain/README.md)
 
 `MetricLane.wait` 遇到短暫地圖過期時仍停送，保留由新鮮關節與相機證明的停穩；來源曝光間距超過 450 ms、倒退、相機失效或關節仍在動時重置。恢復時仍需當下新鮮場景、至少兩個曝光及 0.30 秒停穩，再重新驗路。測試包含短空窗及 1.8 秒斷流，模型與權重未改。唯讀暖機服務 `openarm-shelf-temporal-preview` 現在使用本機；`shelf-auto` 會先停止該服務，再建立本輪 capture 綁定的推論程序。
 
 ```mermaid
 flowchart LR
-  subgraph NUC["OpenArm NUC / openarm-dev / ROS domain 4"]
-    CAM["camera1 + fixed_left"]
-    JTC["Operator-owned bimanual ros2_control"]
-    RUN["cycle.py run-existing / MetricLane + hand guard"]
-    RELAY["rgb_stream.py / read-only relay"]
+  subgraph NUC["OpenArm NUC / openarm-dev"]
+    CAM["camera1 + fixed_left / domain 4"]
+    JTC["Operator-owned bimanual ros2_control / domain D from proc / unset = 0"]
+    RUN["cycle.py run-existing / Native context D / MetricLane + hand guard"]
+    RELAY["rgb_stream.py / camera context 4 + read-only joint context D"]
+    SOURCE["hand_camera_source.py / camera context 4 + read-only joint context D"]
     CAM -->|"/camera/{camera1,fixed_left}/color/image_raw/compressed"| RELAY
+    CAM -->|"Compressed RGB + CameraInfo"| SOURCE
+    JTC -->|"/joint_states / domain D"| SOURCE
     JTC -->|"/joint_states"| RELAY
     JTC -->|"/joint_states + passive can0/can1 feedback"| RUN
     RUN -->|"/left_joint_trajectory_controller/joint_trajectory"| JTC
@@ -49,7 +56,7 @@ flowchart LR
     MODEL["Pinned thin-chest Temporal MASt3R"]
   end
   RELAY -->|"Stamped JPEG + joint JSON over SSH"| MAP
-  CAM -->|"Dual RGB over SSH"| HAND
+  SOURCE -->|"Dual RGB + joint data over SSH / no control publisher"| HAND
   HAND -->|"hand-state relay / separate veto"| RUN
   SELECT -->|"thor or auto first / t0 RGB-D then chest JPEG over SSH"| MODEL
   MODEL -->|"TEMPORAL_REFERENCE / TEMPORAL_LIVE over SSH"| MAP
@@ -239,7 +246,7 @@ python3 hardware/retail_grasp/active/review.py "$HOME/.local/state/openarm-cod-g
 
 ## 部署與 RViz
 
-`run` 透過 SSH 別名 `tidybot_openarm` 接到 NUC 常駐 `openarm-dev`，控制與相機沿用 domain 4。`active_rgb_reader` 使用獨立訂閱執行緒接收與解碼兩鏡，主控制迴圈讀取新影像快照與故障紀錄。規劃服務在獨立 localhost domain 191 執行，JSON 請求及回覆以 `request_id` 配對，新增 `recheck_start` 檢查受限的新起姿。中斷後先收完舊回覆並作廢，再按新關節與觀察重算，已檢查的舊曲線不會直接續發。工作站預檢規劃使用無網容器與 domain 189。
+`run` 透過 SSH 別名 `tidybot_openarm` 接到 NUC 常駐 `openarm-dev`，沿用手動驅動時採其實際 domain，新啟動驅動和相機為 domain 4。`active_rgb_reader` 使用獨立訂閱執行緒接收與解碼兩鏡，主控制迴圈讀取新影像快照與故障紀錄。規劃服務在獨立 localhost domain 191 執行，JSON 請求及回覆以 `request_id` 配對，新增 `recheck_start` 檢查受限的新起姿。中斷後先收完舊回覆並作廢，再按新關節與觀察重算，已檢查的舊曲線不會直接續發。工作站預檢規劃使用無網容器與 domain 189。
 
 ```mermaid
 flowchart LR
@@ -293,14 +300,14 @@ flowchart LR
     C["Chest D415 / camera1 / domain 4"]
     W["Left wrist D415 / fixed_left / domain 4"]
     E["capture.py --supported-start / camera GIDs / two passive enabled-driver samples or disabled-arm queries"]
-    RUN["Native active session / domain 4 / shelf-auto Temporal 3D or other selected mode"]
+    RUN["Native active session / actual driver domain D / new driver defaults to 4"]
     METRIC["MetricLane / payload context + capture + exposure / packet age <=450 ms"]
     BG["background.chest_change / bounded translation of original reference"]
     SWEEP["RouteSweep / checked both-arm curve + wrist camera + carried pouch"]
-    RELAY["rgb_stream.py --joints / read-only relay / domain 4"]
+    RELAY["rgb_stream.py --joints / camera context 4 + read-only joint context D"]
     OBS["ObservationWindow / fresh chest and wrist timestamps / clear or stable ROI"]
     ALIGN["GREEN / recheck live J4 / one checked correction / verify settled in range"]
-    RGB["active_rgb_reader / subscription executor thread / domain 4"]
+    RGB["active_rgb_reader / separate context 4 / subscription executor thread"]
     VIEW["Capture-bound visibility hint / stopped shoulder and wrist search"]
     FK["Fresh encoder FK monitor / bounded joint trim"]
     CARRY["Stopped carry repair / same inspection goal / progress limits"]
@@ -326,8 +333,8 @@ flowchart LR
       ROI -->|"/apply_planning_scene / keep-out volume"| MG
       WK -->|"/apply_planning_scene / /check_state_validity / /plan_kinematic_path"| MG
     end
-    JTC["Left and right JTC / domain 4 / manual driver retained when attached"]
-    GRIP["Right gripper controller / domain 4"]
+    JTC["Left and right JTC / domain D / manual driver retained when attached"]
+    GRIP["Right gripper controller / domain D"]
     HW["Native V10 driver / can1 left / can0 right"]
     C -->|"/camera/camera1/color/image_raw/compressed"| RGB
     W -->|"/camera/fixed_left/color/image_raw/compressed"| RGB
@@ -382,7 +389,7 @@ flowchart LR
   RELAY -->|"SSH / stamped JPEGs + joint JSON / no control interface"| MAP
 ```
 
-初始化深度使用 `/camera/camera1/aligned_depth_to_color/image_raw/compressedDepth`，內參為 `/camera/camera1/color/camera_info`。`active/display.sh` 啟動獨立的 user service，在 localhost domain 188 執行 active RViz。`live_view.py` 經 SSH 唯讀接收 NUC domain 4 的兩路 RGB 與 `/joint_states`，在本機發布 `/robot_description` 與 `/tf`。關節過期時標示最後姿態，隱藏路徑及手部掃掠盒。原 domain 187 查看器保留 t0 圖層。
+初始化深度使用 `/camera/camera1/aligned_depth_to_color/image_raw/compressedDepth`，內參為 `/camera/camera1/color/camera_info`。`active/display.sh` 啟動獨立的 user service，在 localhost domain 188 執行 active RViz。`live_view.py` 經 SSH 唯讀接收 NUC domain 4 的兩路 RGB，以及從實際控制 domain 訂閱的 `/joint_states`，在本機發布 `/robot_description` 與 `/tf`。關節過期時標示最後姿態，隱藏路徑及手部掃掠盒。原 domain 187 查看器保留 t0 圖層。
 
 active 顯示保留 thin chest `rgbd` decoder，先以本輪 t0 深度與 MASt3R 點圖的中位比例做一次尺度錨定，之後只以相鄰胸鏡 RGB 點圖估計光學 Z，連續更新 temporal decoder 的幾何與特徵記憶。GPU 容器沒有網路，每次最多一筆推論，取最新影格。超過一秒的輸入間隔會重設記憶並保留原尺度錨點。`/single_pouch/live/{surface,fixtures,pouches}` 為持續更新的估計表面及類別圖層，尚無深度精度、動態物體或跨場景尺度驗收。
 

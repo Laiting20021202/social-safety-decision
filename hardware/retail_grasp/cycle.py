@@ -23,14 +23,14 @@ def main():
     if mock and (os.getenv('ROS_DOMAIN_ID'), os.getenv('ROS_LOCALHOST_ONLY')) != ('189', '1'):
         parser.error('rehearse needs the isolated loopback ROS graph')
     domain = Path(__file__).with_name('ros-domain-id').read_text().strip()
-    if not mock and os.getenv('ROS_DOMAIN_ID') != domain:
+    if not mock and not existing and os.getenv('ROS_DOMAIN_ID') != domain:
         parser.error(f'native physical trial uses ROS domain {domain}')
     if opts.mode in ('run', 'run-existing') and os.getenv('OPENARM_SITE_READY') != '1':
         parser.error('physical trial requires a supported site handover')
     with ExitStack() as resources:
-        rclpy.init()
+        check_driver = resources.enter_context(running_driver()) if existing else None
+        rclpy.init(domain_id=check_driver.identity['domain'] if existing else None)
         resources.callback(rclpy.try_shutdown)
-        check_driver = resources.enter_context(running_driver(domain)) if existing else None
         node = Native(mock, check_driver=check_driver, observe=opts.mode in ('check', 'check-existing'))
         resources.callback(node.destroy_node)
         if node.wire:

@@ -2,7 +2,7 @@
 
 固定工位單包上架可選 [shelf-auto 自動續走與放袋](#shelf-auto-固定工位自動上架) 或 [shelf-stop 鎖定停送與人工確認放袋](#shelf-stop-固定工位上架)。雙鏡 RGB 取放使用 `auto-pick --verify-led --hand-stop`，只有已核實的 `survey-mount.json` 快取才能轉入 active 取放預檢。沒有快取或證據不合格即退出，不自動抬臂、標定或回退 legacy。需要新標定時，另明確啟動 `survey-lift`。系統仍需現場支撐、工作區與盲區淨空及實體急停，不提供即時煞停或人員防護保證。
 
-[single-pouch](single/README.md) 維持觀測與候選預覽功能。下列既有座標、路徑與 domain 4／Thor RViz 說明適用於 legacy。執行主動路線時請明確指定 `--route active`，其本機 t0 RViz 使用獨立 domain 188，資料流見其說明。
+[single-pouch](single/README.md) 維持觀測與候選預覽功能。 手動控制器接入及相機／控制 domain 分工見 [active 接線說明](active/README.md#手動控制器與-thor-感知)，圖中 D 為控制器實際 domain，新啟動時 D=4；既有啟動終端可直接沿用，`source /root/openarm/environment.sh 4` 並非接入必要條件。下列既有座標、路徑與 domain 4／Thor RViz 說明適用於 legacy。執行主動路線時請明確指定 `--route active`，其本機 t0 RViz 使用獨立 domain 188，資料流見其說明。
 
 ## shelf-auto 固定工位自動上架
 
@@ -10,7 +10,7 @@
 ./hardware/retail_grasp/openarm-cod-test shelf-auto --verify-led --hand-stop
 ```
 
-固定底座、貨架與胸鏡支架，以原白桌位置取料。起步時雙臂須停用並由獨立支撐承重。使用單次胸鏡 RGB-D 量架，依 `READY`、`GREEN` 提示完成現場確認。**此模式會自行續走和張爪，不等待放袋碼。** 全程清空可達範圍並守實體急停。禁止伸手測試，`RED` 只能中止後續指令。
+固定底座、貨架與胸鏡支架，以原白桌位置取料。起步時雙臂由獨立支撐承重；可沿用唯一手動原生 V10 實機控制器，沒有既有控制器時才從停用狀態啟動。使用單次胸鏡 RGB-D 量架，依 `READY`、`GREEN` 提示完成現場確認。**此模式會自行續走和張爪，不等待放袋碼。** 全程清空可達範圍並守實體急停。禁止伸手測試，`RED` 只能中止後續指令。
 
 - **啟動量架**先分區核對貨架與背景。兩區都通過原有 5 px 檢查時沿用原胸鏡位姿。只有背景未通過時進入胸鏡位姿複核。兩區均未通過時，背景位移中位數須大於 5 px 且不超過 7 px，與貨架位移中位數的向量差須在 2 px 內，且扣除共同位移後貨架須通過原檢查，才進入位姿複核。只有貨架未通過時即中止。
 - **相對位置複核**用經 SHA-256 核對的 12/07 參考 RGB-D 與本輪 RGB-D，先以雙向光流補入貨架區外的背景角點，再從固定背景估算胸鏡旋轉。[位姿複核](active/shelf_stop.py) 另試算平移，限 1–6 mm、旋轉 ≤1°，且擬合點的三維殘差中位數須比只修旋轉低逾 0.5 mm。採用平移時，獨立背景與貨架兩區的中位殘差都須改善，否則中止。修正只用於本輪，底座和工位仍須固定。留出的背景點與貨架點分區複核，各區至少 18 組空間去重的深度配對，配對點在橫、縱方向各須橫跨畫面 15% 以上，殘差 P80 須同時 ≤2 px、≤4 mm。通過後以本輪深度重算架面與支撐區，再由 MoveIt 驗路。
@@ -80,7 +80,7 @@ flowchart TB
         Boxes["relative_boxes.preview_objects / matched 2D tracks / 2.4 s display limit"]
         RViz["RViz / display only"]
     end
-    subgraph NUC["OpenArm NUC / openarm-dev / ROS domain 4"]
+    subgraph NUC["OpenArm NUC / openarm-dev / cameras 4 / control D"]
         Cams["D415 camera1 + fixed_left"]
         Scan["single.capture --supported-start --shelf-depth"]
         Relay["active.hand_stop relay"]
@@ -167,7 +167,7 @@ flowchart TB
         Manual --> Survey
         Check -->|"validated mount only / operator invokes auto-pick again"| Entry
     end
-    subgraph NUC["NUC openarm-dev · domain 4 · native dual-arm takeover"]
+    subgraph NUC["NUC openarm-dev / cameras 4 / native driver domain D"]
         Survey["Empty survey / checked left JTC windows / operator-coded return and release"]
         Pickup["READY + GREEN / raised stereo check / taught pouch pickup"]
         JTC["Existing left and right JTC / right gripper controllers"]
@@ -337,7 +337,7 @@ flowchart LR
         Zones --> Check
         Check -->|"active/display.sh"| Viewer
     end
-    subgraph NUC["NUC openarm-dev · controllers domain 4 · both arms taken over"]
+    subgraph NUC["NUC openarm-dev / controllers domain D / cameras 4"]
         Client["active.client.Planner · local stdin/stdout"]
         Planner["Same-container active.worker / MoveIt · domain 191 · fixed scene and self collision"]
         Lift["Empty left_observe / left_aim · Lift publication guard"]
@@ -416,7 +416,7 @@ flowchart LR
     Raised --> Observer["Select and hold raised observer · taught pickup / no second print search"]
     Observer --> Pickup
     Pickup --> Held["Existing held-pouch correction"]
-    subgraph NUC["NUC openarm-dev · domain 4 · active session"]
+    subgraph NUC["NUC openarm-dev / active session domain D / cameras 4"]
         Future["HAND_TRANSITS · future hand conflict / including before first window"] --> Hold["Stop new windows / measured standstill / fresh paired evidence"]
         Hold -->|"original clearance conditions"| Recheck["Revalidate remaining phase from actual pose"]
         Cones["SAM3 + MediaPipe projection veto / qualified hand3d timed sweep / exposure FK"]
@@ -700,7 +700,7 @@ flowchart LR
 
 ## 實機測試
 
-實機入口固定使用 NUC 上常駐、使用主機網路的 `openarm-dev`，驅動、取放節點及工作站 RViz 都使用 **ROS domain 4**。操作員已實機確認的手動啟動指令、CAN 設定及綠燈紀錄見[實機啟動筆記](NOTES.md)。
+實機入口固定使用 NUC 上常駐、使用主機網路的 `openarm-dev`。沿用唯一手動原生 V10 實機控制器時，從 `/proc` 讀其實際 domain（未設定為 0），取放節點明確使用該 domain；相機維持 4，新啟動驅動仍為 4，active viewer 為 188。影像／關節來源用獨立唯讀 context 訂閱各自 domain，控制命令直接發給原控制器。操作員已實機確認的手動啟動指令、CAN 設定及綠燈紀錄見[實機啟動筆記](NOTES.md)。
 
 舊指令中的 `--backend project`、`--backend lab` 都會導向同一個容器。每回合會印出實際容器 ID 與映像 ID，並存入 `native_container.json`。工作站的 RViz 取用這個容器的雙臂模型，以即時編碼器回授顯示姿態。工作站的顯示容器只負責畫面。
 
@@ -715,7 +715,7 @@ test_arm=./hardware/retail_grasp/openarm-cod-test
 
 `run` 本身會再檢查編碼器。預設為有包裝模式，取放實品請用 `--payload package`。依終端提示確認貨架、收貨盤位置後輸入 `READY`。使用 `--verify-led` 時，等 `awaiting_lamp`，目視雙臂的關節燈號後輸入 `GREEN` 或 `RED`。一般互動式 `feedback` 與未加偵手的 legacy `run` 僅於兩路閒置且無控制者時，依當次授權復原受影響的 PCAN 介面一次。`--hand-stop` 不會自動復原 CAN。`--site-ready` 延用原有的動作授權，若需復原 CAN，請使用互動入口。
 
-實機核對現場版本的 180 個來源檔、63 個已安裝設定與模型、硬體外掛及 FIFO 排程優先權 50。原生雙臂驅動為 ROS 2 Humble domain 4、100 Hz、兩組七軸軌跡控制器與兩組夾爪控制器，右臂 `can0`、左臂 `can1`，CAN-FD 仲裁 1 Mbit/s、資料 5 Mbit/s。啟動腳本只在該次私有暫存目錄套用從實測姿勢接手的修改。[實驗室的實機啟動說明](https://github.com/hrc-pme/openarm_dev/blob/5e5de2251f9817b1ea783296e65a52b2ced3dc99/README.md#4-啟動-openarm-實體手臂)
+實機核對現場版本的 180 個來源檔、63 個已安裝設定與模型、硬體外掛及 FIFO 排程優先權 50。自行啟動的原生雙臂驅動為 ROS 2 Humble domain 4、100 Hz、兩組七軸軌跡控制器與兩組夾爪控制器，右臂 `can0`、左臂 `can1`，CAN-FD 仲裁 1 Mbit/s、資料 5 Mbit/s。啟動腳本只在該次私有暫存目錄套用從實測姿勢接手的修改。[實驗室的實機啟動說明](https://github.com/hrc-pme/openarm_dev/blob/5e5de2251f9817b1ea783296e65a52b2ced3dc99/README.md#4-啟動-openarm-實體手臂)
 
 若 `feedback` 顯示兩路 `TX +8 RX +0` 並轉為 `ERROR-PASSIVE`，表示 NUC 記錄到送出查詢，沒有記錄到回覆。先核對馬達端供電及接線。若兩者皆已確認，可在馬達端接獨立的 CAN-FD 分析儀，以 listen-only 模式觀察同次查詢的 `0x7FF` 與對應的回覆 `0x11–0x18`，區分去程和回程中斷的位置。
 

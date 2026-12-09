@@ -13,7 +13,8 @@ from capture import CAMERAS, INFO, PAIR_NS, RGB, check_owner, ns
 from chest_depth import camera_owner
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
-from sensor_msgs.msg import CameraInfo, CompressedImage, JointState
+from sensor_msgs.msg import CameraInfo, CompressedImage
+from ros_domains import joint_subscription
 
 from route import JOINTS, LEFT_FINGER
 
@@ -50,6 +51,7 @@ class Source:
         self.pairs = {name: deque(maxlen=8) for name in self.cameras}
         self.latest = (0, 0)
         self.joints = deque(maxlen=30)
+        self.joint_node = None
         self.endpoint_ids = None
         self.subscribers = []
         self.syncs = []
@@ -67,10 +69,6 @@ class Source:
             sync = message_filters.ApproximateTimeSynchronizer(subs, 10, 0.025)
             sync.registerCallback(lambda *msgs, key=name: self.pairs[key].append(msgs))
             self.syncs.append(sync)
-        node.create_subscription(
-            JointState, "/joint_states", self.on_joints, qos_profile_sensor_data
-        )
-
     def on_joints(self, msg):
         if len(msg.name) != len(set(msg.name)) or len(msg.name) != len(msg.position):
             return
@@ -118,15 +116,19 @@ class Source:
                     raise RuntimeError("Camera publisher changed")
                 self.endpoint_ids, self.latest = owners, stamps
                 rows = [view(name, *msgs) for name, msgs in zip(self.cameras, pair)]
-                joint_owners = self.node.get_publishers_info_by_topic("/joint_states")
+                joint_owners = self.joint_node.get_publishers_info_by_topic("/joint_states")
+                joints = tuple(self.joints)
                 nearest = [
-                    min(self.joints, key=lambda row: abs(row[0] - stamp), default=None)
+                    min(joints, key=lambda row: abs(row[0] - stamp), default=None)
                     for stamp in stamps
                 ]
-                if len(joint_owners) != 1 or not all(
+                if (len(joint_owners) != 1
+                    or (joint_owners[0].node_name, joint_owners[0].node_namespace)
+                       != ("joint_state_broadcaster", "/")
+                    or not all(
                     row is not None and abs(row[0] - stamp) <= 25_000_000
                     for row, stamp in zip(nearest, stamps)
-                ):
+                )):
                     nearest = None
                 return {"views": rows, "joints": nearest, "nuc_now_ns": time.time_ns()}
         raise TimeoutError("Waiting for a fresh chest/wrist RGB and CameraInfo pair")
@@ -142,9 +144,11 @@ def main():
     node = Node("openarm_readonly_hand_pair")
     try:
         source = Source(node)
-        print("READY", file=out, flush=True)
-        while sys.stdin.readline() == "NEXT\n":
-            print(json.dumps(source.next_pair(), allow_nan=False), file=out, flush=True)
+        with joint_subscription(node, source.on_joints) as joint_node:
+            source.joint_node = joint_node
+            print("READY", file=out, flush=True)
+            while sys.stdin.readline() == "NEXT\n":
+                print(json.dumps(source.next_pair(), allow_nan=False), file=out, flush=True)
     finally:
         node.destroy_node()
         rclpy.try_shutdown()

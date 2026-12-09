@@ -6,7 +6,9 @@ import os
 import select
 import struct
 import sys
+import threading
 import time
+from contextlib import ExitStack
 
 
 def main():
@@ -14,7 +16,8 @@ def main():
     os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
     import rclpy
     from rclpy.qos import qos_profile_sensor_data
-    from sensor_msgs.msg import CompressedImage, JointState
+    from sensor_msgs.msg import CompressedImage
+    from ros_domains import joint_subscription
 
     rclpy.init(args=[])
     node = rclpy.create_node(
@@ -25,14 +28,16 @@ def main():
     last = [0.0, 0.0]
     stamps = [0, 0]
     cameras = ("camera1", "fixed_left")
+    packet_lock = threading.Lock()
 
     def packet(i, ns, data):
         buf = memoryview(struct.pack("!BQI", i, ns, len(data)) + data)
-        while buf:
-            count = out.write(buf)
-            if not count:
-                raise BrokenPipeError
-            buf = buf[count:]
+        with packet_lock:
+            while buf:
+                count = out.write(buf)
+                if not count:
+                    raise BrokenPipeError
+                buf = buf[count:]
 
     def send(i, msg):
         now = time.monotonic()
@@ -55,12 +60,13 @@ def main():
             packet(i, ns, data)
 
     last_joint = 0
+    joint_node = None
 
     def joints(msg):
         nonlocal last_joint
         stamp = msg.header.stamp
         ns = stamp.sec * 10**9 + stamp.nanosec
-        if (
+        if joint_node is None or (
             ns - last_joint < 50_000_000
             or not -60_000_000 <= time.time_ns() - ns <= 350_000_000
         ):
@@ -71,7 +77,7 @@ def main():
             or not all(map(math.isfinite, msg.position))
         ):
             return
-        owners = node.get_publishers_info_by_topic("/joint_states")
+        owners = joint_node.get_publishers_info_by_topic("/joint_states")
         if len(owners) != 1 or (owners[0].node_name, owners[0].node_namespace) != (
             "joint_state_broadcaster",
             "/",
@@ -91,11 +97,10 @@ def main():
             lambda msg, i=i: send(i, msg),
             qos_profile_sensor_data,
         )
-    if "--joints" in sys.argv:
-        node.create_subscription(
-            JointState, "/joint_states", joints, qos_profile_sensor_data
-        )
+    resources = ExitStack()
     try:
+        if "--joints" in sys.argv:
+            joint_node = resources.enter_context(joint_subscription(node, joints))
         # docker exec can outlive an SSH disconnect. Require a short local lease.
         heartbeat = time.monotonic()
         while rclpy.ok() and time.monotonic() - heartbeat < 5.0:
@@ -107,6 +112,7 @@ def main():
     except (KeyboardInterrupt, BrokenPipeError):
         pass
     finally:
+        resources.close()
         node.destroy_node()
         rclpy.try_shutdown()
 

@@ -50,6 +50,7 @@ def source():
             "-C",
             str(RETAIL),
             "active/hand_stop.py",
+            "ros_domains.py",
             "route.py",
             "shelf-route.json",
             "-C",

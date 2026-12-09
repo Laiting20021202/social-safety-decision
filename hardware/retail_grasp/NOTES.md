@@ -2,7 +2,7 @@
 
 ## 從工作站啟動實物取放
 
-NUC 開機、馬達電源開啟後，保留常駐的 `openarm-dev`。若容器已停止，可從工作站執行 `ssh tidybot_openarm docker start openarm-dev`。這套操作由工作站啟動 RViz、在 NUC 使用 ROS domain 4，並在閒置時啟動一組原生驅動。
+NUC 開機、馬達電源開啟後，保留常駐的 `openarm-dev`。若容器已停止，可從工作站執行 `ssh tidybot_openarm docker start openarm-dev`。相機固定使用 ROS domain 4。取放可沿用已手動啟動的唯一原生 V10 實機控制器，從 `/proc` 讀其實際 domain（未設定視為 0）並釘住 PID／啟動時間／外掛；若閒置時由工作站新啟動驅動，仍使用 4。active RViz 維持 domain 188，接入既有控制器不要求重啟到 4。
 
 1. 將雙臂安置在自然垂下的支撐位。若前一輪中止在半途並仍出力，先由現場承接雙臂與袋子的重量，依實機交接流程卸力並托回。保持通道淨空、急停可及。
 2. 將第一包放在登錄的收貨位置，收貨盤與架面對齊，雙手離開。於工作站專案目錄執行下方指令。選 `package` 時以實測開度、正向負載與持續時間確認夾住物品，搬運中持續檢查是否滑脫。選 `empty` 時爪間和取物位都要留空。
@@ -17,7 +17,7 @@ cd '/home/david/Desktop/laiting/碩論'
 
 2026-12-02 在新 Wi-Fi 實測工作站為 `192.168.0.227/24`、Thor 為 `192.168.0.186`、OpenArm NUC 為 `192.168.0.218`。取放、示教與 RViz 從工作站使用 `~/.ssh/config` 的 `tidybot_openarm`、`thor` 別名。若 DHCP 重新配發位址，更新對應的 `HostName`，保留各主機的 `HostKeyAlias` 及已核對的主機公鑰。
 
-在工作站執行下列兩行可獨立驗證連線。Thor 會回報 `hrc`，NUC 會回報 `hrclab-NUC15CRSU9`。取放與工作站 RViz 使用 ROS domain 4，示教與 Thor 的 temporal MASt3R 使用 domain 88。
+在工作站執行下列兩行可獨立驗證連線。Thor 會回報 `hrc`，NUC 會回報 `hrclab-NUC15CRSU9`。相機與既有 legacy RViz 使用 domain 4，active 取放命令使用原生控制器的實際 domain，active viewer 使用 188；既有示教與 Thor 預覽使用 domain 88。
 
 ```bash
 ssh -T -x -o BatchMode=yes thor hostname
@@ -52,13 +52,15 @@ cd '/home/david/Desktop/laiting/碩論'
 ./hardware/retail_grasp/openarm-cod-test stop-all
 ```
 
-1. 程式會取消本工作站等候啟動或正在執行的取放，並到 NUC 核對目前由 `openarm-dev` 管理的 V10 實機雙臂驅動。已在實驗室以標準指令手動啟動的雙臂也能辨識。
+1. 程式會取消本工作站等候啟動或正在執行的取放，並到 NUC 核對目前由 `openarm-dev` 管理的 V10 實機雙臂驅動。已在實驗室以標準指令手動啟動的雙臂也能辨識，domain 由 manager 讀取（未設定為 0），並核對其 launch 使用相同值。
 2. 看到支撐提示，先目視動作已停，從目前高度獨立承接雙臂及物品的全重，急停保持可及，再輸入 `SUPPORTED`。程式會正常關閉已辨識的 launch，列出兩路馬達的停用回報。
 3. 看到 `can0 8/8` 與 `can1 8/8` 並目視左右關節都轉紅後，現場人員可托回自然垂下的支撐位，重新擺好第一包。若指令顯示目前沒有任務或控制器，請以現場燈號確認狀態。
 
 2026-12-03 的 NUC 唯讀紀錄顯示，手動啟動的雙臂 launch 和控制器都在 domain 4，控制器載入了 `fe99c8d3458d` 診斷版的 `libopenarm_hardware.so`。舊版 `stop-all` 只辨識原廠安裝路徑，因此在顯示 `SUPPORTED` 前退出，當時應視雙臂為仍可能出力。現在卸力時會比對控制器實際載入的檔案與磁碟檔案的裝置編號和 inode，並核對這個診斷版的 SHA-256。這項核對用於辨識要關閉的驅動。
 
-`stop-supported` 省略目錄時也會自動核對現況。指定紀錄目錄只適用於交接該紀錄所啟動的單一驅動。
+`stop-supported` 省略目錄時也會自動核對現況。指定紀錄目錄只適用於交接該紀錄自行啟動的單一驅動，不會改關另一個手動程序。`stop-all` 在完成上述身分核對後，仍須支撐交接並輸入 `SUPPORTED` 才送 SIGINT。
+
+12 月 9 日唯讀核對曾在 domain 0 發現 PID 2550698、五個 active 控制器與遞增的 16 軸 JointState；12:44:26 的原生 launch 紀錄顯示操作者 Ctrl+C 後正常退出。其後成功取像使用閒置狀態的兩筆編碼器查詢，沒有完成手動驅動接管或實機運動驗收。接線將相機 context 固定在 4，`Native` 使用原控制 domain，影像 relay 為 `/joint_states` 另建唯讀 context，不建立控制橋。
 
 ## 2026-12-01 現場確認的啟動方式
 
@@ -72,7 +74,7 @@ cd '/home/david/Desktop/laiting/碩論'
 docker exec -it openarm-dev bash
 ```
 
-以下指令在容器內執行。現場使用已載入 ROS 環境的互動 shell，執行了 `export ROS_DOMAIN_ID=4`。新 shell 可用下列第一行同時載入實驗室 workspace 和設定 domain，第二行應印出 `4`。之後開啟的 ROS 終端及工作站 RViz 也使用 4。
+以下保留 12 月 1 日選 domain 4 的啟動示例。現場使用已載入 ROS 環境的互動 shell，執行了 `export ROS_DOMAIN_ID=4`。新 shell 可用下列第一行同時載入實驗室 workspace 和設定 domain，第二行應印出 `4`。查這個示例的 ROS 控制器時使用 4；12 月 9 日後，取放接入程式會直接使用既有手動控制器的實際 domain，`source ... 4` 是新 shell 的可選設定。
 
 ```bash
 source /root/openarm/environment.sh 4
@@ -100,7 +102,7 @@ sudo ip link set can1 type can bitrate 1000000 dbitrate 5000000 fd on && sudo ip
 ros2 launch openarm_bringup openarm.bimanual.launch.py arm_type:=v10 use_fake_hardware:=false
 ```
 
-這個原生 launch 會使能馬達、送出雙臂回零與夾爪命令，並開啟 RViz。用另一個已載入同一環境、domain 4 的終端執行 `ros2 control list_controllers` 與 `ros2 topic echo /joint_states --once`，可查看控制器與關節回授。手臂回到有支撐的位置後，才在啟動終端按 `Ctrl-C` 結束。要執行預定貨架取放循環，使用[取放測試入口](README.md#實機測試)，每次由一個控制器持有 CAN。
+這個原生 launch 會使能馬達、送出雙臂回零與夾爪命令，並開啟 RViz。用另一個已載入同一環境及控制器實際 domain（此例為 4）的終端執行 `ros2 control list_controllers` 與 `ros2 topic echo /joint_states --once`，可查看控制器與關節回授。手臂回到有支撐的位置後，才在啟動終端按 `Ctrl-C` 結束。要執行預定貨架取放循環，使用[取放測試入口](README.md#實機測試)，每次由一個控制器持有 CAN。
 
 ### 本次核對結果
 
@@ -124,7 +126,7 @@ cd "/home/david/Desktop/laiting/碩論"
 ./hardware/retail_grasp/openarm-cod-test rehearse --payload package
 ```
 
-**實體雙臂空夾**走同一條路線，右爪不放包裝。從支撐上的垂姿開始，由下列指令啟動工作站 RViz 及 NUC 的控制器。若已在另一個終端手動啟動原生控制器，用 `check` 可先查看現況，兩次啟動須分開。核對現場後輸入 `READY`，看到 `awaiting_lamp` 時再依關節燈號輸入 `GREEN` 或 `RED`。
+**實體雙臂空夾**走同一條路線，右爪不放包裝。從支撐上的垂姿開始，由下列指令啟動工作站 RViz 及 NUC 的控制器。若另一個終端已手動啟動唯一原生控制器，取放入口會沿用它的實際 domain；`check` 可先查看現況。核對現場後輸入 `READY`，看到 `awaiting_lamp` 時再依關節燈號輸入 `GREEN` 或 `RED`。
 
 ```bash
 ./hardware/retail_grasp/openarm-cod-test run --payload empty --verify-led
@@ -148,7 +150,7 @@ cd "/home/david/Desktop/laiting/碩論"
 
 啟動時用獨立的 ROS 接收節點讀取最新關節資料。看到 `awaiting_startup_feedback` 或 `waiting_for_joint_stream` 時，雙臂留在支撐位。正常操作使用同一個 120 秒啟動期限，期間持續核對工作站心跳、控制器、兩路 CAN 與支撐位置。綠燈確認可在等待期間輸入。出發前必須有兩筆時間向前且各自未滿 0.25 秒的量測、與 16 顆馬達相符，雙臂也須停穩。真正斷訊或超過啟動期限會結束取放，終端保留原因。
 
-12 月 9 日 07:54 在 NUC 的 host network 與 domain 4 唯讀確認，`can0` 與 `can1` 為 `ERROR-ACTIVE`、1／5 Mbit/s，兩秒內 TX／RX 增量皆為零，核心日誌無讀取權。常駐 `openarm-dev` 有雙鏡節點，未見 ROS 2 控制器服務或 `/joint_states` 發布者。這個待機狀態要等馬達收到查詢才有編碼器回覆。工作站已核對 NUC 原生驅動和 Humble JTC 2.53.1 的安裝。到場確認電源、獨立支撐、淨空及急停後，可先用下列現有入口查詢編碼器。依提示確認後預期取得 `can0 8/8` 與 `can1 8/8`。這個入口有閒置 CAN 修復能力，只有現場同意修復才依提示繼續。完整試跑使用現有 `shelf-auto` 入口，`READY` 後啟動單一驅動，現場確認燈號並輸入 `GREEN` 後，程式出發前還會核對兩筆新鮮且向前的 ROS／CAN 回授。
+12 月 9 日 07:54 在 NUC 的 host network 與 domain 4 唯讀確認，`can0` 與 `can1` 為 `ERROR-ACTIVE`、1／5 Mbit/s，兩秒內 TX／RX 增量皆為零，核心日誌無讀取權。常駐 `openarm-dev` 有雙鏡節點，未見 ROS 2 控制器服務或 `/joint_states` 發布者。這個待機狀態要等馬達收到查詢才有編碼器回覆。工作站已核對 NUC 原生驅動和 Humble JTC 2.53.1 的安裝。到場確認電源、獨立支撐、淨空及急停後，可先用下列現有入口查詢編碼器。依提示確認後預期取得 `can0 8/8` 與 `can1 8/8`。這個入口有閒置 CAN 修復能力，只有現場同意修復才依提示繼續。完整試跑使用現有 `shelf-auto` 入口，`READY` 後沿用唯一手動驅動，或在閒置時新啟動 domain 4 驅動，現場確認燈號並輸入 `GREEN` 後，程式出發前還會核對兩筆新鮮且向前的 ROS／CAN 回授。
 
 ```bash
 ./hardware/retail_grasp/openarm-cod-test feedback

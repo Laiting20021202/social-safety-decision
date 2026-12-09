@@ -4,6 +4,7 @@ import threading
 import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from itertools import pairwise, product
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -309,9 +310,6 @@ class Cameras:
     last_alignment_report = 0
 
     def __init__(self, node, folder, req):
-        from capture import CAMERAS, RGB, check_owner
-        from chest_depth import camera_owner
-
         cv2.setNumThreads(1)
         self.node = node
         self.folder = folder
@@ -336,26 +334,43 @@ class Cameras:
         self.source_ms = None
         self.next_inventory = 0.0
         self.reader = RGBReader(self.expected_size)
-        for camera in (CHEST, WRIST):
-            self.sources[camera] = (
-                camera_owner(camera, CAMERAS[camera]),
-                check_owner(node, camera, RGB),
-            )
-            if not self.sources[camera][0]:
-                raise RuntimeError("camera serial or launch not verified")
 
     def __enter__(self):
-        self.pool = ThreadPoolExecutor(max_workers=1)
+        import rclpy
+        from rclpy.context import Context
+        from capture import CAMERAS, RGB, check_owner
+        from chest_depth import camera_owner
+        from ros_domains import CAMERA_DOMAIN
+
+        self.resources = ExitStack()
         try:
-            self.reader.start(self.node.context)
+            self.pool = ThreadPoolExecutor(max_workers=1)
+            self.resources.callback(self.pool.shutdown, wait=False, cancel_futures=True)
+            context = Context()
+            rclpy.init(context=context, domain_id=CAMERA_DOMAIN)
+            self.resources.callback(rclpy.try_shutdown, context=context)
+            self.reader.start(context)
+            self.resources.callback(self.reader.close)
+            launches = {name: camera_owner(name, CAMERAS[name]) for name in (CHEST, WRIST)}
+            if not all(launches.values()):
+                raise RuntimeError("camera serial or launch not verified")
+            deadline = time.monotonic() + 4.0
+            while True:
+                gids = {name: check_owner(self.reader.node, name, RGB, discovering=True)
+                        for name in launches}
+                if all(gids.values()):
+                    self.sources = {name: (launches[name], gids[name]) for name in launches}
+                    break
+                if time.monotonic() >= deadline:
+                    raise RuntimeError("camera publisher discovery timed out")
+                time.sleep(.02)
         except BaseException:
-            self.pool.shutdown(wait=False, cancel_futures=True)
+            self.resources.close()
             raise
         return self
 
     def __exit__(self, *args):
-        self.reader.close()
-        self.pool.shutdown(wait=False, cancel_futures=True)
+        self.resources.close()
         if self.evidence:
             # No PNG encoding or filesystem access on the motion/hold loop.
             try:
@@ -425,7 +440,7 @@ class Cameras:
             for camera, expected in self.sources.items():
                 if (
                     camera_owner(camera, CAMERAS[camera]),
-                    check_owner(self.node, camera, RGB),
+                    check_owner(self.reader.node, camera, RGB),
                 ) != expected:
                     raise RuntimeError("camera source changed")
             self.source_ms = round((time.monotonic() - start) * 1000, 1)

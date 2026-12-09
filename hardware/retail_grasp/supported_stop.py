@@ -58,11 +58,16 @@ def launch_identity(proc, manager, domain, *, allow_lab=False):
                    if line.startswith('PPid:')))
     parent = proc / str(pid)
     args = (parent / 'cmdline').read_bytes().split(b'\0')
-    domain_entry = f'ROS_DOMAIN_ID={domain}'.encode()
-    if domain_entry not in (parent / 'environ').read_bytes().split(b'\0'):
+    # This file also runs alone via stdin during a supported stop.
+    def process_domain(directory):
+        env = dict(item.split(b'=', 1) for item in (directory / 'environ').read_bytes().split(b'\0') if b'=' in item)
+        return int(env.get(b'ROS_DOMAIN_ID', b'0'))
+
+    domain = process_domain(manager_dir) if domain is None else int(domain)
+    if process_domain(parent) != domain:
         raise RuntimeError('原生 launch 的 ROS domain 不符。')
     if allow_lab:
-        if domain_entry not in (manager_dir/'environ').read_bytes().split(b'\0'):
+        if process_domain(manager_dir) != domain:
             raise RuntimeError(f'控制器 {manager} 的 ROS domain 不符。')
         if ({arg for arg in args if arg.startswith(b'arm_type:=')} != {b'arm_type:=v10'} or
                 any(arg.startswith(b'right_can_interface:=') and arg != b'right_can_interface:=can0' or
@@ -92,7 +97,7 @@ def verified_launch(proc, manager, snapshot_hash, domain):
 
 
 def ticket(proc, manager):
-    pid, identity = launch_identity(proc, manager, '4', allow_lab=True)
+    pid, identity = launch_identity(proc, manager, None, allow_lab=True)
     def started(process):
         return (proc/str(process)/'stat').read_text().rsplit(') ', 1)[1].split()[19]
     return [manager, started(manager), pid, started(pid), identity]

@@ -267,6 +267,7 @@ class ActiveEncoderTests(unittest.TestCase):
                 "shelf-route.json",
                 "startup_feedback.py",
                 "running_driver.py",
+                "ros_domains.py",
                 "supported_stop.py",
             ):
                 (root / f).parent.mkdir(parents=True, exist_ok=True)

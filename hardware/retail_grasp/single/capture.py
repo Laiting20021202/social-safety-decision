@@ -313,7 +313,7 @@ def main():
             if args.existing_driver:
                 from running_driver import running_driver
                 from wire import Wire
-                check_driver = resources.enter_context(running_driver('4'))
+                check_driver = resources.enter_context(running_driver())
                 wire = Wire()
                 resources.callback(wire.close)
             values = collect(node, args.encoders, args.seconds, chest_only=args.chest_only,

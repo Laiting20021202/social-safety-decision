@@ -52,6 +52,7 @@ def capture(encoders, duration, baseline=False, chest_only=False, supported_star
             "temporal_input.py",
             "startup_feedback.py",
             "running_driver.py",
+            "ros_domains.py",
             "supported_stop.py",
             "wire.py",
             "route.py",

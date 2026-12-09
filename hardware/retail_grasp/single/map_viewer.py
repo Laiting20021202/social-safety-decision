@@ -162,7 +162,13 @@ def receive(stream, frames, joints=None):
 
 
 def watch(frames, joints=None):
-    program = (HERE / "rgb_stream.py").read_text()
+    # This remote -c source has no local import path for its domain helper.
+    helper = (HERE.parent / "ros_domains.py").read_text()
+    program = ("import sys, types\n"
+               "domains = types.ModuleType('ros_domains')\n"
+               f"exec({helper!r}, domains.__dict__)\n"
+               "sys.modules['ros_domains'] = domains\n"
+               + (HERE / "rgb_stream.py").read_text())
     setup = "source /root/openarm/environment.sh 4 >/dev/null; export ROS_LOCALHOST_ONLY=0 RMW_IMPLEMENTATION=rmw_fastrtps_cpp; "
     cmd = shlex.join(
         [

@@ -9,6 +9,7 @@ from unittest.mock import Mock, patch
 
 import host
 import running_driver
+import ros_domains
 from route import FINGER, JOINTS, LEFT_FINGER
 from single.capture import joint_sample
 
@@ -28,6 +29,12 @@ class ManualDriver(unittest.TestCase):
                 plugin.assert_called_once_with(process)
                 with self.assertRaisesRegex(RuntimeError, 'domain'):
                     running_driver.verify_process(process, 0)
+                (process / 'environ').write_bytes(b'PATH=/bin\0')
+                self.assertEqual(ros_domains.process_domain(process), 0)
+                self.assertEqual(running_driver.verify_process(process), 'lab:diagnostic')
+                self.assertEqual(running_driver.verify_process(process, 0), 'lab:diagnostic')
+                with self.assertRaisesRegex(RuntimeError, 'domain'):
+                    running_driver.verify_process(process, 4)
 
     def test_active_attaches_to_the_existing_owner_without_starting_a_driver(self):
         with tempfile.TemporaryDirectory() as tmp, patch('host.HERE', Path(tmp)), \

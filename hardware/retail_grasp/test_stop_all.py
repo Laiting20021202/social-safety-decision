@@ -168,6 +168,15 @@ class StopAllTest(unittest.TestCase):
                     supported_stop.launch_identity(proc,10,'4',allow_lab=True)
                 (folder/'environ').write_bytes(b'ROS_DOMAIN_ID=4\0')
 
+            for folder in (parent, manager):
+                (folder/'environ').write_bytes(b'PATH=/bin\0')
+                (folder/'stat').write_text(folder.name + ' (controller) ' + ' '.join(['0'] * 19 + [folder.name + '123']))
+            self.assertEqual(supported_stop.ticket(proc, 10), [10, '10123', 7, '7123', 'lab'])
+            (parent/'environ').write_bytes(b'ROS_DOMAIN_ID=4\0')
+            with self.assertRaisesRegex(RuntimeError, 'domain'):
+                supported_stop.ticket(proc, 10)
+            (manager/'environ').write_bytes(b'ROS_DOMAIN_ID=4\0')
+
             overlay = proc/'diagnostic_versions'/'fe99c8d3458d'/'install'/'lib'/binary.name
             overlay.parent.mkdir(parents=True)
             overlay.write_bytes(b'diagnostic build')

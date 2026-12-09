@@ -30,13 +30,15 @@
 
 ### 貨架取放的感知與回授
 
-`shelf-auto --verify-led --hand-stop` 現在可沿用操作者在 NUC `openarm-dev`、ROS domain 4 手動啟動的唯一原生雙臂控制器。取像被動讀取已使能的 16 軸回授，以 PID、啟動時間及同輪起點綁定控制器；完成後由原驅動保持支撐。此入口以固定版本的 thin-chest Temporal MASt3R 和雙鏡偵手並行監看，場景經 `ControlFeed → MetricLane` 參與驗路。程式無個人設定時為 Thor 優先；本工作站依即時時效實測已選本機 GPU，啟動前會釋放 Isaac Kit。
+`shelf-auto --verify-led --hand-stop` 可沿用操作者在 NUC `openarm-dev` 手動啟動的唯一原生 V10 實機控制器。由 `/proc` 讀取其實際 ROS domain（未設定視為 0），以 PID、啟動時間、domain、外掛及同輪起點綁定；取像被動讀取已使能的 16 軸回授，回位後由原驅動保持支撐。相機維持 domain 4，關節訂閱與控制命令使用該驅動的 domain；新啟動驅動仍為 4，active viewer／planner 為 188／189、191。此入口以固定版本的 thin-chest Temporal MASt3R 和雙鏡偵手並行監看，場景經 `ControlFeed → MetricLane` 參與驗路。程式無個人設定時為 Thor 優先；本工作站依即時時效實測已選本機 GPU，啟動前會釋放 Isaac Kit。
+
+本次 domain 接線修正以 461 項隔離 Humble 測試驗證，含 control domain 0 下的相機 context 4、domain 0／4 關節訂閱與未設定 domain 的 `stop-all` 身分票證。實機唯讀曾確認 domain 0 的五個 active 控制器與 16 軸遞增回授；操作者退出驅動後，後續取像走閒置狀態的兩筆編碼器查詢，尚未完成新的控制器接管或運動驗收。[本批接線與證據](results/shelf_restock/20261209-manual-domain/README.md)
 
 工作站、NUC 與 Thor 的本機憑證查找方式見 [Secret Service 鑰匙圈](hardware/retail_grasp/LOCAL_ACCESS.md)，專案檔案不保存密碼。
 
-12/09 已恢復工作站時鐘同步，與 NUC／Thor 的五次 SSH 量測偏差為 7.8–11.2 ms。Thor 的 312 幀即時結果，曝光至結果 P50／P95 為 446.4／513.7 ms，162 幀在 450 ms 內；本機 151 幀為 396.1／457.1 ms，因此目前選本機。隔離 Humble 測試 458 項通過。短暫地圖過期仍停送，停穩證據由新鮮關節與相機獨立維持；來源曝光斷續仍重置。兩個 GPU 後端均完成唯讀實測；手動控制器接管、實機運動、取放與停距尚未驗收。[啟動與限制](hardware/retail_grasp/active/README.md#手動控制器與-thor-感知) · [精選驗證結果](results/shelf_restock/20261209-manual-thor/README.md)
+12/09 已恢復工作站時鐘同步，與 NUC／Thor 的五次 SSH 量測偏差為 7.8–11.2 ms。Thor 的 312 幀即時結果，曝光至結果 P50／P95 為 446.4／513.7 ms，162 幀在 450 ms 內；本機 151 幀為 396.1／457.1 ms，因此目前選本機。前批隔離 Humble 測試 458 項通過。短暫地圖過期仍停送，停穩證據由新鮮關節與相機獨立維持；來源曝光斷續仍重置。兩個 GPU 後端均完成唯讀實測；手動控制器接管、實機運動、取放與停距尚未驗收。[啟動與限制](hardware/retail_grasp/active/README.md#手動控制器與-thor-感知) · [精選驗證結果](results/shelf_restock/20261209-manual-thor/README.md)
 
-貨架搬運使用有時間戳的編碼器回授。中度且仍有實測進度的落後會預先降低後段速度，於下一個指令視窗與煞車尾段之後的首個零速路點生效。末端偏差由既有逐軸補償修正，送出前重驗補償後的軌跡。12/09 NUC 唯讀檢查確認雙路 CAN 已啟用、domain 4 的驅動待啟動。現場測試仍待上電後查詢兩路各八顆編碼器。[回授辨識與實機順序](hardware/retail_grasp/NOTES.md#起點等待關節回授)
+貨架搬運使用有時間戳的編碼器回授。中度且仍有實測進度的落後會預先降低後段速度，於下一個指令視窗與煞車尾段之後的首個零速路點生效。末端偏差由既有逐軸補償修正，送出前重驗補償後的軌跡。12/09 07:54 的 NUC 唯讀檢查確認雙路 CAN 已啟用、當時沒有驅動。現場測試仍待上電後查詢兩路各八顆編碼器。[回授辨識與實機順序](hardware/retail_grasp/NOTES.md#起點等待關節回授)
 
 [shelf-auto 啟動量架](hardware/retail_grasp/README.md#shelf-auto-固定工位自動上架)需要複核胸鏡旋轉時，以雙向背景光流補足深度配對，再分區檢查背景與貨架。假設底座、工位與胸鏡光學中心固定。12/08 21:50、21:52 的封存資料修正後分別有 400、414 個匹配點通過複核。21:50 至 21:53 的四筆封存資料均通過隔離 MoveIt 驗路並保留 22／22 個示教點，ROS 2 Humble 隔離測試共 430 項通過。尚待實機取放驗收。
 
@@ -46,7 +48,7 @@ NUC [相機發布者確認](hardware/retail_grasp/active/README.md#相機發布�
 
 [active 支撐起姿](hardware/retail_grasp/active/README.md#終端指令與現場順序)核對獨立支撐上的雙臂。使用 `shelf-auto` 時，右肘 J4 兩筆起始讀值與校正前實測均在 [−0.0025, 0) rad 時，通過 `GREEN` 與掃掠檢查才可微彎一次。自行啟動新驅動的流程若兩筆均落在上次校正無位移位置的一格內，先保持停用並自動重測；持續相同則等待排查。沿用手動驅動時以本輪被動回授檢查，仍須實測入界及重驗全程。12/08 20:52 三次取像的六筆右肘讀值相同，驅動未啟動；12/03 的首次過零發生在多軸 `taught_start`，支撐微彎仍未證實能入界。[支撐位的關節限位修正](hardware/retail_grasp/NOTES.md#支撐位的關節限位修正)
 
-工作站的 `./hardware/retail_grasp/openarm-cod-test stop-all` 可辨識 NUC `openarm-dev` 在 domain 4 手動啟動、載入 `fe99c8d3458d` 診斷版外掛的雙臂驅動。雙臂及手中物品的全重在目前高度由獨立支撐承接後，依提示輸入 `SUPPORTED`，再以兩路各 8/8 個停用回報及左右關節紅燈確認卸力。[貨架取放的卸力步驟](hardware/retail_grasp/NOTES.md#結束所有取放任務並確認紅燈)
+工作站的 `./hardware/retail_grasp/openarm-cod-test stop-all` 依實際 domain 辨識 NUC `openarm-dev` 手動啟動的 stock 或已驗證 `fe99c8d3458d` 診斷版雙臂驅動。雙臂及手中物品的全重在目前高度由獨立支撐承接後，依提示輸入 `SUPPORTED`，再以兩路各 8/8 個停用回報及左右關節紅燈確認卸力。[貨架取放的卸力步驟](hardware/retail_grasp/NOTES.md#結束所有取放任務並確認紅燈)
 
 從工作站執行 `./hardware/retail_grasp/openarm-cod-test rviz` 可同時查看胸口、固定左側與 Thor 點雲。NUC 透過 SSH 傳兩台 D415 的原始 JPEG，每台最多 5 fps，工作站在 ROS domain 4 發布給 RViz。Thor 另從 domain 88 接收胸口的連續 RGB-D 影格，以 temporal MASt3R 重建表面、設施與包裝候選。固定左側提供側視及示教影像。[相機序號、RViz 話題與復原步驟](hardware/retail_grasp/NOTES.md#工作站的-temporal-mast3r-點雲)
 

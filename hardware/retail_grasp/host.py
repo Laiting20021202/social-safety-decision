@@ -229,10 +229,12 @@ def select_container():
     if not installation['State']['Running'] or installation['HostConfig']['NetworkMode'] != 'host':
         raise RuntimeError('NUC 的 openarm-dev 需要在運行中，且 Docker 網路模式為 host。')
     record = {key: installation[key] for key in ('Name', 'Id', 'Image')}
+    # Retain the legacy startup/shutdown record; driver identity records its actual domain.
     record['ros_domain_id'] = PHYSICAL_DOMAIN
+    record['camera_domain'] = PHYSICAL_DOMAIN
     (HERE / 'native_container.json').write_text(json.dumps(record))
     print('Selected', CONTAINER, record['Id'][:12], 'image', record['Image'],
-          f'ROS_DOMAIN_ID={PHYSICAL_DOMAIN}', flush=True)
+          f'camera domain={PHYSICAL_DOMAIN}; controller domain follows the running driver', flush=True)
     return record['Id']
 
 

@@ -3,6 +3,7 @@
 import json
 import tempfile
 import unittest
+from contextlib import ExitStack
 from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest.mock import Mock, patch
@@ -28,6 +29,9 @@ class ChestChangeTests(unittest.TestCase):
         cam.folder = self.root / "active-data"
         cam.reference = small(self.zero)
         cam.reader = cam.pool = Mock()
+        cam.resources = ExitStack()
+        cam.resources.callback(cam.pool.shutdown, wait=False, cancel_futures=True)
+        cam.resources.callback(cam.reader.close)
         cam.enabled = True
         cam.carrying = cam.watch_wrist = cam.require_wrist = False
         cam.check_source = cam.refresh = Mock()
