@@ -267,7 +267,7 @@ main() {
     fi
     if [[ $mode == run && $route == active ]]; then
         trap 'stop_watch; python3 "$here/active/review.py" "$run" || echo "本輪摘要寫入失敗，請保留原始紀錄。" >&2' EXIT
-        if ! (cd "$here" && sha256sum openarm-cod-test active/*.py single/{planner,capture,nuc,inference,live_view,station,map_viewer,rgb_stream,hand_camera_source,hand_observe}.py \
+        if ! (cd "$here" && sha256sum openarm-cod-test active/*.py single/{planner,capture,nuc,inference,live_view,station,map_viewer,rgb_stream,hand_camera_source,hand_observe,semantic_display,relative_boxes,hand_flow}.py \
             single/runtime.json sim3d/thor.py running_driver.py supported_stop.py ros_domains.py host.py cycle.py \
             motion.py tracking.py trajectory_profile.py grip.py native.py route.py taught-route.json) > "$run/active-source.sha256"; then
             mv "$run/active-source.sha256" "$run/active-source.partial" || true

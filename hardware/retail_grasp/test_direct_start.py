@@ -11,6 +11,7 @@ from unittest.mock import Mock, mock_open, patch
 import numpy as np
 import host
 import motion
+from active.shelf_stop import TRIAL
 from active.recovery import _sample
 from active.worker import validate
 from planner import LEFT_FINGER, FINGER, NAMES, Planning
@@ -76,15 +77,20 @@ class DirectStart(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root/'active-data').mkdir()
-            for name in ('request.json', 'plan.json'):
-                (root/'active-data'/name).write_text('{}')
+            import json
+            request = dict(active=True, shelf_auto=True, shelf_stop=TRIAL, perception='temporal3d',
+                           fixed_reference_matches=329, slots=[[.3,-.08,.21]], deck_cells=[[30,-8]],
+                           stamp_ns=50_000_000, depth_stamp_ns=50_000_000, capture_sha256='this-run')
+            plan = dict(capture_sha256='this-run', right_transfer=dict(carry_reference=dict(packet=1,knots=22,kept=22)))
+            for name, data in (('request.json',request), ('plan.json',plan)):
+                (root/'active-data'/name).write_text(json.dumps(data))
             (root/'active-data/hand-session').write_text('this-session')
             with patch.dict(os.environ, OPENARM_DIRECT_START='1', OPENARM_ROUTE='active', OPENARM_PAYLOAD='package',
                             OPENARM_VERIFY_LED='0', OPENARM_REQUIRE_HAND='1', OPENARM_SHELF_STOP='1',
                             OPENARM_SHELF_AUTO='1', OPENARM_ALLOW_LINK_RECOVERY='0'), \
                     patch.object(host, 'HERE', root), patch.object(host, 'claim_run'), patch.object(host, 'require_heartbeat'), \
                     patch.object(host, 'snapshot'), patch.object(host, 'select_container', return_value='lab'), \
-                    patch.object(host, 'check_snapshot', return_value=[]), patch('active.shelf_stop.verify'), \
+                    patch.object(host, 'check_snapshot', return_value=[]), \
                     patch.object(host, 'owners', return_value=[]) as owners, \
                     patch.object(host, 'use_running_driver', return_value=0) as attach, \
                     patch.object(host, 'verify_startup_feedback') as query, patch.object(host, 'inside') as command:

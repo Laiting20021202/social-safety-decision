@@ -6,8 +6,121 @@ from semantic_display import (
     Display,
     VisualTracks,
     annotate,
+    aligned_labels,
     save,
 )
+
+
+def test_phase_alignment_tracks_each_component_and_rejects_unmatched_images():
+    image = np.random.default_rng(20).integers(0, 256, (120, 160), dtype='u1')
+    jpeg = cv2.imencode('.jpg', image)[1]
+    masks = np.zeros((2,120,160), 'u1')
+    masks[0,25:85,30:90] = 1
+    annotation = dict(jpeg=jpeg, masks=masks, ids=np.array([[0,7,59.5,54.5], [0,99,140,110]]), stamps=[1_000_000_000])
+    translated = cv2.warpAffine(image, np.float32([[1,0,5],[0,1,3]]), (160,120))
+    matched = aligned_labels(annotation, cv2.imencode('.jpg', translated)[1].tobytes(), 1_067_000_000)
+    assert len(matched['ids']) == 1
+    np.testing.assert_allclose(matched['ids'][0], [0,7,64.5,57.5], atol=1)
+    assert matched['masks'][0].sum() >= 3000
+    assert aligned_labels(annotation, jpeg.tobytes(), 1_200_000_000) is None
+    blank = cv2.imencode('.jpg', np.zeros_like(image))[1].tobytes()
+    assert not aligned_labels(annotation, blank, 1_067_000_000)['ids'].size
+
+
+def test_registered_preview_boxes_never_become_control_collision_boxes(tmp_path):
+    import base64
+    import zlib
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from relative_boxes import preview_objects
+
+    stamp, now = 1_000_000_000, time.monotonic()
+    image = np.random.default_rng(4).integers(0, 256, (80,100), dtype='u1')
+    jpeg = cv2.imencode('.jpg', image)[1]
+    masks = np.zeros((2,80,100),'u1')
+    masks[0,20:60,20:60] = 1
+    annotation = dict(jpeg=jpeg, masks=masks, ids=np.array([[0,7,39.5,39.5]]), stamps=[stamp], arrival=now)
+    v,u = np.mgrid[20:60:2,20:60:2]
+    uv = np.c_[u.ravel(),v.ravel()]
+    xyz = np.c_[uv*.001,np.full(len(uv),.4)]
+    encoded = base64.b64encode(zlib.compress(uv.astype('<i2').tobytes())).decode()
+    state = dict(display_geometry=(xyz,encoded), display_registered=False, display_preview=True,
+                 display_jpeg=jpeg.tobytes(), display_item={'stamp_ns':stamp}, display_feedback=[0.]*16)
+    viewer = Display(tmp_path)
+    viewer.history.append(annotation)
+    world = SimpleNamespace(origin=np.zeros(3), update=Mock(return_value=dict(scale=2.,boxes_mm=[[1,2,3]])))
+    latest = now,stamp,state,200.
+    joined = viewer.associate(latest,world)
+    assert len(joined[2]['objects']) == 1
+    np.testing.assert_allclose(joined[2]['objects'][0][2], [0.078,0.078,.8], atol=.002)
+    assert 'metric' not in state and 'metric' not in joined[2]
+    assert len(preview_objects(joined,annotation,now+.1)) == 1
+    viewer.associate(latest,world)
+    world.update.assert_called_once()
+    state['display_preview'] = False
+    assert viewer.associate(latest,world) is None  # Failed control registration has no estimated 3D box.
+    state['display_preview'] = True
+    viewer.registration_key = None
+    world.update.side_effect = ValueError('no scale')
+    assert viewer.associate(latest,world) is None
+    world.update.reset_mock()
+    state['display_geometry'] = xyz, 'broken display metadata'
+    assert viewer.associate(latest,world) is None
+    world.update.assert_not_called()
+
+
+def test_annotation_history_keeps_latest_freshness_and_has_a_fixed_bound(tmp_path):
+    import os
+
+    frame = np.zeros((2,20,30,3),'u1')
+    viewer = Display(tmp_path)
+    for stamp in range(30):
+        with (tmp_path/'tracked.npz').open('wb') as stream:
+            np.savez(stream,frames=frame,jpeg=np.array([1],dtype='u1'),masks=np.zeros((2,20,30),'u1'),
+                     ids=np.empty((0,4)),stamps=[stamp],arrival=time.monotonic())
+        os.utime(tmp_path/'tracked.npz', ns=((stamp+1)*1_000_000,)*2)
+        assert viewer.latest()[0] is not None
+    assert len(viewer.history) == 24
+    with (tmp_path/'tracked.npz').open('wb') as stream:
+        np.savez(stream,frames=frame,arrival=time.monotonic()-1)
+    assert viewer.latest() == (None,None)
+
+
+def test_box_registration_cannot_block_the_gui_or_its_label_reader(tmp_path, monkeypatch):
+    import threading
+    import pytest
+
+    entered, release = threading.Event(), threading.Event()
+    viewer = Display(tmp_path)
+    result = (time.monotonic(), 42, dict(objects=[]), 200.)
+    def slow(*_):
+        entered.set()
+        assert release.wait(2)
+        return result
+    monkeypatch.setattr(viewer, 'associate', slow)
+    try:
+        assert viewer.render(result) is None
+        assert entered.wait(1)
+        assert viewer.render(result) is None
+        assert viewer.latest() == (None,None)
+        release.set()
+        viewer.pending.result(timeout=1)
+        assert viewer.render(result) == result
+        def fail(*_):
+            raise RuntimeError('optional overlay failure')
+        monkeypatch.setattr(viewer, 'associate', fail)
+        next_result = result[0],43,result[2],result[3]
+        viewer.render(next_result)
+        with pytest.raises(RuntimeError):
+            viewer.pending.result(timeout=1)
+        assert viewer.render(next_result) is None
+        monkeypatch.setattr(viewer, 'associate', lambda *_: result)
+        viewer.render((result[0],44,result[2],result[3]))
+        viewer.pending.result(timeout=1)
+        assert viewer.render((result[0],44,result[2],result[3])) == result
+    finally:
+        release.set()
+        viewer.close()
 
 
 def view():

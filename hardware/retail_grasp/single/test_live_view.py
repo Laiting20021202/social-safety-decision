@@ -30,6 +30,26 @@ def encode(a):
 
 
 class Stream(unittest.TestCase):
+    def test_invalid_display_uv_cannot_prevent_a_control_scene_publication(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        from live_view import display_map
+
+        xyz = np.array([[.2,.1,.3],[.3,.1,.4]])
+        robot = SimpleNamespace(ownership=lambda points,*_: [np.zeros(len(points),bool)]*4)
+        world = SimpleNamespace(origin=np.zeros(3),update=Mock(return_value=dict(scale=1.,boxes_mm=[])))
+        with tempfile.TemporaryDirectory() as directory:
+            feed = ControlFeed(Path(directory),'this-run')
+            for invalid in (None,'invalid base64',encode(np.array([1],dtype='<i2'))):
+                decoded = dict(surface=(xyz,np.zeros_like(xyz,dtype='u1')),
+                               fixtures=(xyz[:0],None),pouches=(xyz[:0],None))
+                with patch('live_view.decode_map',return_value=decoded):
+                    result = display_map({'source_uv':invalid},42,None,[0.]*16,robot,world,
+                                         controlled=True,context=(1,None,None),export_geometry=True)
+                feed.publish(1,result['metric'])
+                self.assertEqual(json.loads((Path(directory)/'control-scene.json').read_text())['context'],1)
+                self.assertEqual(result['display_geometry'][1],invalid)
+
     def test_preview_bridges_gpu_interval_only_for_current_matching_track(self):
         from relative_boxes import preview_objects
         obj = (0, 1, [0, 0, 0], [.2, .1, .1])

@@ -214,13 +214,15 @@ def verify(req, plan, *, auto=False):
         raise ValueError('Automatic release policy mismatch')
     if "chest_rotation_check" in req and not auto:
         raise ValueError("Chest rotation correction requires shelf-auto")
+    if 'perception' in req and not (auto and req['perception'] == 'temporal3d'):
+        raise ValueError('Unsupported shelf-stop perception mode')
     if (req.get("shelf_stop") != TRIAL or req.get("active") is not True
             or req.get("fixed_reference_matches", 0) < 90
             or not req.get("slots") or not req.get("deck_cells")
             or not req.get("capture_sha256") or plan.get("capture_sha256") != req["capture_sha256"]
             or type(req.get("depth_stamp_ns")) is not int or req["depth_stamp_ns"] <= 0
             or abs(req["stamp_ns"] - req["depth_stamp_ns"]) > 25_000_000
-            or any(k in req for k in ("lift_only", "attended_observer", "survey_rgb", "perception",
+            or any(k in req for k in ("lift_only", "attended_observer", "survey_rgb",
                                       "planning_only", "synthetic_fixture", "rgb_only", "wrist_rgb",
                                       "motion_authority"))):
         raise ValueError("Invalid shelf-stop RGB-D request")

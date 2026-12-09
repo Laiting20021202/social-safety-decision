@@ -20,9 +20,11 @@ Temporal 使用原始胸鏡 JPEG 與曝光時戳，初始化尺度與修正後�
 python3 hardware/retail_grasp/single/verify_inference.py "$CAPTURE" --seconds 30
 ```
 
-此批修正取像私有目錄缺少 `candump` 的問題：共享 `host.stage_candump` 將 NUC 主機上的可執行檔放入 `one-bag` 目錄，被動接收現有驅動的 CAN 回覆。完整準備另量到左爪約 −0.47 mm 的閉爪殘差；active `Planning` 僅在左爪下限為 0、原值在 [−0.002, 0) m 時，把私有 `self.q` 幾何設為 0，`request.joints`／`measured_joints` 保留原值，沒有左爪動作命令。
+NUC `shelf_stop.verify` 只在自動上架接受明確的 `perception=temporal3d`，修正工作站準備成功後仍被舊欄位禁用規則拒絕的問題；其他 `perception` 值、RGB-only 與禁用欄位仍拒絕，深度時戳及 capture SHA 檢查維持。`20261209-143523-esqITx3a` 的同輪封存資料已經真實 NUC `host.run` 通過前置驗證，在發動邊界以 `check_only=True` 核對 PID 2600764、domain 0，`Native check-existing` 回傳 0。476 項隔離 Humble 測試通過（兩項既有警告）；本批未送運動或電源命令，實際取放尚未完成。[請求與框線精選驗證](../../../results/shelf_restock/20261209-request-box/README.md)
 
-PID 2600764、domain 0 的被動取像含 16 軸；`Native check-existing`、五個 active 控制器及 `existing_hold` 核對通過。雙鏡來源的曝光／關節差最多 4.52 ms，relay 留有 32 筆關節歷史。新鮮 `prepare --shelf-auto` 核對 353 個固定點、胸鏡修正 0.7468°、8,038 個狀態，保留 22／22 示教點，退爪及雙臂回程完整驗路。471 項隔離 Humble 測試通過（兩項既有警告）；本批未送運動或電源命令，實機取放仍待驗收。[直接啟動精選結果](../../../results/shelf_restock/20261209-manual-start/README.md)
+前批修正取像私有目錄缺少 `candump` 的問題：共享 `host.stage_candump` 將 NUC 主機上的可執行檔放入 `one-bag` 目錄，被動接收現有驅動的 CAN 回覆。完整準備另量到左爪約 −0.47 mm 的閉爪殘差；active `Planning` 僅在左爪下限為 0、原值在 [−0.002, 0) m 時，把私有 `self.q` 幾何設為 0，`request.joints`／`measured_joints` 保留原值，沒有左爪動作命令。
+
+前批 PID 2600764、domain 0 的被動取像含 16 軸；`Native check-existing`、五個 active 控制器及 `existing_hold` 核對通過。雙鏡來源的曝光／關節差最多 4.52 ms，relay 留有 32 筆關節歷史。新鮮 `prepare --shelf-auto` 核對 353 個固定點、胸鏡修正 0.7468°、8,038 個狀態，保留 22／22 示教點，退爪及雙臂回程完整驗路。471 項隔離 Humble 測試通過（兩項既有警告）；本批未送運動或電源命令，實機取放仍待驗收。[直接啟動精選結果](../../../results/shelf_restock/20261209-manual-start/README.md)
 
 前批 12/09 修復工作站時鐘後，`systemd-timesyncd` 回報已同步；同一 SSH 連線五次量測相對 NUC 為 7.8–8.8 ms、Thor 為 11.15–11.20 ms。Thor 即時 312 幀推論 P50／P95 為 277.2／287.1 ms，曝光至結果為 446.4／513.7 ms，162／312 幀在 450 ms 內；本機 151 幀分別為 236.6／248.5 ms、396.1／457.1 ms。因此當前選本機，450 ms 期限保持，較晚資料仍停止續送。兩個後端皆收到真實胸鏡並產生場景結果，但無運行中的手臂控制器，`matched_joints=false`，不代表已接管實機。前批隔離 Humble 測試 458 項通過（兩項既有警告）。[精選數據與重跑入口](../../../results/shelf_restock/20261209-manual-thor/README.md)，原始證據在 `~/.local/state/openarm-manual-thor-20261209/`；完整接管、實機運動、取放及停止距離尚未實測。
 
@@ -55,10 +57,16 @@ flowchart LR
     SELECT["Backend config / local selected on this workstation"]
     LOCAL["Local GPU / stop Isaac first"]
     HAND["Dual-view hand_watch"]
+    BOXES["semantic_display worker / display-only World + LK / 24 packets, 2.4 s"]
+    RVIZ["RViz / localhost domain 188 / Scene.draw + blue pouch and red hand boxes"]
     CLIENT -->|"Same capture + corrected survey"| MAP
     MAP -->|"Select backend"| SELECT
     SELECT -->|"local or auto Thor startup failure"| LOCAL
     LOCAL -->|"TEMPORAL_REFERENCE / TEMPORAL_LIVE"| MAP
+    MAP -->|"source_xyz + source_uv + exposure JPEG"| BOXES
+    HAND -->|"hand-display/*.npz / same stamp or within 100 ms"| BOXES
+    BOXES -->|"/single_pouch/preview / display markers only"| RVIZ
+    MAP -->|"/single_pouch/live/* + context-bound Scene.draw markers"| RVIZ
   end
   subgraph THOR["Jetson Thor / network-none GPU container"]
     MODEL["Pinned thin-chest Temporal MASt3R"]
@@ -403,6 +411,8 @@ flowchart LR
 active 顯示保留 thin chest `rgbd` decoder，先以本輪 t0 深度與 MASt3R 點圖的中位比例做一次尺度錨定，之後只以相鄰胸鏡 RGB 點圖估計光學 Z，連續更新 temporal decoder 的幾何與特徵記憶。GPU 容器沒有網路，每次最多一筆推論，取最新影格。超過一秒的輸入間隔會重設記憶並保留原尺度錨點。`/single_pouch/live/{surface,fixtures,pouches}` 為持續更新的估計表面及類別圖層，尚無深度精度、動態物體或跨場景尺度驗收。
 
 顯示依曝光時戳配對關節與 FK，容許兩者差最多 40 ms。幾何分組區分手臂、已夾袋、已登記放好的袋與遮蔽，這些點不建立新的前景障礙，既有 MoveIt 機體與袋體碰撞持續保留。RViz 仍可顯示已知袋體表面，分組並非語意辨識人手。配對不足標示 `unfiltered`，尺度配準失敗不畫估計障礙，也不供應原生控制場景。橘紅框是 Temporal 前景估計，紅色視線禁區屬預設模式。青色掃掠逐個繪製手部、手指及袋體，圖示移除採樣餘量，控制檢查仍保留完整餘量。
+
+Temporal 控制模式也保留完整 `source_xyz`、`source_uv` 與同曝光 JPEG，供獨立顯示 worker 配對語意遮罩。顯示快取最多 24 筆、2.4 秒；同曝光直接配對，相差不超過 100 ms 時以既有雙向 LK 逐物件對齊，依原質心匹配 ID，配準或對齊失敗不產生新框。尚無控制 context 時使用獨立 preview `World`，其 metric 不送往 `ControlFeed`、不建立控制碰撞盒；已有 context 時沿用原控制配準。`ControlFeed.publish`、最新 RGB 選擇及 450 ms 控制期限未改，語意 `latest` 的 0.48 秒與既有預覽 18 px／2.4 秒限制保留。`Scene.draw` 與藍袋／紅手語意框並列顯示。
 
 domain 188 的原生 active 設定預設顯示 `/single_pouch/t0/surface` 灰色 t0 背景、`/single_pouch/live/surface` 即時估計、URDF／TF，以及 `/single_pouch/preview` 的綠色已驗候選和橘色碰撞盒。盒線完整顯示，最多前十六盒標出 X/Y/Z 毫米尺寸，這是模型包絡。fixtures／pouches 類別圖層仍發布，預設隱藏。
 

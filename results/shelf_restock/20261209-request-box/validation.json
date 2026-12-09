@@ -1,0 +1,82 @@
+{
+  "date": "2026-12-09",
+  "baseline": "554b13ab0499f19f96f9f829a6499d0d7c4810b3",
+  "failed_run": "20261209-143523-esqITx3a",
+  "capture_sha256": "c9cdea5f55d71502e170f514d460393fd15a25121e7593a17d6e87c18261262a",
+  "startup_cause": "CLI added perception=temporal3d after prepare; NUC shelf-stop validator still forbade that field",
+  "startup_fix": "Only shelf_auto=true with literal temporal3d is accepted; unknown modes and original RGB-D provenance checks remain rejected",
+  "nuc_replay": {
+    "archived_request_used": true,
+    "perception": "temporal3d",
+    "host_run_validation": "passed",
+    "actuation_boundary": "use_running_driver forced to check_only=True",
+    "operator_transport_heartbeat": "stubbed in read-only harness",
+    "native_mode": "check-existing",
+    "exit_code": 0,
+    "driver": {
+      "pid": 2600764,
+      "start_ticks": 26706616,
+      "domain": 0,
+      "plugin": "lab"
+    },
+    "motion_or_power_commands_sent": false
+  },
+  "rviz_cause": [
+    "ControlFeed mode disabled annotation association so no 3D semantic objects were constructed",
+    "Semantic display also suppressed scene.draw collision markers"
+  ],
+  "rviz_fix": {
+    "cache_entries": 24,
+    "cache_ttl_s": 2.4,
+    "phase_alignment_max_ms": 100,
+    "alignment": "Existing per-component forward/backward LK and RANSAC; source-centroid track ID association",
+    "registration": "Independent preview World in display worker before native context; original control World with context",
+    "optional_uv_decode": "Display worker only; malformed metadata cannot stop control scene publication",
+    "worker_errors": "Clear optional object markers and continue main viewer/control producer",
+    "current_label_ttl_s": 0.48,
+    "current_track_center_gate_px": 18,
+    "control_deadline_ms": 450,
+    "preview_metric_used_for_control": false,
+    "original_run_control_scene_file_exists": false
+  },
+  "rviz_final_sample": {
+    "box_frames": 174,
+    "seconds": 10.0,
+    "max_gap_s": 0.331,
+    "labels": [
+      "Pouch P1"
+    ],
+    "screenshot": true
+  },
+  "rviz_prior_async_sample": {
+    "box_frames": 346,
+    "seconds": 20.0,
+    "max_gap_s": 0.309,
+    "labels": [
+      "Pouch P1"
+    ],
+    "screenshot": true
+  },
+  "screenshot": "rviz-boxes.png",
+  "screenshot_sha256": "928e41d68ec5dae68ffd3de9e8719c391ef8abf26f6416a8f6e08288edd2587d",
+  "isolated_tests": {
+    "passed": 476,
+    "warnings": 2,
+    "image": "laiting-openarm-test:humble",
+    "network": "none",
+    "can_devices": false,
+    "log_sha256": "a12395aa592c6ba27d95789f2c7f933a3319276f036388e8e3442fb3d0587cc6"
+  },
+  "recovery_before": {
+    "files_verified": 837,
+    "index_verified": true,
+    "head": "554b13ab0499f19f96f9f829a6499d0d7c4810b3"
+  },
+  "hardware_limits_changed": false,
+  "motion_or_power_commands_sent": false,
+  "acceptance_pending": [
+    "Actual arm movement through the corrected startup",
+    "Complete physical pick/place and stopping distance"
+  ],
+  "raw_evidence_directory": "/home/david/.local/state/openarm-request-box-20261209"
+}

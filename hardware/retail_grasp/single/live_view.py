@@ -70,7 +70,7 @@ def in_front_of_reference(xyz, world):
 
 
 def display_map(item, stamp, annotation, feedback, robot, world,
-                relative=False, controlled=False, context=None):
+                relative=False, controlled=False, context=None, export_geometry=False):
     """Decode, associate and self-filter one exposure for both RViz adapters."""
     result = decode_map(item, stamp)
     result["relative"] = relative
@@ -136,6 +136,9 @@ def display_map(item, stamp, annotation, feedback, robot, world,
             annotation["masks"],
             annotation["ids"],
         )
+    if export_geometry and world is not None and feedback is not None:
+        result['display_geometry'] = (source_xyz, item.get('source_uv'))
+        result['display_registered'] = bool(result.get('metric'))
     result["matched_joints"] = feedback is not None
     return result
 
@@ -145,6 +148,7 @@ class OnlineMap:
 
     def __init__(self, folder, frames, joints=(), control=None):
         self.latest = self.process = None
+        self.preview_world = None
         self.status = "GPU starting"
         self.closed = threading.Event()
         self.thread = threading.Thread(
@@ -169,6 +173,7 @@ class OnlineMap:
             world = None
             with np.load(folder / "data.npz", allow_pickle=False) as capture:
                 relative = "camera1_depth" not in capture
+            semantic_preview = (folder / 'hand-display').exists() and control is not None
             labelled = (folder / "hand-display").exists() and control is None
             if relative and control is not None:
                 raise ValueError("Relative pointmaps cannot certify metric clearance")
@@ -182,6 +187,8 @@ class OnlineMap:
                 self.process = p
                 if stream.reference is not None:
                     world = World(stream.reference, robot)
+                    if semantic_preview:
+                        self.preview_world = World(stream.reference, robot)
                 self.status = "Waiting for chest RGB"
                 stamp = 0
                 last_inference = 0.0
@@ -226,7 +233,13 @@ class OnlineMap:
                                 control.state(stamp) if control is not None else None
                             )
                             result = display_map(item, stamp, annotation, feedback,
-                                                 robot, world, relative, control is not None, context)
+                                                 robot, world, relative, control is not None, context,
+                                                 export_geometry=semantic_preview)
+                            if semantic_preview:
+                                result['display_jpeg'] = packet
+                                result['display_preview'] = context is None
+                                if context is None:
+                                    result['display_item'], result['display_feedback'] = item, feedback
                             receipt = dict(backend=stream.backend, stamp_ns=stamp,
                                            model_ms=item['ms'], capture_sha256=capture_digest,
                                            age_ms=round((time.time_ns() - stamp) / 1e6, 1))

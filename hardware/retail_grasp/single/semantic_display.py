@@ -1,11 +1,14 @@
 """Display-only packets for the active RViz graph. Never feed the motion guard."""
 
 import time
+import zlib
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import cv2
 import numpy as np
-from hand_flow import HandFlow
+from hand_flow import HandFlow, advance
 from rgb_matches import transform
 
 HAND = (0, 0, 255)
@@ -160,6 +163,12 @@ class Display:
     def __init__(self, folder):
         self.folder = Path(folder)
         self.key = self.data = None
+        self.history = deque(maxlen=24)
+        self.associated = self.association_key = None
+        self.registration_key = self.registered_xyz = None
+        self.pool = self.pending = self.visible = None
+        self.requested_stamp = None
+        self.failure = None
 
     def latest(self):
         for name in ("tracked.npz", "fast-hand.npz", "semantic-pair.npz"):
@@ -170,6 +179,8 @@ class Display:
                     with np.load(path, allow_pickle=False) as item:
                         self.data = dict(item)
                     self.key = key
+                    if all(k in self.data for k in ('jpeg', 'masks', 'ids', 'stamps', 'arrival')):
+                        self.history.append({k: self.data[k] for k in ('jpeg', 'masks', 'ids', 'stamps', 'arrival')})
                 age = time.monotonic() - float(self.data["arrival"])
                 if 0 <= age <= (0.48 if name == "tracked.npz" else TTL):
                     return self.data, age
@@ -178,6 +189,106 @@ class Display:
             except (OSError, ValueError, KeyError):
                 continue
         return None, None
+
+    def associate(self, latest, preview_world=None):
+        """Join registered geometry to labels for markers only, outside the control thread."""
+        if latest is None or 'display_geometry' not in latest[2]:
+            return None
+        arrival, stamp, state, cost = latest
+        xyz, encoded_uv = state['display_geometry']
+        try:
+            from live_view import unpack
+
+            uv = np.frombuffer(unpack(encoded_uv, 19200 * 4), '<i2').reshape(-1, 2)
+            if len(uv) != len(xyz):
+                return None
+        except (ValueError, TypeError, zlib.error):
+            return None
+        registered = state['display_registered']
+        if state.get('display_preview') and preview_world is not None:
+            if self.registration_key != stamp:
+                self.registration_key, self.registered_xyz = stamp, None
+                try:
+                    registration = preview_world.update(state['display_item'], state['display_feedback'])
+                    self.registered_xyz = preview_world.origin + (xyz - preview_world.origin) * registration['scale']
+                except ValueError:
+                    pass
+            xyz = self.registered_xyz
+            registered = xyz is not None
+        if not registered:
+            return None
+        now = time.monotonic()
+        candidates = [row for row in tuple(self.history) if 0 <= now - float(row['arrival']) < 2.4]
+        row = min(candidates, key=lambda item: abs(int(item['stamps'][0]) - stamp), default=None)
+        if row is None or abs(int(row['stamps'][0]) - stamp) > 100_000_000:
+            return self.associated
+        key = stamp, int(row['stamps'][0])
+        if self.association_key != key:
+            self.association_key, self.associated = key, None
+            try:
+                matched = aligned_labels(row, state['display_jpeg'], stamp)
+                if matched is not None:
+                    from relative_boxes import boxes
+
+                    objects = boxes(xyz, uv, matched['masks'], matched['ids'])
+                    self.associated = (arrival, stamp, dict(objects=objects, centers=matched['ids']), cost)
+            except (ValueError, KeyError, cv2.error):
+                pass
+        return self.associated
+
+    def render(self, latest, preview_world=None):
+        """Keep registration and RGB alignment off the GUI and control loops."""
+        try:
+            if self.pending is not None and self.pending.done():
+                self.visible = self.pending.result()
+                self.pending = None
+                self.failure = None
+            if latest is not None and self.pending is None and latest[1] != self.requested_stamp:
+                if self.pool is None:
+                    self.pool = ThreadPoolExecutor(max_workers=1)
+                self.requested_stamp = latest[1]
+                self.pending = self.pool.submit(self.associate, latest, preview_world)
+        except Exception as exc:
+            # Optional object markers must never stop the control map producer.
+            self.pending = self.visible = None
+            if self.failure != repr(exc):
+                self.failure = repr(exc)
+                print('RViz object boxes unavailable:', self.failure, flush=True)
+        return self.visible
+
+    def close(self):
+        if self.pool is not None:
+            self.pool.shutdown(wait=False, cancel_futures=True)
+
+
+def aligned_labels(annotation, jpeg, stamp):
+    """Resolve the readers' half-frame phase with the existing bidirectional RGB tracker."""
+    delta = abs(int(annotation['stamps'][0]) - stamp)
+    if delta == 0:
+        return annotation
+    if delta > 100_000_000:
+        return None
+    before = cv2.imdecode(annotation['jpeg'], 0)
+    after = cv2.imdecode(np.frombuffer(jpeg, 'u1'), 0)
+    masks = annotation['masks']
+    if before is None or after is None or before.shape != after.shape or masks.shape != (2, *before.shape):
+        return None
+    moved, identities = np.zeros_like(masks), []
+    for cls, mask in enumerate(masks):
+        count, labels, stats, centers = cv2.connectedComponentsWithStats(mask)
+        ids = annotation['ids'][annotation['ids'][:, 0] == cls]
+        if not len(ids):
+            continue
+        for component in range(1, count):
+            if stats[component, 4] < 80:
+                continue
+            identity = ids[np.argmin(np.linalg.norm(ids[:, 2:] - centers[component], axis=1)), :2]
+            part = advance(before, after, (labels == component).astype('u1'))
+            y, x = np.nonzero(part)
+            if len(x) >= 60:
+                moved[cls] |= part
+                identities.append([*identity, x.mean(), y.mean()])
+    return dict(masks=moved, ids=np.asarray(identities).reshape(-1, 4))
 
 
 class VisualTracks:

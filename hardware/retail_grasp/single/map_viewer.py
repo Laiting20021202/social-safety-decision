@@ -443,14 +443,13 @@ def run(folder, live, plan, active=False):
                     held = scene.pouch_pose(robot.tip, robot.stamp)
                     stale = source != "live joints" or scene.interrupted
                     track = held_track(held, req["chest"], annotation) if held is not None else None
-                    draw(marker, preview_objects(
-                        online.latest if online else None, annotation, time.monotonic()
-                    ), held=held, track_id=track, stale=stale)
+                    visual = online.latest if online else None
+                    if control is not None:
+                        visual = semantic.render(visual, online.preview_world if online else None)
+                    draw(marker, preview_objects(visual, annotation, time.monotonic()),
+                         held=held, track_id=track, stale=stale)
                 sweep = MarkerArray()
-                if semantic is None:
-                    scene.draw(
-                        marker, req["chest"], state, visible=bool(path), sweep=sweep
-                    )
+                scene.draw(marker, req["chest"], state, visible=bool(path), sweep=sweep)
                 for entry in marker.markers + sweep.markers:
                     entry.lifetime.nanosec = 500_000_000
                 current = {
@@ -532,6 +531,8 @@ def run(folder, live, plan, active=False):
             tick += 1
             rclpy.spin_once(node, timeout_sec=0.05 if active else 0.1)
     finally:
+        if semantic:
+            semantic.close()
         if online:
             online.close()
         if reader and reader.stdin:

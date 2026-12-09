@@ -178,6 +178,16 @@ class ShelfStop(unittest.TestCase):
         ref = dict(packet=1, knots=22, kept=22)
         plan = dict(capture_sha256="test", right_transfer=dict(carry_reference=ref))
         verify(req, plan)
+        temporal = dict(req, shelf_auto=True, perception='temporal3d')
+        verify(temporal, plan, auto=True)
+        for mode in (None, 'rgb', 'relative', 'unknown'):
+            with self.subTest(perception=mode), self.assertRaisesRegex(ValueError, 'perception'):
+                verify(dict(temporal, perception=mode), plan, auto=True)
+        with self.assertRaisesRegex(ValueError, 'perception'):
+            verify(dict(req, perception='temporal3d'), plan)
+        for change in (dict(rgb_only=True), dict(wrist_rgb={}), dict(depth_stamp_ns=1), dict(capture_sha256='other')):
+            with self.subTest(temporal_change=change), self.assertRaises(ValueError):
+                verify({**temporal, **change}, plan, auto=True)
         for change in (dict(rgb_only=True), dict(planning_only=True), dict(lift_only=True),
                        dict(depth_stamp_ns=1), dict(capture_sha256="stale"), dict(slots=[]),
                        dict(wrist_rgb={}), dict(fixed_reference_matches=0)):
