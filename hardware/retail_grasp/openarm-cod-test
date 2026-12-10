@@ -14,7 +14,8 @@ openarm-cod-test auto-pick --verify-led --hand-stop
 openarm-cod-test shelf-stop --verify-led --hand-stop
 openarm-cod-test shelf-auto --verify-led --hand-stop
 openarm-cod-test shelf-auto --start
-openarm-cod-test grasp-test --start
+openarm-cod-test grasp-test [--isaac] --start|--preview
+openarm-cod-test grasp-test --isaac --start --hand
 openarm-cod-test mount-rgb --live | --seek SECONDS [--collect] | --collect | [--inspect] CAPTURE_DIRECTORY...
 openarm-cod-test check|rviz|feedback
 openarm-cod-test hand-risk --route-data DIR (--pairs 100 | --poses DIR) [--knot INDEX]
@@ -34,6 +35,20 @@ main() {
     mode=${1:-check}
     if (( $# )); then shift; fi
     if [[ $mode == grasp-test ]]; then
+        if [[ ${1:-} == --isaac ]]; then
+            shift
+            [[ ( $# == 1 && ( $1 == --start || $1 == --preview ) ) ||
+               ( $# == 2 && $1 == --start && $2 == --hand ) ]] || { usage >&2; exit 2; }
+            set +u
+            source /opt/ros/humble/setup.bash
+            set -u
+            export ROS_DOMAIN_ID=198 ROS_LOCALHOST_ONLY=1 RMW_IMPLEMENTATION=rmw_fastrtps_cpp
+            export FASTRTPS_DEFAULT_PROFILES_FILE="$here/sim3d/grasp-loopback.xml" OPENARM_GRASP_IO=isaac
+            unset FASTDDS_DEFAULT_PROFILES_FILE ROS_DISCOVERY_SERVER
+            export PYTHONPATH="$here:$root/.agents/skills/openarm-can-diagnostics/scripts:${PYTHONPATH:-}"
+            exec /usr/bin/python3 -u "$here/sim3d/grasp_station.py" "$@"
+        fi
+        unset OPENARM_GRASP_IO
         [[ $# == 1 && ( $1 == --start || $1 == --preview ) ]] || { usage >&2; exit 2; }
         set +u
         source /opt/ros/humble/setup.bash

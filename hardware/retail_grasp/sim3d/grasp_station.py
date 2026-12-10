@@ -1,0 +1,186 @@
+"""Launch the Isaac device and native Humble controllers for the workstation grasp test."""
+
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+import numpy as np
+
+from grasp_test import HERE, REFERENCE, STATE, isaac_io
+from route import JOINTS, LEFT_FINGER
+from sim3d.hand_controllers import controllers
+import station
+
+
+def scene_assets(root):
+    override = os.environ.get("OPENARM_SIM_SITE")
+    if override:
+        sites = [Path(override)]
+    else:
+        listing = subprocess.check_output(["git", "-C", root, "worktree", "list", "--porcelain"])
+        sites = [root, *(Path(os.fsdecode(s[9:])) for s in listing.splitlines() if s.startswith(b"worktree "))]
+    for site in sites:
+        models = sorted((site / "outputs/isaac_retail/usd").glob("*/openarm_v10_bimanual.usd"))
+        if len(models) == 1 and (site / "research/three_bag_imitation/thin_pouch/laminate_body.py").is_file():
+            return site, models[0]
+    raise RuntimeError("Set OPENARM_SIM_SITE to the checkout with the OpenArm V10 USD and thin_pouch assets")
+
+
+def wait_device(plant, marker, timeout):
+    until = time.monotonic() + timeout
+    while not marker.is_file():
+        if plant.poll() is not None or time.monotonic() >= until:
+            raise RuntimeError(f"Isaac did not reach {marker.name}. See {marker.parent}/isaac.log")
+        time.sleep(.2)
+
+
+def device(out, *, hand):
+    if not isaac_io():
+        raise RuntimeError("Use openarm-cod-test grasp-test --isaac")
+    root = HERE.parents[1]
+    site, usd = scene_assets(root)
+    _, runtime, _ = station.temporal_sources()
+    model = out / "model"
+    model.mkdir()
+    shutil.copyfile(REFERENCE / "native.urdf", model / "native.urdf")
+    request = json.loads((REFERENCE / "request.json").read_text())
+    if station.digest(REFERENCE / "data.npz") != request["capture_sha256"]:
+        raise ValueError("The textured workcell depth differs from its recorded survey")
+    names = [*JOINTS, LEFT_FINGER]
+    # Start the simulated encoders at the documented, supported in-range pose.
+    q = [max(0., request["joints"][n]) if "finger" in n else request["joints"][n] for n in names]
+    np.savez(out / "anchor.npz", names=names, q=q)
+    container = "openarm-grasp-" + out.name.removeprefix("isaac-grasp-")
+    mounts = [(HERE, "/grasp"), (REFERENCE, "/survey"), (runtime / "config", "/camera-rig"),
+              (usd.parent, "/robot"), (site / "research/three_bag_imitation", "/task"),
+              (site / "src/openarm_sim", "/sim-code"), (HERE / "sim3d/grasp-loopback.xml", "/fastdds.xml")]
+    if hand:
+        rig = Path(os.environ.get("SIM_HAND_RIG", Path.home() / ".local/state/openarm-readiness/hand-study-20261206/hand/rig.npz"))
+        if not rig.is_file() or not (site / "hardware/isaac_curl/libhand_scene.py").is_file():
+            raise RuntimeError("The Isaac visitor requires libhand_scene.py and SIM_HAND_RIG (see sim3d/prepare-hand.sh)")
+        mounts.extend([(rig, "/hand-rig.npz"), (site / "hardware/isaac_curl", "/curl")])
+    cmd = ["docker", "run", "--rm", "--init", "--pull=never", "--name", container, "--network", "host",
+           "--gpus", "all", "--shm-size=1g", "-e", "ACCEPT_EULA=Y", "-e", "PRIVACY_CONSENT=N",
+           "-e", "NVIDIA_DRIVER_CAPABILITIES=all", "-e", "ROS_DOMAIN_ID", "-e", "ROS_LOCALHOST_ONLY",
+           "-e", "RMW_IMPLEMENTATION", "-e", "ROS_DISTRO=humble", "-e", "FASTRTPS_DEFAULT_PROFILES_FILE=/fastdds.xml",
+           "-e", f"OPENARM_SIM_VISITOR={int(hand)}", "-e", "PYTHONPATH=/grasp:/task:/sim-code:/curl", "-e", "PYTHONUNBUFFERED=1", "-e", "OPENBLAS_NUM_THREADS=1",
+           "-v", f"{out}:/out", "-v", "laiting-isaac-rtx-cache:/root/.cache",
+           "-v", "laiting-isaac-kit-cache:/isaac-sim/kit/cache"]
+    for src, dest in mounts:
+        cmd.extend(["-v", f"{src}:{dest}:ro"])
+    cmd.extend(["social-safety-decision-isaac:4.5.0", "bash", "-c",
+                'export LD_LIBRARY_PATH="$LD_LIBRARY_PATH:/isaac-sim/exts/isaacsim.ros2.bridge/humble/lib"; '
+                'exec /isaac-sim/python.sh /grasp/sim3d/grasp_device.py'])
+    with (out / "isaac.log").open("w") as log:
+        plant = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT)
+        try:
+            wait_device(plant, out / "device.ready", 180)
+            with controllers(out, workstation=True):
+                wait_device(plant, out / "actuator-link.ready", 20)
+                manifest = dict(domain=198, workstation=str(HERE / "grasp_test.py"),
+                                application_sha256=station.digest(HERE / "grasp_test.py"),
+                                rviz_sha256=station.digest(HERE / "grasp-test.rviz"),
+                                controller_yaml_sha256=station.digest(model / "openarm_v10_bimanual_controllers.yaml"),
+                                urdf_sha256=station.digest(model / "native.urdf"), camera_rig_sha256=station.digest(
+                                    runtime / "config/camera-calibration.json"), survey_sha256=request["capture_sha256"],
+                                print_size_m=request["chest"]["print_scale_m"], robot_usd=str(usd), simulated_visitor=hand)
+                (out / "device.json").write_text(json.dumps(manifest, indent=2))
+                (out / "station.ready").touch()
+                while plant.poll() is None:
+                    if (out / "trial.finished").exists() and not unit_active(VIEWER):
+                        break
+                    time.sleep(1.)
+                if plant.poll() is not None:
+                    raise RuntimeError(f"Isaac device exited. See {out}/isaac.log")
+        finally:
+            (out / "stop").touch()
+            try:
+                plant.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                subprocess.run(["docker", "stop", "-t", "3", container], stdout=subprocess.DEVNULL, check=False)
+                plant.wait(timeout=10)
+
+
+DEVICE = "openarm-grasp-isaac-device.service"
+VIEWER = "openarm-grasp-rviz-isaac.service"
+
+
+def unit_active(unit):
+    return subprocess.run(["systemctl", "--user", "is-active", "--quiet", unit]).returncode == 0
+
+
+def start(mode, *, hand=False):
+    if not isaac_io():
+        raise RuntimeError("Use openarm-cod-test grasp-test --isaac")
+    STATE.mkdir(parents=True, exist_ok=True)
+    with (STATE / "isaac-domain-198.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError("An Isaac grasp test is already running") from None
+        if unit_active(DEVICE):
+            subprocess.run(["systemctl", "--user", "stop", DEVICE], check=True)
+        out = Path(tempfile.mkdtemp(prefix="isaac-grasp-", dir=STATE))
+        print(f"Isaac device log {out}", flush=True)
+        args = ["systemd-run", "--user", "--quiet", "--collect", "--unit="+DEVICE,
+                "--property=KillMode=mixed", "--property=TimeoutStopSec=25",
+                "--property=UnsetEnvironment=FASTDDS_DEFAULT_PROFILES_FILE ROS_DISCOVERY_SERVER"]
+        for key in ("ROS_DOMAIN_ID", "ROS_LOCALHOST_ONLY", "RMW_IMPLEMENTATION", "FASTRTPS_DEFAULT_PROFILES_FILE",
+                    "OPENARM_GRASP_IO", "OPENARM_SIM_SITE", "OPENARM_STUDY_CACHE", "OPENARM_TEST_IMAGE",
+                    "MAST3R_ROOT", "SIM_HAND_RIG", "PYTHONPATH"):
+            if key in os.environ:
+                args.append("--setenv="+key+"="+os.environ[key])
+        subprocess.run([*args, "/bin/bash", "-c", 'source /opt/ros/humble/setup.bash; exec "$@"', "isaac-device",
+                        sys.executable, "-u", str(Path(__file__).resolve()), "--device", str(out),
+                        *(["--hand"] if hand else [])], check=True)
+        try:
+            until = time.monotonic() + 225
+            while not (out / "station.ready").exists():
+                if not unit_active(DEVICE) or time.monotonic() > until:
+                    raise RuntimeError(f"Isaac device startup failed. See {out}/isaac.log and journalctl --user -u {DEVICE}")
+                time.sleep(.25)
+            with subprocess.Popen([sys.executable, "-u", HERE / "grasp_test.py", mode]) as trial:
+                try:
+                    while trial.poll() is None:
+                        if time.time() - (out / "actuator-link.ready").stat().st_mtime > 8:
+                            raise RuntimeError(f"Lost the simulated actuator link. See {out}/isaac.log")
+                        time.sleep(.25)
+                    return trial.returncode
+                finally:
+                    if trial.poll() is None:
+                        trial.terminate()
+        except BaseException:
+            if unit_active(DEVICE):
+                subprocess.run(["systemctl", "--user", "stop", DEVICE], check=False)
+            raise
+        finally:
+            # Like a manually started driver, the device keeps streaming while the viewer is open.
+            (out / "trial.finished").touch()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    modes = parser.add_mutually_exclusive_group(required=True)
+    for name in ("start", "preview"):
+        modes.add_argument("--" + name, dest="mode", action="store_const", const="--" + name)
+    modes.add_argument("--device", type=Path, metavar="RUN", help=argparse.SUPPRESS)
+    parser.add_argument("--hand", action="store_true", help="Introduce a visible Isaac hand during transport")
+    args = parser.parse_args()
+    if args.hand and args.device is None and args.mode != "--start":
+        parser.error("--hand requires --start")
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    try:
+        if args.device is not None:
+            device(args.device, hand=args.hand)
+        else:
+            sys.exit(start(args.mode, hand=args.hand))
+    except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
+        sys.exit(f"Isaac grasp: {error}")

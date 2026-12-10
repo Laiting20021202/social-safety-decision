@@ -69,6 +69,9 @@ def test_shelf_and_held_pouches_remain_separate_even_on_the_same_pixels():
     center = np.mean([[p.x, p.y, p.z] for p in held[0].points], axis=0)
     np.testing.assert_allclose(center, offset[:3, 3])
     assert held[1].text == "Held pouch / FK"
+    corrected = held_markers(offset, rgb_corrected=True).markers
+    assert corrected[1].text == "Held pouch / RGB-corrected FK"
+    assert corrected[0].points == held[0].points
     assert [m.action for m in held_markers(None).markers] == [Marker.DELETEALL]
 
 

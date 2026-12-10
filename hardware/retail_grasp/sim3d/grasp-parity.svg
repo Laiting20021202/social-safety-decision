@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1260" height="774" viewBox="0 0 1260 774" role="img" aria-labelledby="title desc">
+<title id="title">OpenArm grasp test — hardware and Isaac Sim</title>
+<desc id="desc">The workstation uses the same grasp program, MoveIt, image recognition and RViz. Thor processes the same RGB and joint inputs. A selected device backend runs the same Humble controllers and returns measured state and calibrated RGB. Hardware uses CAN-FD and two D415 cameras. Isaac uses PhysX and two RTX cameras on an isolated ROS domain.</desc>
+<defs>
+  <marker id="out" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10z" fill="#80501b"/></marker>
+  <marker id="in" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10z" fill="#166968"/></marker>
+  <style>text{font-family:'DejaVu Sans',sans-serif;fill:#142d3c}.title{font-size:31px;font-weight:bold}.sub{font-size:16px;fill:#455d67}.cap{font-size:14px;letter-spacing:1.2px;font-weight:bold;fill:#395765}.head{font-size:21px;font-weight:bold}.body{font-size:16px}.topic{font-family:'DejaVu Sans Mono',monospace;font-size:14px}.out{fill:none;stroke:#80501b;stroke-width:3;marker-end:url(#out)}.in{fill:none;stroke:#166968;stroke-width:3;marker-end:url(#in)}</style>
+</defs>
+<rect width="1260" height="774" fill="#fff"/>
+<text x="38" y="48" class="title">OpenArm grasp test</text><text x="39" y="77" class="sub">One workstation application, two device backends</text>
+<rect x="38" y="103" width="857" height="181" rx="10" fill="#edf4f8" stroke="#b2c8d6"/>
+<text x="58" y="131" class="cap">WORKSTATION  /  ROS 2 HUMBLE</text>
+<text x="59" y="170" class="head">grasp_test.py</text><text x="59" y="199" class="body">Adaptive trajectory · MoveIt</text><text x="59" y="224" class="body">Gripper · pause / resume</text>
+<text x="350" y="170" class="head">Perception</text><text x="350" y="199" class="body">Chest + wrist RGB</text><text x="350" y="224" class="body">Pouch and hand detection</text>
+<text x="652" y="170" class="head">RViz</text><text x="652" y="199" class="body">RGB, model, poses</text><text x="652" y="224" class="body">Cloud, boxes, stop state</text>
+<path d="M325 154v81 M624 154v81" stroke="#c4d5df"/>
+<text x="59" y="261" class="topic">/cod_grasp/hand_stop (Bool)</text><text x="350" y="261" class="topic">/cod_grasp/detections</text><text x="652" y="261" class="topic">grasp-test.rviz</text>
+<rect x="952" y="103" width="270" height="181" rx="10" fill="#ecf5f0" stroke="#9dbca9"/>
+<text x="971" y="131" class="cap">THOR  /  GPU</text><text x="971" y="169" class="head">Temporal MASt3R</text>
+<text x="971" y="200" class="body">RGB pair, calibration,</text><text x="971" y="224" class="body">time-matched joints</text><text x="971" y="261" class="body">Returns 3D points</text>
+<path d="M899 180h49" class="in"/><path d="M950 225h-50" class="in"/>
+<path d="M222 286v32" class="out"/><path d="M707 318v-32" class="in"/>
+<rect x="38" y="323" width="1184" height="120" rx="8" fill="#fbfcfc" stroke="#c8d2d5"/>
+<text x="58" y="349" class="cap">SHARED ROS INTERFACE</text>
+<text x="58" y="377" class="body" style="fill:#80501b;font-weight:bold">Commands to device</text><text x="58" y="402" class="topic">/{left,right}_joint_trajectory_controller/joint_trajectory</text><text x="58" y="424" class="topic">/right_gripper_controller/commands</text>
+<text x="688" y="377" class="body" style="fill:#166968;font-weight:bold">Feedback to workstation</text><text x="688" y="402" class="topic">/joint_states  ·  both JTC controller_state topics</text><text x="688" y="424" class="topic">/camera/{camera1,fixed_left}/color/{RGB*,camera_info}</text>
+<path d="M174 444v38" class="out"/><path d="M470 482v-38" class="in"/>
+<path d="M760 444v38" class="out"/><path d="M1093 482v-38" class="in"/>
+<rect x="38" y="487" width="577" height="232" rx="10" fill="#fcf5e9" stroke="#d4b886"/>
+<rect x="641" y="487" width="581" height="232" rx="10" fill="#edf5f4" stroke="#9abdb7"/>
+<text x="59" y="516" class="cap">HARDWARE  /  NUC · OPENARM-DEV</text>
+<text x="59" y="554" class="head">OpenArm V10 + D415</text><text x="59" y="583" class="body">Native Humble trajectory + gripper controllers</text>
+<text x="59" y="612" class="body">CAN-FD → motors → encoders / shaft effort</text>
+<text x="59" y="641" class="body">Chest and left wrist → live D415 JPEG + CameraInfo</text>
+<text x="59" y="687" class="body" style="font-weight:bold">Hardware ROS graph · camera domain 4</text>
+<text x="662" y="516" class="cap">SIMULATION  /  WORKSTATION · ISAAC SIM 4.5</text>
+<text x="662" y="554" class="head">OpenArm V10 + two RTX cameras</text><text x="662" y="583" class="body">Same Humble controllers + pinned controller configuration</text>
+<text x="662" y="612" class="body">Topic-based device → PhysX joints / measured effort</text>
+<text x="662" y="641" class="body">Chest and moving left wrist → rendered JPEG + CameraInfo</text>
+<text x="662" y="687" class="body" style="font-weight:bold">Isolated ROS graph · localhost domain 198</text>
+<text x="39" y="751" class="sub">* RGB uses image_raw/compressed. The selected device supplies both cameras and joint feedback for the entire run.</text>
+</svg>

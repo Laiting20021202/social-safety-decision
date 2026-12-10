@@ -4,11 +4,12 @@ OpenArm ROS 2 workspace for the thesis **Active Visual Perception and Dynamic Ri
 
 ## Current test system
 
-The December 9, 2026 release adds `grasp-test` for single-pouch pick and place at the fixed workcell. The workstation checks the taught route from measured joint positions. The left arm raises the wrist camera into an observation pose. The right arm then picks up the pouch, transfers it to the shelf, releases it, and withdraws. Both arms return to rest.
+The December 9, 2026 release adds `grasp-test` for single-pouch pick and place at the fixed workcell. The workstation plans an adaptive trajectory from the reference waypoints, camera observations, and measured joint positions. The left arm raises the wrist camera into an observation pose. The right arm then picks up the pouch, transfers it to the shelf, releases it, and withdraws. Both arms return to rest.
 
 | Task | Where to start |
 |---|---|
 | Preview the route without sending motion commands | Run `./hardware/retail_grasp/openarm-cod-test grasp-test --preview` from the workstation with live cameras, joint feedback, and the taught reference data. [Test handbook](hardware/retail_grasp/README.md#grasp-test-固定工位單包夾取) |
+| Run the same test against Isaac | `./hardware/retail_grasp/openarm-cod-test grasp-test --isaac --start` uses live PhysX feedback and two RTX cameras on localhost domain 198. The workstation still uses Thor and opens RViz. [Hardware and Isaac architecture](hardware/retail_grasp/sim3d/grasp-parity.svg) · [Usage and evidence](hardware/retail_grasp/README.md#isaac-裝置重跑) · [Parity skill](.agents/skills/openarm-sim-parity/SKILL.md) |
 | Prepare an attended hardware test | [Startup and support requirements](hardware/retail_grasp/NOTES.md) · [Test procedure and ROS 2 interfaces](hardware/retail_grasp/README.md#grasp-test-固定工位單包夾取) |
 | Review the December 9 evidence | [Existing controller connection](results/shelf_restock/20261209-manual-domain/README.md) · [Startup checks](results/shelf_restock/20261209-manual-start/README.md) · [Thor measurements](results/shelf_restock/20261209-manual-thor/README.md) · [Request validation and RViz screenshot](results/shelf_restock/20261209-request-box/README.md) |
 | Find other test modes | [`shelf-auto` and `shelf-stop`](hardware/retail_grasp/README.md#shelf-auto-固定工位自動上架) · [`single-pouch` viewpoint and route preview](hardware/retail_grasp/single/README.md) |
@@ -33,7 +34,7 @@ flowchart LR
         Temporal["Dual-view Temporal MASt3R / rgb / mast3r_joint_rgb.pt"]
     end
     subgraph Station["Workstation"]
-        Test["grasp_test.py / taught motion and hand guard"]
+        Test["grasp_test.py / adaptive trajectory and hand guard"]
         Hands["HandWatch / fast landmarks and exposed print check"]
         Planner["Private MoveIt / loopback domains 189 and 191"]
         Test -->|"Measured joints, held pouch, and carry trim"| Planner
@@ -76,6 +77,8 @@ flowchart LR
 ```
 
 The test reads `/joint_states` and sends short trajectory segments to `/{left,right}_joint_trajectory_controller/joint_trajectory` and finger commands to `/right_gripper_controller/commands`. Control defaults to ROS domain 4 and can be set with `OPENARM_CONTROL_DOMAIN`. The cameras stay on domain 4 and use `/camera/{camera1,fixed_left}/color/image_raw/compressed` and `/camera/{camera1,fixed_left}/color/camera_info`, where `fixed_left` is the wrist camera.
+
+The green held-pouch marker follows the right gripper after confirmed closure. Its label changes from FK to RGB-corrected FK after successful print registration. [Observed behavior in Isaac and hardware replay](results/shelf_restock/20261210-isaac-parity/observations.json)
 
 HandWatch publishes `/cod_grasp/detections` for the guard. The workstation displays `/cod_grasp/hand_stop`, `/cod_grasp/held_pouch`, and `/cod_grasp/recognition` alongside the Thor cloud layers in RViz. [Full data flow and exact topic names](hardware/retail_grasp/README.md#grasp-test-固定工位單包夾取) · [System interfaces](docs/ARCHITECTURE.md#固定工位單包取放測試)
 

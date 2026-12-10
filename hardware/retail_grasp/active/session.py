@@ -1621,6 +1621,7 @@ class Active:
             q, velocity = p.monitor()
             if epoch != p.scene_resumes:
                 continue
+            fresh_print = adjustment is not None and not self.node.mock
             if adjustment is None and self.grasp_test:
                 # RGB trim is optional above the shelf. Opening still needs a fresh support check.
                 adjustment = self.pouch_adjustment or [0., 0., 0.]
@@ -1640,8 +1641,8 @@ class Active:
             if self.vision is not None:
                 project = self.vision.project
                 project.bag = corrected_grasp(project.nominal, adjustment)
-                if hasattr(self.node, "show_grip"):
-                    self.node.show_grip(project.bag)
+                if fresh_print and hasattr(self.node, "show_grip"):
+                    self.node.show_grip(project.bag, rgb_corrected=True)
                 if self.auto_shelf is not None:
                     report("held_pouch_pose", capture_sha256=self.capture,
                            tip_from_pouch=project.bag.tolist())
@@ -1839,7 +1840,7 @@ class Active:
                 self.pouch_adjustment = update.offset
                 self.vision.project.bag = corrected_grasp(self.vision.project.nominal, update.offset)
                 if hasattr(self.node, "show_grip"):
-                    self.node.show_grip(self.vision.project.bag)
+                    self.node.show_grip(self.vision.project.bag, rgb_corrected=True)
                 self.registered_epoch = p.scene_resumes
                 report("rechecking_measured_placement", adjustment=update.offset)
                 plan = self.transfer()

@@ -47,6 +47,22 @@ class RegistrationTests(unittest.TestCase):
         xyz = self.K @ xyz[:3]
         return (xyz[:2] / xyz[2]).T
 
+    def test_held_label_changes_only_after_a_new_print_measurement(self):
+        show = Mock()
+        vision = NS(project=NS(nominal=np.eye(4)), held_pouch=Mock(side_effect=[None, self.target, None]))
+        task = NS(stage=Mock(), phase="inspect_pouch", grasp_test=True, vision=vision,
+                  node=NS(mock=False, show_grip=show), pouch_adjustment=None, metric=None,
+                  auto_shelf=None, player=NS(scene_resumes=0, grip=NS(hold=.006, lost=None),
+                                            monitor=lambda: (np.zeros(15), np.zeros(15))))
+        with patch("active.session.report"):
+            Active.register_pouch(task)
+            show.assert_not_called()
+            Active.register_pouch(task)
+            self.assertTrue(show.call_args.kwargs["rgb_corrected"])
+            np.testing.assert_allclose(show.call_args.args[0], corrected_grasp(np.eye(4), self.target))
+            Active.register_pouch(task)
+            show.assert_called_once()
+
     def test_reject_partial_print_and_ignore_outliers(self):
         yz = np.mgrid[-0.05:0.05:7j, -0.08:0.08:7j].reshape(2, -1).T
         pixels = self.pixels(yz, self.target)

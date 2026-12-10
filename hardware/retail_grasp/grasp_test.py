@@ -1,4 +1,4 @@
-"""Workstation ROS 2 client for the first taught pouch handoff and placement."""
+"""Workstation ROS 2 client for adaptive single-pouch handoff and placement."""
 
 import ast
 from concurrent.futures import ThreadPoolExecutor
@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import shlex
+import signal
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,7 @@ from rclpy.context import Context
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
 from rclpy.serialization import deserialize_message
+from rclpy.signals import SignalHandlerOptions
 from sensor_msgs.msg import CameraInfo, CompressedImage, Image, JointState, PointCloud2
 from std_msgs.msg import Bool, String
 from visualization_msgs.msg import Marker, MarkerArray
@@ -68,7 +70,7 @@ def recognition_markers(objects, stamp, previous=(), *, now=None):
     return markers
 
 
-def held_markers(offset):
+def held_markers(offset, *, rgb_corrected=False):
     markers = MarkerArray()
     if offset is None:
         markers.markers.append(Marker(action=Marker.DELETEALL))
@@ -78,7 +80,7 @@ def held_markers(offset):
         marker.header.frame_id = SHELF["tip_link"]
         marker.frame_locked = True
         if marker.text:
-            marker.text = "Held pouch / FK"
+            marker.text = "Held pouch / RGB-corrected FK" if rgb_corrected else "Held pouch / FK"
     return markers
 
 
@@ -210,10 +212,18 @@ class HandFeed:
         return self.result
 
 
+def isaac_io():
+    if os.environ.get("OPENARM_GRASP_IO") != "isaac":
+        return False
+    if (os.environ.get("ROS_DOMAIN_ID"), os.environ.get("ROS_LOCALHOST_ONLY")) != ("198", "1"):
+        raise RuntimeError("Isaac grasp I/O requires localhost ROS domain 198")
+    return True
+
+
 def camera_reader(stack, *, relay=False):
     prior = json.loads((REFERENCE / "request.json").read_text())
     context = Context()
-    rclpy.init(context=context, domain_id=4)
+    rclpy.init(context=context, domain_id=198 if isaac_io() else 4)
     stack.callback(rclpy.try_shutdown, context=context)
     reader = RGBReader(tuple(prior["chest"]["size"]), independent=True)
     # The existing Wi-Fi path delivers the small ROS samples but drops large
@@ -237,7 +247,10 @@ def camera_reader(stack, *, relay=False):
             reader.receive(camera, msg)
             output.publish(msg)
 
-        camera_echo(stack, name, publish)
+        if isaac_io():
+            reader.node.create_subscription(CompressedImage, f"/camera/{name}{RGB}", publish, qos_profile_sensor_data)
+        else:
+            camera_echo(stack, name, publish)
     return reader
 
 
@@ -411,7 +424,7 @@ def view():
 
 
 def open_view(node):
-    unit = "openarm-grasp-rviz.service"
+    unit = "openarm-grasp-rviz-isaac.service" if isaac_io() else "openarm-grasp-rviz.service"
     running = subprocess.run(["systemctl", "--user", "is-active", "--quiet", unit]).returncode == 0
     def rviz_reads(topic):
         return any(s.node_name == "rviz" for s in node.get_subscriptions_info_by_topic(topic))
@@ -427,9 +440,11 @@ def open_view(node):
             subprocess.run(["systemctl", "--user", "stop", unit], check=True)
             running = False
     if not running:
-        args = ["systemd-run", "--user", "--quiet", "--collect", "--unit=openarm-grasp-rviz"]
+        args = ["systemd-run", "--user", "--quiet", "--collect", f"--unit={unit}"]
+        if isaac_io():
+            args.append("--property=UnsetEnvironment=FASTDDS_DEFAULT_PROFILES_FILE ROS_DISCOVERY_SERVER")
         for name in ("DISPLAY", "XAUTHORITY", "ROS_DOMAIN_ID", "ROS_LOCALHOST_ONLY",
-                     "RMW_IMPLEMENTATION", "PYTHONPATH"):
+                     "RMW_IMPLEMENTATION", "PYTHONPATH", "OPENARM_GRASP_IO", "FASTRTPS_DEFAULT_PROFILES_FILE"):
             if name in os.environ:
                 args.append(f"--setenv={name}={os.environ[name]}")
         subprocess.run([*args, "/bin/bash", "-c", 'source /opt/ros/humble/setup.bash; exec "$@"',
@@ -576,7 +591,12 @@ def run(preview):
         guard.grasp_test = True
         publisher = node.create_publisher(Bool, STOP_TOPIC, LATCHED)
         held = node.create_publisher(MarkerArray, HELD_TOPIC, LATCHED)
-        node.show_grip = lambda offset: held.publish(held_markers(offset))
+
+        def show_grip(offset, *, rgb_corrected=False):
+            if node.context.ok():
+                held.publish(held_markers(offset, rgb_corrected=rgb_corrected))
+
+        node.show_grip = show_grip
         node.show_grip(None)
         stack.callback(node.show_grip, None)
 
@@ -628,13 +648,22 @@ def run(preview):
 
 if __name__ == "__main__":
     cv2.setNumThreads(1)
-    rclpy.init()
+    viewer = sys.argv[1:] == ["--view"]
+    if viewer:
+        rclpy.init()
+    else:
+        # Unwind the active trial and publish the final marker while ROS is alive.
+        rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
+        signal.signal(signal.SIGINT, signal.default_int_handler)
+        signal.signal(signal.SIGTERM, signal.default_int_handler)
     try:
-        if sys.argv[1:] == ["--view"]:
+        if viewer:
             view()
         else:
             run(preview=sys.argv[1:] == ["--preview"])
-    except (RuntimeError, ValueError, OSError, KeyboardInterrupt, subprocess.SubprocessError) as exc:
+    except KeyboardInterrupt:
+        sys.exit("STOP: operator interrupted the test")
+    except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as exc:
         sys.exit(f"STOP: {exc}")
     finally:
         rclpy.try_shutdown()

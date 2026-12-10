@@ -1,0 +1,257 @@
+"""Isaac Sim 4.5 device for the unmodified OpenArm ROS controller and camera interfaces."""
+
+import json
+import os
+from pathlib import Path
+import time
+import traceback
+
+import numpy as np
+
+OUT = Path("/out")
+W, H = 640, 360
+STROKE_M_PER_SHAFT_RAD = .044 / -1.0472
+# fixed_left D415 241222061342, 640x360 rectified colour CameraInfo.
+WRIST_K = [[454.25796509, 0., 321.10986328], [0., 453.45068359, 175.54833984], [0., 0., 1.]]
+
+
+class RGB:
+    def __init__(self, name, intrinsics):
+        import rclpy
+        from isaacsim.sensors.camera import Camera
+        from pxr import UsdGeom
+        from rclpy.qos import qos_profile_sensor_data
+        from sensor_msgs.msg import CameraInfo, CompressedImage
+
+        self.name = name
+        self.node = rclpy.create_node(name, namespace="/camera")
+        self.cam = Camera("/World/Sensor_"+name, resolution=(W, H))
+        self.cam.initialize()
+        lens = UsdGeom.Camera(self.cam.prim)
+        self.k = np.asarray(intrinsics)
+        focal = 18.
+        lens.CreateFocalLengthAttr(focal)
+        lens.CreateHorizontalApertureAttr(W*focal/self.k[0, 0])
+        lens.CreateVerticalApertureAttr(H*focal/self.k[1, 1])
+        lens.CreateClippingRangeAttr((.015, 6.))
+        # RTX 4.5 pinhole is centred. Sample that render at the D415 principal point.
+        y, x = np.mgrid[:H, :W].astype(np.float32)
+        self.maps = (x + W/2 - self.k[0, 2], y + H/2 - self.k[1, 2])
+        prefix = f"/camera/{name}/color/"
+        self.pub = self.node.create_publisher(CompressedImage, prefix+"image_raw/compressed", qos_profile_sensor_data)
+        self.info = self.node.create_publisher(CameraInfo, prefix+"camera_info", qos_profile_sensor_data)
+        self.info_msg = CameraInfo(width=W, height=H, distortion_model="plumb_bob", d=[0.]*5,
+                                   k=self.k.ravel().tolist(), r=np.eye(3).ravel().tolist(),
+                                   p=np.c_[self.k, np.zeros(3)].ravel().tolist())
+        self.saved = False
+
+    def pose(self, transform):
+        from scipy.spatial.transform import Rotation
+        quat = Rotation.from_matrix(transform[:3, :3]).as_quat()[[3, 0, 1, 2]]
+        self.cam.set_world_pose(position=transform[:3, 3], orientation=quat, camera_axes="ros")
+
+    def expose(self, stamp, warmed):
+        import cv2
+        from sensor_msgs.msg import CompressedImage
+        from std_msgs.msg import Header
+
+        rgba = self.cam.get_rgba()
+        if rgba is None or rgba.shape != (H, W, 4):
+            return False
+        frame = cv2.remap(rgba[:, :, 2::-1], *self.maps, cv2.INTER_LINEAR)
+        ok, jpg = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 94])
+        if not ok:
+            raise RuntimeError(f"JPEG encode failed for {self.name}")
+        header = Header(stamp=stamp, frame_id=self.name+"_color_optical_frame")
+        self.info_msg.header = header
+        self.info.publish(self.info_msg)
+        self.pub.publish(CompressedImage(header=header, format="jpeg", data=jpg.tobytes()))
+        if warmed and not self.saved and frame.std() > 2:
+            (OUT / (self.name+".jpg")).write_bytes(jpg.tobytes())
+            self.saved = True
+        return self.saved
+
+
+def run(app):
+    import carb
+    import cv2
+    from isaacsim.core.api import World
+    from isaacsim.core.utils.extensions import enable_extension
+    from isaacsim.core.utils.types import ArticulationAction
+    from sim3d.grasp_workcell import openarm, workcell
+    from isaacsim.core.utils.xforms import get_world_pose
+    from scipy.spatial.transform import Rotation
+    from soft_packet import connect
+
+    enable_extension("isaacsim.ros2.bridge")
+    import rclpy
+    from sensor_msgs.msg import JointState
+
+    cv2.setNumThreads(1)
+    rclpy.init()
+    node = rclpy.create_node("isaac_openarm_device")
+    request = json.loads(Path("/survey/request.json").read_text())
+    rig = json.loads(Path("/camera-rig/camera-calibration.json").read_text())
+    wrist_mount = np.array(rig["link_from_optical"][rig["camera_links"].index("openarm_left_hand")])
+    world = World(stage_units_in_meters=1., physics_dt=1/120, rendering_dt=1/30)
+    # Spatial FXAA smooths oblique printed edges within the current exposure.
+    carb.settings.get_settings().set_int("/rtx/post/aa/op", 1)
+    carb.settings.get_settings().set_bool("/rtx/post/motionblur/enabled", False)
+    robot = openarm(world)
+    packet, feed_center, feed_rotation = workcell(world, request)
+    visitor = None
+    if os.environ.get("OPENARM_SIM_VISITOR") == "1":
+        from types import SimpleNamespace
+        from sim3d.visitor import Visitor
+        visitor = Visitor(SimpleNamespace(world=world), 120, OUT)
+    world.get_physics_context().set_solver_type("TGS")
+    world.reset()
+    physics = connect([packet])
+    with np.load(OUT / "anchor.npz") as data:
+        names, initial = data["names"].tolist(), data["q"]
+    dofs = list(robot.dof_names)
+    indices = np.array([dofs.index(n) for n in names])
+    finger_pairs = {n: [dofs.index(n), dofs.index(n[:-1]+"2")] for n in names if "finger" in n}
+    target = robot.get_joint_positions().copy()
+    target[indices] = initial
+    for i, j in finger_pairs.values():
+        target[j] = target[i]
+    robot.set_joint_positions(target)
+    robot.set_joint_velocities(np.zeros_like(target))
+    # Initialize the free body after the USD articulation has assumed its
+    # measured rest pose. No further pose writes to the arm or packet.
+    packet.supply(feed_center, feed_rotation)
+    robot.set_solver_position_iteration_count(48)
+    robot.set_solver_velocity_iteration_count(12)
+    ctl = robot.get_articulation_controller()
+    kp, kd = np.full(len(dofs), 680.), np.full(len(dofs), 46.)
+    driven, followers = np.array(list(finger_pairs.values())).T
+    # Use the measured load/deflection slope of the real coupled gripper.
+    calibration = json.loads(Path("/grasp/grip-response.json").read_text())
+    kp[driven] = calibration["shaft_nm_per_m"] / abs(STROKE_M_PER_SHAFT_RAD)
+    kd[driven] = 70.
+    kp[followers], kd[followers] = 0., 0.
+    ctl.set_gains(kps=kp, kds=kd)
+    robot._articulation_view.set_max_efforts(np.full((1, len(driven)), 20.), joint_indices=driven)
+    pub = node.create_publisher(JointState, "/robot_joint_states", 10)
+    received = 0
+    last_command_at = float("-inf")
+
+    def command(msg):
+        nonlocal received, last_command_at
+        if len(msg.name) != len(msg.position) or set(msg.name) != set(names) or not np.isfinite(msg.position).all():
+            raise ValueError("Invalid native actuator command")
+        for name, position in zip(msg.name, msg.position):
+            target[dofs.index(name)] = position
+            if name in finger_pairs:
+                target[finger_pairs[name][1]] = position
+        received += 1
+        last_command_at = time.monotonic()
+
+    from rclpy.qos import QoSProfile
+    node.create_subscription(JointState, "/robot_joint_commands", command, QoSProfile(depth=1))
+    chest = RGB("camera1", request["chest"]["K"])
+    wrist = RGB("fixed_left", WRIST_K)
+    chest.pose(np.array(request["chest"]["base_from_chest"]))
+    next_render = next_status = tick_due = start = time.monotonic()
+    renders = steps = 0
+    entered = False
+    startup_rest = None
+    device_ready = False
+
+    def save_measurement(filename):
+        points, rotations = packet.state()
+        boundary = packet.asset.boundary(points, rotations)
+        audit = dict(pouch_center_m=points.mean(axis=0).tolist(),
+                     pouch_min_m=boundary.min(axis=0).tolist(), pouch_max_m=boundary.max(axis=0).tolist(),
+                     deck_z_m=request["scene"]["deck_z_m"], renders=renders, native_commands=received,
+                     physics_steps=steps, wall_s=time.monotonic()-start, visitor_entered=entered)
+        (OUT / filename).write_text(json.dumps(audit, allow_nan=False))
+
+    try:
+        while app.is_running() and not (OUT / "stop").exists():
+            rclpy.spin_once(node, timeout_sec=0.)
+            if visitor is not None:
+                # The visitor observes the moving packet in the scene. The
+                # workstation receives only rendered pixels of this gesture.
+                if not entered:
+                    center = packet.state()[0].mean(axis=0)
+                    if center[0] > .18 and center[2] > .16:
+                        visitor.start = steps
+                        entered = True
+                        print(json.dumps(dict(event="visitor_enter", stamp_ns=time.time_ns(), step=steps)), flush=True)
+                if visitor.start is not None:
+                    visitor.natural_reach(steps, scenario="shelf-reach")
+                    if visitor.start is None:
+                        print(json.dumps(dict(event="visitor_exit", stamp_ns=time.time_ns(), step=steps)), flush=True)
+            ctl.apply_action(ArticulationAction(joint_positions=target))
+            world.step(render=False)
+            pos, vel, effort = robot.get_joint_positions(), robot.get_joint_velocities(), robot.get_measured_joint_efforts()
+            measured = effort[indices].copy()
+            for name, pair in finger_pairs.items():
+                # Virtual work of the V10 44 mm / -1.0472 rad gripper transmission.
+                measured[names.index(name)] = effort[pair].sum() * STROKE_M_PER_SHAFT_RAD
+            feedback = JointState(name=names, position=pos[indices].astype(float).tolist(),
+                                  velocity=vel[indices].astype(float).tolist(), effort=measured.astype(float).tolist())
+            feedback.header.stamp = node.get_clock().now().to_msg()
+            pub.publish(feedback)
+            now = time.monotonic()
+            if not device_ready:
+                # The native controllers briefly initialize their joints at startup.
+                # Advertise a ready device after their measured arm feedback has settled.
+                if received and np.max(np.abs(vel[indices[:14]])) < .12:
+                    if startup_rest is None:
+                        startup_rest = now
+                    device_ready = now - startup_rest >= .2
+                else:
+                    startup_rest = None
+            if now >= next_render:
+                xyz, quat = get_world_pose("/World/OpenArm/root_joint/openarm_left_hand")
+                hand_frame = np.eye(4)
+                hand_frame[:3, :3] = Rotation.from_quat(quat[[1, 2, 3, 0]]).as_matrix()
+                hand_frame[:3, 3] = xyz
+                wrist.pose(hand_frame @ wrist_mount)
+                packet.update_skin()
+                world.render()
+                stamp = feedback.header.stamp
+                captured = [cam.expose(stamp, renders >= 32) for cam in (chest, wrist)]
+                if all(captured) and not (OUT / "device.ready").exists():
+                    (OUT / "device.ready").touch()
+                renders += 1
+                next_render = now + 1/20
+            if now >= next_status:
+                if device_ready and now - last_command_at < 2. and pub.get_subscription_count():
+                    (OUT / "actuator-link.ready").touch()
+                print(json.dumps(dict(physics_steps=steps, wall_s=round(now-start, 3), renders=renders, native_commands=received,
+                                      max_displacement_rad=float(max(abs(initial[:14]-pos[indices[:14]]))),
+                                      max_arm_speed_rad_s=float(np.max(np.abs(vel[indices[:14]]))),
+                                      pouch_center_m=packet.state()[0].mean(axis=0).tolist())), flush=True)
+                if (OUT / "trial.finished").is_file() and not (OUT / "trial-state.json").is_file():
+                    save_measurement("trial-state.json")
+                next_status = now + 2.
+            steps += 1
+            # Recover render time with fixed PhysX substeps between exposures.
+            # Drop a long startup stall instead of bursting historical feedback.
+            tick_due = max(tick_due+1/120, time.monotonic()-.10)
+            time.sleep(max(0., tick_due-time.monotonic()))
+    finally:
+        save_measurement("final-state.json")
+        for camera in (chest, wrist):
+            camera.node.destroy_node()
+        node.destroy_node()
+        rclpy.try_shutdown()
+
+
+if __name__ == "__main__":
+    if (os.environ.get("ROS_DOMAIN_ID"), os.environ.get("ROS_LOCALHOST_ONLY")) != ("198", "1"):
+        raise SystemExit("Isaac grasp device requires localhost domain 198")
+    from isaacsim import SimulationApp
+    app = SimulationApp({"headless": True, "renderer": "RayTracedLighting", "width": 640, "height": 360,
+                         "anti_aliasing": 1, "multi_gpu": False})
+    try:
+        run(app)
+    except BaseException:
+        traceback.print_exc()
+        raise
+    finally:
+        app.close()

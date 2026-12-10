@@ -1,0 +1,4 @@
+interface:
+  display_name: "OpenArm Sim Parity"
+  short_description: "Run the real OpenArm ROS stack against Isaac devices"
+  default_prompt: "Use $openarm-sim-parity to test the OpenArm workstation with Isaac cameras and actuators, Thor inference, and RViz."
