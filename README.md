@@ -1,25 +1,87 @@
 # Social Safety Decision
 
-碩論 **Active Visual Perception and Dynamic Risk Assessment for Autonomous Robotic Manipulation** 的 OpenArm ROS 2 工作區。硬體測試入口使用 ROS 2 Humble 與 MoveIt，模擬環境固定 Isaac Sim 4.5.0。
+OpenArm ROS 2 workspace for the thesis **Active Visual Perception and Dynamic Risk Assessment for Autonomous Robotic Manipulation**. Hardware testing uses ROS 2 Humble and MoveIt. The simulation environment uses Isaac Sim 4.5.0.
 
-## 目前的測試系統
+## Current test system
 
-**2026-12-09｜固定工位單包取放 `grasp-test`。** 工作站從實測關節姿勢驗路，先抬左腕觀察，再以右臂沿示教路線取袋、搬運、上架與退爪。手影響當段路線時暫停送出後續短段，取得新鮮淨空影像、確認停穩並重驗路線後續走。RViz 顯示胸鏡與腕鏡、Thor 場景點雲、貨架袋面、手框和隨右爪移動的持袋框。
+The December 9, 2026 release adds `grasp-test` for single-pouch pick and place at the fixed workcell. The workstation checks the taught route from measured joint positions. The left arm raises the wrist camera into an observation pose. The right arm then picks up the pouch, transfers it to the shelf, releases it, and withdraws. Both arms return to rest.
 
-| 要做的事 | 入口與適用範圍 |
+| Task | Where to start |
 |---|---|
-| 唯讀預檢單包路線 | `./hardware/retail_grasp/openarm-cod-test grasp-test --preview`。從工作站執行，需要現場相機、關節回授與示教資料。[前置條件與測試手冊](hardware/retail_grasp/README.md#grasp-test-固定工位單包夾取) |
-| 準備現場試車或查看接線 | [實機啟動與支撐條件](hardware/retail_grasp/NOTES.md) · [NUC、工作站、Thor 與 ROS 2 話題](hardware/retail_grasp/README.md#grasp-test-固定工位單包夾取) |
-| 查既有控制器直連、Temporal 請求與 RViz 盒框的證據 | [手動控制器接入](results/shelf_restock/20261209-manual-domain/README.md) · [啟動預檢](results/shelf_restock/20261209-manual-start/README.md) · [Thor 量測](results/shelf_restock/20261209-manual-thor/README.md) · [請求驗證與 RViz 截圖](results/shelf_restock/20261209-request-box/README.md) |
-| 區分其他取放入口 | [`shelf-auto` 與 `shelf-stop`](hardware/retail_grasp/README.md#shelf-auto-固定工位自動上架) · [`single-pouch` 觀測與候選預覽](hardware/retail_grasp/single/README.md) |
+| Preview the route without sending motion commands | Run `./hardware/retail_grasp/openarm-cod-test grasp-test --preview` from the workstation with live cameras, joint feedback, and the taught reference data. [Test handbook](hardware/retail_grasp/README.md#grasp-test-固定工位單包夾取) |
+| Prepare an attended hardware test | [Startup and support requirements](hardware/retail_grasp/NOTES.md) · [Test procedure and ROS 2 interfaces](hardware/retail_grasp/README.md#grasp-test-固定工位單包夾取) |
+| Review the December 9 evidence | [Existing controller connection](results/shelf_restock/20261209-manual-domain/README.md) · [Startup checks](results/shelf_restock/20261209-manual-start/README.md) · [Thor measurements](results/shelf_restock/20261209-manual-thor/README.md) · [Request validation and RViz screenshot](results/shelf_restock/20261209-request-box/README.md) |
+| Find other test modes | [`shelf-auto` and `shelf-stop`](hardware/retail_grasp/README.md#shelf-auto-固定工位自動上架) · [`single-pouch` viewpoint and route preview](hardware/retail_grasp/single/README.md) |
 
-12 月 9 日的搬運回放保留 22／22 個示教搬運點，袋底相對層板的峰值由 165.19 mm 降到 59.00 mm，通過 5,835 個搬運至回垂姿的軌跡取樣。前版實機曾抬袋，搬運時中止。新版的完整實機取放、暫停後續走與停距仍待現場驗收。[回放條件與證據位置](hardware/retail_grasp/README.md#grasp-test-固定工位單包夾取)
+### Single-pouch test workflow
 
-現場控制使用 NUC `openarm-dev` 內既有雙臂驅動。工作站由 DDS 接收 `/joint_states`，直接發布 JTC 軌跡，控制 domain 預設為 4，可用 `OPENARM_CONTROL_DOMAIN` 指定。胸鏡和左腕鏡的相機介面維持 domain 4，`fixed_left` 是腕鏡沿用的 ROS 名稱。Thor 透過 SSH 接收配對影像與關節資料，供工作站 RViz 顯示重建結果。[系統介面](docs/ARCHITECTURE.md#固定工位單包取放測試)
+The attended route includes any required startup correction, left-arm observation, pickup, transfer, placement, and return to rest. The hand guard withholds further trajectory segments when the hand interferes with the route. After standstill and fresh clearance, the workstation checks the remaining route from measured joints before resuming.
 
-### 離線迴歸
+The offline transfer replay retained all 22 taught transfer waypoints. Peak clearance between the bottom of the pouch and the shelf dropped from 165.19 mm to 59.00 mm, and 5,835 sampled states passed from transfer to return to rest. An earlier hardware run lifted the pouch and stopped during transfer. The current release still requires on-site acceptance for complete pick and place, resumption after a pause, and stopping distance. [Replay conditions and evidence](hardware/retail_grasp/README.md#grasp-test-固定工位單包夾取)
 
-在 repo 根目錄用實驗室既有的 `laiting-openarm-retail-offline:humble` 映像執行，容器使用唯讀 checkout 與隔離網路。映像包含 `/opt/right-curl` 的 OpenArm URDF。
+### Hardware test data flow
+
+```mermaid
+flowchart LR
+    subgraph NUC["NUC / openarm-dev"]
+        Cameras["Chest and left-wrist cameras / domain 4"]
+        Echo["Stock ROS 2 camera echo"]
+        Driver["Manually started V10 controllers"]
+        Cameras -->|"/camera/{camera1,fixed_left}/color/image_raw/compressed"| Echo
+    end
+    subgraph THOR["Jetson Thor / GPU"]
+        Temporal["Dual-view Temporal MASt3R / rgb / mast3r_joint_rgb.pt"]
+    end
+    subgraph Station["Workstation"]
+        Test["grasp_test.py / taught motion and hand guard"]
+        Hands["HandWatch / fast landmarks and exposed print check"]
+        Planner["Private MoveIt / loopback domains 189 and 191"]
+        Test -->|"Measured joints, held pouch, and carry trim"| Planner
+        Planner -->|"Checked carry height, compensated rejoin, and placement"| Test
+        Wrist["Wrist registration / carton, deck holes, deck edge, mount bounds"]
+        SAM["SAM3 on chest and wrist RGB / display only"]
+        Pair["grasp_cloud.py / exposure pairing and shelf print mask"]
+        Stereo["Local stereo / current 21-point hand landmarks"]
+        Display["cod_grasp_rviz / RViz publisher"]
+        RViz["RViz"]
+        Display -->|"Current chest and wrist RGB"| Hands
+        Display -->|"Chest and wrist RGB"| SAM
+        SAM -->|"Exposure-matched hand and bag overlays"| Display
+        Hands -->|"Wrist exposure and encoder pose"| Wrist
+        Wrist -->|"Registered wrist camera pose"| Hands
+        Display -->|"/cod_grasp/input/{camera1,fixed_left}"| Pair
+        Test -->|"/cod_grasp/hand_stop · std_msgs/msg/Bool"| Display
+        Test -->|"hand-stop.jsonl and JPG ROIs / matching exposure and landmarks"| Log["Run record"]
+        Hands -->|"/cod_grasp/detections · boxes, landmarks and wrist pose"| Test
+        Hands -->|"Current landmarks and unique wrist registration"| Stereo
+        Stereo -->|"Fresh stereo hand markers"| Display
+        Display -->|"/cod_grasp/status · transient-local MarkerArray"| RViz
+        Display -->|"/cod_grasp/tf and /cod_grasp/tf_static"| RViz
+        Display -->|"/cod_grasp/rgb/{camera1,fixed_left} · SAM3 overlays"| RViz
+        Display -->|"/cod_grasp/cloud, /cod_grasp/fixture_cloud, /cod_grasp/pouch_cloud"| RViz
+        Display -->|"/cod_grasp/recognition · shelf pouch and stereo hands"| RViz
+        Test -->|"/cod_grasp/held_pouch · right-tool FK and measured offset"| RViz
+    end
+    Cameras -->|"/camera/{camera1,fixed_left}/color/camera_info"| Pair
+    Cameras -->|"/camera/{camera1,fixed_left}/color/camera_info"| Hands
+    Echo -->|"Read-only RGB stream / SSH stdout"| Display
+    Driver -->|"/joint_states / DDS"| Test
+    Driver -->|"/joint_states / DDS"| Display
+    Display -->|"Exposure-matched joint states"| Pair
+    Pair -->|"JPEG pair, intrinsics, camera poses and joints / SSH"| Temporal
+    Temporal -->|"Current surface and image-aligned points / SSH stdout"| Pair
+    Pair -->|"Last scene and shelf pouch surface clipped to reference bounds"| Display
+    Test -->|"/{left,right}_joint_trajectory_controller/joint_trajectory / DDS"| Driver
+    Test -->|"/right_gripper_controller/commands / DDS"| Driver
+```
+
+The test reads `/joint_states` and sends short trajectory segments to `/{left,right}_joint_trajectory_controller/joint_trajectory` and finger commands to `/right_gripper_controller/commands`. Control defaults to ROS domain 4 and can be set with `OPENARM_CONTROL_DOMAIN`. The cameras stay on domain 4 and use `/camera/{camera1,fixed_left}/color/image_raw/compressed` and `/camera/{camera1,fixed_left}/color/camera_info`, where `fixed_left` is the wrist camera.
+
+HandWatch publishes `/cod_grasp/detections` for the guard. The workstation displays `/cod_grasp/hand_stop`, `/cod_grasp/held_pouch`, and `/cod_grasp/recognition` alongside the Thor cloud layers in RViz. [Full data flow and exact topic names](hardware/retail_grasp/README.md#grasp-test-固定工位單包夾取) · [System interfaces](docs/ARCHITECTURE.md#固定工位單包取放測試)
+
+### Offline regression
+
+Run from the repository root with the lab image `laiting-openarm-retail-offline:humble`. The container mounts the checkout read-only, has no network, and uses the OpenArm URDF from `/opt/right-curl`.
 
 ```bash
 docker run --rm --network none \
@@ -34,30 +96,49 @@ docker run --rm --network none \
   '
 ```
 
-Isaac 三包模擬另需固定版本的場景研究檔與站點素材。[站點版本、相依項目與重跑指令](hardware/retail_grasp/sim3d/README.md#重跑)
+On December 10, **513 tests passed** in this isolated Humble setup. Adding the pinned Isaac study at `ca52181` and running `sim3d/test_*.py` brought the total to **723 passing tests**. The three-pouch Isaac run also requires the site assets. [Pinned study, dependencies, and rerun instructions](hardware/retail_grasp/sim3d/README.md#重跑)
 
-12 月 10 日在上述 ROS 2 Humble 隔離環境重跑，單包與貨架取放套件 **513 項通過**。補入模擬手冊所指定的 `ca52181` 研究版本，再納入 `sim3d/test_*.py`，合計 **723 項通過**。
+## Research architecture
 
-## 研究與驗證資料
+[![OpenArm motion architecture showing taught motion, IK, Temporal MASt3R, MoveIt, and the Isaac and hardware execution backends](results/motion_architecture/openarm-unified-motion.png)](results/motion_architecture/openarm-unified-motion.svg)
 
-| 主題 | 從這裡開始 |
+The diagram summarizes the research pipeline. Taught motion and IK provide candidate trajectories, Temporal MASt3R updates the scene, and MoveIt checks the remaining route from measured joints. The panels illustrate individual modules with examples from different runs. End-to-end hardware validation of the Temporal route is pending.
+
+[Editable draw.io source](results/motion_architecture/openarm-unified-motion.drawio) · [Figure notes and provenance](results/motion_architecture/README.md) · [Detailed model diagrams](results/motion_architecture/details/README.md) · [Bilingual captions and parameters](results/motion_architecture/details/captions.md)
+
+| Research area | Where to start |
 |---|---|
-| 研究索引與下一輪驗收 | [重跑入口、資料與成果](research/README.md) · [交接紀錄](HANDOFF.md) |
-| 示教、IK、Temporal MASt3R 與 MoveIt | [共用運動架構與可編輯圖](results/motion_architecture/README.md) · [詳細模型圖](results/motion_architecture/details/README.md) · [雙語圖說與參數](results/motion_architecture/details/captions.md) |
-| 取放模擬與障礙研究 | [Isaac 貨架模擬](hardware/retail_grasp/sim3d/README.md) · [物件融合與雙鏡探測](research/object_scene_fusion/README.md) · [RGB-only 上架研究計畫](research/rgb_only_restock/README.md) |
-| 示教、權重與相機配置 | [雙 RGB-D 示教](hardware/hand_guided/README.md) · [三包取放模型與軟袋場景](results/three_bag_imitation/README.md) · [相機外參研究](research/camera_extrinsics/README.md) |
-| 參考文獻 | [PDF 版本、校驗碼與 BibTeX](參考資料/README.md) |
+| Research index and next acceptance checks | [Experiments, data, and rerun instructions](research/README.md) · [Handoff](HANDOFF.md) |
+| Stocking simulation and obstacle perception | [Isaac shelf simulation](hardware/retail_grasp/sim3d/README.md) · [Object fusion and stereo experiments](research/object_scene_fusion/README.md) · [RGB-only stocking research plan](research/rgb_only_restock/README.md) |
+| Demonstrations, weights, and camera setup | [Dual RGB-D demonstrations](hardware/hand_guided/README.md) · [Three-pouch model and deformable-pouch scene](results/three_bag_imitation/README.md) · [Camera extrinsics study](research/camera_extrinsics/README.md) |
+| Literature | [PDF versions, checksums, and BibTeX](參考資料/README.md) |
 
-## 建置與歷史實驗
+## Build and earlier experiments
 
-| 要找的資料 | 入口 |
+| Resource | Where to start |
 |---|---|
-| ROS 2 套件與 Docker 建置 | [Docker／Compose 與 Sim-to-Real](docs/DOCKER.md) · [系統介面](docs/ARCHITECTURE.md) · [程式索引](docs/CODE_MAP.md) |
-| 2026-11-26 胸鏡人手侵入實驗 | [Isaac 重跑手冊](hardware/isaac_curl/README.md) · [影片與量測](results/isaac_chest_curl_2026-11-26/README.md) · [當時的 ROS 2 資料流](docs/figures/2026-11-26-chest-curl-ros2.png) · [彎舉實機接入](hardware/right_curl/README.md) |
-| 早期 Gazebo、Isaac LAN、Koch 與 Tidybot | [歷史操作手冊](docs/history/2026-10-15-host-workflows.md) · [歷史交付](docs/DELIVERABLES.md) |
+| ROS 2 packages and Docker setup | [Docker, Compose, and sim-to-real](docs/DOCKER.md) · [System interfaces](docs/ARCHITECTURE.md) · [Code map](docs/CODE_MAP.md) |
+| November 26, 2026 chest-camera hand intrusion experiment | [Isaac rerun guide](hardware/isaac_curl/README.md) · [Videos and measurements](results/isaac_chest_curl_2026-11-26/README.md) · [Hardware curl guide](hardware/right_curl/README.md) |
+| Earlier Gazebo, Isaac LAN, Koch, and Tidybot work | [Historical host workflows](docs/history/2026-10-15-host-workflows.md) · [Previous deliverables](docs/DELIVERABLES.md) |
 
-## Git 與協作
+<details>
+<summary>Docker Compose and sim-to-real architecture</summary>
 
-`main` 為整合線。同一項工作沿用原 PR。合併後核對遠端 `main`、原分支 SHA 和復原點再清理。[版本控制、歷史分支與檢查指令](docs/BRANCHES_AND_PROGRESS.md) · [GitHub 分支](https://github.com/Laiting20021202/social-safety-decision/branches) · [GitHub 提交圖](https://github.com/Laiting20021202/social-safety-decision/network)
+![OpenArm Docker Compose, ROS 2 control, and sim-to-real interfaces](docs/architecture.svg)
 
-研究方法與基線查核由 `research_scout` 支援，交付前由 `project_steward` 查核文件、資料流與測試證據。執行 `python3 scripts/install_research_skills.py --install` 安裝固定版本的研究與 Isaac Sim 技能。提交前執行 `python3 scripts/check_delivery.py --staged`。[代理設定](.codex/agents/) · [技能版本](.agents/skills/skill-sources.lock.json)
+</details>
+
+<details>
+<summary>November 26 chest-camera ROS 2 workflow</summary>
+
+![English ROS 2 flow for the chest-camera curl experiment, with separate hardware and Isaac simulation deployments](docs/figures/2026-11-26-chest-curl-ros2.png)
+
+[Original deployment diagram](docs/figures/chest-curl-architecture.svg)
+
+</details>
+
+## Git and contribution workflow
+
+`main` is the integration branch. Keep revisions for the same task in its PR. After merging, verify remote `main`, the source SHA, and the recovery point before deleting the source branch. [Git workflow and historical branches](docs/BRANCHES_AND_PROGRESS.md) · [GitHub branches](https://github.com/Laiting20021202/social-safety-decision/branches) · [GitHub commit graph](https://github.com/Laiting20021202/social-safety-decision/network)
+
+`research_scout` checks research methods and baselines. `project_steward` reviews documentation, data flow, and verification evidence before delivery. Run `python3 scripts/install_research_skills.py --install` to install the pinned research and Isaac Sim skills. Before committing, run `python3 scripts/check_delivery.py --staged`. [Agent configuration](.codex/agents/) · [Skill versions](.agents/skills/skill-sources.lock.json)
