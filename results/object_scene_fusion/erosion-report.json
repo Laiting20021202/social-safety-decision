@@ -1,0 +1,59 @@
+{
+  "source_stamp_ns": 25833333333,
+  "notes": [
+    "Kernel3/5/7 are square dimensions, not radii.",
+    "Temporal point retention is relative to the original predicted bag mask, not ground-truth bag point labels.",
+    "Pointmap rays projected to rawRGB with reference and anchor intrinsics; no model-depth obstacle erasure performed.",
+    "Synthetic hand core is eroded3pixels (7x7 kernel); boundary is remaining shell."
+  ],
+  "rows": [
+    {
+      "kernel_px": 1,
+      "raw_mask_retention": 1.0,
+      "visible_payload_pixel_proxy_retention": 0.990923301901064,
+      "temporal_points_in_payload_mask": 931,
+      "synthetic_hand_leak_pixels": 453,
+      "core_leak_pixels": 177,
+      "boundary_leak_pixels": 276,
+      "occluder_core_pixels": 4882,
+      "occluder_boundary_pixels": 1858,
+      "temporal_point_proxy_retention": 1.0
+    },
+    {
+      "kernel_px": 3,
+      "raw_mask_retention": 0.9652436121250595,
+      "visible_payload_pixel_proxy_retention": 0.9436236195854975,
+      "temporal_points_in_payload_mask": 898,
+      "synthetic_hand_leak_pixels": 137,
+      "core_leak_pixels": 98,
+      "boundary_leak_pixels": 39,
+      "occluder_core_pixels": 4882,
+      "occluder_boundary_pixels": 1858,
+      "temporal_point_proxy_retention": 0.9645542427497314
+    },
+    {
+      "kernel_px": 5,
+      "raw_mask_retention": 0.9313204253293128,
+      "visible_payload_pixel_proxy_retention": 0.8903232313045232,
+      "temporal_points_in_payload_mask": 868,
+      "synthetic_hand_leak_pixels": 47,
+      "core_leak_pixels": 41,
+      "boundary_leak_pixels": 6,
+      "occluder_core_pixels": 4882,
+      "occluder_boundary_pixels": 1858,
+      "temporal_point_proxy_retention": 0.9323308270676691
+    },
+    {
+      "kernel_px": 7,
+      "raw_mask_retention": 0.8977940009522298,
+      "visible_payload_pixel_proxy_retention": 0.842267157480712,
+      "temporal_points_in_payload_mask": 834,
+      "synthetic_hand_leak_pixels": 11,
+      "core_leak_pixels": 10,
+      "boundary_leak_pixels": 1,
+      "occluder_core_pixels": 4882,
+      "occluder_boundary_pixels": 1858,
+      "temporal_point_proxy_retention": 0.8958109559613319
+    }
+  ]
+}

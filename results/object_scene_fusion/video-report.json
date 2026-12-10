@@ -1,0 +1,58 @@
+{
+  "source_commit": "7711e012a30a2402c4eaab637bdb00a521302c91",
+  "checkpoint_sha256": "ed2d4850b8792c239689b043c47046ec239b6e808a3d9b6ae676c803fd8780df",
+  "model_load_ms": 2520.9672310002134,
+  "init_state_ms": 487.8551990000233,
+  "first_prompt_ms": 170.36710899992613,
+  "peak_allocated_mib": 439.5693359375,
+  "returned_id_constant": true,
+  "recovery_to_preocclusion_mask_iou": 0.9986480396575034,
+  "results": [
+    {
+      "frame_index": 0,
+      "returned_ids": [
+        101
+      ],
+      "inference_ms": 40.74710199984111,
+      "mask_pixels": 25375
+    },
+    {
+      "frame_index": 1,
+      "returned_ids": [
+        101
+      ],
+      "inference_ms": 81.68381200039221,
+      "mask_pixels": 26622
+    },
+    {
+      "frame_index": 2,
+      "returned_ids": [
+        101
+      ],
+      "inference_ms": 31.251564999820403,
+      "mask_pixels": 26394,
+      "occluder_pixels": 6740,
+      "leak_pixels": 6509,
+      "core_pixels": 4882,
+      "core_leak_pixels": 4864,
+      "boundary_pixels": 1858,
+      "boundary_leak_pixels": 1645
+    },
+    {
+      "frame_index": 3,
+      "returned_ids": [
+        101
+      ],
+      "inference_ms": 31.66168200004904,
+      "mask_pixels": 26598
+    }
+  ],
+  "limitations": [
+    "Only4frames; not throughput benchmark.",
+    "Returned ID is maintained predictor instance, not semantic identity recognition.",
+    "Frame2synthetic and frame3replay must not be merged as fresh measured Temporal evidence; mask NPZ stamp=-1.",
+    "Image/jpeg100 codec differs from source raw; allpixel coordinates retain original640x360 size.",
+    "Synthetic hand has known injectedmask; no real-pouch groundtruth mask.",
+    "Core is7x7 eroded hand; boundary is complementary3px shell."
+  ]
+}

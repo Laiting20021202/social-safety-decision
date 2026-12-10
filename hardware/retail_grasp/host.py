@@ -113,7 +113,10 @@ def verify_startup_feedback(container_id, path):
         raise RuntimeError('encoder check requires exclusive CAN ownership')
     require_heartbeat()
     try:
-        result = inside(container_id, path, 'exec python3 startup_feedback.py', capture_output=True, text=True)
+        command = 'exec python3 startup_feedback.py'
+        if os.getenv('OPENARM_ROUTE') == 'active' and os.getenv('OPENARM_VERIFY_LED') == '1':
+            command += ' --active'
+        result = inside(container_id, path, command, capture_output=True, text=True)
         if result.stdout:
             samples = json.loads(result.stdout)
             (HERE / 'startup_feedback.json').write_text(json.dumps(samples))
@@ -163,15 +166,18 @@ def receive_rest():
                 raise RuntimeError(names[slot] + ' is away from supported rest')
 
 
-def stage_files(container_id, *, driver):
-    path = output('docker','exec',container_id,'mktemp','-d','/tmp/cod-native-XXXXXXXX')
-    subprocess.run(['docker','cp',str(HERE) + '/.',container_id + ':' + path], check=True)
-    if not driver:
-        return path
+def stage_candump(container_id, path):
     binary = shutil.which('candump')
     if not binary:
         raise RuntimeError('NUC can-utils candump is missing')
     subprocess.run(['docker','cp',binary,container_id + ':' + path + '/candump'],check=True)
+
+
+def stage_files(container_id, *, driver):
+    path = output('docker','exec',container_id,'mktemp','-d','/tmp/cod-native-XXXXXXXX')
+    subprocess.run(['docker','cp',str(HERE) + '/.',container_id + ':' + path], check=True)
+    if driver:
+        stage_candump(container_id, path)
     return path
 
 
@@ -226,11 +232,41 @@ def select_container():
     if not installation['State']['Running'] or installation['HostConfig']['NetworkMode'] != 'host':
         raise RuntimeError('NUC 的 openarm-dev 需要在運行中，且 Docker 網路模式為 host。')
     record = {key: installation[key] for key in ('Name', 'Id', 'Image')}
+    # Retain the legacy startup/shutdown record; driver identity records its actual domain.
     record['ros_domain_id'] = PHYSICAL_DOMAIN
+    record['camera_domain'] = PHYSICAL_DOMAIN
     (HERE / 'native_container.json').write_text(json.dumps(record))
     print('Selected', CONTAINER, record['Id'][:12], 'image', record['Image'],
-          f'ROS_DOMAIN_ID={PHYSICAL_DOMAIN}', flush=True)
+          f'camera domain={PHYSICAL_DOMAIN}; controller domain follows the running driver', flush=True)
     return record['Id']
+
+
+def use_running_driver(container_id, *, hand, shelf, auto, check_only=False):
+    path = stage_files(container_id, driver=True)
+    if os.getenv('OPENARM_DIRECT_START') != '1':
+        inside(container_id, path, 'python3 image/verify_runtime.py', check=True)
+        preflight('existing_native')
+    if owners() != [CONTAINER]:
+        raise RuntimeError('CAN 控制權已變動，請重新檢查目前的驅動。')
+    mode = 'check-existing' if check_only else 'run-existing'
+    if not check_only:
+        require_heartbeat()
+    print('沿用 openarm-dev 手動啟動的雙臂控制器，核對即時回授與本輪起點。', flush=True)
+    try:
+        return inside(container_id, path, f'exec python3 -u cycle.py {mode} --payload "$OPENARM_PAYLOAD"',
+                      options=['-i', '-e', 'OPENARM_SITE_READY=1',
+                               '-e', 'OPENARM_DIRECT_START=' + os.getenv('OPENARM_DIRECT_START', '0'),
+                               '-e', 'OPENARM_PAYLOAD=' + os.getenv('OPENARM_PAYLOAD', 'empty'),
+                               '-e', 'OPENARM_ROUTE=' + os.getenv('OPENARM_ROUTE', 'legacy'),
+                               '-e', 'OPENARM_VERIFY_LED=' + os.getenv('OPENARM_VERIFY_LED', '0'),
+                               '-e', 'OPENARM_REQUIRE_HAND=' + str(int(hand)),
+                               '-e', 'OPENARM_SHELF_STOP=' + str(int(shelf)),
+                               '-e', 'OPENARM_SHELF_AUTO=' + str(int(auto))]).returncode
+    finally:
+        for name in ('tracking.jsonl', 'rgb-holds.png'):
+            if inside(container_id, path, 'test -f ' + name).returncode == 0:
+                subprocess.run(['docker', 'cp', container_id + ':' + path + '/' + name, str(HERE / name)], check=False)
+        preflight('after_existing_native')
 
 
 def run(mode):
@@ -242,9 +278,44 @@ def run(mode):
     repair = mode != 'check' and os.getenv('OPENARM_ALLOW_LINK_RECOVERY') == '1'
     initial = snapshot('initial', inventory=False)
     container_id = select_container()
+    active = mode == 'run' and os.getenv('OPENARM_ROUTE') == 'active'
+    hand = os.getenv('OPENARM_REQUIRE_HAND') == '1'
+    fixed_hand = (mode == 'run' and os.getenv('OPENARM_ROUTE') == 'legacy' and hand
+                  and os.getenv('OPENARM_VERIFY_LED') == '1' and not repair)
+    if hand != (HERE / 'active-data/hand-session').exists() or (hand and not (active or fixed_hand)):
+        raise RuntimeError('Hand-stop launch/session mismatch')
+    shelf = os.getenv('OPENARM_SHELF_STOP') == '1'
+    auto = os.getenv('OPENARM_SHELF_AUTO') == '1'
+    direct = os.getenv('OPENARM_DIRECT_START') == '1'
+    if direct and not (active and hand and auto and shelf and not repair
+                       and os.getenv('OPENARM_PAYLOAD') == 'package'):
+        raise RuntimeError('直接啟動只適用於沿用現有控制器的 shelf-auto。')
+    if auto and not shelf:
+        raise RuntimeError('Automatic release requires shelf mode')
+    if shelf:
+        from active.shelf_stop import verify
+        if not active or not hand or repair or os.getenv('OPENARM_PAYLOAD') != 'package':
+            raise RuntimeError('Shelf stop requires an attended active hand watch')
+        verify(json.loads((HERE / 'active-data/request.json').read_text()),
+               json.loads((HERE / 'active-data/plan.json').read_text()), auto=auto)
+    if active and os.environ.get("OPENARM_PAYLOAD") == "empty":
+        from active.observer_trial import verify_mode
+        if not hand:
+            raise RuntimeError("Empty observer requires dual hand watch")
+        verify_mode(json.loads((HERE / "active-data/request.json").read_text()), True)
+    if active:
+        if os.environ.get('OPENARM_VERIFY_LED') != '1' and not direct:
+            raise RuntimeError('active requires attended LED verification')
+        if not direct:
+            inside(container_id, '/', "ros2 pkg prefix moveit_ros_move_group; ros2 pkg prefix moveit_planners_ompl; "
+                   "python3 -c 'import cv2, scipy, moveit_msgs; cv2.SIFT_create()'", check=True)
     if check_snapshot(initial, 'initial', allow_repair=repair):
         recover_idle_links(container_id)
     current = owners()
+    if direct and current != [CONTAINER]:
+        raise RuntimeError('直接啟動時原生控制器已退出，未啟動其他驅動。')
+    if (active or fixed_hand) and current and current != [CONTAINER]:
+        raise RuntimeError('another controller acquired CAN since t0')
     print('CAN host', os.uname().nodename, 'control owners', current, flush=True)
     if mode == 'check':
         if not current:
@@ -256,6 +327,10 @@ def run(mode):
             print(json.dumps({'motor_status': {n:v[2] for n,v in rows.items()},
                               'positions': {n:v[1] for n,v in rows.items()}}), flush=True)
         return 0
+    if mode == 'run' and current == [CONTAINER]:
+        return use_running_driver(container_id, hand=hand, shelf=shelf, auto=auto)
+    if active and json.loads((HERE / 'active-data/request.json').read_text()).get('existing_driver'):
+        raise RuntimeError('取像時的手動控制器已退出。請啟動原生驅動後重開本輪。')
     if current and not (mode == 'run' and current == [OLD]):
         raise RuntimeError(f'CAN 已有控制器使用 {current}。可用 check 查看目前的實機狀態。')
     path = stage_files(container_id, driver=mode == 'run')
@@ -278,6 +353,9 @@ def run(mode):
         python3 -c 'import time,rclpy; rclpy.init(); n=rclpy.create_node("cod_check_domain"); time.sleep(1.2); assert ("controller_manager","/") not in n.get_node_names_and_namespaces(), "another ROS controller manager already exists on this physical domain"'""", check=True)
     verify_startup_feedback(container_id, path)
     require_heartbeat()
+    if hand:
+        check = 'check-any' if fixed_hand else 'check'
+        inside(container_id, path, 'OPENARM_HAND_STOP=$(cat active-data/hand-session) python3 active/hand_stop.py ' + check, check=True)
     # Separate the process lifetime from SSH. Only shut down a process we started,
     # after the cycle records and verifies release at the measured support.
     inside(container_id, path, """source overlay/install/local_setup.bash
@@ -293,11 +371,14 @@ def run(mode):
             raise RuntimeError('native controller process failed to start')
         preflight('native_started')
         rc = inside(container_id, path, 'export OPENARM_SITE_READY=1; exec python3 -u cycle.py run --payload "$OPENARM_PAYLOAD"',
-                 options=['-i','-e','OPENARM_PAYLOAD=' + os.environ['OPENARM_PAYLOAD'],
+                 options=['-i','-e','OPENARM_REQUIRE_HAND=' + str(int(hand)), '-e','OPENARM_PAYLOAD=' + os.environ['OPENARM_PAYLOAD'],
+                          '-e','OPENARM_SHELF_AUTO=' + str(int(auto)),
+                          '-e','OPENARM_SHELF_STOP=' + str(int(shelf)),
+                          '-e','OPENARM_ROUTE=' + os.getenv('OPENARM_ROUTE','legacy'),
                           '-e','OPENARM_VERIFY_LED=' + os.environ.get('OPENARM_VERIFY_LED','0')]).returncode
     finally:
         inside(container_id, path, 'tail -12 launch.log')
-        for name in ('launch.log','tracking.jsonl'):
+        for name in ('launch.log','tracking.jsonl','rgb-holds.png'):
             if inside(container_id, path, 'test -f ' + name).returncode == 0:
                 subprocess.run(['docker','cp',container_id + ':' + path + '/' + name, str(HERE/name)],check=False)
         if inside(container_id, path,'test -f released-at-rest').returncode == 0:

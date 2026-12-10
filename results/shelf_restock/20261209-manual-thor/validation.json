@@ -1,0 +1,120 @@
+{
+  "date": "2026-12-09",
+  "base_commit": "0a9fc2545c4282e55fceade23c0327839ee81306",
+  "model": {
+    "runtime_sha256": "29bbb5a754371c34837d1228128a9a36a8ff02a86323070cc90fe94b4c63290d",
+    "backbone_sha256": "e28f91b488554653e2b46ddae9c78c1143e0bcb2e27d3e26cdb0b717f1568eb2",
+    "head_sha256": "b80d0c4d2e4859a42cf53e6e13850ae1a4b61f7c0e0768f05259d0c5897ed212"
+  },
+  "thor": {
+    "frames": 312,
+    "capture_sha256": "30d48b5eb04c2ee8ffe08b3127924b9d0654ff1acc7475d71b46296d1ee7e32b",
+    "model_ms": {
+      "min": 243.1,
+      "p50": 277.2,
+      "p95": 287.1,
+      "max": 307.1
+    },
+    "exposure_to_result_ms": {
+      "min": 371.1,
+      "p50": 446.4,
+      "p95": 513.7,
+      "max": 824.2
+    },
+    "within_450_ms": 162,
+    "surfaces": {
+      "min": 19200.0,
+      "p50": 19200.0,
+      "p95": 19200.0,
+      "max": 19200.0
+    },
+    "matched_live_joints": false,
+    "motion_authority": false
+  },
+  "local_fallback_probe": {
+    "frames": 151,
+    "model_ms": {
+      "min": 230.3,
+      "p50": 236.6,
+      "p95": 248.5,
+      "max": 258.8
+    },
+    "exposure_to_result_ms": {
+      "min": 328.8,
+      "p50": 396.1,
+      "p95": 457.1,
+      "max": 469.2
+    },
+    "motion_authority": false
+  },
+  "clock": {
+    "ntp_service": "systemd-timesyncd",
+    "method": "five ping samples over one established SSH channel per host",
+    "ntp_sources": [
+      "185.125.190.56",
+      "185.125.190.57"
+    ],
+    "hosts": {
+      "tidybot_openarm": [
+        {
+          "offset_ms": 8.525,
+          "rtt_ms": 1.673
+        },
+        {
+          "offset_ms": 8.478,
+          "rtt_ms": 1.538
+        },
+        {
+          "offset_ms": 8.424,
+          "rtt_ms": 1.457
+        },
+        {
+          "offset_ms": 7.785,
+          "rtt_ms": 2.665
+        },
+        {
+          "offset_ms": 8.814,
+          "rtt_ms": 2.201
+        }
+      ],
+      "thor": [
+        {
+          "offset_ms": 11.15,
+          "rtt_ms": 0.965
+        },
+        {
+          "offset_ms": 11.192,
+          "rtt_ms": 1.099
+        },
+        {
+          "offset_ms": 11.183,
+          "rtt_ms": 1.006
+        },
+        {
+          "offset_ms": 11.18,
+          "rtt_ms": 1.066
+        },
+        {
+          "offset_ms": 11.2,
+          "rtt_ms": 1.06
+        }
+      ]
+    },
+    "status": [
+      "NTP=yes",
+      "NTPSynchronized=yes"
+    ]
+  },
+  "tests": {
+    "environment": "Humble Docker, network none, no CAN",
+    "passed": 458,
+    "warnings": 2
+  },
+  "hardware_acceptance": {
+    "attached_live_driver": false,
+    "arm_moved": false,
+    "full_pick_place": false
+  },
+  "configured_backend": "local",
+  "backend_selection": "Thor live latency exceeded the unchanged 450ms budget; operator-authorized temporary local fallback"
+}

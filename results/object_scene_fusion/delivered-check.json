@@ -1,0 +1,104 @@
+{
+  "passed": true,
+  "execution": "actual official EdgeTAM, sequential Thor Docker runs, network none",
+  "source_commit": "7711e012a30a2402c4eaab637bdb00a521302c91",
+  "checkpoint_sha256": "ed2d4850b8792c239689b043c47046ec239b6e808a3d9b6ae676c803fd8780df",
+  "delivered_script_sha256": {
+    "research/object_scene_fusion/edgetam_trial.py": "2665edd282aee19ab8117691a9e2bf3f1edae64b9f6fb3b4f9f3cec2401451df",
+    "research/object_scene_fusion/edgetam_video.py": "5a477de44244af0e5b41cd4afb682a1244c55bf1c0beb795e4d3925f0507eb62"
+  },
+  "original_evidence_preserved": "/home/hrc/.local/state/openarm-readiness/edgetam-20261207/before-delivered-check",
+  "png_checks": [
+    {
+      "file": "sample28-mask.png",
+      "sha256": "0f757853500af72124b4dfec35114769efb46297aa742a2884ae3944407057b9",
+      "identical_to_original": true
+    },
+    {
+      "file": "sample29-mask.png",
+      "sha256": "992bd892bfe3fda5afad7fa4593717d2659b9fa189621e38551acdf365d1e2c9",
+      "identical_to_original": true
+    },
+    {
+      "file": "sample29_synthetic_hand-mask.png",
+      "sha256": "6d239c521d4a811ddfd1d18f308a2f91e9dd9c741432c89a6c7a38c3fe901900",
+      "identical_to_original": true
+    },
+    {
+      "file": "video/mask-00.png",
+      "sha256": "0716c69070491aea74d14554b999434f2eae50f1c9e12de8288938bdd3b20f1b",
+      "identical_to_original": true
+    },
+    {
+      "file": "video/mask-01.png",
+      "sha256": "ca28ccef65767532dab8be310433b1286ad6a845ba8db26d435d447bf937dfeb",
+      "identical_to_original": true
+    },
+    {
+      "file": "video/mask-02.png",
+      "sha256": "01f186de318504f06fcf29649e0333c3c91d5b8c5f46287d0c0f4d5804592158",
+      "identical_to_original": true
+    },
+    {
+      "file": "video/mask-03.png",
+      "sha256": "6fdf2cf25057fcdea9185cada3d14dc012217efc727e61d6fd6fdaa0ad8a281b",
+      "identical_to_original": true
+    }
+  ],
+  "npz_checks": [
+    {
+      "file": "single-mask-028.npz",
+      "mask_sha256": "01d7f8fde03b6658a69a4cc0408b8d90b457e5b79460b87058b40ee8094117a9",
+      "stamp_ns": 25466666667,
+      "metadata_preserved": true
+    },
+    {
+      "file": "single-mask-029.npz",
+      "mask_sha256": "958a476ee362fc0a344967c747a15344b75b3fdcc143233e9fd309bc833df8d9",
+      "stamp_ns": 25833333333,
+      "metadata_preserved": true
+    },
+    {
+      "file": "video/mask-00.npz",
+      "mask_sha256": "c8e973271733ea629271d13277e113b3e02b7eec5179d1f08a5c5a82bac5e760",
+      "stamp_ns": 25466666667,
+      "metadata_preserved": true
+    },
+    {
+      "file": "video/mask-01.npz",
+      "mask_sha256": "6c0235951bcd907b188f4743fa0c55aa66f093afc3fd4d26d6e56c9c85ff3cdb",
+      "stamp_ns": 25833333333,
+      "metadata_preserved": true
+    },
+    {
+      "file": "video/mask-02.npz",
+      "mask_sha256": "a3b27180aea6dd0bb66c123379dcac6da26e92c61169f8d7935aca78cba8353b",
+      "stamp_ns": -1,
+      "metadata_preserved": true
+    },
+    {
+      "file": "video/mask-03.npz",
+      "mask_sha256": "13eb85eea07bb813d65eb086ce9a05ff6d412616a0fcb38c41c7c323212b676e",
+      "stamp_ns": -1,
+      "metadata_preserved": true
+    }
+  ],
+  "image_inference_ms": [
+    568.6497730002884,
+    42.77063300014561,
+    32.121768000251905
+  ],
+  "video_inference_ms": [
+    33.46107000015763,
+    75.6124120007371,
+    31.092172999706236,
+    31.28894300061802
+  ],
+  "negative_case": {
+    "image_hand_leak_pixels": 453,
+    "video_hand_leak_pixels": 6509,
+    "video_core_leak_pixels": 4864,
+    "injected_hand_pixels": 6740
+  },
+  "conclusion": "Final delivered scripts reproduce all original mask pixels and the same unsafe occluder absorption; masks remain offline evaluation evidence, not collision-clearing authorization."
+}

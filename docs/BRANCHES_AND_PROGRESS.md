@@ -23,6 +23,15 @@ flowchart LR
 - **交付版本。** 在驗收紀錄記下 `main` 的完整 commit SHA。重跑會受環境影響時，一併記錄容器 image digest、ROS 發行版，以及適用的機型、驅動或校正版本。正式發行的 tag 指向通過該版驗收的提交。
 - **歷史基線。** `2d_version`、`3d_version` 和三條 `layer/*` 是研究比對用的歷史名稱。新增開發從目前整合線開始，已發佈實驗從證據所記錄的 commit 重現。版本與文件可從[歷史交付索引](DELIVERABLES.md)回查。
 
+## 查目前的遠端 Git 圖
+
+```bash
+git fetch --prune origin
+git log --graph --oneline --decorate=short --topo-order --remotes=origin
+```
+
+以 [GitHub 分支列表](https://github.com/Laiting20021202/social-safety-decision/branches) 和 [開啟中的 PR](https://github.com/Laiting20021202/social-safety-decision/pulls) 核對仍在進行的工作。[GitHub 提交圖](https://github.com/Laiting20021202/social-safety-decision/network) 可查看提交與分支關係。已清理的任務分支可從各自的合併 PR 回查，原始分支尖端的復原資料保存在工作站的 `~/.local/state/openarm-recovery/`。
+
 ## 2026-09-22 交接紀錄
 
 以下保留 9 月交接時的驗收範圍、目錄與架構分層。目前工作入口見[根 README](../README.md)與[研究索引](../research/README.md)。

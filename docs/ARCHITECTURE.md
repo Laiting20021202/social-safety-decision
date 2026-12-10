@@ -41,6 +41,20 @@ Isaac Sim、相機驅動與 OpenArm 驅動提供 ROS 2 I/O。控制容器依相�
 
 共用控制以已量測的感知資料為障礙來源，啟動先等待有效觀測，拒絕過期與重複時間戳的障礙輸入。模擬真值走 `/sim/ground_truth/*` 到評估工具。
 
+## 固定工位單包取放測試
+
+12 月 9 日的 `grasp-test` 在工作站驗路並控制固定工位的一包示教路線。NUC `openarm-dev` 維持既有驅動，控制與回授共用同一 DDS domain（預設 4）。相機仍在 domain 4。工作站把配對 RGB、內參與同時刻關節回授送到 Thor 重建，再把顯示結果送至 RViz。
+
+工作站的私有 MoveIt 驗證起姿、持袋路徑與放置。工作站讀取 `/cod_grasp/detections`，計算 `/cod_grasp/hand_stop` 並依實測回授決定是否續送。RViz 的 `/cod_grasp/recognition`、`/cod_grasp/held_pouch` 顯示環境中的辨識目標和右爪當前所持的袋體。主機、容器與完整英文資料流見[單包測試手冊](../hardware/retail_grasp/README.md#grasp-test-固定工位單包夾取)。
+
+## 單包觀察位預覽與隔離顯示
+
+[single-pouch 的終端入口與英文資料流](../hardware/retail_grasp/single/README.md)提供胸鏡與編碼器的 `--lift-only`。它先求 Isaac D415 觀察位的左臂路徑，輸出 `left_view`、`observe_again` 兩階段，無腕鏡或雙鏡共同視野也能預覽。完整右臂預覽在左臂候選終點下計算，真正抬起後仍須新觀測與 FK。`survey --encoders` 用 CHECK 記錄起姿、VIEW 取得使用者支撐示教後的觀測，工具沒有實機抬臂或放袋命令。
+
+NUC `openarm-dev` domain 4 的現場 RGB 經唯讀 SSH 接入工作站。4060 Ti 容器生成的單次 t0 地圖與綠色候選軌跡在 localhost domain 187 顯示，topic 為 `/single_pouch/t0/{surface,fixtures,pouches}`、`/single_pouch/rgb/{camera1,fixed_left}` 與 `/single_pouch/preview`。`fixed_left` 在此現場接左腕。即時 RGB 不更新 t0 點雲，顯示入口沒有安全停機功能。
+
+MoveIt 及 `rehearse-left.sh` 分別使用 network-none、localhost domain 189 的工作站容器。前者關閉軌跡執行，後者以 GenericSystem 和左側 JTC 測試假硬體，移除右臂控制元件。安裝外參、支架與線束仍待實機驗證，mock 的 4 倍時程不代表實體手臂驗收。
+
 ## Isaac 場景模組
 
 `src/openarm_sim/config/scene.yaml` 描述環境與物件，`camera.yaml` 描述相機，`openarm.yaml` 描述機器人與控制介面，`hand_scenarios.yaml` 描述入侵位置與時序。場景由 `isaac_scene.py` 組裝，`hand_runtime.py` 以與 Isaac 無關的方式處理腳本及手動命令，`openarm_isaac_bridge` 專責感測與控制 I/O。硬體接入步驟見 [Docker 與 Sim-to-Real](DOCKER.md)。

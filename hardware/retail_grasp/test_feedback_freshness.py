@@ -1,8 +1,9 @@
 import unittest
+from collections import deque
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from native import Native, StaleJointFeedback
+from native import Native, StaleJointFeedback, elbow_telemetry, feedback_sample
 from route import JOINTS, LEFT_FINGER
 
 
@@ -15,6 +16,20 @@ class StartupFeedbackTests(unittest.TestCase):
         self.node.get_clock.return_value.now.side_effect = lambda: SimpleNamespace(nanoseconds=round(self.now*1e9))
         self.joints(self.now - .945)
         self.node.pump.side_effect = self.advance
+
+    def test_elbow_diagnostics_use_named_recent_joint_state_only(self):
+        msg = SimpleNamespace(header=SimpleNamespace(stamp=SimpleNamespace(sec=10, nanosec=0)),
+                              name=["other", "openarm_right_joint4"], position=[1., -.001335],
+                              velocity=[], effort=[.1, .62])
+        self.assertEqual(elbow_telemetry((0, msg), 10.01),
+                         dict(t=10., position=-.001335, effort=.62))
+        self.assertIsNone(elbow_telemetry((0, msg), 10.2))
+        msg.velocity = [0., .002]
+        msg.effort[1] = float("nan")
+        self.assertEqual(elbow_telemetry((0, msg), 10.01),
+                         dict(t=10., position=-.001335, velocity=.002))
+        msg.name[0] = msg.name[1]
+        self.assertIsNone(elbow_telemetry((0, msg), 10.))
 
     def joints(self, stamp):
         sec, ns = divmod(round(stamp*1e9), 10**9)
@@ -131,6 +146,23 @@ class StartupFeedbackTests(unittest.TestCase):
                 else:
                     self.fail('dedicated joint reader did not advance while the motion executor was idle')
 
+    def test_timed_retiming_sample_and_can_safety_positions_are_distinct(self):
+        self.node.stage = 'bag1/carry_to_shelf'
+        self.joints(self.now)
+        self.node.last[1].position[8] = .060
+        self.node.last[1].velocity[8] = .041
+        self.node.wire = Mock()
+        arm = {n: (self.now - .06, .057 if i == 8 else 0., 1, .0)
+               for i, n in enumerate((*JOINTS, LEFT_FINGER))}
+        self.node.wire.current.return_value = arm
+        stamp, q, v = self.read()
+        self.assertEqual(q[8], .057)
+        self.assertEqual(v[8], .041)
+        timed_stamp, timed_q, timed_v = self.node.encoder_sample
+        self.assertEqual(timed_stamp, stamp)
+        self.assertEqual(timed_q[8], .060)
+        self.assertEqual(timed_v[8], .041)
+
     def test_wire_fault_and_future_stamps_are_immediate(self):
         self.node.wire = Mock()
         self.node.wire.current.side_effect = RuntimeError('drive fault')
@@ -142,6 +174,45 @@ class StartupFeedbackTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'future'):
             self.read()
         self.node.pump.assert_not_called()
+
+    def test_workstation_uses_advancing_due_samples_with_a_26ms_driver_lead(self):
+        self.node.ros_only = True
+        self.node.recent_joint_states = deque(maxlen=512)
+
+        def arrive():
+            self.joints(self.now + .026)
+            msg = self.node.last[1]
+            msg.effort = [0.] * 16
+            msg.position[0] = self.now - 10.
+            self.node.recent_joint_states.append(self.node.last)
+
+        def pump(dt):
+            self.advance(dt)
+            arrive()
+
+        self.node.pump.side_effect = pump
+        arrive()
+        stamp, pose, _ = self.read(require_pair=True)
+        self.assertEqual(stamp, 10_046_000_000)
+        self.assertAlmostEqual(pose[0], .020)
+        self.node.stage = 'bag1/right_approach'
+        pump(.02)
+        stamp, pose, _ = self.read()
+        self.assertEqual(stamp, 10_066_000_000)
+        self.assertAlmostEqual(pose[0], .040)
+
+    def test_buffered_controller_feedback_enforces_delivery_age_and_gross_clock_fault(self):
+        self.joints(9.999)
+        samples = deque([(9.70, self.node.last[1])])
+        self.joints(10.026)
+        samples.append(self.node.last)
+        with patch('native.time.monotonic', return_value=10.):
+            with self.assertRaisesRegex(StaleJointFeedback, 'received 0.300'):
+                feedback_sample(samples, 10_000_000_000, 'left controller feedback', remote=True)
+            self.joints(10.081)
+            samples.append(self.node.last)
+            with self.assertRaisesRegex(RuntimeError, 'future'):
+                feedback_sample(samples, 10_000_000_000, 'left controller feedback', remote=True)
 
     def test_motion_stale_source_or_delivery_stops_without_wait(self):
         self.node.stage = 'bag1/carry_to_shelf'

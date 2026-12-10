@@ -1,0 +1,93 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+Visualization Manager:
+  Global Options:
+    Fixed Frame: openarm_body_link0
+    Background Color: 38; 42; 48
+    Frame Rate: 30
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Ground (10 cm)
+      Enabled: true
+      Cell Size: 0.1
+      Plane Cell Count: 16
+      Color: 82; 91; 100
+    - Class: rviz_default_plugins/PointCloud2
+      Name: D415 surface
+      Enabled: true
+      Topic:
+        Value: /single_pouch/t0/surface
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+        Depth: 1
+      Color Transformer: RGB8
+      Position Transformer: XYZ
+      Style: Flat Squares
+      Size (m): 0.005
+      Decay Time: 0
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Fixtures (blue)
+      Enabled: true
+      Topic:
+        Value: /single_pouch/t0/fixtures
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+        Depth: 1
+      Color Transformer: FlatColor
+      Color: 111; 174; 216
+      Alpha: 0.35
+      Position Transformer: XYZ
+      Style: Flat Squares
+      Size (m): 0.008
+      Decay Time: 0
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Pouch (orange)
+      Enabled: true
+      Topic:
+        Value: /single_pouch/t0/pouches
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+        Depth: 1
+      Color Transformer: FlatColor
+      Color: 255; 144; 51
+      Alpha: 1.0
+      Position Transformer: XYZ
+      Style: Flat Squares
+      Size (m): 0.014
+      Decay Time: 0
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Time + lift preview
+      Enabled: true
+      Topic:
+        Value: /single_pouch/preview
+        Reliability Policy: Reliable
+        Durability Policy: Volatile
+        Depth: 1
+    - Class: rviz_default_plugins/Image
+      Name: Chest RGB
+      Enabled: true
+      Topic:
+        Value: /single_pouch/rgb/camera1
+        Reliability Policy: Best Effort
+        Depth: 1
+    - Class: rviz_default_plugins/Image
+      Name: Left wrist RGB
+      Enabled: true
+      Topic:
+        Value: /single_pouch/rgb/fixed_left
+        Reliability Policy: Best Effort
+        Depth: 1
+  Tools:
+    - Class: rviz_default_plugins/Interact
+    - Class: rviz_default_plugins/MoveCamera
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 1.16
+      Focal Point: {X: 0.28, Y: -0.015, Z: 0.24}
+      Pitch: 0.52
+      Yaw: 3.81
+Window Geometry:
+  Width: 1440
+  Height: 910

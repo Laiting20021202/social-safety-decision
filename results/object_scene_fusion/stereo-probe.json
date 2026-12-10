@@ -1,0 +1,675 @@
+{
+  "protocol": {
+    "backbone_sha256": "e28f91b488554653e2b46ddae9c78c1143e0bcb2e27d3e26cdb0b717f1568eb2",
+    "samples": [
+      {
+        "seq": 22,
+        "tick": 4297,
+        "previous_tick": 4273,
+        "frame": "frames/0176.npz",
+        "baseline_m": 0.19018437806497446,
+        "wrist_K_source": "Isaac cam aperture2.0 focal1.42 at640x360; fx=454.4",
+        "roi": {
+          "source": "no RGB-supported printed-face ROI",
+          "reason": "ambiguous or occluded pouch print"
+        },
+        "input_rgb_sha256": "45445ea18385ad354005597689ed5b03688d3ea2fc927ce5d5bcdbca2c9416ac"
+      },
+      {
+        "seq": 76,
+        "tick": 10897,
+        "previous_tick": 10873,
+        "frame": "frames/0451.npz",
+        "baseline_m": 0.19018437806497446,
+        "wrist_K_source": "Isaac cam aperture2.0 focal1.42 at640x360; fx=454.4",
+        "roi": {
+          "source": "RGB SIFT registered printed face, no current depth",
+          "raw_polygon": [
+            [
+              417.981201171875,
+              126.3288803100586
+            ],
+            [
+              546.3240356445312,
+              124.2253646850586
+            ],
+            [
+              513.361083984375,
+              277.5403747558594
+            ],
+            [
+              404.3676452636719,
+              283.9230041503906
+            ]
+          ],
+          "inliers": 112,
+          "object": "previously placed pouch, held pouch not jointly visible"
+        },
+        "input_rgb_sha256": "61e14780f3de95a771f85de0b7e2ac207b5c68cccfc78a90500c464152628c58"
+      }
+    ],
+    "t0_static_support": 14750,
+    "rectified_K": [
+      [
+        343.12110728152936,
+        0.0,
+        160.0
+      ],
+      [
+        0.0,
+        343.12110728152936,
+        120.0
+      ],
+      [
+        0.0,
+        0.0,
+        1.0
+      ]
+    ],
+    "confidence_gate": 1.0,
+    "metric_valid_m": [
+      0.16,
+      1.5
+    ],
+    "error_thresholds_mm": [
+      20,
+      50
+    ],
+    "pnp_gate": {
+      "minimum_inliers": 100,
+      "median_reprojection_px": 3.0,
+      "rotation_error_degrees": 10.0
+    },
+    "evaluation_depth": "Not in inference archive; evaluate only after predictions fixed",
+    "input_note": "Chest current JPEG94 matches stream; wrist/prior archived JPEG78. Native384x512 modelinput, outputs120x160 as existing geometry."
+  },
+  "inference-report": {
+    "backbone_sha256": "e28f91b488554653e2b46ddae9c78c1143e0bcb2e27d3e26cdb0b717f1568eb2",
+    "decoder": "untouched official final norm/bias; no trained Temporal state loaded",
+    "torch": "2.8.0a0+34c6371d24.nv25.08",
+    "device": "NVIDIA Thor",
+    "load_ms": 4489.924575000259,
+    "anchor_ms": 1103.107244000057,
+    "t0_scale": 0.7003333568572998,
+    "t0_support": 11422,
+    "t0_median_residual_mm": 17.666280269622803,
+    "t0_p90_residual_mm": 180.16241192817685,
+    "samples": [
+      {
+        "seq": 22,
+        "mode": "chest_previous",
+        "inference_ms": 226.98749199935264,
+        "pointmap_coordinate_system": "Both views predicted in first/chest camera frame",
+        "t0_scale": 0.7003333568572998
+      },
+      {
+        "seq": 22,
+        "mode": "chest_duplicate",
+        "inference_ms": 226.5831229997275,
+        "pointmap_coordinate_system": "Both views predicted in first/chest camera frame",
+        "t0_scale": 0.7003333568572998
+      },
+      {
+        "seq": 22,
+        "mode": "chest_wrist",
+        "inference_ms": 226.8535500006692,
+        "pointmap_coordinate_system": "Both views predicted in first/chest camera frame",
+        "t0_scale": 0.7003333568572998,
+        "known_baseline_pnp": {
+          "success": true,
+          "correspondences": 1200,
+          "inliers": 1018,
+          "median_reprojection_px": 1.5871699452994186,
+          "rotation_error_deg": 5.234486545944897,
+          "known_baseline_m": 0.19018437806497449,
+          "predicted_baseline_units": 0.3754979098882927,
+          "baseline_scale": 0.5064858500052708,
+          "accepted_by_fixed_gate": true
+        }
+      },
+      {
+        "seq": 76,
+        "mode": "chest_previous",
+        "inference_ms": 209.08321000024443,
+        "pointmap_coordinate_system": "Both views predicted in first/chest camera frame",
+        "t0_scale": 0.7003333568572998
+      },
+      {
+        "seq": 76,
+        "mode": "chest_duplicate",
+        "inference_ms": 198.15920400014875,
+        "pointmap_coordinate_system": "Both views predicted in first/chest camera frame",
+        "t0_scale": 0.7003333568572998
+      },
+      {
+        "seq": 76,
+        "mode": "chest_wrist",
+        "inference_ms": 197.927164000248,
+        "pointmap_coordinate_system": "Both views predicted in first/chest camera frame",
+        "t0_scale": 0.7003333568572998,
+        "known_baseline_pnp": {
+          "success": true,
+          "correspondences": 935,
+          "inliers": 710,
+          "median_reprojection_px": 1.6689013940097914,
+          "rotation_error_deg": 2.5347081299281564,
+          "known_baseline_m": 0.19018437806497449,
+          "predicted_baseline_units": 0.4241748694843723,
+          "baseline_scale": 0.4483631439461818,
+          "accepted_by_fixed_gate": true
+        }
+      }
+    ],
+    "peak_allocated_mib": 3024.11181640625
+  },
+  "evaluation": {
+    "protocol": "All current audit GT depth withheld until after inference. No threshold, scale or prompt selected using current GT.",
+    "methods_note": {
+      "frozen": "Original official MASt3R decoder, no trained Temporal normalization; shared t0scale from chest anchor",
+      "known_baseline": "Separate PnP scale derived from model viewB points plus calibrated190.184mm extrinsics, gates fixed in protocol.json",
+      "existing_control": "Saved original Temporal depth multiplied by saved World.scale; its static-anchor online correction differs from fixedt0 branch"
+    },
+    "visibility_note": "Sample22 no chest printed-pouch ROI. Sample76 ROI is already placed pouch; held pouch back seen by wrist but not simultaneously visible by chest.",
+    "metrics": [
+      {
+        "seq": 22,
+        "method": "frozen_chest_previous_t0",
+        "regions": {
+          "all_valid_gt": {
+            "eligible_pixels": 14750,
+            "valid_pixels": 13448,
+            "coverage": 0.911728813559322,
+            "median_abs_mm": 135.5316925048828,
+            "mean_abs_mm": 195.0785675048828,
+            "p90_abs_mm": 446.4961639404297,
+            "p95_abs_mm": 483.660627746582,
+            "median_signed_mm": 101.96121215820312,
+            "false_foreground_20mm": 2902,
+            "false_background_20mm": 10546,
+            "fraction_abs_over20mm": 1.0,
+            "fraction_abs_over50mm": 1.0
+          },
+          "printed_pouch": {
+            "eligible_pixels": 0,
+            "valid_pixels": 0,
+            "coverage": null
+          },
+          "printed_pouch_boundary_3gridpx": {
+            "eligible_pixels": 0,
+            "valid_pixels": 0,
+            "coverage": null
+          }
+        }
+      },
+      {
+        "seq": 22,
+        "method": "frozen_chest_duplicate_t0",
+        "regions": {
+          "all_valid_gt": {
+            "eligible_pixels": 14750,
+            "valid_pixels": 14750,
+            "coverage": 1.0,
+            "median_abs_mm": 142.1419677734375,
+            "mean_abs_mm": 185.63009643554688,
+            "p90_abs_mm": 424.4550384521484,
+            "p95_abs_mm": 476.41418609619126,
+            "median_signed_mm": 71.16326904296875,
+            "false_foreground_20mm": 3141,
+            "false_background_20mm": 11609,
+            "fraction_abs_over20mm": 1.0,
+            "fraction_abs_over50mm": 0.8269830508474576
+          },
+          "printed_pouch": {
+            "eligible_pixels": 0,
+            "valid_pixels": 0,
+            "coverage": null
+          },
+          "printed_pouch_boundary_3gridpx": {
+            "eligible_pixels": 0,
+            "valid_pixels": 0,
+            "coverage": null
+          }
+        }
+      },
+      {
+        "seq": 22,
+        "method": "frozen_chest_wrist_t0",
+        "regions": {
+          "all_valid_gt": {
+            "eligible_pixels": 14750,
+            "valid_pixels": 14750,
+            "coverage": 1.0,
+            "median_abs_mm": 252.54791259765625,
+            "mean_abs_mm": 262.6695861816406,
+            "p90_abs_mm": 400.7448425292969,
+            "p95_abs_mm": 440.8331848144531,
+            "median_signed_mm": 196.3509521484375,
+            "false_foreground_20mm": 3141,
+            "false_background_20mm": 11609,
+            "fraction_abs_over20mm": 1.0,
+            "fraction_abs_over50mm": 1.0
+          },
+          "printed_pouch": {
+            "eligible_pixels": 0,
+            "valid_pixels": 0,
+            "coverage": null
+          },
+          "printed_pouch_boundary_3gridpx": {
+            "eligible_pixels": 0,
+            "valid_pixels": 0,
+            "coverage": null
+          }
+        }
+      },
+      {
+        "seq": 22,
+        "method": "frozen_chest_wrist_known_baseline",
+        "regions": {
+          "all_valid_gt": {
+            "eligible_pixels": 14750,
+            "valid_pixels": 14750,
+            "coverage": 1.0,
+            "median_abs_mm": 49.54203796386719,
+            "mean_abs_mm": 168.23837280273438,
+            "p90_abs_mm": 602.91357421875,
+            "p95_abs_mm": 653.5586486816406,
+            "median_signed_mm": 27.760311126708984,
+            "false_foreground_20mm": 3141,
+            "false_background_20mm": 9047,
+            "fraction_abs_over20mm": 0.8263050847457627,
+            "fraction_abs_over50mm": 0.49722033898305085
+          },
+          "printed_pouch": {
+            "eligible_pixels": 0,
+            "valid_pixels": 0,
+            "coverage": null
+          },
+          "printed_pouch_boundary_3gridpx": {
+            "eligible_pixels": 0,
+            "valid_pixels": 0,
+            "coverage": null
+          }
+        }
+      },
+      {
+        "seq": 22,
+        "method": "existing_temporal_t0",
+        "regions": {
+          "all_valid_gt": {
+            "eligible_pixels": 14750,
+            "valid_pixels": 14750,
+            "coverage": 1.0,
+            "median_abs_mm": 141.99997627735138,
+            "mean_abs_mm": 185.54318370166877,
+            "p90_abs_mm": 425.000018119812,
+            "p95_abs_mm": 477.0000209331513,
+            "median_signed_mm": 70.99998223781586,
+            "false_foreground_20mm": 3141,
+            "false_background_20mm": 11609,
+            "fraction_abs_over20mm": 1.0,
+            "fraction_abs_over50mm": 0.8223050847457627
+          },
+          "printed_pouch": {
+            "eligible_pixels": 0,
+            "valid_pixels": 0,
+            "coverage": null
+          },
+          "printed_pouch_boundary_3gridpx": {
+            "eligible_pixels": 0,
+            "valid_pixels": 0,
+            "coverage": null
+          }
+        }
+      },
+      {
+        "seq": 22,
+        "method": "existing_temporal_control_scale",
+        "regions": {
+          "all_valid_gt": {
+            "eligible_pixels": 14750,
+            "valid_pixels": 14750,
+            "coverage": 1.0,
+            "median_abs_mm": 64.88524320507051,
+            "mean_abs_mm": 156.84828822273704,
+            "p90_abs_mm": 494.1915743051147,
+            "p95_abs_mm": 547.1961219888304,
+            "median_signed_mm": 12.83286259544375,
+            "false_foreground_20mm": 3141,
+            "false_background_20mm": 6733,
+            "fraction_abs_over20mm": 0.6694237288135593,
+            "fraction_abs_over50mm": 0.5396610169491526
+          },
+          "printed_pouch": {
+            "eligible_pixels": 0,
+            "valid_pixels": 0,
+            "coverage": null
+          },
+          "printed_pouch_boundary_3gridpx": {
+            "eligible_pixels": 0,
+            "valid_pixels": 0,
+            "coverage": null
+          }
+        }
+      },
+      {
+        "seq": 76,
+        "method": "frozen_chest_previous_t0",
+        "regions": {
+          "all_valid_gt": {
+            "eligible_pixels": 14750,
+            "valid_pixels": 14609,
+            "coverage": 0.9904406779661017,
+            "median_abs_mm": 353.1177673339844,
+            "mean_abs_mm": 339.4765625,
+            "p90_abs_mm": 479.8015686035157,
+            "p95_abs_mm": 524.5195190429686,
+            "median_signed_mm": 352.93121337890625,
+            "false_foreground_20mm": 1749,
+            "false_background_20mm": 12664,
+            "fraction_abs_over20mm": 0.9865836128413992,
+            "fraction_abs_over50mm": 0.951878978711753
+          },
+          "printed_pouch": {
+            "eligible_pixels": 2564,
+            "valid_pixels": 2564,
+            "coverage": 1.0,
+            "median_abs_mm": 352.4586181640625,
+            "mean_abs_mm": 356.3989562988281,
+            "p90_abs_mm": 401.28358459472656,
+            "p95_abs_mm": 405.2270004272461,
+            "median_signed_mm": 352.4586181640625,
+            "false_foreground_20mm": 0,
+            "false_background_20mm": 2564,
+            "fraction_abs_over20mm": 1.0,
+            "fraction_abs_over50mm": 1.0
+          },
+          "printed_pouch_boundary_3gridpx": {
+            "eligible_pixels": 1109,
+            "valid_pixels": 1109,
+            "coverage": 1.0,
+            "median_abs_mm": 355.25677490234375,
+            "mean_abs_mm": 364.3670959472656,
+            "p90_abs_mm": 421.4313598632813,
+            "p95_abs_mm": 430.49369506835933,
+            "median_signed_mm": 355.25677490234375,
+            "false_foreground_20mm": 0,
+            "false_background_20mm": 1109,
+            "fraction_abs_over20mm": 1.0,
+            "fraction_abs_over50mm": 1.0
+          }
+        }
+      },
+      {
+        "seq": 76,
+        "method": "frozen_chest_duplicate_t0",
+        "regions": {
+          "all_valid_gt": {
+            "eligible_pixels": 14750,
+            "valid_pixels": 14750,
+            "coverage": 1.0,
+            "median_abs_mm": 321.0877685546875,
+            "mean_abs_mm": 297.12054443359375,
+            "p90_abs_mm": 371.8347900390625,
+            "p95_abs_mm": 390.29484405517576,
+            "median_signed_mm": 320.5706787109375,
+            "false_foreground_20mm": 2614,
+            "false_background_20mm": 11609,
+            "fraction_abs_over20mm": 0.964271186440678,
+            "fraction_abs_over50mm": 0.9195254237288135
+          },
+          "printed_pouch": {
+            "eligible_pixels": 2564,
+            "valid_pixels": 2564,
+            "coverage": 1.0,
+            "median_abs_mm": 306.239013671875,
+            "mean_abs_mm": 308.8722839355469,
+            "p90_abs_mm": 351.6240509033203,
+            "p95_abs_mm": 354.64231262207034,
+            "median_signed_mm": 306.239013671875,
+            "false_foreground_20mm": 0,
+            "false_background_20mm": 2564,
+            "fraction_abs_over20mm": 1.0,
+            "fraction_abs_over50mm": 1.0
+          },
+          "printed_pouch_boundary_3gridpx": {
+            "eligible_pixels": 1109,
+            "valid_pixels": 1109,
+            "coverage": 1.0,
+            "median_abs_mm": 313.4093017578125,
+            "mean_abs_mm": 315.4432067871094,
+            "p90_abs_mm": 362.03375244140625,
+            "p95_abs_mm": 365.0947326660156,
+            "median_signed_mm": 313.4093017578125,
+            "false_foreground_20mm": 0,
+            "false_background_20mm": 1109,
+            "fraction_abs_over20mm": 1.0,
+            "fraction_abs_over50mm": 1.0
+          }
+        }
+      },
+      {
+        "seq": 76,
+        "method": "frozen_chest_wrist_t0",
+        "regions": {
+          "all_valid_gt": {
+            "eligible_pixels": 14750,
+            "valid_pixels": 14750,
+            "coverage": 1.0,
+            "median_abs_mm": 229.53280639648438,
+            "mean_abs_mm": 253.19857788085938,
+            "p90_abs_mm": 360.47007141113284,
+            "p95_abs_mm": 422.6470993041992,
+            "median_signed_mm": 208.88909912109375,
+            "false_foreground_20mm": 3141,
+            "false_background_20mm": 11609,
+            "fraction_abs_over20mm": 1.0,
+            "fraction_abs_over50mm": 1.0
+          },
+          "printed_pouch": {
+            "eligible_pixels": 2564,
+            "valid_pixels": 2564,
+            "coverage": 1.0,
+            "median_abs_mm": 212.03756713867188,
+            "mean_abs_mm": 213.22906494140625,
+            "p90_abs_mm": 236.5637619018555,
+            "p95_abs_mm": 239.15777053833008,
+            "median_signed_mm": 212.03756713867188,
+            "false_foreground_20mm": 0,
+            "false_background_20mm": 2564,
+            "fraction_abs_over20mm": 1.0,
+            "fraction_abs_over50mm": 1.0
+          },
+          "printed_pouch_boundary_3gridpx": {
+            "eligible_pixels": 1109,
+            "valid_pixels": 1109,
+            "coverage": 1.0,
+            "median_abs_mm": 213.9184112548828,
+            "mean_abs_mm": 217.22952270507812,
+            "p90_abs_mm": 250.9475555419922,
+            "p95_abs_mm": 254.3426300048828,
+            "median_signed_mm": 213.9184112548828,
+            "false_foreground_20mm": 0,
+            "false_background_20mm": 1109,
+            "fraction_abs_over20mm": 1.0,
+            "fraction_abs_over50mm": 1.0
+          }
+        }
+      },
+      {
+        "seq": 76,
+        "method": "frozen_chest_wrist_known_baseline",
+        "regions": {
+          "all_valid_gt": {
+            "eligible_pixels": 14750,
+            "valid_pixels": 14750,
+            "coverage": 1.0,
+            "median_abs_mm": 13.323768615722656,
+            "mean_abs_mm": 151.84039306640625,
+            "p90_abs_mm": 635.9834045410156,
+            "p95_abs_mm": 702.8796112060546,
+            "median_signed_mm": -11.987090110778809,
+            "false_foreground_20mm": 4986,
+            "false_background_20mm": 419,
+            "fraction_abs_over20mm": 0.3664406779661017,
+            "fraction_abs_over50mm": 0.247864406779661
+          },
+          "printed_pouch": {
+            "eligible_pixels": 2564,
+            "valid_pixels": 2564,
+            "coverage": 1.0,
+            "median_abs_mm": 20.508258819580078,
+            "mean_abs_mm": 20.914424896240234,
+            "p90_abs_mm": 24.131679534912113,
+            "p95_abs_mm": 25.207451629638673,
+            "median_signed_mm": -20.508258819580078,
+            "false_foreground_20mm": 1471,
+            "false_background_20mm": 0,
+            "fraction_abs_over20mm": 0.5737129485179407,
+            "fraction_abs_over50mm": 0.0124804992199688
+          },
+          "printed_pouch_boundary_3gridpx": {
+            "eligible_pixels": 1109,
+            "valid_pixels": 1109,
+            "coverage": 1.0,
+            "median_abs_mm": 20.986557006835938,
+            "mean_abs_mm": 23.22487449645996,
+            "p90_abs_mm": 44.78070678710939,
+            "p95_abs_mm": 57.900863647460916,
+            "median_signed_mm": -20.986557006835938,
+            "false_foreground_20mm": 598,
+            "false_background_20mm": 0,
+            "fraction_abs_over20mm": 0.539224526600541,
+            "fraction_abs_over50mm": 0.0829576194770063
+          }
+        }
+      },
+      {
+        "seq": 76,
+        "method": "existing_temporal_t0",
+        "regions": {
+          "all_valid_gt": {
+            "eligible_pixels": 14750,
+            "valid_pixels": 14750,
+            "coverage": 1.0,
+            "median_abs_mm": 320.99998378753656,
+            "mean_abs_mm": 296.9972169548859,
+            "p90_abs_mm": 371.9999628543854,
+            "p95_abs_mm": 389.9999783039093,
+            "median_signed_mm": 319.9999910593033,
+            "false_foreground_20mm": 2632,
+            "false_background_20mm": 11609,
+            "fraction_abs_over20mm": 0.9654915254237288,
+            "fraction_abs_over50mm": 0.9206101694915254
+          },
+          "printed_pouch": {
+            "eligible_pixels": 2564,
+            "valid_pixels": 2564,
+            "coverage": 1.0,
+            "median_abs_mm": 305.9999887943268,
+            "mean_abs_mm": 308.6380443937507,
+            "p90_abs_mm": 350.99998760223394,
+            "p95_abs_mm": 353.99998710155495,
+            "median_signed_mm": 305.9999887943268,
+            "false_foreground_20mm": 0,
+            "false_background_20mm": 2564,
+            "fraction_abs_over20mm": 1.0,
+            "fraction_abs_over50mm": 1.0
+          },
+          "printed_pouch_boundary_3gridpx": {
+            "eligible_pixels": 1109,
+            "valid_pixels": 1109,
+            "coverage": 1.0,
+            "median_abs_mm": 312.9999861717224,
+            "mean_abs_mm": 315.1848306301158,
+            "p90_abs_mm": 361.99997615814215,
+            "p95_abs_mm": 364.9999754428863,
+            "median_signed_mm": 312.9999861717224,
+            "false_foreground_20mm": 0,
+            "false_background_20mm": 1109,
+            "fraction_abs_over20mm": 1.0,
+            "fraction_abs_over50mm": 1.0
+          }
+        }
+      },
+      {
+        "seq": 76,
+        "method": "existing_temporal_control_scale",
+        "regions": {
+          "all_valid_gt": {
+            "eligible_pixels": 14750,
+            "valid_pixels": 14750,
+            "coverage": 1.0,
+            "median_abs_mm": 20.7730009808349,
+            "mean_abs_mm": 150.8971867889014,
+            "p90_abs_mm": 608.3515434030458,
+            "p95_abs_mm": 685.6580119438629,
+            "median_signed_mm": -19.472087418136553,
+            "false_foreground_20mm": 7182,
+            "false_background_20mm": 419,
+            "fraction_abs_over20mm": 0.5153220338983051,
+            "fraction_abs_over50mm": 0.25233898305084745
+          },
+          "printed_pouch": {
+            "eligible_pixels": 2564,
+            "valid_pixels": 2564,
+            "coverage": 1.0,
+            "median_abs_mm": 33.61552884864805,
+            "mean_abs_mm": 33.7009434221619,
+            "p90_abs_mm": 41.27182142839812,
+            "p95_abs_mm": 42.88799027915952,
+            "median_signed_mm": -33.61552884864805,
+            "false_foreground_20mm": 2564,
+            "false_background_20mm": 0,
+            "fraction_abs_over20mm": 1.0,
+            "fraction_abs_over50mm": 0.0124804992199688
+          },
+          "printed_pouch_boundary_3gridpx": {
+            "eligible_pixels": 1109,
+            "valid_pixels": 1109,
+            "coverage": 1.0,
+            "median_abs_mm": 34.34305788139341,
+            "mean_abs_mm": 36.369720028134815,
+            "p90_abs_mm": 62.149573844574014,
+            "p95_abs_mm": 78.99541312931818,
+            "median_signed_mm": -34.34305788139341,
+            "false_foreground_20mm": 940,
+            "false_background_20mm": 0,
+            "fraction_abs_over20mm": 0.8476104598737602,
+            "fraction_abs_over50mm": 0.13435527502254282
+          }
+        }
+      }
+    ]
+  },
+  "restoration-check": {
+    "note": "Compared frozen official duplicatechest output at t0scale vs existing Temporal serialized pointmap, same currentJPEG94. Both currentstream samples reset previous=current after >1second gap. Millimeter serialization alone permits0.5mm difference.",
+    "samples": [
+      {
+        "seq": 22,
+        "n": 15862,
+        "median_difference_mm": 0.24962794780730713,
+        "p99_difference_mm": 0.7229059076308674,
+        "max_difference_mm": 0.9267320632934117
+      },
+      {
+        "seq": 76,
+        "n": 18544,
+        "median_difference_mm": 0.271645784377994,
+        "p99_difference_mm": 0.8322079944610071,
+        "max_difference_mm": 1.1511669158934534
+      }
+    ]
+  },
+  "checks": {
+    "scripts_compile": true,
+    "six_pointmap_shapes_valid": true,
+    "current_audit_depth_absent_from_inference_archive": true,
+    "script_sha256": {
+      "prepare.py": "1b7f5d9935238439dd34d698c7e4218e38ce24f221ac3bc4fa96264b3057d546",
+      "probe.py": "6e1443e38f2bfdde562efa5d1020ed10afb320b3f38ecf015bba2096c5f823c8",
+      "evaluate.py": "9a6eb13d88773d859a58dd2c44bc2092a9826185ce21d63f087635c1cae90296"
+    }
+  },
+  "source_directory": "/home/david/.local/state/openarm-readiness/self-filter-20261207/stereo",
+  "control_authority": "offline experiment only; no hardware, no live collision control"
+}

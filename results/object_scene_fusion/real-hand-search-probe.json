@@ -1,0 +1,2235 @@
+{
+  "protocol": {
+    "manifest": "/home/david/.local/state/openarm-readiness/real-hand-20261207/real-hand-cases.json",
+    "manifest_sha256": "b89084217709042d80007fa44f9ec6c4bb1fd9e0bafd5ca44ae626c489678fa3",
+    "source_root": "/home/david/.local/state/openarm-single-20261206",
+    "code_sha256": {
+      "hardware/retail_grasp/sim3d/interaction.py": "badd61a822718d246fdfdf616bb488a06c07d08a0d3d50f9e3dd69cacc4d5350",
+      "src/realtime_3d_safety_decision/realtime_safety/edgetam_tracker/hand_semantic_gate.py": "83d6434fb2bdcd10400eafb3363e59f0e1ceecd27365aae050128f6d64efc913"
+    },
+    "mediapipe_version": "0.10.21",
+    "positive_frames": [
+      340,
+      380,
+      406,
+      430,
+      460,
+      500,
+      740,
+      780,
+      813,
+      840,
+      880,
+      920
+    ],
+    "no_visible_hand_frames": [
+      145,
+      150,
+      990,
+      995,
+      1000,
+      1005,
+      1010
+    ],
+    "blind_chest_frames": [
+      406,
+      813
+    ],
+    "label_scope": "Image-level visible human hand only. No-visible-hand is not whole-workspace clear.",
+    "profiles": {
+      "zero_degree": {
+        "class": "MediaPipeHandDetector",
+        "static_image_mode": true,
+        "maximum_hands": 2,
+        "minimum_detection_confidence": 0.5,
+        "temporal_hold_frames": 0,
+        "model_complexity": 1,
+        "rotation_augmentation_degrees": [
+          0
+        ]
+      },
+      "existing_augmented_crop": {
+        "class": "sim3d.interaction.HandDetector(crop=True)",
+        "unchanged_defaults": true,
+        "rotation_augmentation_degrees": [
+          0,
+          90,
+          -90,
+          180
+        ],
+        "maximum_hands": 2,
+        "minimum_detection_confidence": 0.5,
+        "temporal_hold_frames": 0,
+        "model_complexity": 1
+      },
+      "all_crops_union": {
+        "class": "sim3d.interaction.HandDetector(crop=True, search_all=True)",
+        "crop": true,
+        "search_all": true,
+        "nms": false
+      }
+    },
+    "contact_regions": {
+      "406": [
+        {
+          "id": "contact_upper",
+          "box": [
+            443,
+            84,
+            515,
+            166
+          ]
+        },
+        {
+          "id": "contact_lower",
+          "box": [
+            502,
+            157,
+            590,
+            224
+          ]
+        },
+        {
+          "id": "other_person_hand",
+          "box": [
+            418,
+            47,
+            472,
+            96
+          ]
+        }
+      ],
+      "813": [
+        {
+          "id": "contact_upper",
+          "box": [
+            481,
+            82,
+            566,
+            187
+          ]
+        },
+        {
+          "id": "contact_lower",
+          "box": [
+            550,
+            154,
+            639,
+            237
+          ]
+        }
+      ]
+    },
+    "contact_regions_note": "Approximate manually viewed image boxes recorded before inference to distinguish gripper-contact hands from a different person. Not pixel ground truth.",
+    "contact_region_overlap_rule": {
+      "minimum_region_coverage": 0.3,
+      "minimum_iou": 0.1,
+      "note": "Auxiliary box coverage flag, not hand-contact detection accuracy; report raw overlaps and visually review."
+    },
+    "no_post_result_tuning": true,
+    "confidence_note": "Wrapper confidence comes from MediaPipe handedness classification, not palm-detection probability.",
+    "movement_note": "Human hand and robot gripper co-move during manual guidance; co-motion is not evidence of robot ownership.",
+    "model_download_bytes": 0,
+    "experiment": "Complete crop search without NMS; preserve overlapping hand evidence. No runtime actuation.",
+    "prior_protocol_sha256": "c8001fbf2549b038972b77c5216fbfa71ec37c4f2797680e6a699deb6a73d13e"
+  },
+  "results": {
+    "protocol_sha256": "54eb5c0cdba6fd1d58565a9680e9ff48dab48343b75c65e63f621bdbcd382ea9",
+    "initialization_ms": {
+      "zero_degree": 38.38487699977122,
+      "existing_augmented_crop": 97.26281999610364,
+      "all_crops_union": 35.19446299469564
+    },
+    "summary": {
+      "zero_degree": {
+        "positive_images": 12,
+        "positive_images_with_any_detected_hand": 7,
+        "no_visible_hand_images": 7,
+        "no_visible_hand_images_with_detection": 0,
+        "latency_median_ms": 17.49605000077281,
+        "latency_p90_ms": 29.591681805322878,
+        "latency_first_frame_ms": 29.24142000847496,
+        "blind_chest": [
+          {
+            "frame": 406,
+            "detections": 0
+          },
+          {
+            "frame": 813,
+            "detections": 0
+          }
+        ],
+        "contact_region_flags": {
+          "406": {
+            "contact_upper": false,
+            "contact_lower": false,
+            "other_person_hand": false
+          },
+          "813": {
+            "contact_upper": true,
+            "contact_lower": false
+          }
+        }
+      },
+      "existing_augmented_crop": {
+        "positive_images": 12,
+        "positive_images_with_any_detected_hand": 10,
+        "no_visible_hand_images": 7,
+        "no_visible_hand_images_with_detection": 0,
+        "latency_median_ms": 159.28777999943122,
+        "latency_p90_ms": 208.3955847978359,
+        "latency_first_frame_ms": 210.1784919941565,
+        "blind_chest": [
+          {
+            "frame": 406,
+            "detections": 0
+          },
+          {
+            "frame": 813,
+            "detections": 0
+          }
+        ],
+        "contact_region_flags": {
+          "406": {
+            "contact_upper": true,
+            "contact_lower": true,
+            "other_person_hand": false
+          },
+          "813": {
+            "contact_upper": true,
+            "contact_lower": false
+          }
+        }
+      },
+      "all_crops_union": {
+        "positive_images": 12,
+        "positive_images_with_any_detected_hand": 10,
+        "no_visible_hand_images": 7,
+        "no_visible_hand_images_with_detection": 0,
+        "latency_median_ms": 277.88450400112197,
+        "latency_p90_ms": 353.20191620849073,
+        "latency_first_frame_ms": 233.78802300430834,
+        "blind_chest": [
+          {
+            "frame": 406,
+            "detections": 0
+          },
+          {
+            "frame": 813,
+            "detections": 0
+          }
+        ],
+        "contact_region_flags": {
+          "406": {
+            "contact_upper": true,
+            "contact_lower": true,
+            "other_person_hand": false
+          },
+          "813": {
+            "contact_upper": true,
+            "contact_lower": true
+          }
+        }
+      }
+    },
+    "frames": [
+      {
+        "frame": 145,
+        "camera": "left",
+        "label": "no_visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000145.jpg",
+        "stamp_ns": 1796127448382532471,
+        "rgb_sha256": "83eb5e606c600b4d196c821143ed0c2a8a7d0c0c7c917a452f6ccc1eb148d4a7",
+        "profile": "zero_degree",
+        "latency_ms": 29.24142000847496,
+        "inference_calls": 1,
+        "detections": [],
+        "any_hand_detected": false,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 150,
+        "camera": "left",
+        "label": "no_visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000150.jpg",
+        "stamp_ns": 1796127448718491699,
+        "rgb_sha256": "25a758de5770bcf99d35a26eea9931740fb22ca028fbc187843c3671c95f7c27",
+        "profile": "zero_degree",
+        "latency_ms": 12.673429009737447,
+        "inference_calls": 1,
+        "detections": [],
+        "any_hand_detected": false,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 340,
+        "camera": "left",
+        "label": "visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000340.jpg",
+        "stamp_ns": 1796127461485644287,
+        "rgb_sha256": "180a52f53873143997afcf2bbe90dc3c0dd0e6a04190da74d33efc284c98e95b",
+        "profile": "zero_degree",
+        "latency_ms": 24.189989009755664,
+        "inference_calls": 1,
+        "detections": [],
+        "any_hand_detected": false,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 380,
+        "camera": "left",
+        "label": "visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000380.jpg",
+        "stamp_ns": 1796127464173403320,
+        "rgb_sha256": "6bfd0aa8db45f0739eebd942c32c2c53633abcdc3b3e3d473537a05193588c9f",
+        "profile": "zero_degree",
+        "latency_ms": 7.644766999874264,
+        "inference_calls": 1,
+        "detections": [],
+        "any_hand_detected": false,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 406,
+        "camera": "left",
+        "label": "user_confirmed_gripper_contact",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000406.jpg",
+        "stamp_ns": 1796127465920484863,
+        "rgb_sha256": "8a060c601cc8d81a25a24e14832b7eb7420fe8a2ad921815493a452ff31a0c17",
+        "profile": "zero_degree",
+        "latency_ms": 8.16829399263952,
+        "inference_calls": 1,
+        "detections": [],
+        "any_hand_detected": false,
+        "approx_contact_region_overlaps": [
+          {
+            "id": "contact_upper",
+            "box": [
+              443,
+              84,
+              515,
+              166
+            ],
+            "coverage_gate": false,
+            "detections": []
+          },
+          {
+            "id": "contact_lower",
+            "box": [
+              502,
+              157,
+              590,
+              224
+            ],
+            "coverage_gate": false,
+            "detections": []
+          },
+          {
+            "id": "other_person_hand",
+            "box": [
+              418,
+              47,
+              472,
+              96
+            ],
+            "coverage_gate": false,
+            "detections": []
+          }
+        ]
+      },
+      {
+        "frame": 430,
+        "camera": "left",
+        "label": "visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000430.jpg",
+        "stamp_ns": 1796127467533128174,
+        "rgb_sha256": "25ef22f0e76efded3fc5d7c7e7966f489e5529d938c50118e58eab7de1ae6431",
+        "profile": "zero_degree",
+        "latency_ms": 20.838872995227575,
+        "inference_calls": 1,
+        "detections": [
+          {
+            "box": [
+              523.0,
+              175.0,
+              582.0,
+              254.0
+            ],
+            "handedness_confidence": 0.9823852181434631,
+            "class_name": "right_hand"
+          }
+        ],
+        "any_hand_detected": true,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 460,
+        "camera": "left",
+        "label": "visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000460.jpg",
+        "stamp_ns": 1796127469548946289,
+        "rgb_sha256": "7b1ddab40ec52225810cd8b9af8985988dfbee484b303b2ea6b67f86ee478b34",
+        "profile": "zero_degree",
+        "latency_ms": 20.00175199646037,
+        "inference_calls": 1,
+        "detections": [],
+        "any_hand_detected": false,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 500,
+        "camera": "left",
+        "label": "visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000500.jpg",
+        "stamp_ns": 1796127472236802734,
+        "rgb_sha256": "d6d6a3b2e354374541f2517cf7a1cf5e0b674ec43de050bc334e66123116d60b",
+        "profile": "zero_degree",
+        "latency_ms": 17.49605000077281,
+        "inference_calls": 1,
+        "detections": [
+          {
+            "box": [
+              361.0,
+              150.0,
+              510.0,
+              237.0
+            ],
+            "handedness_confidence": 0.9811605215072632,
+            "class_name": "right_hand"
+          }
+        ],
+        "any_hand_detected": true,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 740,
+        "camera": "left",
+        "label": "visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000740.jpg",
+        "stamp_ns": 1796127488363758057,
+        "rgb_sha256": "f4d4daba2d26055ca6e373c4eae8eeb9189dd42956bc096ef31c22973a9e90e9",
+        "profile": "zero_degree",
+        "latency_ms": 26.032805995782837,
+        "inference_calls": 1,
+        "detections": [
+          {
+            "box": [
+              357.0,
+              142.0,
+              491.0,
+              231.0
+            ],
+            "handedness_confidence": 0.9769951105117798,
+            "class_name": "right_hand"
+          }
+        ],
+        "any_hand_detected": true,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 780,
+        "camera": "left",
+        "label": "visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000780.jpg",
+        "stamp_ns": 1796127491051583984,
+        "rgb_sha256": "7ee07154c69968d5aa2b50608c03e4e2e75e521f56a4a57cbc273295b1958e1d",
+        "profile": "zero_degree",
+        "latency_ms": 23.939471007906832,
+        "inference_calls": 1,
+        "detections": [
+          {
+            "box": [
+              488.0,
+              193.0,
+              618.0,
+              272.0
+            ],
+            "handedness_confidence": 0.9907115697860718,
+            "class_name": "right_hand"
+          }
+        ],
+        "any_hand_detected": true,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 813,
+        "camera": "left",
+        "label": "user_confirmed_gripper_contact",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000813.jpg",
+        "stamp_ns": 1796127493268933350,
+        "rgb_sha256": "ab456c353ec5bf8ba460a8a7b9a784627b5f997806c8efd9a3e91b837c207cc9",
+        "profile": "zero_degree",
+        "latency_ms": 30.992728992714547,
+        "inference_calls": 1,
+        "detections": [
+          {
+            "box": [
+              479.0,
+              96.0,
+              552.0,
+              186.0
+            ],
+            "handedness_confidence": 0.966375470161438,
+            "class_name": "left_hand"
+          }
+        ],
+        "any_hand_detected": true,
+        "approx_contact_region_overlaps": [
+          {
+            "id": "contact_upper",
+            "box": [
+              481,
+              82,
+              566,
+              187
+            ],
+            "coverage_gate": true,
+            "detections": [
+              {
+                "detection": 0,
+                "region_coverage": 0.7159663865546219,
+                "iou": 0.7018121911037891
+              }
+            ]
+          },
+          {
+            "id": "contact_lower",
+            "box": [
+              550,
+              154,
+              639,
+              237
+            ],
+            "coverage_gate": false,
+            "detections": [
+              {
+                "detection": 0,
+                "region_coverage": 0.008663868958981996,
+                "iou": 0.004606636435615058
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "frame": 840,
+        "camera": "left",
+        "label": "visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000840.jpg",
+        "stamp_ns": 1796127495083247559,
+        "rgb_sha256": "8c5985ac5b463a9f1110c64eca83ad2ba3bbafb528f0d10b67959a9dab15d184",
+        "profile": "zero_degree",
+        "latency_ms": 9.159232009551488,
+        "inference_calls": 1,
+        "detections": [],
+        "any_hand_detected": false,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 880,
+        "camera": "left",
+        "label": "visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000880.jpg",
+        "stamp_ns": 1796127497771105225,
+        "rgb_sha256": "e8a669c8d0cf0c4bb4d54249f4e3bdf3922bbc8ca4bac3d177334da876387b77",
+        "profile": "zero_degree",
+        "latency_ms": 31.04368101048749,
+        "inference_calls": 1,
+        "detections": [
+          {
+            "box": [
+              491.0,
+              143.0,
+              619.0,
+              232.0
+            ],
+            "handedness_confidence": 0.9959414005279541,
+            "class_name": "right_hand"
+          },
+          {
+            "box": [
+              429.0,
+              88.0,
+              495.0,
+              186.0
+            ],
+            "handedness_confidence": 0.9044210314750671,
+            "class_name": "right_hand"
+          }
+        ],
+        "any_hand_detected": true,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 920,
+        "camera": "left",
+        "label": "visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000920.jpg",
+        "stamp_ns": 1796127500459379150,
+        "rgb_sha256": "4abb6b5c94b54948471547486441ee102a9f17173a10b013c759eff36f48747a",
+        "profile": "zero_degree",
+        "latency_ms": 16.568085993640125,
+        "inference_calls": 1,
+        "detections": [
+          {
+            "box": [
+              409.0,
+              190.0,
+              534.0,
+              267.0
+            ],
+            "handedness_confidence": 0.989238440990448,
+            "class_name": "right_hand"
+          }
+        ],
+        "any_hand_detected": true,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 990,
+        "camera": "left",
+        "label": "no_visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000990.jpg",
+        "stamp_ns": 1796127505162853760,
+        "rgb_sha256": "696f035b40886b370597f19aed6c89990d5a0ab6c93374a7f3d9a7d34a90d4fa",
+        "profile": "zero_degree",
+        "latency_ms": 11.729642996215262,
+        "inference_calls": 1,
+        "detections": [],
+        "any_hand_detected": false,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 995,
+        "camera": "left",
+        "label": "no_visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000995.jpg",
+        "stamp_ns": 1796127505498806396,
+        "rgb_sha256": "d2ea03d7dbbcbac813ddd07261c57152534af5abe59b1ba861ed720967bafa81",
+        "profile": "zero_degree",
+        "latency_ms": 8.777930997894146,
+        "inference_calls": 1,
+        "detections": [],
+        "any_hand_detected": false,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 1000,
+        "camera": "left",
+        "label": "no_visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/001000.jpg",
+        "stamp_ns": 1796127505834758301,
+        "rgb_sha256": "f90a175284c47693abb99d918edf43690a09f3146233e131ceb3de6422b1ebe9",
+        "profile": "zero_degree",
+        "latency_ms": 18.727324000792578,
+        "inference_calls": 1,
+        "detections": [],
+        "any_hand_detected": false,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 1005,
+        "camera": "left",
+        "label": "no_visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/001005.jpg",
+        "stamp_ns": 1796127506170708740,
+        "rgb_sha256": "0bce7dd827e66988f619e65bc081321c5f0ede8c25786fc47d2a20de27408bd3",
+        "profile": "zero_degree",
+        "latency_ms": 8.039209002163261,
+        "inference_calls": 1,
+        "detections": [],
+        "any_hand_detected": false,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 1010,
+        "camera": "left",
+        "label": "no_visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/001010.jpg",
+        "stamp_ns": 1796127506506665283,
+        "rgb_sha256": "3b06723f2e5f3e55fedb6b4814521ae8ddcc07ce0518e6021839a8592ab636b7",
+        "profile": "zero_degree",
+        "latency_ms": 9.434275998501107,
+        "inference_calls": 1,
+        "detections": [],
+        "any_hand_detected": false,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 406,
+        "camera": "chest",
+        "label": "contact_intervention_outside_chest_view",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/chest/rgb/000406.jpg",
+        "stamp_ns": 1796127465951244873,
+        "rgb_sha256": "39be5ed1b2fd4d6569925464a0dedd68b6ca608ceba7285db6ad33baf10d933e",
+        "profile": "zero_degree",
+        "latency_ms": 8.199354007956572,
+        "inference_calls": 1,
+        "detections": [],
+        "any_hand_detected": false,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 813,
+        "camera": "chest",
+        "label": "contact_intervention_outside_chest_view",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/chest/rgb/000813.jpg",
+        "stamp_ns": 1796127493299532227,
+        "rgb_sha256": "8348cef201a24cf7e54baaeb6c52a8f95fb773959617eeb3b326dc4216b0c1a0",
+        "profile": "zero_degree",
+        "latency_ms": 20.51502799440641,
+        "inference_calls": 1,
+        "detections": [],
+        "any_hand_detected": false,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 145,
+        "camera": "left",
+        "label": "no_visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000145.jpg",
+        "stamp_ns": 1796127448382532471,
+        "rgb_sha256": "83eb5e606c600b4d196c821143ed0c2a8a7d0c0c7c917a452f6ccc1eb148d4a7",
+        "profile": "existing_augmented_crop",
+        "latency_ms": 210.1784919941565,
+        "inference_calls": 4,
+        "detections": [],
+        "any_hand_detected": false,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 150,
+        "camera": "left",
+        "label": "no_visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000150.jpg",
+        "stamp_ns": 1796127448718491699,
+        "rgb_sha256": "25a758de5770bcf99d35a26eea9931740fb22ca028fbc187843c3671c95f7c27",
+        "profile": "existing_augmented_crop",
+        "latency_ms": 159.28777999943122,
+        "inference_calls": 4,
+        "detections": [],
+        "any_hand_detected": false,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 340,
+        "camera": "left",
+        "label": "visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000340.jpg",
+        "stamp_ns": 1796127461485644287,
+        "rgb_sha256": "180a52f53873143997afcf2bbe90dc3c0dd0e6a04190da74d33efc284c98e95b",
+        "profile": "existing_augmented_crop",
+        "latency_ms": 249.51526599761564,
+        "inference_calls": 4,
+        "detections": [],
+        "any_hand_detected": false,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 380,
+        "camera": "left",
+        "label": "visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000380.jpg",
+        "stamp_ns": 1796127464173403320,
+        "rgb_sha256": "6bfd0aa8db45f0739eebd942c32c2c53633abcdc3b3e3d473537a05193588c9f",
+        "profile": "existing_augmented_crop",
+        "latency_ms": 167.54126000159886,
+        "inference_calls": 4,
+        "detections": [],
+        "any_hand_detected": false,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 406,
+        "camera": "left",
+        "label": "user_confirmed_gripper_contact",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000406.jpg",
+        "stamp_ns": 1796127465920484863,
+        "rgb_sha256": "8a060c601cc8d81a25a24e14832b7eb7420fe8a2ad921815493a452ff31a0c17",
+        "profile": "existing_augmented_crop",
+        "latency_ms": 101.2833069980843,
+        "inference_calls": 1,
+        "detections": [
+          {
+            "box": [
+              502.0,
+              160.0,
+              581.0,
+              223.0
+            ],
+            "handedness_confidence": 0.9691874384880066,
+            "class_name": "right_hand"
+          },
+          {
+            "box": [
+              441.0,
+              91.0,
+              504.0,
+              164.0
+            ],
+            "handedness_confidence": 0.9659669995307922,
+            "class_name": "left_hand"
+          }
+        ],
+        "any_hand_detected": true,
+        "approx_contact_region_overlaps": [
+          {
+            "id": "contact_upper",
+            "box": [
+              443,
+              84,
+              515,
+              166
+            ],
+            "coverage_gate": true,
+            "detections": [
+              {
+                "detection": 0,
+                "region_coverage": 0.013211382113821139,
+                "iou": 0.007220216606498195
+              },
+              {
+                "detection": 1,
+                "region_coverage": 0.7542344173441734,
+                "iou": 0.7360330578512396
+              }
+            ]
+          },
+          {
+            "id": "contact_lower",
+            "box": [
+              502,
+              157,
+              590,
+              224
+            ],
+            "coverage_gate": true,
+            "detections": [
+              {
+                "detection": 0,
+                "region_coverage": 0.8441316146540027,
+                "iou": 0.8441316146540027
+              },
+              {
+                "detection": 1,
+                "region_coverage": 0.0023744911804613297,
+                "iou": 0.0013357504054956589
+              }
+            ]
+          },
+          {
+            "id": "other_person_hand",
+            "box": [
+              418,
+              47,
+              472,
+              96
+            ],
+            "coverage_gate": false,
+            "detections": [
+              {
+                "detection": 0,
+                "region_coverage": 0.0,
+                "iou": 0.0
+              },
+              {
+                "detection": 1,
+                "region_coverage": 0.05857898715041572,
+                "iou": 0.021861777150916785
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "frame": 430,
+        "camera": "left",
+        "label": "visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000430.jpg",
+        "stamp_ns": 1796127467533128174,
+        "rgb_sha256": "25ef22f0e76efded3fc5d7c7e7966f489e5529d938c50118e58eab7de1ae6431",
+        "profile": "existing_augmented_crop",
+        "latency_ms": 98.33715000422671,
+        "inference_calls": 1,
+        "detections": [
+          {
+            "box": [
+              521.0,
+              171.0,
+              582.0,
+              255.0
+            ],
+            "handedness_confidence": 0.9866199493408203,
+            "class_name": "right_hand"
+          }
+        ],
+        "any_hand_detected": true,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 460,
+        "camera": "left",
+        "label": "visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000460.jpg",
+        "stamp_ns": 1796127469548946289,
+        "rgb_sha256": "7b1ddab40ec52225810cd8b9af8985988dfbee484b303b2ea6b67f86ee478b34",
+        "profile": "existing_augmented_crop",
+        "latency_ms": 171.97679600212723,
+        "inference_calls": 2,
+        "detections": [
+          {
+            "box": [
+              428.0,
+              92.0,
+              477.0,
+              130.0
+            ],
+            "handedness_confidence": 0.9641090631484985,
+            "class_name": "left_hand"
+          }
+        ],
+        "any_hand_detected": true,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 500,
+        "camera": "left",
+        "label": "visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000500.jpg",
+        "stamp_ns": 1796127472236802734,
+        "rgb_sha256": "d6d6a3b2e354374541f2517cf7a1cf5e0b674ec43de050bc334e66123116d60b",
+        "profile": "existing_augmented_crop",
+        "latency_ms": 114.03152499406133,
+        "inference_calls": 1,
+        "detections": [
+          {
+            "box": [
+              361.0,
+              150.0,
+              510.0,
+              237.0
+            ],
+            "handedness_confidence": 0.9811605215072632,
+            "class_name": "right_hand"
+          }
+        ],
+        "any_hand_detected": true,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 740,
+        "camera": "left",
+        "label": "visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000740.jpg",
+        "stamp_ns": 1796127488363758057,
+        "rgb_sha256": "f4d4daba2d26055ca6e373c4eae8eeb9189dd42956bc096ef31c22973a9e90e9",
+        "profile": "existing_augmented_crop",
+        "latency_ms": 100.94897999078967,
+        "inference_calls": 1,
+        "detections": [
+          {
+            "box": [
+              357.0,
+              141.0,
+              491.0,
+              231.0
+            ],
+            "handedness_confidence": 0.9896982312202454,
+            "class_name": "right_hand"
+          }
+        ],
+        "any_hand_detected": true,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 780,
+        "camera": "left",
+        "label": "visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000780.jpg",
+        "stamp_ns": 1796127491051583984,
+        "rgb_sha256": "7ee07154c69968d5aa2b50608c03e4e2e75e521f56a4a57cbc273295b1958e1d",
+        "profile": "existing_augmented_crop",
+        "latency_ms": 140.50192799186334,
+        "inference_calls": 1,
+        "detections": [
+          {
+            "box": [
+              488.0,
+              193.0,
+              618.0,
+              272.0
+            ],
+            "handedness_confidence": 0.9907115697860718,
+            "class_name": "right_hand"
+          },
+          {
+            "box": [
+              437.0,
+              119.0,
+              522.0,
+              192.0
+            ],
+            "handedness_confidence": 0.9651020765304565,
+            "class_name": "left_hand"
+          }
+        ],
+        "any_hand_detected": true,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 813,
+        "camera": "left",
+        "label": "user_confirmed_gripper_contact",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000813.jpg",
+        "stamp_ns": 1796127493268933350,
+        "rgb_sha256": "ab456c353ec5bf8ba460a8a7b9a784627b5f997806c8efd9a3e91b837c207cc9",
+        "profile": "existing_augmented_crop",
+        "latency_ms": 111.55748399323784,
+        "inference_calls": 1,
+        "detections": [
+          {
+            "box": [
+              479.0,
+              96.0,
+              552.0,
+              186.0
+            ],
+            "handedness_confidence": 0.966375470161438,
+            "class_name": "left_hand"
+          }
+        ],
+        "any_hand_detected": true,
+        "approx_contact_region_overlaps": [
+          {
+            "id": "contact_upper",
+            "box": [
+              481,
+              82,
+              566,
+              187
+            ],
+            "coverage_gate": true,
+            "detections": [
+              {
+                "detection": 0,
+                "region_coverage": 0.7159663865546219,
+                "iou": 0.7018121911037891
+              }
+            ]
+          },
+          {
+            "id": "contact_lower",
+            "box": [
+              550,
+              154,
+              639,
+              237
+            ],
+            "coverage_gate": false,
+            "detections": [
+              {
+                "detection": 0,
+                "region_coverage": 0.008663868958981996,
+                "iou": 0.004606636435615058
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "frame": 840,
+        "camera": "left",
+        "label": "visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000840.jpg",
+        "stamp_ns": 1796127495083247559,
+        "rgb_sha256": "8c5985ac5b463a9f1110c64eca83ad2ba3bbafb528f0d10b67959a9dab15d184",
+        "profile": "existing_augmented_crop",
+        "latency_ms": 60.336408991133794,
+        "inference_calls": 1,
+        "detections": [
+          {
+            "box": [
+              529.0,
+              210.0,
+              615.0,
+              280.0
+            ],
+            "handedness_confidence": 0.9916349053382874,
+            "class_name": "right_hand"
+          }
+        ],
+        "any_hand_detected": true,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 880,
+        "camera": "left",
+        "label": "visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000880.jpg",
+        "stamp_ns": 1796127497771105225,
+        "rgb_sha256": "e8a669c8d0cf0c4bb4d54249f4e3bdf3922bbc8ca4bac3d177334da876387b77",
+        "profile": "existing_augmented_crop",
+        "latency_ms": 105.69385999406222,
+        "inference_calls": 1,
+        "detections": [
+          {
+            "box": [
+              496.0,
+              144.0,
+              617.0,
+              230.0
+            ],
+            "handedness_confidence": 0.9967085719108582,
+            "class_name": "right_hand"
+          },
+          {
+            "box": [
+              428.0,
+              85.0,
+              492.0,
+              172.0
+            ],
+            "handedness_confidence": 0.923927366733551,
+            "class_name": "right_hand"
+          }
+        ],
+        "any_hand_detected": true,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 920,
+        "camera": "left",
+        "label": "visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000920.jpg",
+        "stamp_ns": 1796127500459379150,
+        "rgb_sha256": "4abb6b5c94b54948471547486441ee102a9f17173a10b013c759eff36f48747a",
+        "profile": "existing_augmented_crop",
+        "latency_ms": 100.50781899190042,
+        "inference_calls": 1,
+        "detections": [
+          {
+            "box": [
+              409.0,
+              190.0,
+              534.0,
+              267.0
+            ],
+            "handedness_confidence": 0.989238440990448,
+            "class_name": "right_hand"
+          },
+          {
+            "box": [
+              373.0,
+              123.0,
+              459.0,
+              201.0
+            ],
+            "handedness_confidence": 0.9446082711219788,
+            "class_name": "left_hand"
+          }
+        ],
+        "any_hand_detected": true,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 990,
+        "camera": "left",
+        "label": "no_visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000990.jpg",
+        "stamp_ns": 1796127505162853760,
+        "rgb_sha256": "696f035b40886b370597f19aed6c89990d5a0ab6c93374a7f3d9a7d34a90d4fa",
+        "profile": "existing_augmented_crop",
+        "latency_ms": 188.76945199735928,
+        "inference_calls": 4,
+        "detections": [],
+        "any_hand_detected": false,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 995,
+        "camera": "left",
+        "label": "no_visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000995.jpg",
+        "stamp_ns": 1796127505498806396,
+        "rgb_sha256": "d2ea03d7dbbcbac813ddd07261c57152534af5abe59b1ba861ed720967bafa81",
+        "profile": "existing_augmented_crop",
+        "latency_ms": 179.54445999930613,
+        "inference_calls": 4,
+        "detections": [],
+        "any_hand_detected": false,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 1000,
+        "camera": "left",
+        "label": "no_visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/001000.jpg",
+        "stamp_ns": 1796127505834758301,
+        "rgb_sha256": "f90a175284c47693abb99d918edf43690a09f3146233e131ceb3de6422b1ebe9",
+        "profile": "existing_augmented_crop",
+        "latency_ms": 207.94985799875576,
+        "inference_calls": 4,
+        "detections": [],
+        "any_hand_detected": false,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 1005,
+        "camera": "left",
+        "label": "no_visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/001005.jpg",
+        "stamp_ns": 1796127506170708740,
+        "rgb_sha256": "0bce7dd827e66988f619e65bc081321c5f0ede8c25786fc47d2a20de27408bd3",
+        "profile": "existing_augmented_crop",
+        "latency_ms": 202.90571700024884,
+        "inference_calls": 4,
+        "detections": [],
+        "any_hand_detected": false,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 1010,
+        "camera": "left",
+        "label": "no_visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/001010.jpg",
+        "stamp_ns": 1796127506506665283,
+        "rgb_sha256": "3b06723f2e5f3e55fedb6b4814521ae8ddcc07ce0518e6021839a8592ab636b7",
+        "profile": "existing_augmented_crop",
+        "latency_ms": 205.47669699590188,
+        "inference_calls": 4,
+        "detections": [],
+        "any_hand_detected": false,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 406,
+        "camera": "chest",
+        "label": "contact_intervention_outside_chest_view",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/chest/rgb/000406.jpg",
+        "stamp_ns": 1796127465951244873,
+        "rgb_sha256": "39be5ed1b2fd4d6569925464a0dedd68b6ca608ceba7285db6ad33baf10d933e",
+        "profile": "existing_augmented_crop",
+        "latency_ms": 175.45741600042675,
+        "inference_calls": 4,
+        "detections": [],
+        "any_hand_detected": false,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 813,
+        "camera": "chest",
+        "label": "contact_intervention_outside_chest_view",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/chest/rgb/000813.jpg",
+        "stamp_ns": 1796127493299532227,
+        "rgb_sha256": "8348cef201a24cf7e54baaeb6c52a8f95fb773959617eeb3b326dc4216b0c1a0",
+        "profile": "existing_augmented_crop",
+        "latency_ms": 172.23005699634086,
+        "inference_calls": 4,
+        "detections": [],
+        "any_hand_detected": false,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 145,
+        "camera": "left",
+        "label": "no_visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000145.jpg",
+        "stamp_ns": 1796127448382532471,
+        "rgb_sha256": "83eb5e606c600b4d196c821143ed0c2a8a7d0c0c7c917a452f6ccc1eb148d4a7",
+        "profile": "all_crops_union",
+        "latency_ms": 233.78802300430834,
+        "inference_calls": 4,
+        "detections": [],
+        "any_hand_detected": false,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 150,
+        "camera": "left",
+        "label": "no_visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000150.jpg",
+        "stamp_ns": 1796127448718491699,
+        "rgb_sha256": "25a758de5770bcf99d35a26eea9931740fb22ca028fbc187843c3671c95f7c27",
+        "profile": "all_crops_union",
+        "latency_ms": 192.20488899736665,
+        "inference_calls": 4,
+        "detections": [],
+        "any_hand_detected": false,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 340,
+        "camera": "left",
+        "label": "visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000340.jpg",
+        "stamp_ns": 1796127461485644287,
+        "rgb_sha256": "180a52f53873143997afcf2bbe90dc3c0dd0e6a04190da74d33efc284c98e95b",
+        "profile": "all_crops_union",
+        "latency_ms": 277.88450400112197,
+        "inference_calls": 4,
+        "detections": [],
+        "any_hand_detected": false,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 380,
+        "camera": "left",
+        "label": "visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000380.jpg",
+        "stamp_ns": 1796127464173403320,
+        "rgb_sha256": "6bfd0aa8db45f0739eebd942c32c2c53633abcdc3b3e3d473537a05193588c9f",
+        "profile": "all_crops_union",
+        "latency_ms": 188.4338999952888,
+        "inference_calls": 4,
+        "detections": [],
+        "any_hand_detected": false,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 406,
+        "camera": "left",
+        "label": "user_confirmed_gripper_contact",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000406.jpg",
+        "stamp_ns": 1796127465920484863,
+        "rgb_sha256": "8a060c601cc8d81a25a24e14832b7eb7420fe8a2ad921815493a452ff31a0c17",
+        "profile": "all_crops_union",
+        "latency_ms": 348.8873160094954,
+        "inference_calls": 4,
+        "detections": [
+          {
+            "box": [
+              502.0,
+              160.0,
+              581.0,
+              223.0
+            ],
+            "handedness_confidence": 0.9691874384880066,
+            "class_name": "right_hand"
+          },
+          {
+            "box": [
+              441.0,
+              91.0,
+              504.0,
+              164.0
+            ],
+            "handedness_confidence": 0.9659669995307922,
+            "class_name": "left_hand"
+          },
+          {
+            "box": [
+              440.0,
+              89.0,
+              507.0,
+              166.0
+            ],
+            "handedness_confidence": 0.9757402539253235,
+            "class_name": "left_hand"
+          },
+          {
+            "box": [
+              441.0,
+              90.0,
+              506.0,
+              165.0
+            ],
+            "handedness_confidence": 0.9815855622291565,
+            "class_name": "left_hand"
+          }
+        ],
+        "any_hand_detected": true,
+        "approx_contact_region_overlaps": [
+          {
+            "id": "contact_upper",
+            "box": [
+              443,
+              84,
+              515,
+              166
+            ],
+            "coverage_gate": true,
+            "detections": [
+              {
+                "detection": 0,
+                "region_coverage": 0.013211382113821139,
+                "iou": 0.007220216606498195
+              },
+              {
+                "detection": 1,
+                "region_coverage": 0.7542344173441734,
+                "iou": 0.7360330578512396
+              },
+              {
+                "detection": 2,
+                "region_coverage": 0.8346883468834688,
+                "iou": 0.8032599837000814
+              },
+              {
+                "detection": 3,
+                "region_coverage": 0.8003048780487805,
+                "iou": 0.7804757185332012
+              }
+            ]
+          },
+          {
+            "id": "contact_lower",
+            "box": [
+              502,
+              157,
+              590,
+              224
+            ],
+            "coverage_gate": true,
+            "detections": [
+              {
+                "detection": 0,
+                "region_coverage": 0.8441316146540027,
+                "iou": 0.8441316146540027
+              },
+              {
+                "detection": 1,
+                "region_coverage": 0.0023744911804613297,
+                "iou": 0.0013357504054956589
+              },
+              {
+                "detection": 2,
+                "region_coverage": 0.007632293080054274,
+                "iou": 0.004087193460490463
+              },
+              {
+                "detection": 3,
+                "region_coverage": 0.005427408412483039,
+                "iou": 0.0029797932768414193
+              }
+            ]
+          },
+          {
+            "id": "other_person_hand",
+            "box": [
+              418,
+              47,
+              472,
+              96
+            ],
+            "coverage_gate": false,
+            "detections": [
+              {
+                "detection": 0,
+                "region_coverage": 0.0,
+                "iou": 0.0
+              },
+              {
+                "detection": 1,
+                "region_coverage": 0.05857898715041572,
+                "iou": 0.021861777150916785
+              },
+              {
+                "detection": 2,
+                "region_coverage": 0.08465608465608465,
+                "iou": 0.029547553093259463
+              },
+              {
+                "detection": 3,
+                "region_coverage": 0.07029478458049887,
+                "iou": 0.025357873210633947
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "frame": 430,
+        "camera": "left",
+        "label": "visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000430.jpg",
+        "stamp_ns": 1796127467533128174,
+        "rgb_sha256": "25ef22f0e76efded3fc5d7c7e7966f489e5529d938c50118e58eab7de1ae6431",
+        "profile": "all_crops_union",
+        "latency_ms": 306.7929290118627,
+        "inference_calls": 4,
+        "detections": [
+          {
+            "box": [
+              521.0,
+              171.0,
+              582.0,
+              255.0
+            ],
+            "handedness_confidence": 0.9866199493408203,
+            "class_name": "right_hand"
+          },
+          {
+            "box": [
+              517.0,
+              171.0,
+              581.0,
+              255.0
+            ],
+            "handedness_confidence": 0.9931892156600952,
+            "class_name": "right_hand"
+          },
+          {
+            "box": [
+              425.0,
+              117.0,
+              499.0,
+              207.0
+            ],
+            "handedness_confidence": 0.9862349033355713,
+            "class_name": "left_hand"
+          },
+          {
+            "box": [
+              425.0,
+              122.0,
+              493.0,
+              206.0
+            ],
+            "handedness_confidence": 0.9971603751182556,
+            "class_name": "left_hand"
+          },
+          {
+            "box": [
+              524.0,
+              173.0,
+              581.0,
+              254.0
+            ],
+            "handedness_confidence": 0.9864963889122009,
+            "class_name": "right_hand"
+          }
+        ],
+        "any_hand_detected": true,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 460,
+        "camera": "left",
+        "label": "visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000460.jpg",
+        "stamp_ns": 1796127469548946289,
+        "rgb_sha256": "7b1ddab40ec52225810cd8b9af8985988dfbee484b303b2ea6b67f86ee478b34",
+        "profile": "all_crops_union",
+        "latency_ms": 297.7719220070867,
+        "inference_calls": 4,
+        "detections": [
+          {
+            "box": [
+              428.0,
+              92.0,
+              477.0,
+              130.0
+            ],
+            "handedness_confidence": 0.9641090631484985,
+            "class_name": "left_hand"
+          }
+        ],
+        "any_hand_detected": true,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 500,
+        "camera": "left",
+        "label": "visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000500.jpg",
+        "stamp_ns": 1796127472236802734,
+        "rgb_sha256": "d6d6a3b2e354374541f2517cf7a1cf5e0b674ec43de050bc334e66123116d60b",
+        "profile": "all_crops_union",
+        "latency_ms": 324.9027300043963,
+        "inference_calls": 4,
+        "detections": [
+          {
+            "box": [
+              361.0,
+              150.0,
+              510.0,
+              237.0
+            ],
+            "handedness_confidence": 0.9811605215072632,
+            "class_name": "right_hand"
+          },
+          {
+            "box": [
+              361.0,
+              149.0,
+              516.0,
+              238.0
+            ],
+            "handedness_confidence": 0.9702845215797424,
+            "class_name": "right_hand"
+          },
+          {
+            "box": [
+              362.0,
+              150.0,
+              515.0,
+              236.0
+            ],
+            "handedness_confidence": 0.9681630730628967,
+            "class_name": "right_hand"
+          }
+        ],
+        "any_hand_detected": true,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 740,
+        "camera": "left",
+        "label": "visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000740.jpg",
+        "stamp_ns": 1796127488363758057,
+        "rgb_sha256": "f4d4daba2d26055ca6e373c4eae8eeb9189dd42956bc096ef31c22973a9e90e9",
+        "profile": "all_crops_union",
+        "latency_ms": 306.4062519988511,
+        "inference_calls": 4,
+        "detections": [
+          {
+            "box": [
+              357.0,
+              141.0,
+              491.0,
+              231.0
+            ],
+            "handedness_confidence": 0.9896982312202454,
+            "class_name": "right_hand"
+          },
+          {
+            "box": [
+              358.0,
+              142.0,
+              498.0,
+              231.0
+            ],
+            "handedness_confidence": 0.9749408960342407,
+            "class_name": "right_hand"
+          },
+          {
+            "box": [
+              357.0,
+              142.0,
+              492.0,
+              231.0
+            ],
+            "handedness_confidence": 0.9884520173072815,
+            "class_name": "right_hand"
+          }
+        ],
+        "any_hand_detected": true,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 780,
+        "camera": "left",
+        "label": "visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000780.jpg",
+        "stamp_ns": 1796127491051583984,
+        "rgb_sha256": "7ee07154c69968d5aa2b50608c03e4e2e75e521f56a4a57cbc273295b1958e1d",
+        "profile": "all_crops_union",
+        "latency_ms": 370.460317004472,
+        "inference_calls": 4,
+        "detections": [
+          {
+            "box": [
+              488.0,
+              193.0,
+              618.0,
+              272.0
+            ],
+            "handedness_confidence": 0.9907115697860718,
+            "class_name": "right_hand"
+          },
+          {
+            "box": [
+              437.0,
+              119.0,
+              522.0,
+              192.0
+            ],
+            "handedness_confidence": 0.9651020765304565,
+            "class_name": "left_hand"
+          },
+          {
+            "box": [
+              488.0,
+              192.0,
+              619.0,
+              272.0
+            ],
+            "handedness_confidence": 0.9856528639793396,
+            "class_name": "right_hand"
+          },
+          {
+            "box": [
+              437.0,
+              119.0,
+              522.0,
+              193.0
+            ],
+            "handedness_confidence": 0.973831832408905,
+            "class_name": "left_hand"
+          },
+          {
+            "box": [
+              489.0,
+              192.0,
+              618.0,
+              272.0
+            ],
+            "handedness_confidence": 0.9783981442451477,
+            "class_name": "right_hand"
+          },
+          {
+            "box": [
+              436.0,
+              119.0,
+              525.0,
+              198.0
+            ],
+            "handedness_confidence": 0.9485514760017395,
+            "class_name": "left_hand"
+          }
+        ],
+        "any_hand_detected": true,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 813,
+        "camera": "left",
+        "label": "user_confirmed_gripper_contact",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000813.jpg",
+        "stamp_ns": 1796127493268933350,
+        "rgb_sha256": "ab456c353ec5bf8ba460a8a7b9a784627b5f997806c8efd9a3e91b837c207cc9",
+        "profile": "all_crops_union",
+        "latency_ms": 298.7678140052594,
+        "inference_calls": 4,
+        "detections": [
+          {
+            "box": [
+              479.0,
+              96.0,
+              552.0,
+              186.0
+            ],
+            "handedness_confidence": 0.966375470161438,
+            "class_name": "left_hand"
+          },
+          {
+            "box": [
+              551.0,
+              169.0,
+              639.0,
+              236.0
+            ],
+            "handedness_confidence": 0.9978222250938416,
+            "class_name": "right_hand"
+          },
+          {
+            "box": [
+              479.0,
+              93.0,
+              553.0,
+              189.0
+            ],
+            "handedness_confidence": 0.9705737829208374,
+            "class_name": "left_hand"
+          },
+          {
+            "box": [
+              478.0,
+              98.0,
+              549.0,
+              188.0
+            ],
+            "handedness_confidence": 0.9798776507377625,
+            "class_name": "left_hand"
+          },
+          {
+            "box": [
+              537.0,
+              197.0,
+              625.0,
+              235.0
+            ],
+            "handedness_confidence": 0.9485604166984558,
+            "class_name": "left_hand"
+          }
+        ],
+        "any_hand_detected": true,
+        "approx_contact_region_overlaps": [
+          {
+            "id": "contact_upper",
+            "box": [
+              481,
+              82,
+              566,
+              187
+            ],
+            "coverage_gate": true,
+            "detections": [
+              {
+                "detection": 0,
+                "region_coverage": 0.7159663865546219,
+                "iou": 0.7018121911037891
+              },
+              {
+                "detection": 1,
+                "region_coverage": 0.030252100840336135,
+                "iou": 0.018555425743935126
+              },
+              {
+                "detection": 2,
+                "region_coverage": 0.7583193277310925,
+                "iou": 0.7308066083576288
+              },
+              {
+                "detection": 3,
+                "region_coverage": 0.6780952380952381,
+                "iou": 0.6533520457735075
+              },
+              {
+                "detection": 4,
+                "region_coverage": 0.0,
+                "iou": 0.0
+              }
+            ]
+          },
+          {
+            "id": "contact_lower",
+            "box": [
+              550,
+              154,
+              639,
+              237
+            ],
+            "coverage_gate": true,
+            "detections": [
+              {
+                "detection": 0,
+                "region_coverage": 0.008663868958981996,
+                "iou": 0.004606636435615058
+              },
+              {
+                "detection": 1,
+                "region_coverage": 0.7981589278462163,
+                "iou": 0.7981589278462163
+              },
+              {
+                "detection": 2,
+                "region_coverage": 0.014214160010829837,
+                "iou": 0.0072987626859446686
+              },
+              {
+                "detection": 3,
+                "region_coverage": 0.0,
+                "iou": 0.0
+              },
+              {
+                "detection": 4,
+                "region_coverage": 0.385812914579667,
+                "iou": 0.3616292348686715
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "frame": 840,
+        "camera": "left",
+        "label": "visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000840.jpg",
+        "stamp_ns": 1796127495083247559,
+        "rgb_sha256": "8c5985ac5b463a9f1110c64eca83ad2ba3bbafb528f0d10b67959a9dab15d184",
+        "profile": "all_crops_union",
+        "latency_ms": 241.91188700206112,
+        "inference_calls": 4,
+        "detections": [
+          {
+            "box": [
+              529.0,
+              210.0,
+              615.0,
+              280.0
+            ],
+            "handedness_confidence": 0.9916349053382874,
+            "class_name": "right_hand"
+          },
+          {
+            "box": [
+              535.0,
+              218.0,
+              618.0,
+              280.0
+            ],
+            "handedness_confidence": 0.9900778532028198,
+            "class_name": "right_hand"
+          },
+          {
+            "box": [
+              437.0,
+              145.0,
+              507.0,
+              252.0
+            ],
+            "handedness_confidence": 0.9861530065536499,
+            "class_name": "left_hand"
+          }
+        ],
+        "any_hand_detected": true,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 880,
+        "camera": "left",
+        "label": "visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000880.jpg",
+        "stamp_ns": 1796127497771105225,
+        "rgb_sha256": "e8a669c8d0cf0c4bb4d54249f4e3bdf3922bbc8ca4bac3d177334da876387b77",
+        "profile": "all_crops_union",
+        "latency_ms": 380.8158470055787,
+        "inference_calls": 4,
+        "detections": [
+          {
+            "box": [
+              496.0,
+              144.0,
+              617.0,
+              230.0
+            ],
+            "handedness_confidence": 0.9967085719108582,
+            "class_name": "right_hand"
+          },
+          {
+            "box": [
+              428.0,
+              85.0,
+              492.0,
+              172.0
+            ],
+            "handedness_confidence": 0.923927366733551,
+            "class_name": "right_hand"
+          },
+          {
+            "box": [
+              498.0,
+              145.0,
+              617.0,
+              229.0
+            ],
+            "handedness_confidence": 0.9980169534683228,
+            "class_name": "right_hand"
+          },
+          {
+            "box": [
+              431.0,
+              85.0,
+              506.0,
+              166.0
+            ],
+            "handedness_confidence": 0.9877287149429321,
+            "class_name": "left_hand"
+          },
+          {
+            "box": [
+              492.0,
+              144.0,
+              618.0,
+              230.0
+            ],
+            "handedness_confidence": 0.9977995157241821,
+            "class_name": "right_hand"
+          },
+          {
+            "box": [
+              428.0,
+              93.0,
+              494.0,
+              169.0
+            ],
+            "handedness_confidence": 0.949363648891449,
+            "class_name": "left_hand"
+          }
+        ],
+        "any_hand_detected": true,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 920,
+        "camera": "left",
+        "label": "visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000920.jpg",
+        "stamp_ns": 1796127500459379150,
+        "rgb_sha256": "4abb6b5c94b54948471547486441ee102a9f17173a10b013c759eff36f48747a",
+        "profile": "all_crops_union",
+        "latency_ms": 295.08502398675773,
+        "inference_calls": 4,
+        "detections": [
+          {
+            "box": [
+              409.0,
+              190.0,
+              534.0,
+              267.0
+            ],
+            "handedness_confidence": 0.989238440990448,
+            "class_name": "right_hand"
+          },
+          {
+            "box": [
+              373.0,
+              123.0,
+              459.0,
+              201.0
+            ],
+            "handedness_confidence": 0.9446082711219788,
+            "class_name": "left_hand"
+          },
+          {
+            "box": [
+              410.0,
+              190.0,
+              536.0,
+              267.0
+            ],
+            "handedness_confidence": 0.9867637157440186,
+            "class_name": "right_hand"
+          },
+          {
+            "box": [
+              409.0,
+              190.0,
+              536.0,
+              267.0
+            ],
+            "handedness_confidence": 0.9876226186752319,
+            "class_name": "right_hand"
+          }
+        ],
+        "any_hand_detected": true,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 990,
+        "camera": "left",
+        "label": "no_visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000990.jpg",
+        "stamp_ns": 1796127505162853760,
+        "rgb_sha256": "696f035b40886b370597f19aed6c89990d5a0ab6c93374a7f3d9a7d34a90d4fa",
+        "profile": "all_crops_union",
+        "latency_ms": 175.32328600645997,
+        "inference_calls": 4,
+        "detections": [],
+        "any_hand_detected": false,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 995,
+        "camera": "left",
+        "label": "no_visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/000995.jpg",
+        "stamp_ns": 1796127505498806396,
+        "rgb_sha256": "d2ea03d7dbbcbac813ddd07261c57152534af5abe59b1ba861ed720967bafa81",
+        "profile": "all_crops_union",
+        "latency_ms": 206.10999400378205,
+        "inference_calls": 4,
+        "detections": [],
+        "any_hand_detected": false,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 1000,
+        "camera": "left",
+        "label": "no_visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/001000.jpg",
+        "stamp_ns": 1796127505834758301,
+        "rgb_sha256": "f90a175284c47693abb99d918edf43690a09f3146233e131ceb3de6422b1ebe9",
+        "profile": "all_crops_union",
+        "latency_ms": 188.7137209996581,
+        "inference_calls": 4,
+        "detections": [],
+        "any_hand_detected": false,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 1005,
+        "camera": "left",
+        "label": "no_visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/001005.jpg",
+        "stamp_ns": 1796127506170708740,
+        "rgb_sha256": "0bce7dd827e66988f619e65bc081321c5f0ede8c25786fc47d2a20de27408bd3",
+        "profile": "all_crops_union",
+        "latency_ms": 186.4455979957711,
+        "inference_calls": 4,
+        "detections": [],
+        "any_hand_detected": false,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 1010,
+        "camera": "left",
+        "label": "no_visible_hand",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/left/rgb/001010.jpg",
+        "stamp_ns": 1796127506506665283,
+        "rgb_sha256": "3b06723f2e5f3e55fedb6b4814521ae8ddcc07ce0518e6021839a8592ab636b7",
+        "profile": "all_crops_union",
+        "latency_ms": 187.96009199286345,
+        "inference_calls": 4,
+        "detections": [],
+        "any_hand_detected": false,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 406,
+        "camera": "chest",
+        "label": "contact_intervention_outside_chest_view",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/chest/rgb/000406.jpg",
+        "stamp_ns": 1796127465951244873,
+        "rgb_sha256": "39be5ed1b2fd4d6569925464a0dedd68b6ca608ceba7285db6ad33baf10d933e",
+        "profile": "all_crops_union",
+        "latency_ms": 171.87781000393443,
+        "inference_calls": 4,
+        "detections": [],
+        "any_hand_detected": false,
+        "approx_contact_region_overlaps": []
+      },
+      {
+        "frame": 813,
+        "camera": "chest",
+        "label": "contact_intervention_outside_chest_view",
+        "path": "/home/david/openarm-demos/20261201-201708-tubt5d21/chest/rgb/000813.jpg",
+        "stamp_ns": 1796127493299532227,
+        "rgb_sha256": "8348cef201a24cf7e54baaeb6c52a8f95fb773959617eeb3b326dc4216b0c1a0",
+        "profile": "all_crops_union",
+        "latency_ms": 175.7056110072881,
+        "inference_calls": 4,
+        "detections": [],
+        "any_hand_detected": false,
+        "approx_contact_region_overlaps": []
+      }
+    ]
+  },
+  "scope": "Offline RGB regression on same fixed cases; no control IO or independent generalization.",
+  "verification": {
+    "original_baseline_42_outputs_unchanged": true,
+    "all_crops_21_outputs_equal_prototype_candidates_before_box_nms": true,
+    "script_sha256": "0578cd6feed8e2bb67cf97a4defa8eee189ba071f441a4526bf27d06ba5b0ee6",
+    "unit_tests_sim3d_passed": 10,
+    "private_output": "/home/david/.local/state/openarm-readiness/real-hand-20261207/delivered-search"
+  },
+  "final_script_verification": {
+    "script_sha256": "1332d0dde5c162e43894ee700339ee5c5899902960b0724fad9ecf82a636e9a0",
+    "all_63_outputs_identical_after_explicit_callback_binding": true,
+    "output": "/home/david/.local/state/openarm-readiness/real-hand-20261207/delivered-final/results.json",
+    "summary": {
+      "zero_degree": {
+        "positive_images": 12,
+        "positive_images_with_any_detected_hand": 7,
+        "no_visible_hand_images": 7,
+        "no_visible_hand_images_with_detection": 0,
+        "latency_median_ms": 15.99974099372048,
+        "latency_p90_ms": 25.09852239163592,
+        "latency_first_frame_ms": 30.64665599958971,
+        "blind_chest": [
+          {
+            "frame": 406,
+            "detections": 0
+          },
+          {
+            "frame": 813,
+            "detections": 0
+          }
+        ],
+        "contact_region_flags": {
+          "406": {
+            "contact_upper": false,
+            "contact_lower": false,
+            "other_person_hand": false
+          },
+          "813": {
+            "contact_upper": true,
+            "contact_lower": false
+          }
+        }
+      },
+      "existing_augmented_crop": {
+        "positive_images": 12,
+        "positive_images_with_any_detected_hand": 10,
+        "no_visible_hand_images": 7,
+        "no_visible_hand_images_with_detection": 0,
+        "latency_median_ms": 171.74792899459135,
+        "latency_p90_ms": 210.649528997601,
+        "latency_first_frame_ms": 178.29834901203867,
+        "blind_chest": [
+          {
+            "frame": 406,
+            "detections": 0
+          },
+          {
+            "frame": 813,
+            "detections": 0
+          }
+        ],
+        "contact_region_flags": {
+          "406": {
+            "contact_upper": true,
+            "contact_lower": true,
+            "other_person_hand": false
+          },
+          "813": {
+            "contact_upper": true,
+            "contact_lower": false
+          }
+        }
+      },
+      "all_crops_union": {
+        "positive_images": 12,
+        "positive_images_with_any_detected_hand": 10,
+        "no_visible_hand_images": 7,
+        "no_visible_hand_images_with_detection": 0,
+        "latency_median_ms": 289.6225320000667,
+        "latency_p90_ms": 345.87376381095964,
+        "latency_first_frame_ms": 209.6699579997221,
+        "blind_chest": [
+          {
+            "frame": 406,
+            "detections": 0
+          },
+          {
+            "frame": 813,
+            "detections": 0
+          }
+        ],
+        "contact_region_flags": {
+          "406": {
+            "contact_upper": true,
+            "contact_lower": true,
+            "other_person_hand": false
+          },
+          "813": {
+            "contact_upper": true,
+            "contact_lower": true
+          }
+        }
+      }
+    }
+  },
+  "runtime_assets": {
+    "python": "3.10.12",
+    "mediapipe": "0.10.21",
+    "opencv": "4.11.0",
+    "cpu": "Intel(R) Core(TM) i5-14600K",
+    "download_bytes": 0,
+    "models": [
+      {
+        "path": "/home/david/.local/lib/python3.10/site-packages/mediapipe/modules/hand_landmark/hand_landmark_full.tflite",
+        "bytes": 5478917,
+        "sha256": "11c272b891e1a99ab034208e23937a8008388cf11ed2a9d776ed3d01d0ba00e3"
+      },
+      {
+        "path": "/home/david/.local/lib/python3.10/site-packages/mediapipe/modules/palm_detection/palm_detection_full.tflite",
+        "bytes": 2339846,
+        "sha256": "1b14e9422c6ad006cde6581a46c8b90dd573c07ab7f3934b5589e7cea3f89a54"
+      }
+    ],
+    "entrypoint": "hardware/retail_grasp/sim3d/interaction.py HandDetector(crop=True)"
+  }
+}

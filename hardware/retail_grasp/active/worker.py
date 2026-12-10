@@ -1,0 +1,714 @@
+"""Private planning process. Never connects to the controller graph or executes trajectories."""
+
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(HERE / "single"), str(HERE)]
+from planner import TIP, Planning, dense, pose
+
+from active.pouch import SHELF_RISES, corrected_grasp, pouch_bottom, pouch_hits_reference, pouch_hits_shelf, reference_bounds
+from route import ARM, FINGER, JOINTS
+
+
+def grasp_transform(record):
+    return np.linalg.solve(
+        record["precision"]["pickup"],
+        pose(record["feed_rotation"], record["feed_center_m"]),
+    )
+
+
+def validate(task, points, phase, bag, *, raised=False, pickup_bag=None):
+    if points.ndim != 2 or points.shape[1] != 15 or not 1 <= len(points) <= 15000:
+        raise ValueError("invalid profile")
+    if not np.isfinite(points).all():
+        raise ValueError("non-finite profile")
+    check = None
+    if pickup_bag is not None:
+        from active.obstacle import pouch_check
+
+        check = pouch_check(task.req["chest"], task.rgb_obstacle)
+    if raised:
+        task.update(task.req["scene"], lift_buffer=0.020)
+    try:
+        for q in points:
+            task.q.update(zip(JOINTS, q))
+            if not task.valid("right", q[7:14], bag, float(q[-1])):
+                raise ValueError(f"{phase} collision: {task.failure}")
+            if check and not check(task.fk("right", q[7:14], TIP) @ pickup_bag):
+                raise ValueError(f"{phase} collision: carried_pouch/chest_rgb_obstacle")
+    finally:
+        if raised:
+            task.update(task.req["scene"])
+    return {"checked": len(points)}
+
+
+def raised_carry_span(task, start, goal, bag, finger=None, via=()):
+    """Lift above a blocked carry span, keep its horizontal trace and rejoin the clear endpoint."""
+    start, goal = np.array(start), np.array(goal)
+    if not all(task.valid("right", q, bag, finger) for q in (start, goal)):
+        raise ValueError("carry endpoint collision " + task.failure)
+    frames = [task.fk("right", q, TIP) @ bag for q in dense([start, *via, goal], spacing=.055)]
+    bottoms = [pouch_bottom(frame) for frame in frames]
+    inv_bag = np.linalg.inv(bag)
+    for rise in SHELF_RISES:
+        floor = max(bottoms[0], bottoms[-1]) + rise
+        lifts = np.maximum(rise, floor - np.array(bottoms))
+        up = np.linspace(0, lifts[0], int(np.ceil(lifts[0] / .005)) + 1)[1:-1]
+        down = np.linspace(lifts[-1], 0, int(np.ceil(lifts[-1] / .005)) + 1)[1:]
+        offsets = ([(frames[0], dz) for dz in up] + list(zip(frames, lifts))
+                   + [(frames[-1], dz) for dz in down])
+        path = [start]
+        try:
+            for frame, dz in offsets:
+                target = frame.copy()
+                target[2, 3] += dz
+                q = task.ik(path[-1], target @ inv_bag)
+                if np.max(abs(q - path[-1])) > .13:
+                    raise ValueError("raised carry changed IK branch")
+                path.append(q)
+            path.append(goal)
+            if np.max(abs(path[-2] - goal)) > .13:
+                continue
+            if not all(task.valid("right", q, bag, finger) for q in dense(path, .008)):
+                continue
+            crossing = path[1 + len(up):1 + len(up) + len(frames)]
+            if all(pouch_bottom(task.fk("right", q, TIP) @ bag) >= floor - .003
+                   for q in dense(crossing, .008)):
+                return np.asarray(path)
+        except ValueError:
+            continue
+    raise ValueError("no higher carry span for shelf/carried_pouch")
+
+
+def fit_carry_height(task, path, bag, *, lower=True):
+    """Keep taught orientations and order, using the entry and exit to set the carry height."""
+    scene = task.req["scene"]
+    frames = [task.fk("right", q, TIP) @ bag for q in path]
+    bottoms = np.asarray([pouch_bottom(frame) for frame in frames])
+    ceiling = max(bottoms[0], bottoms[-1])
+    inverse = np.linalg.inv(bag)
+    lo, hi = reference_bounds(scene)
+    excess = np.maximum(0., bottoms - ceiling)
+
+    def candidate(fraction):
+        result = [np.asarray(path[0])]
+        try:
+            for q, frame, drop in zip(path[1:-1], frames[1:-1], excess[1:-1]):
+                target = frame.copy()
+                target[2, 3] -= fraction * drop
+                half = np.abs(target[:3, :3]) @ [.020, .075, .100]
+                center = target[:3, 3]
+                if np.all(center + half > lo) and np.all(center - half < hi):
+                    target[0, 3] = lo[0] - half[0] - .004
+                moved = np.linalg.norm(target[:3, 3] - frame[:3, 3]) >= .001
+                result.append(task.ik(q, target @ inverse) if moved else q)
+        except ValueError:
+            return None
+        result = np.asarray([*result, path[-1]])
+        if (np.linalg.norm(np.diff(result, axis=0), axis=1).sum() <= 6.
+                and all(task.valid("right", q, bag) for q in dense(result, .010))):
+            return result
+        return None
+
+    if not lower:
+        return candidate(0.)
+    low = candidate(1.)
+    if low is not None:
+        return low
+    # A partially lowered path can clear a shelf lip that blocks a level crossing.
+    # Keep a verified candidate and refine its peak to within one 5 mm lift increment.
+    allowed, blocked = 0., 1.
+    best = candidate(0.)
+    while (blocked - allowed) * max(excess) > .005:
+        amount = (allowed + blocked) / 2.
+        trial = candidate(amount)
+        if trial is None:
+            blocked = amount
+        else:
+            best, allowed = trial, amount
+    return best
+
+
+def planned_connection(task, side, start, goal, carried=None):
+    if side == "right" and carried is not None and getattr(task, "req", {}).get("grasp_test") is True:
+        line = np.asarray([start, goal])
+        if all(task.valid(side, q, carried) for q in dense(line, .010)):
+            return line
+        if pouch_hits_reference(task.failure):
+            # Try a front-side crossing at the current height before searching for greater clearance.
+            proposed = np.asarray([start, (np.asarray(start) + goal) / 2, goal])
+            front = fit_carry_height(task, proposed, carried, lower=False)
+            if front is not None:
+                return front
+        if pouch_hits_shelf(task.failure):
+            return raised_carry_span(task, start, goal, carried)
+    errors = []
+    for _ in range(4):
+        try:
+            path = task.plan(side, start, goal, carried)
+            if not all(task.valid(side, p, carried) for p in dense(path, 0.010)):
+                raise ValueError("interpolated collision " + task.failure)
+            if np.sum(np.linalg.norm(np.diff(path, axis=0), axis=1)) > 6.0:
+                raise ValueError("excessive detour")
+            return path
+        except ValueError as exc:
+            errors.append(str(exc))
+            if str(exc).startswith(("start collision", "goal collision")):
+                break
+    raise ValueError("no checked connection: " + str(errors))
+
+
+def follow_knots(task, start, targets, bag, finger=None, *, shelf_first=False, raised_knots=None):
+    """Keep the supplied order. Only search around a blocked span."""
+    targets = np.asarray(targets, dtype=float)
+    if (targets.ndim != 2 or targets.shape[1:] != (7,) or not 1 <= len(targets) <= 250
+            or not np.isfinite(targets).all()):
+        raise ValueError("invalid carry knots")
+    path, repairs = [start], []
+    first_blocked = None
+    shelf_blocked = shelf_first
+    for i, goal in enumerate(targets):
+        # A blocked intermediate knot cannot be an IK/OMPL goal. Rejoin at
+        # the first clear successor, never discard the requested endpoint.
+        if i < len(targets) - 1 and not task.valid("right", goal, bag, finger):
+            if getattr(task, "req", {}).get("grasp_test") is True and pouch_hits_shelf(task.failure):
+                shelf_blocked = True
+            if first_blocked is None:
+                first_blocked = i
+            continue
+        if first_blocked is None and not shelf_blocked and all(
+            task.valid("right", p, bag, finger) for p in dense([path[-1], goal], .010)
+        ):
+            path.append(goal)
+            continue
+        if shelf_blocked:
+            blocked = range(i if first_blocked is None else first_blocked, i)
+            span = raised_carry_span(task, path[-1], goal, bag, finger, [targets[j] for j in blocked])
+            if raised_knots is not None:
+                raised_knots.extend(j + 1 for j in blocked)
+        else:
+            span = planned_connection(task, "right", path[-1], goal, bag)
+        if not all(task.valid("right", p, bag, finger) for p in dense(span, .010)):
+            raise ValueError("carry reconnection collision " + task.failure)
+        repairs.append([i if first_blocked is None else first_blocked, i])
+        first_blocked = None
+        shelf_blocked = False
+        path.extend(span[1:])
+    path = np.asarray(path)
+    if np.linalg.norm(np.diff(path, axis=0), axis=1).sum() > 6.0:
+        raise ValueError("excessive carry repair")
+    return path, repairs
+
+
+def hand_detour(task, q, cmd, bag):
+    """Plan against a snapshot of a persistent hand in the private MoveIt scene."""
+    from moveit_msgs.msg import CollisionObject
+    from moveit_msgs.srv import ApplyPlanningScene
+    from planner import box
+
+    goal = np.asarray(cmd["goal"], dtype=float)
+    suffix = np.asarray(cmd["suffix"], dtype=float)
+    bounds = np.asarray(cmd["hand_bounds"], dtype=float)
+    phase = cmd["phase"]
+    if (task.req.get("active") is not True or phase not in ("right_approach", "carry_to_shelf")
+            or cmd["loaded"] is not (phase == "carry_to_shelf")
+            or goal.shape != (7,) or not np.isfinite(goal).all()
+            or (suffix.size and (suffix.ndim != 2 or suffix.shape[1] != 7
+                                 or len(suffix) > 250 or not np.isfinite(suffix).all()))
+            or bounds.shape != (2, 3) or not np.isfinite(bounds).all()
+            or np.any(bounds[1] <= bounds[0]) or np.max(abs(bounds)) > 2):
+        raise ValueError("invalid hand detour")
+    payload = bag if cmd["loaded"] else None
+    start, finger = q[7:14], float(q[-1])
+
+    def apply(obj):
+        req = ApplyPlanningScene.Request()
+        req.scene.is_diff = req.scene.robot_state.is_diff = True
+        req.scene.world.collision_objects = [obj]
+        if not task.call(ApplyPlanningScene, req).success:
+            raise RuntimeError("cannot update hand in planning scene")
+
+    def valid(point):
+        return task.valid("right", point, payload, finger)
+
+    # Match the sweep's interpolation allowance plus stationary hand padding.
+    from active.sweep import SAMPLE_MARGIN
+    margin = .035 + SAMPLE_MARGIN
+    obj = box("active_stereo_hand", bounds.mean(0), bounds[1] - bounds[0] + 2 * margin)
+    started = time.monotonic()
+    apply(obj)
+    try:
+        if not valid(start):
+            return {"candidates": [], "reason": "blocked_start"}
+        # A hand can cover more than three carry knots. Never use an occupied
+        # rejoin goal, skip pickup knots, or replace a blocked final endpoint.
+        advance = 0
+        if payload is not None:
+            previous = goal
+            for i, target in enumerate(suffix):
+                if not all(valid(x) for x in dense([previous, target], .01)):
+                    advance, goal = i + 1, target
+                previous = target
+        if not valid(goal):
+            return {"candidates": [], "reason": "blocked_endpoint"}
+        candidates = []
+        midpoint = (start + goal) / 2
+        # Keep the small joint offsets as alternatives for projection conflicts.
+        for index, offset in ((0, -.18), (0, .18), (2, -.17), (2, .17), (3, -.15), (3, .15)):
+            via = midpoint.copy()
+            via[index] += offset
+            if not task.limits[index, 0] <= via[index] <= task.limits[index, 1]:
+                continue
+            path = np.array([start, via, goal])
+            if all(valid(x) for x in dense(path, .01)):
+                candidates.append(path[1:].tolist())
+        # OMPL may return a sparse candidate that fails the dense recheck.
+        # Bound the search inside the RPC budget and keep polling on the client.
+        for _ in range(4):
+            if time.monotonic() - started >= 4.5:
+                break
+            try:
+                path = task.plan("right", start, goal, payload)
+            except ValueError as exc:
+                if not str(exc).startswith(("OMPL ", "interpolated collision ")):
+                    raise
+                continue
+            if len(path) == 2 and not advance:
+                break
+            if (np.linalg.norm(np.diff(path, axis=0), axis=1).sum() <= 6.
+                    and all(valid(x) for x in dense(path, .01))):
+                candidates.insert(0, path[1:].tolist())
+                if len(path) == 2 or len(candidates) >= 2:
+                    break
+        return {"candidates": candidates, "advance": advance}
+    finally:
+        apply(CollisionObject(id=obj.id, operation=CollisionObject.REMOVE))
+
+
+def check_return(task, q, rest, placed):
+    """Temporarily add the placed bag. Validate both returns before pickup and again before release."""
+    from moveit_msgs.msg import CollisionObject
+    from moveit_msgs.srv import ApplyPlanningScene
+    from planner import box
+
+    lo, hi = np.array(placed)
+
+    def apply(obj):
+        req = ApplyPlanningScene.Request()
+        req.scene.is_diff = req.scene.robot_state.is_diff = True
+        req.scene.world.collision_objects = [obj]
+        if not task.call(ApplyPlanningScene, req).success:
+            raise RuntimeError("cannot update release forecast")
+
+    before = task.q.copy()
+    apply(box("forecast", (lo + hi) / 2, hi - lo + 0.020))
+    try:
+        task.q[FINGER] = 0.028
+        right = planned_connection(task, "right", q, np.array(rest[7:14]))
+        task.q.update(zip(ARM["right"], right[-1]))
+        task.update(task.req["scene"], lift_buffer=0.020)
+        left = planned_connection(
+            task, "left", np.array([task.q[k] for k in ARM["left"]]), np.array(rest[:7])
+        )
+        return {"right": right.tolist(), "left": left.tolist()}
+    finally:
+        task.q = before
+        apply(CollisionObject(id="forecast", operation=CollisionObject.REMOVE))
+        task.update(task.req["scene"])
+
+
+def withdrawal(task, seat, bag, rest):
+    """Retract the open jaws along the tool axis before planning the unloaded return."""
+    tool = task.fk("right", seat, TIP)
+    pouch = tool @ bag
+    half = np.abs(pouch[:3, :3]) @ np.array([0.020, 0.075, 0.100])
+    center = pouch[:3, 3]
+    placed = [(center - half).tolist(), (center + half).tolist()]
+    # Keep the empty fingers inside the intentional release contact region only
+    # while opening and backing out. Reject moves that drive further into the bag.
+    task.q[FINGER] = 0.028
+    reasons = []
+    for clearance in (0.12, 0.15, 0.18):
+        try:
+            path = [seat]
+            for distance in np.linspace(0.01, clearance, 14):
+                goal = tool.copy()
+                goal[:3, 3] -= distance * tool[:3, 2]
+                q = task.ik(path[-1], goal)
+                if max(abs(q - path[-1])) > 0.26:
+                    raise ValueError("withdrawal changed IK branch")
+                path.append(q)
+            for q in dense(path, spacing=0.012):
+                if not task.valid("right", q, finger=0.028):
+                    raise ValueError("withdrawal " + task.failure)
+            back = check_return(task, path[-1], rest, placed)
+            return {
+                "withdraw": np.array(path).tolist(),
+                "placed": placed,
+                "return_paths": back,
+            }
+        except ValueError as exc:
+            reasons.append(str(exc))
+    raise ValueError("no clear open-hand withdrawal: " + str(reasons))
+
+
+def checked_transfer(task, rest, start=None, *, bag=None, rise_m=0., measured=None):
+    plan = _checked_transfer(task, rest, start, bag=bag, rise_m=rise_m, measured=measured)
+    if (start is None and getattr(task, "req", {}).get("grasp_test") is True
+            and plan.get("carry_reference") and plan.get("carry")):
+        if bag is None:
+            bag = grasp_transform(task.record())
+        path = np.asarray(plan["carry"])
+        if measured is not None:
+            path[0] = measured
+        adapted = fit_carry_height(task, path, bag)
+        if adapted is not None:
+            deck = task.req["scene"]["deck_z_m"]
+            def peak(route):
+                return round(1000 * (max(pouch_bottom(task.fk("right", q, TIP) @ bag)
+                                         for q in dense(route, .035)) - deck), 2)
+            plan["carry_height"] = dict(original_peak_mm=peak(path), selected_peak_mm=peak(adapted))
+            plan["carry"] = adapted.tolist()
+    return plan
+
+
+def _checked_transfer(task, rest, start=None, *, bag=None, rise_m=0., measured=None):
+    """Reject individual candidates without leaking an open jaw or forecast obstacle."""
+
+    def verify_exit(seat, bag):
+        before = task.q.copy()
+        try:
+            return withdrawal(task, seat, bag, rest)
+        finally:
+            task.q = before
+
+    def connect(side, start, goal, carried):
+        return planned_connection(task, side, start, goal, carried)
+
+    options = dict(start=start, verify_exit=verify_exit, connect=connect, tip_from_bag=bag)
+    if not rise_m:
+        return task.transfer(**options)
+    if not task.req.get("grasp_test") or rise_m not in SHELF_RISES:
+        raise ValueError("invalid raised grasp-test transfer")
+    # The taught lift bias applies only as far as the high outside standoff.
+    # The landing, exit and returns use a new reference at that measured boundary.
+    transit_trim = getattr(task, "command_trim", None)
+
+    def verify_carry(path):
+        origin = np.array(path[0] if measured is None else measured)
+        path = np.array([origin, *path[1:]])
+        front = path[-1]
+        if transit_trim is not None:
+            commanded = np.vstack((origin, np.clip(path[1:] + transit_trim[:7], *task.limits[:7].T)))
+            biased = commanded[-1]
+            for point in dense([biased, front], spacing=.008):
+                if not task.valid("right", point, bag):
+                    raise ValueError("raised standoff transition collision " + task.failure)
+        else:
+            commanded = path
+        # The controller starts at feedback, not at feedback plus a second copy of the trim.
+        curves = [path, commanded] if transit_trim is not None else [path]
+        if not all(task.valid("right", point, bag) for curve in curves for point in dense(curve, spacing=.010)):
+            if not pouch_hits_shelf(task.failure):
+                raise ValueError("raised carry collision " + task.failure)
+            try:
+                task.command_trim = transit_trim
+                return follow_knots(task, origin, path[1:], bag, task.q[FINGER])
+            finally:
+                task.command_trim = None
+        return path, []
+
+    try:
+        task.command_trim = None
+        return task.transfer(**options, rise_m=rise_m, verify_carry=verify_carry)
+    finally:
+        task.command_trim = transit_trim
+
+
+def forecast_transfer(task, rest, *, bag=None):
+    plan = checked_transfer(task, rest, bag=bag)
+    if not (task.req.get("grasp_test") and
+            (pouch_hits_shelf(plan.get("hold", [])) or pouch_hits_reference(plan.get("hold", [])))):
+        return plan
+    if bag is None:
+        bag = grasp_transform(task.record())
+    for rise in SHELF_RISES:
+        try:
+            plan = checked_transfer(task, rest, bag=bag, rise_m=rise)
+        except ValueError as exc:
+            plan = dict(hold=[str(exc)])
+        if "hold" not in plan:
+            break
+    return plan
+
+
+def route(task, cmd):
+    """Scope controller-order compensation to one planning request."""
+    if (isinstance(getattr(task, "req", None), dict) and "shelf_stop" in task.req
+            and cmd["op"] == "hand_detour"):
+        raise ValueError("No hand detour in shelf-stop mode")
+    if isinstance(getattr(task, "req", None), dict) and "attended_observer" in task.req and (
+        (cmd["op"] not in ("view", "validate") and not (
+            task.req.get("survey_rgb") is True and cmd["op"] == "connect"
+            and cmd.get("side") == "left"
+        )) or cmd.get("loaded") or
+        (cmd["op"] == "validate" and (cmd.get("phase") not in ("left_observe", "left_aim")
+                                    or not cmd.get("raised")))
+    ):
+        raise ValueError("Invalid operation in observer trial")
+    if "temporal_scene" in cmd:
+        from active.metric import sync_scene
+
+        sync_scene(task, cmd["temporal_scene"])
+    elif "temporal_stamp" in vars(task):
+        raise ValueError("missing Temporal scene on subsequent request")
+    if "rgb_obstacle" in cmd:
+        from active.obstacle import sync_obstacle
+
+        sync_obstacle(task, cmd["rgb_obstacle"])
+    if cmd["op"] not in ("refine", "transfer", "connect", "approach", "hand_detour"):
+        return solve(task, cmd)
+    from tracking import MAX_LEAD
+
+    trim = np.array(cmd.get("trim", [0.0] * 14), dtype=float)
+    if (
+        trim.shape != (14,)
+        or not np.isfinite(trim).all()
+        or np.max(abs(trim)) > MAX_LEAD + 1e-9
+    ):
+        raise ValueError("invalid joint compensation")
+    try:
+        # Controller order is left then right. MoveIt's NAMES is right then left.
+        task.command_trim = np.r_[trim[7:], trim[:7]] if np.any(trim) else None
+        return solve(task, cmd)
+    finally:
+        task.command_trim = None
+
+
+def solve(task, cmd):
+    q = np.array(cmd["q"], dtype=float)
+    if q.shape != (15,) or not np.isfinite(q).all():
+        raise ValueError("bad measured joint state")
+    task.q.update(zip(JOINTS, q))
+    op = cmd["op"]
+    if op == "support_sweep":
+        from active.recovery import check_sweep
+
+        return check_sweep(task, q, cmd["goal"])
+    adjustment = cmd.get("pouch_adjustment")
+    if adjustment is not None and len(adjustment) == 4 and not task.req.get("grasp_test"):
+        raise ValueError("Normal-depth trim requires the registered workstation grasp")
+    bag = corrected_grasp(grasp_transform(task.record()), adjustment)
+    if op == "view":
+        return task.view()
+    if op == "view_pose":
+        # Optical target comes from a calibrated camera mount, never an object
+        # ground-truth pose. Return a checked path; this worker cannot actuate.
+        from planner import HAND
+
+        target = np.asarray(cmd["hand_pose"], dtype=float)
+        if (
+            target.shape != (4, 4)
+            or not np.isfinite(target).all()
+            or not np.allclose(target[3], [0, 0, 0, 1])
+            or not np.allclose(target[:3, :3].T @ target[:3, :3], np.eye(3), atol=1e-6)
+            or not np.isclose(np.linalg.det(target[:3, :3]), 1.0, atol=1e-6)
+        ):
+            raise ValueError("Invalid observer hand pose")
+        goal = task.ik(q[:7], target, side="left", link=HAND)
+        return solve(task, dict(cmd, op="connect", side="left", goal=goal.tolist()))
+    if op == "recheck_start":
+        rest = np.asarray(cmd["rest"], dtype=float)
+        if (
+            rest.shape != q.shape
+            or not np.isfinite(rest).all()
+            or np.max(abs(q[:-1] - rest[:-1])) > 0.025
+            or abs(q[-1] - rest[-1]) > 0.002
+        ):
+            raise ValueError("support moved again during startup")
+        view = task.view()
+        if "path" not in view:
+            return view
+        before = task.q.copy()
+        try:
+            task.q.update(zip(ARM["left"], view["path"][-1]))
+            pickup = task.pickup()
+            if "hold" in pickup:
+                raise ValueError("new start has no checked pickup")
+            forecast = forecast_transfer(task, rest.tolist(), bag=bag)
+            descent = forecast.get("final_descent", {})
+            returns = forecast.get("return_paths", {})
+            if (
+                "hold" in forecast
+                or "hold" in descent
+                or not descent.get("waypoints")
+                or not forecast.get("withdraw")
+                or not all(returns.get(k) for k in ARM)
+            ):
+                raise ValueError("new start has no complete placement and return")
+            if forecast.get("carry") and forecast.get("approach"):
+                # This is a visibility estimate only. Never return a pickup
+                # or an executable placement from the hypothetical left pose.
+                view = {
+                    **view,
+                    "coverage_hint": {
+                        "carry": forecast["carry"],
+                        "approach": forecast["approach"],
+                        "final_descent": {"waypoints": descent["waypoints"]},
+                    },
+                }
+            return view
+        finally:
+            task.q = before
+    if op == "pickup":
+        return task.pickup()
+    if op == "approach":
+        targets = np.asarray(cmd["path"], dtype=float)
+        if (
+            targets.ndim != 2
+            or targets.shape[1] != 7
+            or not 1 <= len(targets) <= 250
+            or not np.isfinite(targets).all()
+        ):
+            raise ValueError("invalid pickup reconnection")
+        # Never skip a pickup knot or move the left observer to clear a span.
+        path = [q[7:14]]
+        rerouted = False
+        for goal in targets:
+            segment = planned_connection(task, "right", path[-1], goal)
+            rerouted |= len(segment) > 2
+            path.extend(segment[1:])
+        return {
+            "path": np.asarray(path).tolist(),
+            "strategy": "REPLAN" if rerouted else "REBUILD",
+        }
+    if op == "validate":
+        return validate(
+            task,
+            np.asarray(cmd["points"]),
+            cmd["phase"],
+            bag if cmd["loaded"] else None,
+            raised=cmd["raised"],
+            pickup_bag=bag
+            if cmd.get("rgb_obstacle") is not None and cmd["phase"] in ("grasp", "lift")
+            else None,
+        )
+    if op == "refine":
+        # First point is the old start, never a destination after a pause.
+        seed = np.asarray(cmd["path"], dtype=float)
+        if seed.ndim != 2 or seed.shape[1:] != (7,) or not np.isfinite(seed).all():
+            raise ValueError("missing carry proposal")
+        path, repairs = follow_knots(task, q[7:14], seed[1:], bag, float(q[-1]),
+                                    shelf_first=cmd.get("shelf_first") is True and task.req.get("grasp_test") is True)
+        return dict(path=path.tolist(), repaired_spans=repairs,
+                    strategy="REPLAN" if repairs else "DIRECT" if len(path) == 2 else "REFINED")
+    if op == "transfer":
+        options = {}
+        if cmd.get("rise_m"):
+            options.update(rise_m=cmd["rise_m"], measured=q[7:14])
+        elif cmd.get("preview") and task.req.get("grasp_test") is True:
+            options["measured"] = q[7:14]
+        answer = checked_transfer(
+            task, cmd["rest"], None if cmd.get("preview") else q[7:14], bag=bag,
+            **options
+        )
+        if "hold" in answer or "waypoints" not in answer["final_descent"]:
+            raise ValueError(
+                "no supported transfer: "
+                + str(answer.get("hold", answer.get("final_descent")))
+            )
+        return answer
+    if op == "placed":
+        # A resumed request can repeat the acknowledgement of the same placement.
+        if cmd["box"] not in task.req["obstacles"]:
+            task.req["obstacles"].append(cmd["box"])
+        task.update(task.req["scene"])
+        return {"placed": True}
+    if op == "hand_detour":
+        return hand_detour(task, q, cmd, bag)
+    if op == "connect":
+        side = cmd["side"]
+        start = np.array([task.q[n] for n in ARM[side]])
+        goal = np.asarray(cmd["goal"])
+        if goal.shape != (7,) or not np.isfinite(goal).all():
+            raise ValueError("invalid endpoint")
+        carried = bag if cmd.get("loaded") else None
+        if side == "left":
+            task.update(task.req["scene"], lift_buffer=0.020)
+        try:
+            direct = np.array([start, goal])
+            observer = "attended_observer" in task.req
+            if (observer or not cmd.get("replan")) and all(
+                task.valid(side, p, carried) for p in dense(direct, 0.01)
+            ):
+                return {"strategy": "DIRECT", "path": direct.tolist()}
+            if observer:
+                # Verify the actual start separately from a candidate command
+                # trim. Only the remaining candidate may be skipped.
+                if not task.valid_state(side, start, carried):
+                    raise ValueError("observer start collision: " + task.failure)
+                if cmd.get("replan") and task.valid(side, goal, carried):
+                    # Nearby wrist/shoulder alternatives stay within the
+                    # survey's local angular envelope. Long returns may use
+                    # the existing checked observer shoulder bypass.
+                    candidate = task.observer_bypass(start, goal)
+                    if candidate is not None:
+                        return {"strategy": "REPLAN", "path": candidate.tolist()}
+                    lo, hi = task.limits[7:14].T
+                    mid = (start + goal) / 2
+                    for index, offset in ((1, -0.09), (1, 0.09), (4, -0.14), (4, 0.14)):
+                        via = mid.copy()
+                        via[index] += offset
+                        candidate = np.array([start, via, goal])
+                        if (np.all(via >= lo) and np.all(via <= hi)
+                                and all(task.valid(side, q, carried) for q in dense(candidate, 0.010))):
+                            return {"strategy": "REPLAN", "path": candidate.tolist()}
+                raise ValueError("No checked observer connection: " + task.failure)
+            task.req["force_rrt"] = bool(cmd.get("replan"))
+            path = planned_connection(task, side, start, goal, carried)
+            return {"strategy": "REPLAN", "path": path.tolist()}
+        finally:
+            task.req.pop("force_rrt", None)
+            if side == "left":
+                task.update(task.req["scene"])
+    raise ValueError("unknown planning operation")
+
+
+def main():
+    if (os.environ.get("ROS_DOMAIN_ID"), os.environ.get("ROS_LOCALHOST_ONLY")) != (
+        "191",
+        "1",
+    ):
+        raise RuntimeError("planning requires its local ROS graph")
+    import rclpy
+
+    folder = Path(os.environ["OPENARM_MOVEIT_MODEL_DIR"])
+    rclpy.init()
+    node = rclpy.create_node("active_pouch_planning")
+    req = json.loads((folder / "request.json").read_text())
+    try:
+        task = Planning(node, req, xml=(folder / "native.urdf").read_text())
+        print("ANSWER " + json.dumps({"ready": True}), flush=True)
+        for line in sys.stdin:
+            command = json.loads(line)
+            try:
+                begin = task.count
+                result = route(task, command)
+                result["state_checks"] = task.count - begin
+            except ValueError as exc:
+                result = {"error": str(exc)}
+            result["request_id"] = command["request_id"]
+            print("ANSWER " + json.dumps(result, allow_nan=False), flush=True)
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,10 +1,14 @@
 """ROS 2 control and independent wire readback for the lab OpenArm V10."""
+from collections import deque
 import json
 import math
+import os
 import time
 import threading
 from pathlib import Path
+from xml.etree import ElementTree
 
+import numpy as np
 import rclpy
 from action_msgs.msg import GoalStatus, GoalStatusArray
 from control_msgs.msg import JointTrajectoryControllerState
@@ -20,7 +24,8 @@ from std_msgs.msg import String
 from can_preflight import classify, read_text, snapshot
 from route import ARM, CONTROLLER, FINGER, GRIPPER, JOINTS, LEFT_FINGER, SIDES
 from wire import Wire
-from route import joint_limits, supported_arm_command
+from route import active_rest_target, joint_limits, supported_arm_command
+from startup_feedback import require_supported_feedback
 from kinematics import Model, tip_error
 from route import SHELF, LEFT_VIEW, RECORDED, APPROACH
 
@@ -37,6 +42,8 @@ TYPE.update({GRIPPER: 'forward_command_controller/ForwardCommandController',
              BROADCAST: 'joint_state_broadcaster/JointStateBroadcaster'})
 TOPICS = {s: '/' + CONTROLLER[s] + '/joint_trajectory' for s in SIDES}
 TOPICS['gripper'] = '/' + GRIPPER + '/commands'
+# Keep buffered feedback inside the 80 ms history of an outgoing trajectory window.
+MAX_BUFFERED_LEAD_NS = 80_000_000
 
 
 def report(event, **detail):
@@ -45,6 +52,37 @@ def report(event, **detail):
 
 class StaleJointFeedback(RuntimeError):
     """The joint-state cache is empty or its source or delivery timestamp is too old."""
+
+
+class MissingDirectEndpoint(RuntimeError):
+    """A required ROS endpoint is not visible on the workstation yet."""
+
+
+def feedback_sample(samples, now_ns, source, *, remote):
+    if not samples:
+        raise StaleJointFeedback(f'no {source}')
+
+    def stamp_ns(msg):
+        return msg.header.stamp.sec * 10**9 + msg.header.stamp.nanosec
+
+    arrived, msg = samples[-1]
+    stamp = stamp_ns(msg)
+    if remote and 0 < stamp - now_ns <= MAX_BUFFERED_LEAD_NS:
+        # The driver clock can lead the workstation. Use a real, already-due
+        # sample without sleeping in the motion loop or rewriting its stamp.
+        for arrived, msg in reversed(samples.copy()):
+            stamp = stamp_ns(msg)
+            if stamp <= now_ns:
+                break
+        else:
+            raise StaleJointFeedback(f'waiting for {source} source time')
+    age = (now_ns - stamp) * 1e-9
+    if age < -.025:
+        raise RuntimeError(f'{source} timestamp is in the future ({age:.3f} s)')
+    received_age = time.monotonic() - arrived if arrived is not None else 0.
+    if age > .25 or received_age > .25:
+        raise StaleJointFeedback(f'stale {source} (source {age:.3f} s, received {received_age:.3f} s)')
+    return stamp, msg
 
 
 class BusCheck:
@@ -81,26 +119,56 @@ class BusCheck:
         return traffic
 
 
+def elbow_telemetry(last, stamp):
+    """Keep JointState diagnostics separate from controller feedback and commands."""
+    if last is None:
+        return None
+    _, msg = last
+    name = 'openarm_right_joint4'
+    if msg.name.count(name) != 1:
+        return None
+    i = msg.name.index(name)
+    t = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+    if abs(t - stamp) > .05:
+        return None
+    result = {'t': t}
+    for key, values in (('position', msg.position), ('velocity', msg.velocity), ('effort', msg.effort)):
+        if len(values) == len(msg.name) and math.isfinite(values[i]):
+            result[key] = values[i]
+    return result
+
+
 class Native(Node):
-    def __init__(self, mock):
-        super().__init__('cod_snack_native_trial')
+    def __init__(self, mock, check_driver=None, *, observe=False, ros_only=False):
+        super().__init__(f'cod_grasp_inspect_{os.getpid()}' if observe else 'cod_snack_native_trial')
         self.mock = mock
-        self.bus = BusCheck(mock)
-        self.wire = None if mock else Wire()
+        self.ros_only = ros_only
+        self.bus = BusCheck(mock or ros_only)
+        self.wire = None if mock or ros_only else Wire()
+        self.check_driver = check_driver
+        self.controller_states = {c: deque(maxlen=32 if ros_only else 1) for c in CONTROLLER.values()}
         self.stage = 'startup'
         self.startup_pose = None
         self.start_wire_stamps = ()
         self.finger_sample = None
         self.fixture_width = None
-        self.measured = self.create_publisher(JointState, '/cod_grasp/encoders', 1)
-        self.create_timer(.1, self.publish_encoders)
+        if self.wire is not None and not observe:
+            self.measured = self.create_publisher(JointState, '/cod_grasp/encoders', 1)
+            self.create_timer(.1, self.publish_encoders)
         self.manager_clients = {}
         self.last = None
+        self.recent_joint_states = deque(maxlen=512) if ros_only else None
+        self.encoder_sample = None
         self.goals = {}
         self.xml = None
         self.create_subscription(String, '/robot_description', self._model,
                                  QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         for c in CONTROLLER.values():
+            if check_driver or ros_only:
+                self.create_subscription(JointTrajectoryControllerState, '/' + c + '/controller_state',
+                                         lambda msg, c=c: self.controller_states[c].append(
+                                             (time.monotonic() if ros_only else None, msg)),
+                                         qos_profile_sensor_data)
             self.create_subscription(GoalStatusArray, '/' + c + '/follow_joint_trajectory/_action/status',
                                      lambda msg, c=c: self.goals.update({c: msg}), qos_profile_action_status_default)
 
@@ -145,6 +213,12 @@ class Native(Node):
             row = {'stage': self.stage, 'side': side, 't': stamp, 'names': list(msg.joint_names),
                    'q_ref': list(ref.positions), 'v_ref': list(ref.velocities), 'a_ref': list(ref.accelerations),
                    'q': list(actual.positions), 'v': list(actual.velocities), 'right_finger': self.finger_sample}
+            sample = self.encoder_sample
+            if sample is not None and abs(sample[0] * 1e-9 - stamp) <= .05:
+                group = slice(0, 7) if side == 'left' else slice(7, 14)
+                row['encoder'] = {'t_ns': sample[0], 'q': sample[1][group], 'v': sample[2][group]}
+            if side == 'right' and self.stage.rsplit('/', 1)[-1] in ('startup', 'supported_rest_recovery', 'taught_start'):
+                row['right_elbow_joint_state'] = elbow_telemetry(self.last, stamp)
             stream.write(json.dumps(row, separators=(',',':')) + '\n')
         for side in SIDES:
             self.create_subscription(JointTrajectoryControllerState, '/' + CONTROLLER[side] + '/controller_state',
@@ -155,6 +229,8 @@ class Native(Node):
 
     def _joints(self, msg):
         self.last = (time.monotonic(), msg)
+        if self.recent_joint_states is not None:
+            self.recent_joint_states.append(self.last)
 
     def pump(self, seconds):
         end = time.monotonic() + seconds
@@ -174,7 +250,12 @@ class Native(Node):
         return future.result()
 
     def owners(self):
-        if self.get_node_names_and_namespaces().count(('controller_manager', '/')) != 1:
+        graph = self.get_node_names_and_namespaces()
+        if getattr(self, 'ros_only', False) is True and (self.get_name(), '/') not in graph:
+            raise MissingDirectEndpoint('waiting for local ROS node /' + self.get_name())
+        if (self.check_driver or getattr(self, 'ros_only', False) is True) and graph.count((self.get_name(), '/')) != 1:
+            raise RuntimeError('domain 上的取放程式名稱重複或無法確認。')
+        if getattr(self, 'ros_only', False) is not True and graph.count(('controller_manager', '/')) != 1:
             raise RuntimeError('expected exactly one /controller_manager')
         for topic in (*TOPICS.values(), '/' + LEFT_GRIPPER + '/commands'):
             others = [p.node_name for p in self.get_publishers_info_by_topic(topic)
@@ -214,6 +295,10 @@ class Native(Node):
 
     def evidence(self, stage, require=()):
         self.pump(.35)
+        if getattr(self, 'ros_only', False) is True:
+            self.ready()
+            report('controller_topics_ready', stage=stage)
+            return
         traffic = self.bus.sample(require, inventory=True)
         ctrl, hw = self.inventory()
         report('inventory', stage=stage, hardware={s: h.state.label for s, h in hw.items()},
@@ -295,16 +380,11 @@ class Native(Node):
     def _read_state(self):
         if self.joint_reader_error is not None:
             raise RuntimeError('joint feedback receiver stopped: ' + self.joint_reader_error)
-        if self.last is None:
-            raise StaleJointFeedback('no joint feedback')
-        arrived, msg = self.last
-        stamp = msg.header.stamp.sec * 10**9 + msg.header.stamp.nanosec
-        age = (self.get_clock().now().nanoseconds - stamp) * 1e-9
-        if age < -.025:
-            raise RuntimeError(f'joint feedback timestamp is in the future ({age:.3f} s)')
-        received_age = time.monotonic() - arrived
-        if age > .25 or received_age > .25:
-            raise StaleJointFeedback(f'stale joint feedback (source {age:.3f} s, received {received_age:.3f} s)')
+        if self.check_driver:
+            self.check_driver()
+        remote = getattr(self, 'ros_only', False) is True
+        samples = self.recent_joint_states if remote else ((self.last,) if self.last else ())
+        stamp, msg = feedback_sample(samples, self.get_clock().now().nanoseconds, 'joint feedback', remote=remote)
         if len(msg.name) != len(set(msg.name)):
             raise RuntimeError('duplicate joint names')
         pos = dict(zip(msg.name, msg.position))
@@ -313,16 +393,22 @@ class Native(Node):
             raise RuntimeError('missing/nonfinite position for one of 16 encoders')
         if not all(math.isfinite(vel.get(n, math.nan)) for n in JOINTS):
             raise RuntimeError('missing/nonfinite velocity from driver')
+        ros_position = tuple(pos[n] for n in JOINTS)
         if self.wire:
             raw = self.wire.current(enabled=True)
             for n in (*JOINTS, LEFT_FINGER):
                 tolerance = .002 if 'finger' in n else .025
                 if abs(pos[n] - raw[n][1]) > tolerance:
                     raise RuntimeError(f'{n}: ROS {pos[n]:.4f} disagrees with CAN {raw[n][1]:.4f}')
-            if self.stage == 'startup':
+            if self.stage in ('startup', 'supported_rest_recovery'):
                 self.start_wire_stamps = tuple(raw[n][0] for n in (*JOINTS, LEFT_FINGER))
             pos = {n: v[1] for n, v in raw.items()}
             self.finger_sample = raw[FINGER][0], raw[FINGER][1], raw[FINGER][3]
+        elif getattr(self, 'ros_only', False) is True:
+            effort = dict(zip(msg.name, msg.effort)).get(FINGER, math.nan)
+            if not math.isfinite(effort):
+                raise RuntimeError('right gripper effort unavailable in /joint_states')
+            self.finger_sample = stamp * 1e-9, pos[FINGER], effort
         else:
             # GenericSystem follows position exactly. Only the explicitly selected
             # offline fixture models a compliant stop and shaft effort on the finger.
@@ -332,10 +418,60 @@ class Native(Node):
                 pos[FINGER] = max(width, self.fixture_width)
                 torque = (pos[FINGER] - width) * 5. * 1.0472 / .044
             self.finger_sample = stamp * 1e-9, pos[FINGER], torque
-        return stamp, tuple(pos[n] for n in JOINTS), tuple(vel[n] for n in JOINTS)
+        # Keep position and velocity from the same stamped ROS exposure for
+        # retiming. Independent CAN positions still drive the hard envelope.
+        self.encoder_sample = stamp, ros_position, tuple(vel[n] for n in JOINTS)
+        return stamp, tuple(pos[n] for n in JOINTS), self.encoder_sample[2]
 
+
+    def direct_endpoint(self, endpoints, name, topic):
+        if not endpoints:
+            raise MissingDirectEndpoint(f'No OpenArm endpoint on {topic} (expected {name}, found 0)')
+        if len(endpoints) != 1:
+            raise RuntimeError(f'Expected one OpenArm endpoint on {topic}, found {len(endpoints)}')
+        endpoint = endpoints[0]
+        owner = (endpoint.node_name, endpoint.node_namespace)
+        if owner not in ((name, '/'), ('_NODE_NAME_UNKNOWN_', '_NODE_NAMESPACE_UNKNOWN_')):
+            raise RuntimeError(f'Unexpected ROS endpoint {owner} on {topic}')
+        # The NUC's participant may be visible before its ROS node names.
+        # Require all OpenArm feedback and command endpoints on that peer.
+        peer = bytes(endpoint.endpoint_gid)[:12]
+        if not any(peer) or peer != getattr(self, 'direct_peer', peer):
+            raise RuntimeError(f'OpenArm DDS participant changed on {topic}')
+        return peer
+
+    def wait_direct_ready(self):
+        # A newly joined Fast DDS participant discovers individual topics at different times.
+        deadline = time.monotonic() + 120.
+        waiting = None
+        while True:
+            try:
+                self.ready()
+                for controller in CONTROLLER.values():
+                    topic = f'/{controller}/controller_state'
+                    self.direct_endpoint(self.get_publishers_info_by_topic(topic), controller, topic)
+                return
+            except MissingDirectEndpoint as missing:
+                if str(missing) != waiting:
+                    waiting = str(missing)
+                    report('awaiting_openarm_endpoint', reason=waiting)
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise
+                self.pump(min(.05, remaining))
 
     def ready(self, held=True):
+        if getattr(self, 'ros_only', False) is True:
+            self.owners()
+            topic = '/joint_states'
+            self.direct_peer = self.direct_endpoint(
+                self.get_publishers_info_by_topic(topic), BROADCAST, topic
+            )
+            endpoints = {TOPICS[side]: name for side, name in CONTROLLER.items()}
+            endpoints[TOPICS["gripper"]] = GRIPPER
+            for topic, name in endpoints.items():
+                self.direct_endpoint(self.get_subscriptions_info_by_topic(topic), name, topic)
+            return
         ctrl, hw = self.inventory()
         if ctrl.get(BROADCAST) is None or ctrl[BROADCAST].state != 'active':
             raise RuntimeError('joint state broadcaster is inactive')
@@ -385,11 +521,50 @@ class Native(Node):
         self.evidence('native controllers and measured motors ready', SIDES)
         report('feedback_ready', positions=dict(zip(JOINTS, pose)))
         limits = joint_limits(self.xml)
-        arms = supported_arm_command(pose[:-1], limits[:-1], previous=first_pose[:-1])
+        target = active_rest_target if os.getenv('OPENARM_ROUTE') == 'active' else supported_arm_command
+        arms = target(pose[:-1], limits[:-1], previous=first_pose[:-1])
         for name, measured, target in zip(JOINTS[:-1], pose[:-1], arms):
             if target != measured:
                 report('rest_target_adjusted', joint=name, measured_rad=measured, target_rad=target)
         return (*arms, pose[-1])
+
+    def existing_hold(self, rest):
+        self.ready()
+        model = ElementTree.fromstring(self.xml)
+        for side, bus in BUS.items():
+            hw = model.find(f"./ros2_control[@name='openarm_{side}_hardware_interface']/hardware")
+            if (hw is None or hw.findtext('plugin') != 'openarm_hardware/OpenArm_v10HW'
+                    or hw.findtext("param[@name='can_interface']") != bus):
+                raise RuntimeError(f'{side}: running robot description does not match {bus}')
+        # Observe two successive holds, including a new reference from each JTC.
+        last_stamp = {}
+        for _ in range(2):
+            self.pump(.20)
+            self.owners()
+            _, pose, velocity = self.state()
+            if self.wire is not None:
+                require_supported_feedback(self.wire.current(enabled=True), enabled=True)
+            if max(abs(q - r) for q, r in zip(pose[:-1], rest[:-1])) > .03 or max(map(abs, velocity[:-1])) > .12:
+                raise RuntimeError('雙臂仍在移動或已偏離當次支撐起點。')
+            for side, controller in CONTROLLER.items():
+                endpoints = self.get_publishers_info_by_topic(f'/{controller}/controller_state')
+                if getattr(self, 'ros_only', False) is True:
+                    self.direct_endpoint(endpoints, controller, f'/{controller}/controller_state')
+                elif [(p.node_name, p.node_namespace) for p in endpoints] != [(controller, '/')]:
+                    raise RuntimeError('無法確認軌跡參考位置來源 ' + controller)
+                stamp, msg = feedback_sample(self.controller_states[controller], self.get_clock().now().nanoseconds,
+                                             controller + ' feedback', remote=getattr(self, 'ros_only', False) is True)
+                if set(msg.joint_names) != set(ARM[side]) or len(msg.joint_names) != 7:
+                    raise RuntimeError('缺少原生控制器的七軸參考位置 ' + controller)
+                if stamp <= last_stamp.get(controller, 0):
+                    raise RuntimeError('控制器參考位置未更新 ' + controller)
+                last_stamp[controller] = stamp
+                ref = msg.reference
+                measured = dict(zip(JOINTS, pose))
+                if (len(ref.positions) != 7 or len(ref.velocities) != 7
+                        or not all(abs(q - measured[n]) <= .055 for n, q in zip(msg.joint_names, ref.positions))
+                        or not all(abs(v) <= .12 for v in ref.velocities)):
+                    raise RuntimeError('原生軌跡控制器仍在追蹤其他目標 ' + controller)
 
     def power_down_at_rest(self):
         self.ready()
@@ -414,17 +589,39 @@ class Native(Node):
         if self.wire:
             return tuple(released[n] for n in JOINTS)
         return self.state()[1]
-    def validate_route(self, stages):
+    def validate_route(self, stages, taught=None):
         if not self.xml:
             raise RuntimeError('native robot description unavailable')
         self.limits = joint_limits(self.xml)
         for stage in stages:
+            if not stage.targets:
+                raise RuntimeError(f'{stage.name}: empty trajectory stage')
             for p in stage.targets:
+                if len(p) != len(JOINTS):
+                    raise RuntimeError(f'{stage.name}: incomplete native joint target')
                 for name, value, (lo, hi) in zip(JOINTS, p, self.limits):
                     if not math.isfinite(value) or not lo <= value <= hi:
                         raise RuntimeError(f'{stage.name}: {name} target {value} outside [{lo}, {hi}]')
         self.model = Model(self.xml)
         self.precision_frames = {}
+        self.packet_frames = {}
+        self.feed_frames = {}
+        if taught is not None:
+            for index, packet in enumerate(taught['packets'], 1):
+                self.packet_frames[index] = {}
+                for label, name in [('pickup', 'right_approach'), ('seat', 'seat_on_shelf')]:
+                    stage = next(st for st in stages if st.packet == index and st.name == name)
+                    joints = dict(zip(JOINTS, stage.targets[-1]))
+                    joints[LEFT_FINGER] = 0.
+                    frames = self.model.frames(joints)
+                    base = frames[taught['frame']]
+                    self.feed_frames[index] = (base @ np.r_[packet['feed_center_m'], 1.0])[:3]
+                    reference = base @ np.asarray(packet['precision'][label])
+                    dist, angle = tip_error(frames[SHELF['tip_link']], reference)
+                    if dist > .001 or angle > .01:
+                        raise RuntimeError(f'packet {index} {label}: native URDF disagrees with registered TCP by {dist:.4f} m, {angle:.3f} rad')
+                    self.packet_frames[index][label] = reference
+            return
         for label, q in [('pickup',APPROACH[-1]), ('seat',RECORDED['place'][-1])]:
             frame = self.tip(LEFT_VIEW + q + (0.,))
             separation = math.dist(frame[:3, 3], SHELF['tip_xyz'][label])

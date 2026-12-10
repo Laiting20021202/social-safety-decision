@@ -1,0 +1,464 @@
+[
+  {
+    "run": "83911-3x-9DtE4kn4",
+    "scenario": "clear",
+    "n": 64,
+    "decisions": {
+      "proceed": 64
+    },
+    "geometry": {
+      "no-mask": 64
+    },
+    "counts": {
+      "fresh": 0,
+      "unknown": 0,
+      "predicted": 0,
+      "projected": 0,
+      "static": 0
+    },
+    "live": {
+      "hold": 64
+    },
+    "max_fk_error": 0.0,
+    "age_ms_p50_p95": [
+      657.9532095,
+      4484.2518432
+    ],
+    "stops": [],
+    "passed": true,
+    "placement": true,
+    "human_contacts": [],
+    "failure": null,
+    "return_error_rad": 2.2579405429823396e-05,
+    "mass_kg": 0.05202415870832703,
+    "one_pouch_checks": {
+      "lift": true,
+      "pinch": true,
+      "facing": true,
+      "row_y": true,
+      "lean": true,
+      "side_tilt": true,
+      "bottom": true,
+      "deck_load": true,
+      "rear_load": true,
+      "stable": true,
+      "filled_lower_grip": true
+    },
+    "clock": "original",
+    "frames": 1630,
+    "duration_s": 108.666667,
+    "lift_m": 0.19678075737061357,
+    "view_scores": [
+      15,
+      13,
+      16
+    ],
+    "carry": {
+      "command_s": 9.827790577421872,
+      "native_s": 29.483371732265617,
+      "peak_error_rad": 0.034981489181518555,
+      "peak_speed_rad_s": 0.5202987194061279,
+      "elapsed_s": 9.833333333333334
+    },
+    "accepted_fits": 5,
+    "inspections": 6,
+    "max_metric_hands": 0,
+    "projected_misses_of_prediction": 0,
+    "guard_latch_on_proceed": 0,
+    "sha256": {
+      "summary.json": "caa27d793a23190b6cab1119c7a5c88a0ebc3a3c1f7b019829a303c4396c8cad",
+      "telemetry.jsonl": "267b919b76d80cf111072ff0517205e321371bf7b191a58aeb3be9782a0df57b",
+      "wrist-mount.json": "8e79fc11c1e57b84205815e7d16dc74708b7cdfce6f5d52116195139ef8f2e3c",
+      "left-views-history.json": "4a6a81739e335739b1c455d1afa57fd438cbe7227b74c3877a68ee29f4958073",
+      "seed-83911-raw.mp4": "341ab94886bf438446a98d7113a4c6ca2af22830391d68720442aed1adaefbae",
+      "clear.csv": "ccf7f60ca611f82c5716c417bd3610e5212b9373d9b31232cab6f6fa47f43b8d",
+      "clear.mp4": "6c54e9cb9ddd9ab2722c1aa02ccc9f34d570cadbfe8d64ec55ff5ca52d8c8bfc",
+      "clear.log": "6553fd61f90185d803f09d3f64a70c798faab5f51df7d9c433406792f5c6223f",
+      "seed-83911.json": "a35e1f49077f09e511d7f13bd93a75d3d1cc6f641aba303c209674e998b95807",
+      "seed-83911-trace.json": "fe5ff4096036503998627a04598a01b433cd1666344960d268b5a8a32a9d834f"
+    }
+  },
+  {
+    "run": "83911-3x-ihsupS2l",
+    "scenario": "single-reach",
+    "n": 76,
+    "decisions": {
+      "proceed": 67,
+      "hold": 9
+    },
+    "geometry": {
+      "no-mask": 61,
+      "latched": 15
+    },
+    "counts": {
+      "fresh": 0,
+      "unknown": 7,
+      "predicted": 0,
+      "projected": 7,
+      "static": 7
+    },
+    "live": {
+      "hold": 76
+    },
+    "max_fk_error": 0.0,
+    "age_ms_p50_p95": [
+      677.9601620000001,
+      4292.43965
+    ],
+    "stops": [
+      {
+        "hold_tick": 5324,
+        "observation": 15,
+        "initial_rad_s": 0.06364870816469193,
+        "reason": null,
+        "conflict_s": null,
+        "unknown_in_route": true,
+        "first_settled_tick": 5336,
+        "settled_tick": 5336,
+        "low_velocity_rad_s": 0.04034877195954323,
+        "resume_tick": 5432,
+        "reference_tick": 5432,
+        "motion_tick": 6372
+      }
+    ],
+    "passed": true,
+    "placement": true,
+    "human_contacts": [],
+    "failure": null,
+    "return_error_rad": 2.2579405429823396e-05,
+    "mass_kg": 0.05202415870832703,
+    "one_pouch_checks": {
+      "lift": true,
+      "pinch": true,
+      "facing": true,
+      "row_y": true,
+      "lean": true,
+      "side_tilt": true,
+      "bottom": true,
+      "deck_load": true,
+      "rear_load": true,
+      "stable": true,
+      "filled_lower_grip": true
+    },
+    "clock": "original",
+    "frames": 1810,
+    "duration_s": 120.666667,
+    "lift_m": 0.19678075737061357,
+    "view_scores": [
+      14,
+      13,
+      18
+    ],
+    "carry": {
+      "command_s": 9.827790577421872,
+      "native_s": 29.483371732265617,
+      "peak_error_rad": 0.03496122360229492,
+      "peak_speed_rad_s": 0.5189256072044373,
+      "elapsed_s": 18.433333333333334
+    },
+    "accepted_fits": 5,
+    "inspections": 7,
+    "max_metric_hands": 0,
+    "projected_misses_of_prediction": 0,
+    "guard_latch_on_proceed": 7,
+    "sha256": {
+      "summary.json": "c2cc53c255db019917708c7ddc6cd3ae769b96eb15d687c8b65180e392cca6cc",
+      "telemetry.jsonl": "fcd6d473916ee2ff3441935f79161e1d7766f11127c9cafb8726c84d1a2a570d",
+      "wrist-mount.json": "8e79fc11c1e57b84205815e7d16dc74708b7cdfce6f5d52116195139ef8f2e3c",
+      "left-views-history.json": "c3dfbb524672ea86af879c5e27b7b169f27f1bf231c27391541cfa00381821db",
+      "seed-83911-raw.mp4": "39986ff74ad6cbcbf6ab22a50e46e81b122671a98920b4f7c05214bace0fd4b1",
+      "single-reach.csv": "c4c58ec780c1b6025b287f06cefde3ce924baf20b02cf64bd3dc9312bb9d8e2b",
+      "single-reach.mp4": "f6cf33a4aca6480cd6730eb3e9281be486582231069a6ccf69f1bf7cbdcf23c0",
+      "single-reach.log": "c5a1bd1584e42c4c4574467b66f21f4f24e0b01bb70afbed4713937eb1531920",
+      "seed-83911.json": "523d2d75a15b3fe36890355a22f5502d61ebad584890a950eaad614ed8398b16",
+      "seed-83911-trace.json": "afd66aa322b5f33cc76484da6b44e8abc15ff498b51f81f0c17df2ef400fb46e"
+    }
+  },
+  {
+    "run": "83911-3x-uKea43ic",
+    "scenario": "reach",
+    "n": 38,
+    "decisions": {
+      "proceed": 6,
+      "hold": 32
+    },
+    "geometry": {
+      "no-mask": 4,
+      "latched": 34
+    },
+    "counts": {
+      "fresh": 0,
+      "unknown": 0,
+      "predicted": 28,
+      "projected": 0,
+      "static": 29
+    },
+    "live": {
+      "hold": 38
+    },
+    "max_fk_error": 0.0,
+    "age_ms_p50_p95": [
+      675.999047,
+      4632.9265208
+    ],
+    "stops": [
+      {
+        "hold_tick": 5144,
+        "observation": 6,
+        "initial_rad_s": 0.2080134004354477,
+        "reason": null,
+        "conflict_s": 0.07993536120840485,
+        "unknown_in_route": false,
+        "first_settled_tick": 5180,
+        "low_velocity_rad_s": 0.03215658292174339
+      }
+    ],
+    "passed": false,
+    "placement": false,
+    "human_contacts": [
+      "/World/OpenArm/root_joint/openarm_left_right_finger|/World/VisitorHand"
+    ],
+    "failure": "Visitor contact in physics",
+    "clock": "original",
+    "frames": 692,
+    "duration_s": 46.133333,
+    "lift_m": 0.20903541725342994,
+    "view_scores": [
+      15,
+      17,
+      17
+    ],
+    "carry": {
+      "command_s": 9.827790577421872,
+      "native_s": 29.483371732265617,
+      "peak_error_rad": 0.02214813232421875,
+      "peak_speed_rad_s": 0.3372398614883423
+    },
+    "accepted_fits": 0,
+    "inspections": 1,
+    "max_metric_hands": 1,
+    "projected_misses_of_prediction": 28,
+    "guard_latch_on_proceed": 2,
+    "sha256": {
+      "summary.json": "97afdb4475e7e6663e631f0b1cc6ff5d8811fdea36d18b845b7925a2fb912de9",
+      "telemetry.jsonl": "e911846a8dfc5cb7e25c7fee82f1074af59a0bc92b2eb28e517f0bd240d732cb",
+      "wrist-mount.json": "8e79fc11c1e57b84205815e7d16dc74708b7cdfce6f5d52116195139ef8f2e3c",
+      "left-views-history.json": "4b040a4c8c89b62d5474d9e0604bf6a562b7e569652bde018829e4ee0e3430ae",
+      "seed-83911-raw.mp4": "cf41a7836e86ee223fcbb3c145811accd121a32adf4a7247539a68e9601381e1",
+      "reach.csv": "13cedaa1399a8cfbc5a3d5f420d5185bf4fa86a598712f9667f495887e3474f0",
+      "reach.mp4": "e4583228c64c1387d39025840ab297ac52c50e5a123b7b0571b8c09c72897917",
+      "reach.log": "7096c5398874cf98f95b600b3559096f317184955e89e01d781831feaff09762"
+    }
+  },
+  {
+    "run": "83911-3x-U3xRK4rq",
+    "scenario": "single-reach",
+    "n": 85,
+    "decisions": {
+      "proceed": 68,
+      "hold": 17
+    },
+    "geometry": {
+      "no-mask": 62,
+      "latched": 23
+    },
+    "counts": {
+      "fresh": 0,
+      "unknown": 13,
+      "predicted": 0,
+      "projected": 13,
+      "static": 13
+    },
+    "live": {
+      "hold": 85
+    },
+    "max_fk_error": 0.0,
+    "age_ms_p50_p95": [
+      659.568085,
+      4032.228496999996
+    ],
+    "stops": [
+      {
+        "hold_tick": 5324,
+        "observation": 15,
+        "initial_rad_s": 0.06364870816469193,
+        "reason": null,
+        "conflict_s": null,
+        "unknown_in_route": true,
+        "first_settled_tick": 5336,
+        "settled_tick": 5336,
+        "low_velocity_rad_s": 0.04034877195954323,
+        "resume_tick": 5432,
+        "rebuild_tick": 5433,
+        "reference_tick": 5432,
+        "motion_tick": 5456
+      },
+      {
+        "hold_tick": 5513,
+        "observation": 29,
+        "initial_rad_s": 0.3339114487171173,
+        "reason": null,
+        "conflict_s": null,
+        "unknown_in_route": true,
+        "first_settled_tick": 5525,
+        "settled_tick": 5525,
+        "low_velocity_rad_s": 0.007730667944997549,
+        "resume_tick": 5609,
+        "rebuild_tick": 5610,
+        "reference_tick": 5612,
+        "motion_tick": 5632
+      }
+    ],
+    "passed": true,
+    "placement": true,
+    "human_contacts": [],
+    "failure": null,
+    "return_error_rad": 2.2579405429823396e-05,
+    "mass_kg": 0.05202415870832703,
+    "one_pouch_checks": {
+      "lift": true,
+      "pinch": true,
+      "facing": true,
+      "row_y": true,
+      "lean": true,
+      "side_tilt": true,
+      "bottom": true,
+      "deck_load": true,
+      "rear_load": true,
+      "stable": true,
+      "filled_lower_grip": true
+    },
+    "clock": "immediate",
+    "frames": 1652,
+    "duration_s": 110.133333,
+    "lift_m": 0.19678075737061357,
+    "view_scores": [
+      16,
+      15,
+      19
+    ],
+    "carry": {
+      "command_s": 9.827790577421872,
+      "native_s": 29.483371732265617,
+      "peak_error_rad": 0.03498435020446777,
+      "peak_speed_rad_s": 0.521651029586792,
+      "elapsed_s": 11.758333333333333
+    },
+    "accepted_fits": 5,
+    "inspections": 6,
+    "max_metric_hands": 0,
+    "projected_misses_of_prediction": 0,
+    "guard_latch_on_proceed": 8,
+    "sha256": {
+      "summary.json": "4a2cb25df95bab01082b4fc4d731b738072d73e4db4790806173c7df6125264e",
+      "telemetry.jsonl": "a93bbe5821d3261ae33535f3f884c3ab05ff4496c30041a32d809934c97b164c",
+      "wrist-mount.json": "8e79fc11c1e57b84205815e7d16dc74708b7cdfce6f5d52116195139ef8f2e3c",
+      "left-views-history.json": "100fbdb6e88d00b94e7a9bd3c923b4cded87f73f85f90c64e9d9355bce830fb7",
+      "seed-83911-raw.mp4": "3474d2828866277207e587d9b2440585503aa91060edc1e0a7097c3ca9a1328f",
+      "single-reach.csv": "51ee0048118bd172cb6385c1c775ef77b9d2c972d564014f345b22835439a907",
+      "single-reach.mp4": "a8976e594cb7d9c81072d19de5b82371f791e98d5a323d614d38e8e6e6bc4bc1",
+      "single-reach.log": "be72d4129917aa64c39fc497f6ee38972629253cf73da2a7f095a6ff7627f1de",
+      "seed-83911.json": "4b32789a93eaa18a54d9a78d34bff8bf21eb5c77770975d34b59ee18a792d7cf",
+      "seed-83911-trace.json": "4f34099900542d4d0e3cfbc11674aa10c8f376cfb99ac920196d2b1313233bfc"
+    }
+  },
+  {
+    "run": "83911-3x-qX5bleWm",
+    "scenario": "reach",
+    "n": 88,
+    "decisions": {
+      "proceed": 66,
+      "hold": 22
+    },
+    "geometry": {
+      "no-mask": 58,
+      "latched": 30
+    },
+    "counts": {
+      "fresh": 0,
+      "unknown": 19,
+      "predicted": 0,
+      "projected": 19,
+      "static": 19
+    },
+    "live": {
+      "hold": 88
+    },
+    "max_fk_error": 0.0,
+    "age_ms_p50_p95": [
+      669.9577055,
+      4233.1224858000005
+    ],
+    "stops": [
+      {
+        "hold_tick": 5244,
+        "observation": 11,
+        "initial_rad_s": 0.2980481684207916,
+        "reason": null,
+        "conflict_s": null,
+        "unknown_in_route": true,
+        "first_settled_tick": 5424,
+        "low_velocity_rad_s": 0.04126778244972229,
+        "settled_tick": 5520,
+        "resume_tick": 5520,
+        "reference_tick": 5520,
+        "motion_tick": 6540
+      }
+    ],
+    "passed": false,
+    "placement": true,
+    "human_contacts": [
+      "/World/OpenArm/root_joint/openarm_left_hand|/World/VisitorOtherHand",
+      "/World/OpenArm/root_joint/openarm_left_right_finger|/World/VisitorOtherHand"
+    ],
+    "failure": null,
+    "return_error_rad": 2.2579405429823396e-05,
+    "mass_kg": 0.05202415870832703,
+    "one_pouch_checks": {
+      "lift": true,
+      "pinch": true,
+      "facing": true,
+      "row_y": true,
+      "lean": true,
+      "side_tilt": true,
+      "bottom": true,
+      "deck_load": true,
+      "rear_load": true,
+      "stable": true,
+      "filled_lower_grip": true
+    },
+    "clock": "original",
+    "frames": 1783,
+    "duration_s": 118.866667,
+    "lift_m": 0.19678075737061357,
+    "view_scores": [
+      15,
+      14,
+      18
+    ],
+    "carry": {
+      "command_s": 9.827790577421872,
+      "native_s": 29.483371732265617,
+      "peak_error_rad": 0.034955739974975586,
+      "peak_speed_rad_s": 0.5200247764587402,
+      "elapsed_s": 20.408333333333335
+    },
+    "accepted_fits": 5,
+    "inspections": 6,
+    "max_metric_hands": 0,
+    "projected_misses_of_prediction": 0,
+    "guard_latch_on_proceed": 8,
+    "sha256": {
+      "summary.json": "8dbd43cb312e7d8a4d1a4e37f10be6481ddbf2df37d84df803d4c93e1d9392c6",
+      "telemetry.jsonl": "e6496fa7cf544bee63cff352eb19238cd532e673e1d41093171250e7c2b22c52",
+      "wrist-mount.json": "8e79fc11c1e57b84205815e7d16dc74708b7cdfce6f5d52116195139ef8f2e3c",
+      "left-views-history.json": "2302b2ba4716523a1841823c67c097a65d1954ecce691ea6cfc0004d2d207186",
+      "seed-83911-raw.mp4": "830c2f881d3060d65373a45277f8e8503a5a432bffc78fee79aa7c59a6ac0585",
+      "reach.csv": "3fc40aeba94fb2b9a52930840e7b3599430042881ecfde224b66573b107db592",
+      "reach.mp4": "2599bdd23a761309a8784aff56b5bca66cff7dc8c7664220553bd9934766c2c7",
+      "reach.log": "9df1ead6e7e0d02014c1e3ac3e6faa544c97a5de39ee84877124a125afc52841",
+      "seed-83911.json": "8f065b6caf7062a07998722640cab76453c72198471f4cb0c0e555167ea9186e",
+      "seed-83911-trace.json": "d88ee8aae2c21b1b830426823a0fb2b4a5b60ac9e002ab7ce84b505e9386af65"
+    }
+  }
+]

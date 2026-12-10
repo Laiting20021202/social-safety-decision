@@ -1,0 +1,406 @@
+{
+  "schema": 1,
+  "scope": "Fixed-rig simulation perception study and first single-pouch hand-route result; no hardware or safety acceptance",
+  "base_commit": "ffda09c",
+  "private_evidence_root": "/home/david/.local/state/openarm-readiness/hand-route-20261207",
+  "source_reports": [
+    {
+      "file": "/home/david/.local/state/openarm-readiness/hand-route-20261207/student72/report.json",
+      "sha256": "88a89ced957ca552328d72bced0ea64dbf0adce619eea0f9e07346296c19ef8a"
+    },
+    {
+      "file": "/run/user/1004/openarm-hands/24-1x-zZuPBumu/summary.json",
+      "sha256": "9d98a589a0893379df9b5352cf7b67b1a006a4295884dca6dd6f78b523aeefe6"
+    },
+    {
+      "file": "/run/user/1004/openarm-hands/83911-3x-amqCKDnu/summary.json",
+      "sha256": "f9c9f90fbcb5364a28b1a9ed6d9edaad0449c70a6a5a037e75a6e5cff654bba5"
+    },
+    {
+      "file": "/home/david/.local/state/openarm-readiness/hand-route-20261207/pouch-surface-audit.json",
+      "sha256": "8a90d364428d2b582282e7ea3d4a70cbd10b004c6d9438adf0763fa67146544e"
+    }
+  ],
+  "dataset": {
+    "capture_run": "/run/user/1004/openarm-hands/24-1x-zZuPBumu",
+    "paired_observations": 80,
+    "images": 160,
+    "episodes": 5,
+    "train_episodes": [
+      0,
+      1,
+      2
+    ],
+    "test_episodes": [
+      3,
+      4
+    ],
+    "train_pairs": 48,
+    "test_pairs": 32,
+    "seed": 24,
+    "robot": "stationary during capture",
+    "second_camera": "fixed",
+    "supervision": "Isaac instance IDs in separate audit files; training/evaluation only"
+  },
+  "shared_feature_study": {
+    "feature_dim": 72,
+    "encoder": "frozen Temporal MASt3R features, not a shared SAM3 encoder",
+    "head": "class-balanced64-hidden-unit shallow MLP",
+    "trained_cells": [
+      6144,
+      3787,
+      6144
+    ],
+    "confusion_rows_true_cols_predicted": [
+      [
+        247869,
+        2444,
+        1469
+      ],
+      [
+        435,
+        40052,
+        165
+      ],
+      [
+        241,
+        67,
+        14458
+      ]
+    ],
+    "classes": [
+      "background",
+      "hand",
+      "pouch"
+    ],
+    "hand": {
+      "TP": 40052,
+      "FP": 2511,
+      "FN": 600,
+      "precision": 0.9410050983248361,
+      "recall": 0.9852405785693201
+    },
+    "pouch": {
+      "TP": 14458,
+      "FP": 1634,
+      "FN": 308,
+      "precision": 0.8984588615461099,
+      "recall": 0.9791412704862522
+    },
+    "deployed": false
+  },
+  "separate_SAM3_hand": {
+    "confusion_rows_true_cols_predicted": [
+      [
+        266362,
+        186
+      ],
+      [
+        1583,
+        39069
+      ]
+    ],
+    "metrics": {
+      "TP": 39069,
+      "FP": 186,
+      "FN": 1583,
+      "precision": 0.9952617500955292,
+      "recall": 0.9610597264587228
+    },
+    "comparison_domain": "same eligible feature-grid cells as student",
+    "pouch_precision_recall": "not supplied by this saved report"
+  },
+  "selected_runtime": {
+    "semantic": "SAM3 image encoder shared across fixed prompts human hand and red and black snack bag",
+    "geometry": "causal TemporalPair RGB pointmaps from the same exposure",
+    "student_selected": false,
+    "dynamic_objects": "hand masks with metric support/association; no generic moving foreground promoted to a dynamic obstacle",
+    "hand_motion": "reciprocal association; inferred velocity; time-aligned robot/hand swept envelopes; unresolved silhouette veto",
+    "resume": "three distinct clear observations",
+    "detour": "experimental MoveIt/FCL candidate, rechecked against predicted hand sweep",
+    "pouch_pose": "pouch prompt mask plus SIFT/PnP, maximum native-routine translation25mm, below4mm ignored",
+    "compact_features": "rgbd; no descriptor projection/transfer in latest runtime; new full run pending",
+    "pouch_fallback": "If pouch prompt is empty, search print excluding hand masks; all PnP gates still apply"
+  },
+  "prior_clear_case": {
+    "status": "aborted on duplicate timestamp; not a completed clear baseline",
+    "fix": "advance plant by one tick before a fresh capture, rather than relabel an old timestamp"
+  },
+  "limitations": [
+    "Five episodes from one rig and one capture seed; no cross-rig or real-hand generalization",
+    "Metrics are feature-grid cell precision/recall, not whole-native-image or instance-complete recall",
+    "Student recall exceeds SAM3 hand recall here, but lower precision; no blanket best-model claim",
+    "First single-pouch result does not validate two-hand recall, successful detour, compact revision, wall-clock stopping or hardware performance"
+  ],
+  "first_hand_route": {
+    "run": "/run/user/1004/openarm-hands/83911-3x-amqCKDnu",
+    "seed": 83911,
+    "nominal_rate": 3,
+    "snapshot_seqs": [
+      1,
+      105
+    ],
+    "completed_decisions": 105,
+    "action_counts": {
+      "hold": 40,
+      "proceed": 65,
+      "reroute": 0
+    },
+    "wall_response_ms": {
+      "p50": 674.5972969947616,
+      "p90": 697.6844419987174,
+      "includes_cold_start": true
+    },
+    "final_trace_reviewed": true,
+    "physical_time_contract": "risk clock is simulation tick; plant blocks waiting for inference; wall latency is not real stopping time",
+    "resumed_seqs": [
+      46
+    ],
+    "physics_passed": true,
+    "placement_completed": true,
+    "metric_hand_observations": 24,
+    "velocity_observations": 16,
+    "max_simultaneously_localized_hands": 1,
+    "simulated_hands": 2,
+    "recorded_human_contacts": [],
+    "recorded_arm_contacts": [],
+    "reroute_attempt": "Rejected by primitive size cap; exact-union tiling fix awaits new run",
+    "private_movie": "/home/david/.local/state/openarm-readiness/hand-route-20261207/hand-reach-hold-resume.mp4"
+  },
+  "offline_pouch_surface_audit": {
+    "frames": 9,
+    "initial_yz_median_mm": 13.17416496823321,
+    "refined_yz_median_mm": 1.0724365974120378,
+    "truth": "Actual same-exposure visible mask depth midpoint, not commanded bag placement",
+    "scope": "Offline only; valid chest render, <=5 percent occlusion by same-episode measured pixel count, independent same-exposure depth, compares YZ visible extent rather than the commanded bag pose"
+  },
+  "compact_route": {
+    "physics_passed": true,
+    "placement_completed": true,
+    "human_contact_pairs": [],
+    "arm_contacts": [],
+    "checks": {
+      "lift": true,
+      "pinch": true,
+      "facing": true,
+      "row_y": true,
+      "lean": true,
+      "side_tilt": true,
+      "bottom": true,
+      "deck_load": true,
+      "rear_load": true,
+      "stable": true,
+      "filled_lower_grip": true
+    },
+    "placement_inspections": [
+      {
+        "phase": "after_lift",
+        "tick": 1818,
+        "accepted": false,
+        "source": "sam3_pouch_mask_rgb_pnp",
+        "fit": null
+      },
+      {
+        "phase": "after_seating",
+        "tick": 5019,
+        "accepted": true,
+        "source": "sam3_pouch_mask_rgb_pnp",
+        "fit": {
+          "center_m": [
+            0.2937017505050806,
+            -0.10066098091807309,
+            0.22230961753549036
+          ],
+          "rotation": [
+            [
+              0.7036611489667264,
+              0.5916031908679407,
+              0.3935310051186522
+            ],
+            [
+              -0.6276390785263263,
+              0.7771424056617476,
+              -0.04603116801575366
+            ],
+            [
+              -0.33306181789789313,
+              -0.21460509284996426,
+              0.9181581996483003
+            ]
+          ],
+          "delta_m": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "inliers": 116,
+          "reprojection_px": 0.5946566467962017,
+          "views": 1
+        }
+      },
+      {
+        "phase": "before_bracing",
+        "tick": 5133,
+        "accepted": true,
+        "source": "sam3_pouch_mask_rgb_pnp",
+        "fit": {
+          "center_m": [
+            0.2946883242869832,
+            -0.10021160525091725,
+            0.2188716445379428
+          ],
+          "rotation": [
+            [
+              0.6844024109482851,
+              0.6266693868903372,
+              0.37266448639850835
+            ],
+            [
+              -0.6775404642101801,
+              0.7354463319022339,
+              0.0075902733418029
+            ],
+            [
+              -0.26931813761057516,
+              -0.25769007048398007,
+              0.9279351099769495
+            ]
+          ],
+          "delta_m": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "inliers": 20,
+          "reprojection_px": 0.8894962365920529,
+          "views": 2
+        }
+      },
+      {
+        "phase": "before_bracing",
+        "tick": 5313,
+        "accepted": true,
+        "source": "sam3_pouch_mask_rgb_pnp",
+        "fit": {
+          "center_m": [
+            0.31413426767944447,
+            -0.10255308826038807,
+            0.22498248740557408
+          ],
+          "rotation": [
+            [
+              0.7604670036395004,
+              0.5813005592472833,
+              0.28944705248862945
+            ],
+            [
+              -0.636278015024397,
+              0.7560875335987279,
+              0.15323814516368106
+            ],
+            [
+              -0.12976988854188504,
+              -0.3007013491080268,
+              0.9448483871354381
+            ]
+          ],
+          "delta_m": [
+            0.002728791950699083,
+            -0.001659892794531645,
+            -0.0024485123396664477
+          ],
+          "inliers": 78,
+          "reprojection_px": 1.045065332670095,
+          "views": 1
+        }
+      },
+      {
+        "phase": "after_withdrawal",
+        "tick": 8970,
+        "accepted": true,
+        "source": "sam3_pouch_mask_rgb_pnp",
+        "fit": {
+          "center_m": [
+            0.3267655179546975,
+            -0.1495765180071299,
+            0.2079362011863483
+          ],
+          "rotation": [
+            [
+              0.901652248862745,
+              0.3602262257151393,
+              0.2392912209584377
+            ],
+            [
+              -0.3481753242722057,
+              0.9328649775068719,
+              -0.09239522341034628
+            ],
+            [
+              -0.2565095820602008,
+              -6.937480581670208e-06,
+              0.9665416878040863
+            ]
+          ],
+          "delta_m": [
+            0.0004963750975546244,
+            -0.004282432292844196,
+            -0.0006015702422230984
+          ],
+          "inliers": 368,
+          "reprojection_px": 0.6067824880875966,
+          "views": 2
+        }
+      },
+      {
+        "phase": "after_lower_seam",
+        "tick": 9846,
+        "accepted": true,
+        "center_m": [
+          0.34798504480248815,
+          -0.14287314561674666,
+          0.20809394299235323
+        ],
+        "facing_deg": -1.5991362899619765,
+        "lean_deg": 13.527845833998178,
+        "samples": 191,
+        "rms_px": 0.67,
+        "camera": "chest"
+      }
+    ],
+    "run": "83911-3x-4SZnG5c7",
+    "observations": 105,
+    "decisions": {
+      "proceed": 65,
+      "hold": 40
+    },
+    "resume_samples": [
+      46
+    ],
+    "detour_rejections": [
+      {
+        "seq": 34,
+        "reason": "no checked connection: ['goal collision openarm_right_hand/temporal_workspace,openarm_right_left_finger/temporal_workspace,openarm_right_link7/temporal_workspace,openarm_right_right_finger/temporal_workspace,temporal_workspace/carried_pouch']"
+      }
+    ],
+    "frames_with_metric_hand": 24,
+    "max_metric_hands": 1,
+    "frames_with_velocity": 16,
+    "visible_proceed": 56,
+    "visible_hold": 39,
+    "dynamic_decision_differs_static": 1,
+    "p50_wall_ms": 642.3370499978773,
+    "p50_temporal_ms": 449.2622039979324,
+    "p50_semantic_ms": 608.0473800029722,
+    "applied_translation_mm": [
+      4.0245201300325295,
+      4.352872768252653
+    ],
+    "source_sha256": "013f4219e56d118c024388561953a99bcacaa1dea88d92a523792d015d1c77d6",
+    "evidence_sha256": "2d18f3c58b935ad087cf7b64b5e135ff6488ffbd9cc34dca471cd1b819a5342e",
+    "tests": {
+      "sim3d": 163,
+      "single": 35
+    }
+  }
+}

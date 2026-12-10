@@ -1,0 +1,1732 @@
+{
+  "schema": 1,
+  "scope": "Selected diagnostic measurements only; no live control or whole-task acceptance",
+  "private_source_directory": "/home/david/.local/state/openarm-readiness/dual-control-20261207",
+  "before_checkpoint_base": "3a3f3c741acdb0087ad71068ccda8a128ec28857",
+  "source_reports": [
+    {
+      "relative_to_private_directory": "checkpoint-before.json",
+      "sha256": "761fc085ad3a49c1223036c7b844e637e3f57a654dd4479b96bf421984f16473"
+    },
+    {
+      "relative_to_private_directory": "sam3-all-cases/report.json",
+      "sha256": "114a0ebf786f62295be12ca8b374fc4f670e5284cb686422f1bb6caefd8fdf4f"
+    },
+    {
+      "relative_to_private_directory": "sam3-all-cases/protocol.json",
+      "sha256": "349cf85b2d88b250be6e9a0de8984c8358ad244d1ede91333f7930f2765d5bf5"
+    },
+    {
+      "relative_to_private_directory": "sam3-all-cases/checks.json",
+      "sha256": "5f273daa155ab6463918f7138e75ba448afff0424baae945f172f355fe478fa2"
+    },
+    {
+      "relative_to_private_directory": "sam3-all-cases/visual-qa/observations.json",
+      "sha256": "1fd617116657bb5248e6a52f06cb6d71fecfa19633e957416bb4e5fe1f16ea4e"
+    },
+    {
+      "relative_to_private_directory": "stereo-worker/report.json",
+      "sha256": "b47168be36c0f5284b185bf82648d8204df7e0632b7fac6197a05d392f1ff170"
+    },
+    {
+      "relative_to_private_directory": "stereo-worker/evaluation.json",
+      "sha256": "c54a50c7db87ca88792e647d3b2ba04a566b216797eac8e7e5864f7fb014a22b"
+    },
+    {
+      "relative_to_private_directory": "stereo-worker/dense/report.json",
+      "sha256": "690558724943ed83f8ca50463f6cacc2073ef96106a3566beb0a9065b5618bda"
+    },
+    {
+      "relative_to_private_directory": "stereo-failure/cpu-shape/report.json",
+      "sha256": "0c5ced3ec2823206d70ead6f97e730c9d1a87ab9f2cf64eb15681572d3aa8612"
+    },
+    {
+      "relative_to_private_directory": "dense-register/evaluation.json",
+      "sha256": "3e9a245c526f44185f4d2243191dfe386a008bda7901ef3f80b10bf963f26058"
+    },
+    {
+      "relative_to_private_directory": "dense-register/pair-report.json",
+      "sha256": "86997612865a279df275e3338b7bed5db9670d9b137180bc7f290942bff19153"
+    },
+    {
+      "relative_to_private_directory": "dense-register/route-coverage.json",
+      "sha256": "7fa64de55df89773dbf252c4fee8012f745f3134f2e871848ee3a6f809abd0bb"
+    },
+    {
+      "relative_to_private_directory": "observer-lookat.json",
+      "sha256": "d798d8ec29846bebbba1865716611f53a7856572dbbec0d7f4bf2724f8174a63"
+    },
+    {
+      "relative_to_private_directory": "rgb-stock/initialization.json",
+      "sha256": "ba370ceed4831241a56073ee0e4e992d2cf6d71d13799b3f34e7cc1bb81805c6"
+    },
+    {
+      "relative_to_private_directory": "sam3-forearm-probe/official-worker/actual/report.json",
+      "sha256": "dbb49f471aa3e7baedc895b1358de1f28ba5a361c025925018701d74f1f1eca9"
+    },
+    {
+      "relative_to_private_directory": "sam3-forearm-probe/official-worker/cpu-replay/report.json",
+      "sha256": "490e1b59b9efa4e11061e1dc4f1ae052246374b88ead966de07c4c846742180b"
+    },
+    {
+      "relative_to_private_directory": "sam3-forearm-probe/official-worker/scope.json",
+      "sha256": "f5e82a165c2cdd8ff700355772022c747a46f5cb3205435d12638ce47d40dd3f"
+    },
+    {
+      "relative_to_private_directory": "sam3-forearm-probe/visual-qa.json",
+      "sha256": "520fa196641ff8e68701da2638fdbc4a5b69489b654ae979cd5ea5299fcde346"
+    },
+    {
+      "relative_to_private_directory": "dense-heldout/protocol.json",
+      "sha256": "73b4ff0af77710d96b5cc3175026f7475ad6af0ab2d8c824b318e77d7e0d0b78"
+    },
+    {
+      "relative_to_private_directory": "dense-heldout/report.json",
+      "sha256": "dcc0cc23d9c748b4220119a982a1dc0b45ea728b17a49242895a17355dceef16"
+    },
+    {
+      "relative_to_private_directory": "dense-heldout/region-audit.json",
+      "sha256": "fce9b55fd5deefe06ae295ae63b462ed3efed28c0e2896513a1b6d9759dfe536"
+    },
+    {
+      "relative_to_private_directory": "sgbm-heldout/protocol.json",
+      "sha256": "db7043552aa53b6f25397652649fc88f4ae0ea0efe072850f61979fb8b2b94d5"
+    },
+    {
+      "relative_to_private_directory": "sgbm-heldout/report.json",
+      "sha256": "19ef5ea99b56f4f844f06e0629cce9e7c1c810286b6fdf10e0a2ab37e5510b32"
+    },
+    {
+      "relative_to_private_directory": "observer-joint-boundary.json",
+      "sha256": "fb4b15bf90f9b61aefb4e34f5e33276a151fd05e0b7e870f408880fe6a6355a0"
+    },
+    {
+      "relative_to_private_directory": "shadow-replay/report.json",
+      "sha256": "4d730159fe9a0a3e3880c7883f8a15b8ea0ceb537dc69e6ff7543da39cb18c98"
+    },
+    {
+      "relative_to_private_directory": "shadow-replay/attribution.json",
+      "sha256": "43d9d3131a3ff23ad28d84c20f4db067644817e4f0364895b4b643e5d63c1228"
+    },
+    {
+      "relative_to_private_directory": "two-view-negative-control/report.json",
+      "sha256": "a2e5153854d36c368d4cdf2e0e69a59c8cddf41b3fe91b2c03a15767bc7e656a"
+    },
+    {
+      "relative_to_private_directory": "world-objects/scope.json",
+      "sha256": "b78e166dfb78094b5a35c0744f2e409d8ac4043093e6201e50b95cac0fbe84b5"
+    },
+    {
+      "relative_to_private_directory": "new-ownership-replay/protocol.json",
+      "sha256": "6dc0f262b1809ace0dc8e05d9f2f979ba3e17449daf537ba659a887c7238965e"
+    },
+    {
+      "relative_to_private_directory": "new-ownership-replay/report.json",
+      "sha256": "5b8cb22753fc17dd43a8329f81b2f7447f4bcf4fa62e46f7640237a856d80df8"
+    },
+    {
+      "relative_to_private_directory": "temporal-pair-worker-smoke/report.json",
+      "sha256": "e885c7167d0abdca92771cdc9a2995770df887ec04adf8146e666ddeefe1ec18"
+    },
+    {
+      "relative_to_private_directory": "temporal-pair-worker-smoke/cpu-shape-equivalence.json",
+      "sha256": "b16b47e91facc08786d95dd380e322e8794718c30a462b2bfb50b84faa0a3118"
+    },
+    {
+      "relative_to_private_directory": "temporal-pair-worker-smoke/delivery.json",
+      "sha256": "be5d20beb438ee5d713d77c14d4656458a088ed7efeb4f246bc69f14c3a56640"
+    },
+    {
+      "relative_to_private_directory": "temporal-rgb-head-replay/evaluation/protocol.json",
+      "sha256": "0ed79b9add02e0815ec2494d193306e39ad0e7ba3d799bf803d41429379c0fa1"
+    },
+    {
+      "relative_to_private_directory": "temporal-rgb-head-replay/evaluation/report.json",
+      "sha256": "3f063cee0841faa7c97adace5041b33c19a00b1be1e96ee70c8c1c19b10bd097"
+    },
+    {
+      "relative_to_private_directory": "temporal-rgb-head-replay/evaluation/delivery.json",
+      "sha256": "fb030b0c10efb78427650fe504aa5cf706a10cfb277a653005e96fce48fde1fa"
+    },
+    {
+      "relative_to_private_directory": "temporal-fcl-witness/report.json",
+      "sha256": "27d1336b8d951f76c0e8a660edaeeab5a563f1ccc2cdd1ea2c1ac499a857b6a2"
+    },
+    {
+      "relative_to_private_directory": "plan-fcl-support/report.json",
+      "sha256": "a68d76149632a09776a17b7e74ff80dd6a0946535fa0932a615e992f62e762e8"
+    },
+    {
+      "relative_to_private_directory": "plan-fcl-support/delivery.json",
+      "sha256": "488d090ffd86455ca023c415004a3af223ece75125622a17376690d49da1bfe8"
+    },
+    {
+      "relative_to_private_directory": "plan-fcl-support/dimensions-diagnostic/report.json",
+      "sha256": "36521242f5ff829c1537f87169b0a4dc4ddf45620f03d499280c53da4e102eb9"
+    },
+    {
+      "relative_to_private_directory": "plan-fcl-support/dimensions-diagnostic/reproduction.json",
+      "sha256": "63131942a4a02a9cfc6635396113d92f4b7663f31aff21ac24e0b22d744506ac"
+    },
+    {
+      "relative_to_private_directory": "run7-finger-replay/report.json",
+      "sha256": "5004da34b596ac1c90a2e5e2c8396f2322fb81ead31c7bc14907ab6180e4b7c1"
+    }
+  ],
+  "sam3_fixed_real_cases": {
+    "model": {
+      "op": "ready",
+      "checkpoint_sha256": "9999e2341ceef5e136daa386eecb55cb414446a00ac2b55eb2dfd2f7c3cf8c9e",
+      "source_commit": "5dd401d1c5c1d5c3eedff06d41b77af824517619",
+      "prompt": "human hand",
+      "threshold": 0.5,
+      "load_ms": 6793.353670000215
+    },
+    "semantic_module_sha256": "25d3a3af3ace234f7641d99c5958b7748f593ecf8d609ac5ab3af5b7a70e0e1e",
+    "protocol_sha256": "349cf85b2d88b250be6e9a0de8984c8358ad244d1ede91333f7930f2765d5bf5",
+    "selection": "All unchanged 19 fixed_left cases, paired with original chest JPEGs; chest excluded from image-level scores",
+    "summary": {
+      "positive_images": 12,
+      "positive_with_any_hand": 12,
+      "no_visible_hand_images": 7,
+      "negative_with_hand": 0,
+      "missed_positive_frames": [],
+      "false_positive_frames": [],
+      "median_left_ms": 414.3443479988491,
+      "median_pair_ms": 817.9827319981996
+    },
+    "binding_checks": {
+      "frames": 19,
+      "masks": 38,
+      "source_sha_verified": true,
+      "original_stamps_preserved": true,
+      "protocol_before_model_result": true,
+      "worker_removed": true
+    },
+    "control_authorized": false,
+    "visual_qa": {
+      "scope": "Read-only visual QA of four frozen cases; no detector changes or inference. Derived crops only.",
+      "missed_visible_hand_or_wrist_region_813_xyxy": [
+        450,
+        181,
+        489,
+        226
+      ],
+      "pixel_or_instance_ground_truth": false,
+      "limitation": "No pixel/instance ground truth; cannot quantify pixel recall, robot contamination, or occluded anatomy. Image-level detections are not complete human coverage."
+    },
+    "limitation": "Image-level any-hand only. Frame813 still misses visible skin; no complete hand recall, metric clearance or safety claim.",
+    "prompt_scope": "Earlier single human-hand prompt archive; latency is not the current three-prompt latency"
+  },
+  "sparse_known_pose_stereo": {
+    "model": {
+      "op": "ready",
+      "backbone_sha256": "e28f91b488554653e2b46ddae9c78c1143e0bcb2e27d3e26cdb0b717f1568eb2",
+      "module_sha256": "2ae9dbf88129926eb458a4bc36b35fea7f77b9a8c84a613e41e3f3d042b738be",
+      "native_hw": [
+        288,
+        512
+      ],
+      "load_ms": 4390.832733999559
+    },
+    "input_clock": "Simulation tick/120 seconds converted to positive ns; same captured tick for both cameras.",
+    "sample_matches": [
+      {
+        "seq": 22,
+        "raw_matches": 845,
+        "accepted": 661,
+        "descriptor_shape": [
+          1,
+          288,
+          512,
+          24
+        ],
+        "host_elapsed_ms": 1365.2757550007664,
+        "clearance_claim": false
+      },
+      {
+        "seq": 76,
+        "raw_matches": 843,
+        "accepted": 651,
+        "descriptor_shape": [
+          1,
+          288,
+          512,
+          24
+        ],
+        "host_elapsed_ms": 327.50494898937177,
+        "clearance_claim": false
+      }
+    ],
+    "independent_depth_evaluation": {
+      "ground_truth_evaluation_only": true,
+      "no_threshold_adjustment": true,
+      "not_free_space": true,
+      "rows": [
+        {
+          "seq": 22,
+          "accepted": 661,
+          "valid_depth": 659,
+          "median_mm": 5.864501347858042,
+          "p90_mm": 8.80245356501288,
+          "max_mm": 794.7571774460158,
+          "fraction_over20mm": 0.007587253414264037,
+          "ground_truth_source": "/run/user/1004/openarm-integrated/24-1x-LKYTfjPe/audit/sample-022.npz",
+          "ground_truth_sha256": "f67e68b73685ff8facee2b72e420fbd21cd4671c1cae5077f04619b59794fc79"
+        },
+        {
+          "seq": 76,
+          "accepted": 651,
+          "valid_depth": 648,
+          "median_mm": 5.2072560194695585,
+          "p90_mm": 9.074002988890891,
+          "max_mm": 923.6215760596926,
+          "fraction_over20mm": 0.016975308641975308,
+          "ground_truth_source": "/run/user/1004/openarm-integrated/24-1x-LKYTfjPe/audit/sample-076.npz",
+          "ground_truth_sha256": "11ed5f5220750523ebfd364cbba5198bd397847924edb07e0b592a06c6b8d1cb"
+        }
+      ]
+    },
+    "owned_container_removed": true,
+    "owned_stage_removed": true,
+    "limitation": "Only two simulated RGB pairs; calibrated matches do not observe free space between rays. Gross outliers remain."
+  },
+  "native_dense_export": {
+    "module_sha256": "01aabb25be49c7b792ca8fc4d12f856d286290ba544234abac1675f04063f875",
+    "metadata": {
+      "grid_hw": [
+        288,
+        512
+      ],
+      "pointmap_fields": [
+        "pred1.pts3d",
+        "pred2.pts3d_in_other_view"
+      ],
+      "grid_camera_ids": [
+        "chest",
+        "wrist"
+      ],
+      "point_frame_camera_id": "chest",
+      "point_frame": "first_camera_optical",
+      "units": "native_model_scale_unverified",
+      "metric_scale_verified": false,
+      "confidence_threshold_applied": null,
+      "pixel_uv_frame": "original_rgb_pixels"
+    },
+    "grid_shape_per_head": [
+      288,
+      512,
+      3
+    ],
+    "metric_scale_verified": false,
+    "raw_residuals_are_not_metric_accuracy": true
+  },
+  "dense_registration_diagnostic": {
+    "evaluation": [
+      {
+        "seq": 22,
+        "scale": 0.44145394850642883,
+        "fit_points": 626,
+        "fit_residual_median_mm": 3.9152492568070723,
+        "fit_residual_p90_mm": 7.578227798178926,
+        "registered_all": {
+          "count": 110136,
+          "median_mm": 6.507123946272592,
+          "p90_mm": 666.5817315385344,
+          "over20_pct": 26.785973705237158
+        },
+        "registered_within12px": {
+          "count": 46573,
+          "median_mm": 6.143971727472497,
+          "p90_mm": 10.261483764193015,
+          "over20_pct": 2.542245507053443
+        },
+        "local_corrected_all": {
+          "count": 110136,
+          "median_mm": 6.075007850898095,
+          "p90_mm": 666.7028107689698,
+          "over20_pct": 26.778709958596643
+        },
+        "local_corrected_within12px": {
+          "count": 46573,
+          "median_mm": 5.681690668923933,
+          "p90_mm": 9.345034002093191,
+          "over20_pct": 2.5250681725463253
+        }
+      },
+      {
+        "seq": 76,
+        "scale": 0.44810413564528645,
+        "fit_points": 626,
+        "fit_residual_median_mm": 3.235644859945199,
+        "fit_residual_p90_mm": 6.210945691160102,
+        "registered_all": {
+          "count": 110136,
+          "median_mm": 6.512876079924207,
+          "p90_mm": 627.6182677399584,
+          "over20_pct": 27.99901939420353
+        },
+        "registered_within12px": {
+          "count": 46801,
+          "median_mm": 5.221805379212241,
+          "p90_mm": 10.530165893191889,
+          "over20_pct": 3.717869276297515
+        },
+        "local_corrected_all": {
+          "count": 110136,
+          "median_mm": 6.428776861178237,
+          "p90_mm": 627.9908124502683,
+          "over20_pct": 27.69212609864168
+        },
+        "local_corrected_within12px": {
+          "count": 46801,
+          "median_mm": 5.226247389578109,
+          "p90_mm": 10.06200308750077,
+          "over20_pct": 2.9956624858443197
+        }
+      }
+    ],
+    "pair_report": [
+      {
+        "seq": 22,
+        "views": [
+          {
+            "camera_id": "chest",
+            "scale": 0.4414539838713696,
+            "fit_points": 626,
+            "fit_residual_p90_m": 0.007578498302052412,
+            "clearance_claim": false,
+            "supported_pixels": 46984
+          },
+          {
+            "camera_id": "wrist",
+            "scale": 0.4390619353042248,
+            "fit_points": 595,
+            "fit_residual_p90_m": 0.009333621992090362,
+            "clearance_claim": false,
+            "supported_pixels": 52746
+          }
+        ]
+      },
+      {
+        "seq": 76,
+        "views": [
+          {
+            "camera_id": "chest",
+            "scale": 0.4481041513616026,
+            "fit_points": 626,
+            "fit_residual_p90_m": 0.0062109984200371116,
+            "clearance_claim": false,
+            "supported_pixels": 47356
+          },
+          {
+            "camera_id": "wrist",
+            "scale": 0.445171227009508,
+            "fit_points": 608,
+            "fit_residual_p90_m": 0.006253587051652043,
+            "clearance_claim": false,
+            "supported_pixels": 53125
+          }
+        ]
+      }
+    ],
+    "sampled_route_coverage": [
+      {
+        "seq": 22,
+        "path_points": 31,
+        "new_vertices": 61145,
+        "in_workspace": 5912,
+        "supported": 325,
+        "free": 325,
+        "workspace_supported": 325,
+        "workspace_free": 325
+      },
+      {
+        "seq": 76,
+        "path_points": 31,
+        "new_vertices": 60721,
+        "in_workspace": 5655,
+        "supported": 297,
+        "free": 297,
+        "workspace_supported": 297,
+        "workspace_free": 297
+      }
+    ],
+    "source_field_free_is_diagnostic_not_clearance": true,
+    "limitation": "Residuals and support within12 native pixels are empirical diagnostics, not free-space certificates or worst-case depth bounds.",
+    "connected_to_current_dual_world": false
+  },
+  "cpu_true_shape_check": {
+    "module_sha256": "62839314fbcf4ae7e5c584f2a6ade95512187dd1123b044ac2b3129ce9caf63d",
+    "results": [
+      {
+        "mode": "same_failure_input_independent",
+        "processed": true,
+        "accepted": 673,
+        "shape_metadata_device": "cpu",
+        "same_original_outputs": null
+      },
+      {
+        "mode": "same_failure_input_parallel_semantic",
+        "processed": true,
+        "accepted": 673,
+        "shape_metadata_device": "cpu",
+        "same_original_outputs": null
+      },
+      {
+        "mode": "original_22",
+        "processed": true,
+        "accepted": 661,
+        "shape_metadata_device": "cpu",
+        "same_original_outputs": true
+      },
+      {
+        "mode": "original_76",
+        "processed": true,
+        "accepted": 651,
+        "shape_metadata_device": "cpu",
+        "same_original_outputs": true
+      }
+    ],
+    "semantic_processed": [
+      true,
+      true
+    ],
+    "workers_removed": true,
+    "limitation": "Original intermittent DPT error was not reproduced on identical input. Fresh CPU metadata and traceback propagation do not establish a CUDA root cause."
+  },
+  "observer_planning_only": {
+    "interface": "view_pose -> left IK -> checked connect; no actuation",
+    "targets": [
+      {
+        "delta": [
+          0,
+          0,
+          0
+        ],
+        "look_at": [
+          0.0644102858460078,
+          -0.2210405555588718,
+          0.23580722287728043
+        ],
+        "strategy": "DIRECT",
+        "state_checks": 176
+      },
+      {
+        "delta": [
+          0,
+          0,
+          0.035
+        ],
+        "look_at": [
+          0.0644102858460078,
+          -0.2210405555588718,
+          0.23580722287728043
+        ],
+        "strategy": "DIRECT",
+        "state_checks": 144
+      },
+      {
+        "delta": [
+          0,
+          0.035,
+          0
+        ],
+        "look_at": [
+          0.0644102858460078,
+          -0.2210405555588718,
+          0.23580722287728043
+        ],
+        "strategy": "DIRECT",
+        "state_checks": 223
+      },
+      {
+        "delta": [
+          0,
+          -0.035,
+          0
+        ],
+        "look_at": [
+          0.0644102858460078,
+          -0.2210405555588718,
+          0.23580722287728043
+        ],
+        "strategy": "DIRECT",
+        "state_checks": 136
+      }
+    ],
+    "physical_camera_or_robot_validation": false
+  },
+  "rgb_placement_diagnostic": {
+    "real_shelfprint_loaded": true,
+    "template_keypoints": [
+      180,
+      732,
+      1914
+    ],
+    "blank_rgb_measurement": null,
+    "current_depth_supplied": false,
+    "packet_state_supplied": false
+  },
+  "integration_status_at_documentation": {
+    "private_run": "/run/user/1004/openarm-dual/24-1x-69UmUkvp",
+    "mode": "dual-audit",
+    "vision_authority": "monitor only",
+    "summary_available": false,
+    "success_claim": false,
+    "closed_loop_acceptance": false,
+    "control_gate": "scene_command rejects unknown_between_rays; sparse-only scenes remain HOLD",
+    "hardware_touched": false,
+    "run_number": 8,
+    "parent_final_review_pending": true,
+    "changes": [
+      "measured collision gripper binding while retaining held drive target",
+      "fixed-current wrist during repair",
+      "same-tick soft-seven-band boundary in separate audit-only NPZ"
+    ],
+    "result": "Run8 ongoing with original conservative proxy; no result yet"
+  },
+  "human_concept_extension": {
+    "prompts": [
+      "human hand",
+      "human arm",
+      "person"
+    ],
+    "embedding": "shared_per_image",
+    "legacy_hand_output": "unchanged hand_mask/boxes/scores",
+    "human_mask": "exact union of three concept masks",
+    "partial_failure": "processed false; union unavailable; HOLD, never clear",
+    "actual_neural_smoke": {
+      "mode": "actual current SemanticPair neural inference",
+      "model": {
+        "op": "ready",
+        "checkpoint_sha256": "9999e2341ceef5e136daa386eecb55cb414446a00ac2b55eb2dfd2f7c3cf8c9e",
+        "source_commit": "5dd401d1c5c1d5c3eedff06d41b77af824517619",
+        "prompt": "human hand",
+        "prompts": [
+          "human hand",
+          "human arm",
+          "person"
+        ],
+        "image_embedding": "shared_per_image",
+        "threshold": 0.5,
+        "load_ms": 7740.203662004205
+      },
+      "source_module_sha256": "e41d0683d3f6d1dad14fd92372d4eeeb9ef5ad2507853ac0db27b07cc0c5f147",
+      "view_count": 4,
+      "all_equal": true,
+      "owned_container_removed": true
+    },
+    "actual_frames": [
+      145,
+      813
+    ],
+    "cpu_protocol_replay": {
+      "mode": "CPU replay of prior actual38view private outputs through new SemanticPair transport; no new neural inference",
+      "view_count": 38,
+      "all_equal": true
+    },
+    "visual_qa_813": {
+      "frame": 813,
+      "camera": "left",
+      "region_xyxy_half_open": [
+        450,
+        181,
+        489,
+        226
+      ],
+      "human_hand_pixels": 0,
+      "human_arm_pixels": 0,
+      "person_pixels": 908,
+      "region_area": 1755,
+      "pixel_recall": null
+    },
+    "limitation": "908 person-mask pixels in a coarse1755-pixel rectangle are not pixel recall. No complete human coverage or hardware qualification."
+  },
+  "human_priority_shadow_and_timing": {
+    "human_priority_before_robot_and_payload": true,
+    "fk_occluded_in_either_camera": "UNKNOWN, not orange foreign geometry and not cleared",
+    "clock": "original stamp + real monotonic elapsed from exposure, including queue/inference/planning",
+    "post_planning_max_age_ms": 450,
+    "refresh_stamp_to_now": false,
+    "control_authorized": false
+  },
+  "dense_heldout_rejection": {
+    "protocol": {
+      "scene": "/run/user/1004/openarm-dual/24-1x-ffQLeItt",
+      "split": "new wrist-view trajectory; same seed24, not independent seed generalization",
+      "selection": "ten evenly spaced sample indices, before audit-depth access",
+      "samples": [
+        "sample-001.npz",
+        "sample-019.npz",
+        "sample-037.npz",
+        "sample-055.npz",
+        "sample-073.npz",
+        "sample-091.npz",
+        "sample-109.npz",
+        "sample-127.npz",
+        "sample-145.npz",
+        "sample-163.npz"
+      ],
+      "policy": "5x5 minimum; 50mm subtraction; >=30 fitted stereo anchors per camera; p90 residual <=20mm; shared scale fitted without GT",
+      "acceptance": "report any false-free pixel; this pixel audit cannot certify swept volume or hardware",
+      "module_sha256": "ef2e1b10d91740bcfed78428eee65b942c8b888d51461df87a95d2d7595ca6d3"
+    },
+    "trajectory_samples": 10,
+    "quality_passed": 7,
+    "all_quality_passed_have_raw_false_free": true,
+    "region_audit_frames": 7,
+    "nonself_workspace_frames_with_false_free": 5,
+    "nonself_workspace_max_false_free_mm": 245.16947497167308,
+    "rejected_for_clearance": true,
+    "DA3_DensePair_authority": "diagnostic only; min-pool/margin candidates not accepted as free-space sensors"
+  },
+  "sgbm_heldout_diagnostic": {
+    "protocol": {
+      "samples": [
+        "sample-001.npz",
+        "sample-019.npz",
+        "sample-037.npz",
+        "sample-055.npz",
+        "sample-073.npz",
+        "sample-091.npz",
+        "sample-109.npz",
+        "sample-127.npz",
+        "sample-145.npz",
+        "sample-163.npz"
+      ],
+      "version": "4.11.0",
+      "rgb": "same original arrays JPEG94 roundtrip as StereoPair",
+      "rectification": "alpha=-1; canvas centered on all accepted MASt3R matches median, no GT",
+      "depth_range": [
+        0.22,
+        1.5
+      ],
+      "block": 5,
+      "uniqueness": 15,
+      "lr_max_disparity_error": 1,
+      "speckle": 0,
+      "fill_holes": false,
+      "oracle": "read only after all predicted surfaces saved",
+      "scope": "fixed diagnostic; no route/hardware authority"
+    },
+    "samples": 10,
+    "rectified_coverage_range": [
+      0,
+      0.11792100694444445
+    ],
+    "maximum_positive_depth_error_mm": 82.31614095505363,
+    "worst_low_support_sample": {
+      "sample": "sample-127.npz",
+      "points": 13,
+      "median_absolute_mm": 189.4617625984799
+    },
+    "route_clearance_authority": false,
+    "limitation": "No matches/coverage remains unknown; small retained errors do not qualify unobserved pixels."
+  },
+  "observer_boundary_and_placement_guard": {
+    "numerical_joint_epsilon_rad": 1e-06,
+    "actual_planning_boundary_results": [
+      {
+        "right_joint3_rad": -1.5707961320877075,
+        "checked": 2,
+        "state_checks": 2
+      },
+      {
+        "right_joint3_rad": -1.5707965,
+        "checked": 2,
+        "state_checks": 2
+      },
+      {
+        "right_joint3_rad": -1.570798,
+        "error": "joint outside V10 bounds"
+      },
+      {
+        "right_joint3_rad": -1.571796,
+        "error": "joint outside V10 bounds"
+      }
+    ],
+    "placement_guard": {
+      "phases": [
+        "after_seating",
+        "before_bracing",
+        "verify_bottom"
+      ],
+      "maximum_rgb_model_backing_gap_m": 0.003,
+      "release_gate": "verify_bottom when native bottom-ready",
+      "contact_claim": false,
+      "after_lift": "retain raised shelf view; do not trigger alternate view at this point"
+    },
+    "whole_run_acceptance": false
+  },
+  "integration_history": [
+    {
+      "private_run": "/run/user/1004/openarm-dual/24-1x-ixiVfJzz",
+      "summary_sha256": "d4f9f65047c463b478a8dcd0f780f8858cd2e164fa1a8519e3afa8c8e77146c2",
+      "physics_passed": false,
+      "failure": "No raised observer view clears the next right-arm route",
+      "observed_context": "third-pouch observer rejected numerical joint-boundary endpoint; subsequently bounded by1e-6rad test",
+      "mode_authority": "MONITOR diagnostic, not closed-loop acceptance"
+    },
+    {
+      "private_run": "/run/user/1004/openarm-dual/24-1x-ffQLeItt",
+      "summary_sha256": "3aa65df1748dfc1f5d0f59ab998c4ae4d48d970a372acd8c4ed43e52dcfe0ada",
+      "physics_passed": false,
+      "failure": "after_withdrawal: pouch print unobserved after checked viewpoint attempts",
+      "observed_context": "second pouch fell after opening without backing; final RGB pose observation failed",
+      "mode_authority": "MONITOR diagnostic, not closed-loop acceptance"
+    }
+  ],
+  "runtime_geometry_identity": {
+    "descriptor_only_runs": "Runs1-5 used MASt3R descriptor matches plus known-pose triangulation",
+    "current_dual_audit": "Run6 additionally connects actual RGB TemporalPair joint head in parallel; supported positive voxels union measured foreign envelopes",
+    "head_path_env": "OPENARM_TEMPORAL_RGB_HEAD",
+    "run_sh_default_head": "$OPENARM_SIM_SITE/openarm-temporal-mast3r/weights/mast3r_joint_rgb.pt"
+  },
+  "run4_physics_monitor_result": {
+    "scene": "dual-audit",
+    "physics_passed": true,
+    "placement_completed": true,
+    "vision_authority": "monitor only",
+    "row_y_spread_m": 0.012824177742004395,
+    "image_frames": 1156,
+    "probes": 156,
+    "private_run": "/run/user/1004/openarm-dual/24-1x-smUteMaU",
+    "summary_sha256": "226163bad302069dbcb23dbdf975a5b06093fd27ace7ba693a0d4293561b9929",
+    "bag_results_passed": [
+      true,
+      true,
+      true
+    ],
+    "obstacle_avoidance_closed_loop": false,
+    "speed_or_hardware_acceptance": false
+  },
+  "sample128_ownership_attribution": {
+    "seq": 128,
+    "scope": "Post-hoc envelope association, not pixel ground truth or a controller mask",
+    "remaining_foreground_after_both_camera_shadow": 56,
+    "within_previous_released_RGB_envelope": 49,
+    "within_held_extra5mm": 7,
+    "held_nominal_envelope_excess_mm": [
+      0.1733135252746862,
+      2.242439663001767
+    ]
+  },
+  "explicit_object_lifecycle_update": {
+    "known_objects": "Measured released RGB fits, plus explicit released_fk_prior seeded from a previous held RGB fit and release FK; only successful RGB fits refresh measured provenance",
+    "nominal_dimensions_m": [
+      0.04,
+      0.15,
+      0.2
+    ],
+    "filter_margin_m": 0.006,
+    "collision_representation": "Known blue world boxes are retained and padded; not globally erased",
+    "human_priority": true,
+    "detach_phase": "after_opening, before re-observation probes",
+    "sample141_release_regression": "Verified in156-frame post-hoc replay; raw loaded true changed to false; anonymous occupancy unresolved",
+    "stale_pose_limit": "Recorded tick/hash does not prove the object stayed in place",
+    "recent_sim_tests_passed": 108,
+    "provisional_detach": "Run6 may seed released_fk_prior using prior successful held RGB fit and release FK; not a fresh released RGB measurement or standing acceptance"
+  },
+  "exact_model_input_display": {
+    "module": "hardware/retail_grasp/sim3d/model_inputs.py",
+    "topics": [
+      "/openarm_sim/model_chest",
+      "/openarm_sim/model_wrist"
+    ],
+    "binding": [
+      "camera_id",
+      "stamp_ns",
+      "tick",
+      "JPEG SHA256",
+      "available stereo worker receipt"
+    ],
+    "runtime_follower_validation": "Parent observed both actual inputs in dynamic X95 follower after Image type fix",
+    "temporal_caption": "memory REUSED/RESET plus head SHA",
+    "video": {
+      "private_file": "/home/david/.local/state/openarm-readiness/dual-control-20261207/rviz-run5-replay.mp4",
+      "codec": "h264",
+      "width": 1500,
+      "height": 950,
+      "fps": 10,
+      "duration_s": 160,
+      "metadata_checked": true,
+      "control_acceptance": false
+    }
+  },
+  "two_view_input_dependence_negative_control": {
+    "source_sample": 128,
+    "source_sha256": "5554175f3131b899b4e2e233ac8b6b37796c65351b4babaff953a400bf77f904",
+    "scope": "input-dependence negative control; no geometry/hardware clearance claim",
+    "cases": [
+      {
+        "intervention": "original_pair",
+        "processed": true,
+        "metric_matches": 737
+      },
+      {
+        "intervention": "blank_chest",
+        "processed": true,
+        "metric_matches": 0
+      },
+      {
+        "intervention": "blank_wrist",
+        "processed": true,
+        "metric_matches": 0
+      }
+    ],
+    "interpretation": "Both image packets influence accepted matches. Blank zero-match results remain unknown, not clear."
+  },
+  "primary_method_sources": [
+    {
+      "title": "MoveIt Humble Planning Scene ROS API",
+      "url": "https://moveit.picknik.ai/humble/doc/examples/planning_scene_ros_api/planning_scene_ros_api_tutorial.html",
+      "used_concept": "Attach removes world copy; detach returns object to world collision geometry",
+      "deployment_claim": false
+    },
+    {
+      "title": "Isaac ROS nvblox technical details release5.0",
+      "url": "https://nvidia-isaac-ros.github.io/v/release-5.0/concepts/scene_reconstruction/nvblox/technical_details.html",
+      "used_concept": "Dynamic occupancy decays towards unknown, not certified free",
+      "deployment_claim": false,
+      "version_boundary": "release5.0 concept reference is not an Isaac4.5/ROS Humble deployment test"
+    }
+  ],
+  "new_ownership_sequential_replay": {
+    "post_hoc": true,
+    "complete": true,
+    "completed": 156,
+    "all_geometry_values_equal_prior_replay": true,
+    "all_JPEG94_SHA_and_stamps_equal_original": true,
+    "RGB_missing_required_fields": [],
+    "release_overrides": [
+      {
+        "seq": 141,
+        "raw_loaded": true,
+        "replayed_loaded": false,
+        "phase": "after_opening"
+      }
+    ],
+    "human_logic_all_checks_pass": true,
+    "actual_human_override": {
+      "margin_only": {
+        "original": 4,
+        "retained": 4
+      },
+      "objects_margin": {
+        "original": 4,
+        "retained": 4
+      },
+      "objects_margin_release": {
+        "original": 4,
+        "retained": 4
+      }
+    },
+    "GT_used": false,
+    "unresolved": "Anonymous retained cells are not transferred to known ownership by current production logic; count separately from live points and explicit known collision boxes.",
+    "selected_samples": {
+      "128": {
+        "baseline_shadow": {
+          "foreground": 56,
+          "retained_box_count": 41,
+          "anonymous_boxes": null,
+          "known_object_count": null,
+          "payload_points": 235,
+          "loaded": null
+        },
+        "margin_only": {
+          "foreground": 43,
+          "retained_box_count": 36,
+          "anonymous_boxes": 40,
+          "known_object_count": 0,
+          "payload_points": 252,
+          "loaded": true
+        },
+        "objects_margin_release": {
+          "foreground": 0,
+          "retained_box_count": 33,
+          "anonymous_boxes": 33,
+          "known_object_count": 2,
+          "payload_points": 252,
+          "loaded": true
+        }
+      },
+      "141": {
+        "baseline_shadow": {
+          "foreground": 64,
+          "retained_box_count": 41,
+          "anonymous_boxes": null,
+          "known_object_count": null,
+          "payload_points": 116,
+          "loaded": null
+        },
+        "margin_only": {
+          "foreground": 47,
+          "retained_box_count": 37,
+          "anonymous_boxes": 40,
+          "known_object_count": 0,
+          "payload_points": 180,
+          "loaded": true
+        },
+        "objects_margin_release": {
+          "foreground": 134,
+          "retained_box_count": 34,
+          "anonymous_boxes": 43,
+          "known_object_count": 2,
+          "payload_points": 0,
+          "loaded": false
+        }
+      },
+      "156": {
+        "baseline_shadow": {
+          "foreground": 225,
+          "retained_box_count": 43,
+          "anonymous_boxes": null,
+          "known_object_count": null,
+          "payload_points": 0,
+          "loaded": null
+        },
+        "margin_only": {
+          "foreground": 225,
+          "retained_box_count": 39,
+          "anonymous_boxes": 52,
+          "known_object_count": 0,
+          "payload_points": 0,
+          "loaded": false
+        },
+        "objects_margin_release": {
+          "foreground": 1,
+          "retained_box_count": 37,
+          "anonymous_boxes": 38,
+          "known_object_count": 3,
+          "payload_points": 0,
+          "loaded": false
+        }
+      }
+    },
+    "synthetic_logic_is_not_detector_recall": true
+  },
+  "run5_reported_physics_result": {
+    "scene": "dual-audit",
+    "physics_passed": true,
+    "placement_completed": true,
+    "vision_authority": "monitor only",
+    "row_y_spread_m": 0.015987545251846313,
+    "image_frames": 1201,
+    "probes": 190,
+    "failure": null,
+    "summary_sha256": "67deb165b83b56aa21b108717e8add624a680e0f394a2ffc5e17d1084580c1b4",
+    "bag_results_passed": [
+      true,
+      true,
+      true
+    ],
+    "parent_final_review_pending": false,
+    "obstacle_avoidance_closed_loop": false,
+    "final_monitor_map": {
+      "live_foreground": 0,
+      "retained_boxes": 38,
+      "known_objects": 3
+    }
+  },
+  "temporal_pair_interface": {
+    "model": {
+      "head_sha256": "5cd7d82fd3ae0bc7058c99d88e7f47119803eee22cf3b75305e87ad1f01f5670",
+      "backbone_sha256": "e28f91b488554653e2b46ddae9c78c1143e0bcb2e27d3e26cdb0b717f1568eb2",
+      "runtime_sha256": "29bbb5a754371c34837d1228128a9a36a8ff02a86323070cc90fe94b4c63290d",
+      "runtime_source_sha256": {
+        "joint.py": "a8e1c389020f8213ee790a33948c75e0719b12f423428d84b0ada259de63b6d4",
+        "live.py": "ff0adaceb0fdbfa686467ade1f307db1d282cbd1e144c8d1fc589a08ec8ca124",
+        "network.py": "15da87e62e14d5504e1b7d45ff1bafca4819b81e0c7069e902b5d5ddf104f918",
+        "packed_cad.py": "da931c1a17fc860e3ee1690b91d899b993b807216934812a574694c0b1641f68",
+        "rectify.py": "656e4b947c80afadc06e843a0288c226832fb89ff9e6e514185f4519f9134d5d",
+        "volume.py": "2a651cf0427726070946524ebab59720d06abdd85090772cee62a263e8228e47"
+      },
+      "runtime_effective_sha256": {
+        "joint.py": "a8e1c389020f8213ee790a33948c75e0719b12f423428d84b0ada259de63b6d4",
+        "live.py": "066b93487737ba944a895f2b20b0d8228adfd97688cf51555ebc9a05933ab46e",
+        "network.py": "15da87e62e14d5504e1b7d45ff1bafca4819b81e0c7069e902b5d5ddf104f918",
+        "packed_cad.py": "da931c1a17fc860e3ee1690b91d899b993b807216934812a574694c0b1641f68",
+        "rectify.py": "656e4b947c80afadc06e843a0288c226832fb89ff9e6e514185f4519f9134d5d",
+        "volume.py": "2a651cf0427726070946524ebab59720d06abdd85090772cee62a263e8228e47"
+      },
+      "runtime_patch": "live.rgb_features true_shape metadata device=cuda -> cpu only",
+      "rig_sha256": "2c3684e4229ba74df5d17de99e05e34bbfcd7166fe7ea9e87478b798b2da2d04",
+      "robot_link_samples_sha256": "daf5e16c840aa93472d7bd57bbde5bdc2f15230ca0abbaadbd97c794569fbb80",
+      "module_sha256": "a966d0cd50c4207ecda09e6090cc0b76712c557b3c09553c45c746d1f43fb7bd",
+      "transport_sha256": {
+        "semantic.py": "e41d0683d3f6d1dad14fd92372d4eeeb9ef5ad2507853ac0db27b07cc0c5f147",
+        "stereo.py": "2abb93a5104c903d5b0f70166504b3287572157eaa292f6da05527f53a1c4ec4"
+      },
+      "mode": "rgb",
+      "class_names": [
+        "empty",
+        "static",
+        "target"
+      ],
+      "shape": [
+        48,
+        64,
+        32
+      ],
+      "origin_m": [
+        0.1,
+        -0.44,
+        0.08
+      ],
+      "voxel_m": 0.0125,
+      "joint_names": [
+        "openarm_left_joint1",
+        "openarm_left_joint2",
+        "openarm_left_joint3",
+        "openarm_left_joint4",
+        "openarm_left_joint5",
+        "openarm_left_joint6",
+        "openarm_left_joint7",
+        "openarm_right_joint1",
+        "openarm_right_joint2",
+        "openarm_right_joint3",
+        "openarm_right_joint4",
+        "openarm_right_joint5",
+        "openarm_right_joint6",
+        "openarm_right_joint7",
+        "openarm_right_finger_joint1",
+        "openarm_left_finger_joint1"
+      ],
+      "geometry_source": "learned_rgb_pointmaps_with_calibrated_baseline_scale",
+      "clearance_claim": false
+    },
+    "inputs": [
+      "original paired JPEGs and source identity",
+      "per-camera K/T calibration",
+      "q16 explicit left7/right7/right finger/left finger mapping"
+    ],
+    "persisted_npz_fields": [
+      "geometry",
+      "classes",
+      "probability",
+      "evidence",
+      "K",
+      "T"
+    ],
+    "persisted_npz_pattern": "sample-*-temporal.npz",
+    "memory_metadata_location": "sample JSON temporal_decoder.sequence; session/stamp watermarks and REUSED/RESET, not a full latent-state checkpoint",
+    "actual_Thor_smoke": [
+      {
+        "sample": 120,
+        "processed": true,
+        "sequence": {
+          "session_id": "a68e04dee94e4d098759b1fb19eca5f2",
+          "previous_stamps_ns": null,
+          "stamps_ns": [
+            162266666667,
+            162266666667
+          ],
+          "memory_reused": false,
+          "reset_reason": "session_start"
+        },
+        "inference_ms": 1289.0178810012003,
+        "elapsed_ms": 1401.4249960018788
+      },
+      {
+        "sample": 121,
+        "processed": true,
+        "sequence": {
+          "session_id": "a68e04dee94e4d098759b1fb19eca5f2",
+          "previous_stamps_ns": [
+            162266666667,
+            162266666667
+          ],
+          "stamps_ns": [
+            163608333333,
+            163608333333
+          ],
+          "memory_reused": true,
+          "reset_reason": null
+        },
+        "inference_ms": 317.06521100022655,
+        "elapsed_ms": 421.9744229922071
+      }
+    ],
+    "repeated_pair_rejected": "Temporal input rejected: Both camera stamps must increase strictly",
+    "cpu_true_shape_equivalence": {
+      "scope": "Two saved paired RGB samples only; no twenty-sample equivalence claim",
+      "all_six_arrays_exact_two_samples": true
+    },
+    "fusion_policy": {
+      "positive": "classes>0, twelve_point_five_mm voxel contains current calibrated foreign cell centre after ownership",
+      "operation": "union with that same measured group collision box; original geometry retained",
+      "new_box_count": 0,
+      "observed_boxes_erased": 0,
+      "unsupported_inferred": "UNKNOWN",
+      "path": "scene.boxes_mm -> active.temporal_control.evaluate",
+      "strict_gate_acceptance": false
+    },
+    "head_clearance_or_human_authority": false
+  },
+  "temporal_head_development_replay": {
+    "prediction_sha_lock_verified": true,
+    "oracle_read_after_all_predictions_verified": true,
+    "samples": [
+      120,
+      121,
+      122,
+      123,
+      124,
+      125,
+      126,
+      127,
+      128,
+      129
+    ],
+    "recurrent_outputs": 10,
+    "cold_outputs": 10,
+    "seen_development_sequence_not_heldout": true,
+    "memory_intervention": "cold resets both geometry_memory and learned_memory; no single-decoder attribution",
+    "summary": {
+      "recurrent": {
+        "occupied_total": 83495,
+        "occupied_evaluable_front": 6254,
+        "occupied_visible_free": 1404,
+        "pooled_visible_free_violation_fraction_of_front_occupied": 0.22449632235369363,
+        "occupied_behind_GT_unknown": 21362,
+        "mean_occupied_probability_on_visible_free": 0.02719589766862023,
+        "median_of_frame_boundary_distance_medians_mm": 10.958038545830423,
+        "unique_visible_free_ghost_voxels": 262,
+        "ghost_voxels_in_2_or_more_samples": 221,
+        "ghost_max_consecutive_sparse_samples": 10,
+        "ghost_voxels_consecutive_3_or_more_samples": 146,
+        "adjacent_class_change_counts": [
+          1188,
+          908,
+          742,
+          594,
+          508,
+          720,
+          555,
+          851,
+          1087
+        ],
+        "forward_ms": {
+          "n": 10,
+          "median": 320.4247319990827,
+          "p90": 430.4741416997782,
+          "p95": 905.52862384984
+        },
+        "cuda_peak_bytes": 3185908736
+      },
+      "cold": {
+        "occupied_total": 78892,
+        "occupied_evaluable_front": 6587,
+        "occupied_visible_free": 1766,
+        "pooled_visible_free_violation_fraction_of_front_occupied": 0.26810384089873995,
+        "occupied_behind_GT_unknown": 20546,
+        "mean_occupied_probability_on_visible_free": 0.03120394875883482,
+        "median_of_frame_boundary_distance_medians_mm": 11.25114749783717,
+        "unique_visible_free_ghost_voxels": 354,
+        "ghost_voxels_in_2_or_more_samples": 248,
+        "ghost_max_consecutive_sparse_samples": 10,
+        "ghost_voxels_consecutive_3_or_more_samples": 173,
+        "adjacent_class_change_counts": [
+          1043,
+          745,
+          937,
+          601,
+          561,
+          1140,
+          956,
+          1826,
+          2276
+        ],
+        "forward_ms": {
+          "n": 10,
+          "median": 300.66891299975396,
+          "p90": 309.23692589931306,
+          "p95": 310.91215845026454
+        },
+        "cuda_peak_bytes": 3185908736
+      }
+    },
+    "recurrent_boundary_p90_mm_range": [
+      70.04062866732453,
+      121.1499686679423
+    ],
+    "reduction_in_scored_visible_free_violations_fraction": 0.20498301245753114,
+    "limits": [
+      "10 sparse samples over14.94 seconds; not full temporal video or a deployment benchmark.",
+      "Only chest visibility is independently scored. Occluded/behindGT and invalid depth/FOV are unknown, not false occupied.",
+      "No semantic GT: class1/2 counts are predictions, not fixture/pouch accuracy.",
+      "No human class or hand avoidance claim.",
+      "Boundary distance measures occupied boundary centers against observed surface; it is not complete-object surface accuracy.",
+      "Robot input geometry overlap uses saved CAD voxels built from explicit16-name joint mapping, not rig18 order."
+    ],
+    "strict_control_gate_acceptance": false
+  },
+  "latest_CPU_tests_passed": 158,
+  "temporal_FCL_consumer_witness": {
+    "purpose": "Synthetic boundary integration test against real MoveIt/FCL; no sensor claim.",
+    "synthetic_temporal_classes": true,
+    "hardware_io": false,
+    "source_joint_case": "run5 sample95",
+    "old_boxes_mm": [
+      [
+        91,
+        -324,
+        458,
+        110,
+        -305,
+        477
+      ]
+    ],
+    "new_boxes_mm": [
+      [
+        91,
+        -324,
+        458,
+        113,
+        -302,
+        481
+      ]
+    ],
+    "before": {
+      "checked": 2,
+      "state_checks": 2
+    },
+    "after": {
+      "error": "clear_shelf collision: openarm_right_link4/temporal_workspace"
+    },
+    "fusion": {
+      "head_sha256": "5cd7d82fd3ae0bc7058c99d88e7f47119803eee22cf3b75305e87ad1f01f5670",
+      "sequence": {
+        "memory_reused": true
+      },
+      "metric_scale": {
+        "scale": 1.0,
+        "valid_points": 100,
+        "fallback": false
+      },
+      "supported_occupied_voxels": 1,
+      "unverified_occupied_voxels": 0,
+      "expanded_live_groups": [
+        0
+      ],
+      "observed_boxes_erased": 0,
+      "clearance_claim": false,
+      "policy": "positive voxels expand measured foreign envelopes; other predictions unknown"
+    },
+    "sensor_accuracy_or_strict_gate_acceptance": false
+  },
+  "run6_reported_result": {
+    "summary_sha256": "b12010a80a3a1c30ab56d4e5f4bbed8a7b55bbc09d56e52b3620dece2c926b14",
+    "physics_passed": false,
+    "failure": "RGB release backing unconfirmed: gap 4.5 mm after bracing; pouch remains held",
+    "observations": 48,
+    "successful_temporal_outputs": 35,
+    "memory_reused_outputs": 28,
+    "stage": "first pouch verify_bottom",
+    "backing_gap_mm": 4.5,
+    "gate_mm": 3.0,
+    "release_exercised": false,
+    "strict_gate_acceptance": false
+  },
+  "latest_single_tests_passed": 35,
+  "simulation_planner_adapter": {
+    "entry": "sim3d.plan_service -> sim3d.plan_worker.SimPlanning -> MoveIt/FCL",
+    "fixture_manifest": {
+      "scene_kind": "pinned_three_bag",
+      "study_sha256": "3fe2c2f8876ddd4b989ce9c39a7afb1df25ecb8b53426fc07fe2b25d280ff6d9",
+      "frame": "openarm_body_link0",
+      "initial_registered_pouches": 0,
+      "source": "authored static fixture, not dynamic simulator truth",
+      "boxes": [
+        {
+          "id": "floor",
+          "center": [
+            0,
+            0,
+            -0.49
+          ],
+          "size": [
+            2,
+            2,
+            0.04
+          ]
+        },
+        {
+          "id": "support",
+          "center": [
+            0,
+            0,
+            -0.235
+          ],
+          "size": [
+            0.16,
+            0.15,
+            0.47
+          ]
+        },
+        {
+          "id": "feed_table",
+          "center": [
+            0.04,
+            -0.25221142887326464,
+            0.026000000000000002
+          ],
+          "size": [
+            0.23,
+            0.35,
+            0.03
+          ]
+        },
+        {
+          "id": "feed_edge",
+          "center": [
+            0.06366801624397866,
+            -0.21721142887326467,
+            0.059
+          ],
+          "size": [
+            0.009,
+            0.17,
+            0.036
+          ]
+        },
+        {
+          "id": "shelf",
+          "center": [
+            0.2657638143929556,
+            -0.13,
+            0.10666101385568501
+          ],
+          "size": [
+            0.204,
+            0.3,
+            0.04
+          ]
+        },
+        {
+          "id": "backboard",
+          "center": [
+            0.3767638143929556,
+            -0.13,
+            0.256661013855685
+          ],
+          "size": [
+            0.018,
+            0.33,
+            0.26
+          ]
+        }
+      ]
+    },
+    "empty_shelf_reference_pouch": "Query and remove only a legacy reference_pouch actually present in the world; do not invent an initially registered pouch",
+    "observation_context": "q16/tick/hash, measured RGB held transform, and known-pouch records; repair requires RGB-held source",
+    "repair_contact_scope": "Only carried_pouch/shelf and carried_pouch/backboard or last known support pouch; ACM restored in finally",
+    "ordinary_touch_links_unchanged": [
+      "openarm_right_hand",
+      "openarm_right_left_finger",
+      "openarm_right_right_finger",
+      "openarm_right_fingertip_center"
+    ],
+    "hardware_entry_switched": false
+  },
+  "bounded_backing_recovery": {
+    "maximum_steps": 3,
+    "maximum_step_m": 0.002,
+    "maximum_total_m": 0.006,
+    "IK_backoff_m": [
+      0.002,
+      0.001,
+      0.0005
+    ],
+    "IK_position_error_m": 0.0003,
+    "IK_orientation_error_deg": 0.2,
+    "release_backing_gap_m": 0.003,
+    "after_each_step": "fresh RGB pose and collision recheck; no depth/GT control",
+    "actual_held_FCL": {
+      "error": "repair_backing collision: openarm_right_link7/carried_pouch"
+    },
+    "foreign_blocker_FCL": {
+      "error": "repair_backing collision: openarm_right_left_finger/temporal_workspace,openarm_right_link7/carried_pouch,openarm_right_right_finger/temporal_workspace,temporal_workspace/carried_pouch"
+    },
+    "success_claim": false
+  },
+  "payload_proxy_size_diagnostic": {
+    "scope": "Private proxy-size diagnosis only; no deployment selection, GT, or actuator API.",
+    "deployment_geometry_changed": false,
+    "profiles": [
+      {
+        "proxy_size_m": [
+          0.04,
+          0.15,
+          0.2
+        ],
+        "all_states_valid": false,
+        "invalid_states": 11,
+        "link7_max_penetration_m": 0.0013523742665043996,
+        "checked_states": 11
+      },
+      {
+        "proxy_size_m": [
+          0.02,
+          0.124,
+          0.174
+        ],
+        "all_states_valid": true,
+        "invalid_states": 0,
+        "link7_max_penetration_m": null,
+        "checked_states": 11
+      },
+      {
+        "proxy_size_m": [
+          0.016,
+          0.118,
+          0.168
+        ],
+        "all_states_valid": true,
+        "invalid_states": 0,
+        "link7_max_penetration_m": null,
+        "checked_states": 11
+      }
+    ],
+    "acm_restored": true,
+    "world_unchanged": true,
+    "nearest_distance": "unavailable: GetStateValidity exposes contacts/penetration but no nearest-distance field",
+    "limitation": "Smaller proxies pass this private diagnostic only. No product shrink or collision-shape qualification."
+  },
+  "run7_reported_result": {
+    "private_run": "/run/user/1004/openarm-dual/24-1x-cSbFnuUm",
+    "summary_sha256": "f3076ee5f37e316ec4a65daf669aa9813d6530f8705274fa06b7a6b7a07b7d20",
+    "support_recovery_sha256": "76f4bbc610ff7128b856f81c30a86dfad52c1658200dc259ff08e511da470d7b",
+    "physics_passed": false,
+    "failure": "No raised observer view clears the next right-arm route: Backing correction moved left arm or changed grip; Candidate left pose is restricted to ordinary observer validation; Candidate left pose is restricted to ordinary observer validation; Candidate left pose is restricted to ordinary observer validation; Candidate left pose is restricted to ordinary observer validation; Candidate left pose is restricted to ordinary observer validation; Candidate left pose is restricted to ordinary observer validation; Candidate left pose is restricted to ordinary observer validation",
+    "observations": 52,
+    "successful_head_outputs": 42,
+    "memory_reused_outputs": 34,
+    "expanded_groups": 0,
+    "all_HOLD_reasons": {
+      "unobserved_route": 31,
+      "insufficient_matches": 11,
+      "metric_scale": 10
+    },
+    "observation_age_ms": {
+      "p50": 1250.735,
+      "p90": 1873.857
+    },
+    "support_events": [
+      {
+        "method": "rgb_model_backing_gap",
+        "quantile": 0.965,
+        "backing_gap_m": 0.0056389495701458505,
+        "closest_gap_m": -0.003538227449849607,
+        "maximum_gap_m": 0.003,
+        "backing_ready": false,
+        "contact_claim": false,
+        "route_clearance_claim": false,
+        "event": "backing_recovery_observation",
+        "attempt": 0,
+        "bottom_gap_m": -4.416253386985147e-05,
+        "total_translation_m": 0.0,
+        "tick": 6075,
+        "bag": 1,
+        "source_tick": 6075,
+        "source_rgb_array_sha256": [
+          "805c89ff708508b18aafede7c081a833b5093ffca6f70673da4588c218634876",
+          "536a6a5cd37537d0a7fcac1a4404b308f229ad5832415840c4fcd39ecae2bb53"
+        ]
+      },
+      {
+        "method": "rgb_model_backing_gap",
+        "quantile": 0.965,
+        "backing_gap_m": 0.0056389495701458505,
+        "closest_gap_m": -0.003538227449849607,
+        "maximum_gap_m": 0.003,
+        "backing_ready": false,
+        "contact_claim": false,
+        "route_clearance_claim": false,
+        "target_gap_m": 0.002,
+        "translation_m": [
+          0.001,
+          0.0,
+          0.0
+        ],
+        "translation_length_m": 0.001,
+        "maximum_ik_position_error_m": 0.00022242821402200294,
+        "maximum_ik_orientation_error_rad": 0.002747050138679128,
+        "ik_step_backoff": [
+          {
+            "step_m": 0.002,
+            "reason": "Backing recovery IK cannot preserve the measured pose"
+          }
+        ],
+        "orientation_preserved_within_rad": 0.003490658503988659,
+        "depth_used": false,
+        "event": "backing_recovery_blocked",
+        "reason": "No raised observer view clears the next right-arm route: Backing correction moved left arm or changed grip; Candidate left pose is restricted to ordinary observer validation; Candidate left pose is restricted to ordinary observer validation; Candidate left pose is restricted to ordinary observer validation; Candidate left pose is restricted to ordinary observer validation; Candidate left pose is restricted to ordinary observer validation; Candidate left pose is restricted to ordinary observer validation; Candidate left pose is restricted to ordinary observer validation",
+        "tick": 6111,
+        "bag": 1,
+        "source_tick": 6075,
+        "source_rgb_array_sha256": [
+          "805c89ff708508b18aafede7c081a833b5093ffca6f70673da4588c218634876",
+          "536a6a5cd37537d0a7fcac1a4404b308f229ad5832415840c4fcd39ecae2bb53"
+        ]
+      }
+    ],
+    "executed_recovery_steps": 0,
+    "release_exercised": false,
+    "measured_finger_m": 0.018090521916747093,
+    "original_command_finger_m": 0.0025,
+    "measured_finger_replay_rejection": "repair_backing collision: openarm_right_link7/carried_pouch",
+    "closed_loop_acceptance": false
+  },
+  "latest_test_snapshot": {
+    "sim3d": 158,
+    "single": 35,
+    "scope": "CPU regression, including separated backing observation and repair"
+  },
+  "audit_only_boundary": {
+    "field": "payload_boundary_m",
+    "input_to_models_or_control": false,
+    "scope": "same-tick independent geometry assessment; not used to shrink deployed collision proxy"
+  },
+  "latest_CPU_tests_scope": "Final CPU suite, legacy and new sim3d modules. Physics acceptance is reported separately.",
+  "run8_payload_envelope_audit": {
+    "run": "24-1x-69UmUkvp",
+    "sampled_frames": 11,
+    "summaries": {
+      "40x150x200": {
+        "frames_any_outside": 1,
+        "worst_sample": "sample-049.npz",
+        "worst_phase": "before_bracing",
+        "outside_vertices": 141,
+        "maximum_axis_excess_mm": [
+          2.3450832632204666,
+          0.0,
+          0.0
+        ],
+        "maximum_distance_outside_mm": 2.3450832632204666
+      },
+      "20x124x174": {
+        "frames_any_outside": 7,
+        "worst_sample": "sample-049.npz",
+        "worst_phase": "before_bracing",
+        "outside_vertices": 1130,
+        "maximum_axis_excess_mm": [
+          12.345083263220467,
+          0.0,
+          0.0
+        ],
+        "maximum_distance_outside_mm": 12.345083263220467
+      },
+      "16x118x168": {
+        "frames_any_outside": 11,
+        "worst_sample": "sample-049.npz",
+        "worst_phase": "before_bracing",
+        "outside_vertices": 1370,
+        "maximum_axis_excess_mm": [
+          14.345083263220467,
+          0.39006680496648016,
+          0.7902555631677615
+        ],
+        "maximum_distance_outside_mm": 14.345083263220467
+      }
+    },
+    "source": "run8-payload-envelope.json",
+    "source_sha256": "c490d4fdeece58f8e47850eca3a20ecb285f251319786ffdab809ebfc7be3599",
+    "scope": "Offline comparison against same-tick seven-band collision vertices at the controller RGB/FK pose. No changes to the collision proxy."
+  },
+  "run8_reported_result": {
+    "private_run": "24-1x-69UmUkvp",
+    "summary_sha256": "42949373bbbf3bce98c2c7d98013c3eb63614dd3a520d2eecb4daafb5022e329",
+    "physics_passed": false,
+    "failure": "Backing correction would change the grip drive target",
+    "robot_authorized": false,
+    "seed": 24,
+    "speed": 1,
+    "scene": "dual-audit"
+  },
+  "run9_reported_result": {
+    "private_run": "24-1x-5ZisDACA",
+    "summary_sha256": "42949373bbbf3bce98c2c7d98013c3eb63614dd3a520d2eecb4daafb5022e329",
+    "physics_passed": false,
+    "failure": "Backing correction would change the grip drive target",
+    "robot_authorized": false,
+    "seed": 24,
+    "speed": 1,
+    "scene": "dual-audit"
+  },
+  "run10_payload_envelope_audit": {
+    "run": "24-1x-bmTNivOa",
+    "sampled_frames": 13,
+    "summaries": {
+      "40x150x200": {
+        "frames_any_outside": 2,
+        "worst_sample": "sample-048.npz",
+        "worst_phase": "repair_backing",
+        "outside_vertices": 331,
+        "maximum_axis_excess_mm": [
+          6.0249601979373395,
+          0.0,
+          0.0
+        ],
+        "maximum_distance_outside_mm": 6.0249601979373395
+      },
+      "20x124x174": {
+        "frames_any_outside": 7,
+        "worst_sample": "sample-048.npz",
+        "worst_phase": "repair_backing",
+        "outside_vertices": 824,
+        "maximum_axis_excess_mm": [
+          16.02496019793734,
+          0.0,
+          0.0
+        ],
+        "maximum_distance_outside_mm": 16.02496019793734
+      },
+      "16x118x168": {
+        "frames_any_outside": 13,
+        "worst_sample": "sample-048.npz",
+        "worst_phase": "repair_backing",
+        "outside_vertices": 1004,
+        "maximum_axis_excess_mm": [
+          18.02496019793734,
+          0.3615344951674686,
+          0.12033707036614771
+        ],
+        "maximum_distance_outside_mm": 18.02858556094796
+      }
+    },
+    "source": "run10-payload-envelope.json",
+    "source_sha256": "49a6c28f2ae51fcdfe285ad9355ad693a4adb61e0d9ecf69691f3f7b11e898c0",
+    "scope": "Offline comparison against same-tick seven-band collision vertices at the controller RGB/FK pose."
+  },
+  "run10_reported_result": {
+    "private_run": "24-1x-bmTNivOa",
+    "summary_sha256": "05e8364aa47ef705b74485a9f6b709855d98e8e460b8fc54540ce52ca7e29095",
+    "physics_passed": false,
+    "failure": "No raised observer view clears the next right-arm route: repair_backing collision: openarm_right_link7/carried_pouch",
+    "robot_authorized": false,
+    "seed": 24,
+    "speed": 1,
+    "scene": "dual-audit",
+    "support_recovery_sha256": "e9fbd3ba664906d7309ca3cb99c34ef4bd48cf8400d1ba96b4dab88125661c76",
+    "first_backing_gap_mm": 6.336118808590342,
+    "correction_mm": 1.0,
+    "executed_recovery_steps": 0,
+    "release_exercised": false,
+    "observations": 48,
+    "successful_head_outputs": 36,
+    "memory_reused_outputs": 30,
+    "expanded_groups": 0,
+    "all_hold_reasons": {
+      "insufficient_route_coverage": 29,
+      "insufficient_reciprocal_matches": 7,
+      "metric_scale": 12
+    },
+    "observation_age_ms": {
+      "p50": 1277.815,
+      "p90": 1662.836,
+      "over_450": 48
+    }
+  }
+}

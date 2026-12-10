@@ -10,10 +10,17 @@ ARM = {s: tuple(f'openarm_{s}_joint{i}' for i in range(1, 8)) for s in SIDES}
 FINGER = 'openarm_right_finger_joint1'
 LEFT_FINGER = 'openarm_left_finger_joint1'
 JOINTS = ARM['left'] + ARM['right'] + (FINGER,)
+RIGHT_ELBOW = ARM['right'][3]
 REST_LIMIT_MARGIN = math.radians(.5)
 # The largest supported boundary residual in the four incident traces was
 # 0.002480 rad. Use this tighter band to verify recovery and sample stability.
 REST_ENCODER_BAND = .0025
+# Existing independent readback fault envelope, also an upper bound on
+# the entire inward correction at supported rest, never on a route target.
+FEEDBACK_GUARD = .015
+ENCODER_TICK = 25. / 65535
+ACTIVE_CORRECTION_TRAVEL = FEEDBACK_GUARD - ENCODER_TICK
+ACTIVE_MAX_OFFSET = min(math.radians(.75), ACTIVE_CORRECTION_TRAVEL - 4 * ENCODER_TICK)
 
 
 CONTROLLER = {'left': 'left_joint_trajectory_controller', 'right': 'right_joint_trajectory_controller'}
@@ -40,6 +47,7 @@ PINCH = .0002
 class Stage:
     name: str
     targets: tuple
+    packet: int = 0
 
 
 def joint_limits(xml):
@@ -75,6 +83,83 @@ def supported_arm_command(pose, limits, previous=None):
             raise RuntimeError(f'{name} 支撐起點兩筆讀值仍在移動 ({previous[i]:.6f}, {q:.6f} rad)。')
         target.append(bounded)
     return tuple(target)
+
+
+def small_elbow_offset(q, lo):
+    return lo == 0 and -REST_ENCODER_BAND <= q < lo
+
+
+def active_rest_target(pose, limits, previous=None):
+    """Legal inward-only goal for the attended, stationary active start."""
+    names = JOINTS[:-1]
+    if len(pose) != len(names) or len(limits) != len(names) or (previous is not None and len(previous) != len(names)):
+        raise RuntimeError('active supported start requires 14 measured rotary joints')
+    recovering = any(not lo <= x <= hi for row in (pose, previous) if row is not None
+                     for x, (lo, hi) in zip(row, limits))
+    result = []
+    for i, (name, q, (lo, hi)) in enumerate(zip(names, pose, limits)):
+        for x in ((q,) if previous is None else (previous[i], q)):
+            if not math.isfinite(x) or not lo - ACTIVE_MAX_OFFSET <= x <= hi + ACTIVE_MAX_OFFSET:
+                raise RuntimeError(f'{name} 支撐起點實測 {x:.6f} rad，範圍 [{lo:.6f}, {hi:.6f}] rad，'
+                                   f'超出自動向內校正範圍（最多偏出 {math.degrees(ACTIVE_MAX_OFFSET):.2f}°）。')
+            bound = {0: .20, 1: .20, 3: .28}.get(i % 7)
+            if bound and abs(x) > bound:
+                raise RuntimeError(f'{name} 偏離支撐垂姿。實測 {math.degrees(x):.1f}°，'
+                                   f'垂姿啟動範圍 ±{math.degrees(bound):.1f}°。')
+        if recovering and previous is not None and abs(previous[i] - q) > REST_ENCODER_BAND:
+            raise RuntimeError(f'{name} 支撐起點兩筆讀值仍在移動 ({previous[i]:.6f}, {q:.6f} rad)。')
+        edge = min(hi, max(lo, q))
+        if edge == q:
+            result.append(q)
+            continue
+        # The observed right J5 can stay one encoder count outside a goal
+        # exactly on the limit. Reserve at least four counts inside it.
+        inset = 2 * REST_ENCODER_BAND
+        if name == RIGHT_ELBOW and small_elbow_offset(q, lo):
+            # The supported right elbow stayed below zero at +0.005 rad.
+            # The earlier +0.01234 crossing was during multi-joint taught_start.
+            # This reference alone does not prove motion. Verify the encoder.
+            inset = 0.01235
+        inset = min(inset, ACTIVE_CORRECTION_TRAVEL - abs(edge - q))
+        goal = edge + math.copysign(inset, edge - q)
+        if not lo < goal < hi or abs(goal - q) > ACTIVE_CORRECTION_TRAVEL + 1e-12:
+            raise RuntimeError(f'{name} 無法產生範圍內的支撐校正目標。')
+        result.append(goal)
+    return tuple(result)
+
+
+def require_shelf_elbow(pose, limits, request, *, swept_from=None):
+    """Only a small deficit observed on both sides of the exposure may be corrected."""
+    name = RIGHT_ELBOW
+    i = JOINTS.index(name)
+    q, lo = pose[i], limits[i][0]
+    if request.get('shelf_auto') is not True or q >= lo:
+        return
+    recovery = request.get('support_recovery', {})
+    record = recovery.get('joints', {}).get(name, {})
+    if (request.get('active') is not True or recovery.get('motion_authority') is not False
+            or not small_elbow_offset(q, lo)
+            or not all(small_elbow_offset(record.get(key, math.nan), lo)
+                       for key in ('before_rad', 'after_rad'))
+            or (swept_from is not None and swept_from[i] >= lo)):
+        raise RuntimeError(f'右肘 J4 實測 {q:.6f} rad 未通過本輪微彎條件，未送出校正。'
+                           '維持支撐，確認雙臂停用後再檢查支架和線材。')
+
+
+def require_recovery_evidence(pose, limits, request):
+    """Beyond the legacy band require the same overrun in BOTH t0 observations."""
+    require_shelf_elbow(pose, limits, request)
+    for name, q, (lo, hi) in zip(JOINTS[:-1], pose, limits):
+        if lo - REST_LIMIT_MARGIN <= q <= hi + REST_LIMIT_MARGIN:
+            continue
+        recovery = request.get('support_recovery', {})
+        record = recovery.get('joints', {}).get(name, {})
+        pair = [record.get(key, math.nan) for key in ('before_rad', 'after_rad')]
+        if (request.get('active') is not True or recovery.get('motion_authority') is not False
+                or not all(math.isfinite(x) and abs(q - x) <= REST_ENCODER_BAND
+                           and (x > hi if q > hi else x < lo) for x in pair)
+                or abs(pair[0] - pair[1]) > REST_ENCODER_BAND):
+            raise RuntimeError(f'{name} 與本輪取像時的兩筆支撐讀值不符，未授權校正。')
 
 
 def cycle(left_rest, right_rest, finger_rest):

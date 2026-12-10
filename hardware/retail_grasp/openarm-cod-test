@@ -5,13 +5,25 @@ umask 077
 usage() {
     cat <<'HELP'
 openarm-cod-test build-image [--source DIRECTORY] [--base IMAGE]
-openarm-cod-test rehearse [--backend project|lab] [--payload package|empty]
+openarm-cod-test rehearse [--backend project|lab] [--payload package|empty] [--route active|legacy] [--temporal-3d]
 openarm-cod-test install-image
+openarm-cod-test rehearse-lift RGB_CAPTURE_DIRECTORY [--obstacle]
+openarm-cod-test observe-lift --verify-led --hand-stop
+openarm-cod-test survey-lift --verify-led --hand-stop
+openarm-cod-test auto-pick --verify-led --hand-stop
+openarm-cod-test shelf-stop --verify-led --hand-stop
+openarm-cod-test shelf-auto --verify-led --hand-stop
+openarm-cod-test shelf-auto --start
+openarm-cod-test grasp-test --start
+openarm-cod-test mount-rgb --live | --seek SECONDS [--collect] | --collect | [--inspect] CAPTURE_DIRECTORY...
 openarm-cod-test check|rviz|feedback
+openarm-cod-test hand-risk --route-data DIR (--pairs 100 | --poses DIR) [--knot INDEX]
+openarm-cod-test observe-hands [--pairs 8] [--out DIRECTORY] [--mount FILE --urdf FILE]
+openarm-cod-test check-hand-stop [--pairs 40]
 openarm-cod-test collect RUN_DIRECTORY
 openarm-cod-test stop-all
 openarm-cod-test stop-supported [RUN_DIRECTORY]
-openarm-cod-test run [--payload package|empty] [--site-ready] [--verify-led]
+openarm-cod-test run [--payload package|empty] [--route active|legacy] [--site-ready] [--verify-led] [--temporal-3d] [--hand-stop]
 實機一律使用 NUC 常駐的 openarm-dev。舊的 --backend project 或 lab 也會使用 openarm-dev。
 HELP
 }
@@ -21,7 +33,56 @@ main() {
     root=$(cd "$here/../.." && pwd)
     mode=${1:-check}
     if (( $# )); then shift; fi
+    if [[ $mode == grasp-test ]]; then
+        [[ $# == 1 && ( $1 == --start || $1 == --preview ) ]] || { usage >&2; exit 2; }
+        set +u
+        source /opt/ros/humble/setup.bash
+        set -u
+        export ROS_DOMAIN_ID=${OPENARM_CONTROL_DOMAIN:-$(<"$here/ros-domain-id")}
+        export ROS_LOCALHOST_ONLY=0 RMW_IMPLEMENTATION=rmw_fastrtps_cpp
+        export PYTHONPATH="$root/.agents/skills/openarm-can-diagnostics/scripts:${PYTHONPATH:-}"
+        unset FASTRTPS_DEFAULT_PROFILES_FILE FASTDDS_DEFAULT_PROFILES_FILE ROS_DISCOVERY_SERVER
+        exec /usr/bin/python3 -u "$here/grasp_test.py" "$@"
+    fi
     remote=(env LC_ALL=C.UTF-8 ssh -T -x -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=1 -o ServerAliveCountMax=3 tidybot_openarm)
+    local observer=0 survey=0 shelf=0 auto=0 direct=0
+    if [[ $mode == auto-pick ]]; then
+        [[ $# == 2 && $1 == --verify-led && $2 == --hand-stop ]] || { usage >&2; exit 2; }
+        local mount="$HOME/.local/state/openarm-readiness/survey-mount.json"
+        if [[ -L $mount && -r $mount && -s $mount ]]; then
+            echo '沿用上次通過核對的雙鏡外參，直接進入單包取放預檢。若安裝或貨架改變，停止並重新 survey-lift。'
+            OPENARM_RGB_MOUNT=$(python3 "$here/active/auto_pick.py" --cached)
+            export OPENARM_RGB_MOUNT
+            exec "$here/openarm-cod-test" run --route active --payload package --verify-led --hand-stop
+        fi
+        echo '尚無可沿用的雙鏡外參。未自動抬臂或開始標定，保留已錄製的 RGB 資料。' >&2
+        return 1
+    fi
+    local -a prep_opts=()
+    if [[ $mode == shelf-stop || $mode == shelf-auto ]]; then
+        if [[ $mode == shelf-auto && $# == 1 && $1 == --start ]]; then
+            direct=1
+        else
+            [[ $# == 2 && $1 == --verify-led && $2 == --hand-stop ]] || { usage >&2; exit 2; }
+        fi
+        if [[ $mode == shelf-auto ]]; then auto=1; fi
+        prep_opts=("--$mode")
+        mode=run
+        shelf=1
+        if (( direct )); then
+            set -- --route active --payload package --hand-stop
+        else
+            set -- --route active --payload package --verify-led --hand-stop
+        fi
+    elif [[ $mode == observe-lift || $mode == survey-lift ]]; then
+        if [[ $mode == survey-lift ]]; then survey=1; fi
+        [[ $# == 2 && $1 == --verify-led && $2 == --hand-stop ]] || { usage >&2; exit 2; }
+        mode=run
+        observer=1
+        prep_opts=(--observer)
+        if (( survey )); then prep_opts=(--survey-rgb); fi
+        set -- --route active --payload empty --verify-led --hand-stop
+    fi
     case "$mode" in
         -h|--help|help) usage; return ;;
         stop-all|stop-supported)
@@ -40,23 +101,65 @@ main() {
             "${remote[@]}" "set -eu; cd -- $trial_dir; $stop_program" < "$here/supported_stop.py" | tee -a "$1/supported-stop.log"
             return ;;
         collect) (( $# == 1 )) || { usage >&2; exit 2; }
-                 exec python3 "$here/trial_records.py" "$1" "${remote[@]}" ;;
+                 python3 "$here/trial_records.py" "$1" "${remote[@]}"
+                 if [[ -d $1/active-data ]]; then python3 "$here/active/review.py" "$1"; fi
+                 return ;;
+        mount-rgb) exec python3 "$here/single/rgb_mount.py" "$@" ;;
+        rehearse-lift)
+            [[ $# == 1 || ( $# == 2 && $2 == --obstacle ) ]] || { usage >&2; exit 2; }
+            exec python3 "$here/single/rgb_lift.py" "$@" ;;
+        check-hand-stop)
+            if (( $# == 0 )); then set -- --pairs 40; fi
+            [[ $# == 2 && $1 == --pairs ]] || exit 2
+            exec python3 -u "$here/single/hand_watch.py" "$@" ;;
+        hand-risk) exec python3 -u "$here/single/hand_risk.py" "$@" ;;
+        observe-hands) exec python3 "$here/single/hand_observe.py" "$@" ;;
         build-image) exec python3 "$here/image/build-image.py" "$@" ;;
         rehearse|install-image|check|feedback|rviz|run) ;;
         *) usage >&2; exit 2 ;;
     esac
-    backend=; payload=package; ready=0; verify=0
+    backend=; payload=package; route=legacy; ready=0; verify=0
+    metric=$auto; hand=0; hand_pid=; explicit_route=0
     while (( $# )); do
         case "$1" in
             --backend) [[ ${2:-} == project || ${2:-} == lab || ${2:-} == openarm-dev ]] || exit 2; backend=$2; shift 2 ;;
             --payload) [[ $mode == run || $mode == rehearse ]] && [[ ${2:-} == package || ${2:-} == empty ]] || exit 2
                        payload=$2; shift 2 ;;
+            --route) [[ $mode == run || $mode == rehearse ]] && [[ ${2:-} == active || ${2:-} == legacy ]] || exit 2
+                     route=$2; explicit_route=1; shift 2 ;;
             --site-ready) [[ $mode == run ]] || exit 2; ready=1; shift ;;
             --verify-led) [[ $mode == run ]] || exit 2; verify=1; shift ;;
+            --hand-stop) hand=1; shift ;;
+            --temporal-3d) metric=1; shift ;;
             *) usage >&2; exit 2 ;;
         esac
     done
+    if (( hand )) && [[ $mode != run || $explicit_route != 1 || ( $verify != 1 && $direct != 1 ) || $ready != 0 || ( $metric != 0 && $route != active ) ]]; then
+        echo '--hand-stop 需要互動式 run --route active 或 legacy 與 --verify-led。' >&2
+        exit 2
+    fi
+    if [[ $route == active ]]; then
+        [[ ( $payload == package || $observer == 1 ) && $ready == 0 ]] || { echo 'active 需要單包實物與現場確認。' >&2; exit 2; }
+        [[ $mode == rehearse || ( ( $verify == 1 || $direct == 1 ) && -t 0 ) ]] || { echo 'active 實機需要互動終端；shelf-auto 可使用 --start。' >&2; exit 2; }
+    fi
+    if [[ $mode == run && $route == active && $observer == 0 && $shelf == 0 ]]; then
+        if [[ ! -v OPENARM_RGB_MOUNT && -f $HOME/.local/state/openarm-readiness/survey-mount.json ]]; then
+            export OPENARM_RGB_MOUNT="$HOME/.local/state/openarm-readiness/survey-mount.json"
+        fi
+        if [[ -z ${OPENARM_RGB_MOUNT:-} || ! -f $OPENARM_RGB_MOUNT || ! -r $OPENARM_RGB_MOUNT || ! -s $OPENARM_RGB_MOUNT ]]; then
+            echo '實機雙臂取放缺少可讀的 OPENARM_RGB_MOUNT 標定檔。未查詢編碼器、未使能。' >&2
+            echo '需先完成空手 survey-lift --verify-led --hand-stop 的多視角標定，或使用已驗證的外參。' >&2
+            exit 2
+        fi
+    fi
+    export OPENARM_ROUTE=$route
+    export OPENARM_DIRECT_START=$direct
+    if (( metric )) && [[ ( $mode != run && $mode != rehearse ) || $route != active ]]; then
+        echo '--temporal-3d 需要 active 路線。' >&2
+        exit 2
+    fi
     if [[ $mode == rehearse ]]; then
+        export OPENARM_METRIC_REHEARSAL=$metric
         if [[ $backend == openarm-dev ]]; then backend=lab; fi
         export OPENARM_BACKEND=${backend:-project}
         exec "$here/rehearse.sh" "$payload"
@@ -69,6 +172,7 @@ main() {
         echo '舊參數 --backend project 已改用 openarm-dev。'
     fi
     echo '實機端使用 NUC 常駐容器 openarm-dev。'
+    if (( direct )); then echo '直接沿用已啟動的控制器開始本輪上架。RED 停止續送，Ctrl+C 結束本輪。'; fi
     if [[ $mode == rviz ]]; then exec "$here/rviz.sh"; fi
     if (( verify )) && [[ ! -t 0 ]]; then echo '燈號核對需要互動終端。' >&2; exit 2; fi
     data=${XDG_STATE_HOME:-$HOME/.local/state}/openarm-cod-grasp
@@ -87,16 +191,54 @@ main() {
             [[ -f $control_dir/.stop-generation && $(<"$control_dir/.stop-generation") == "$generation" ]]
     }
     repair=0
-    if [[ $mode == run || $mode == feedback ]] && (( ! ready )); then
+    if [[ $mode == run || $mode == feedback ]] && (( ! ready && ! direct )); then
         echo '請確認關節馬達已通電、急停已釋放、雙臂垂下有支撐、路線淨空，人在急停旁。'
-        if [[ $mode == run ]]; then
+        if (( observer )); then
+            if (( survey )); then
+                echo '純 RGB 標定。左腕抬起後以左肩和腕部第 5、7 軸換角度，第 6 軸保留中心目標，最多八次，相鄰視角逐段驗路，最後回中心。確認完整掃視範圍、支架和線材淨空。右臂保持，禁止放入取料包。'
+            fi
+            echo '空手左臂觀察。雙臂皆使能，右臂保持。確認與 12/07 18:54 同一貨架、底座、支架及走線。'
+            echo '抬升盲區由現場監看，確認全程和回程淨空、雙臂停用有支撐、人員在工作範圍外、急停可及。'
+            echo '雙鏡偵手只中止後續短段。無一般物體避障，勿伸手測試。RED 停止續送，危急用急停。'
+            echo '輸入 READY 授權查詢、使能與左臂抬升。到位後等待回程碼，不執行取放。'
+        elif [[ $mode == run ]]; then
             if [[ $payload == empty ]]; then
                 echo '空夾測試。取物位與兩指之間請留空；要夾真正的包裝請選 --payload package。'
             else
                 echo '實物取放。請先放好第一包；右爪確認夾持後會抬起並搬到貨架。'
             fi
-            echo "本回合 openarm-dev / $payload。以 world 為準，收貨盤面 z=0.130 m，包裝中心 (0.245,-0.285,0.214) m，貨架支撐面 (0.407,-0.035,0.205) m。"
-            echo '確認取物盤與貨架已對齊。輸入 READY 授權必要時復原閒置 CAN、查詢雙臂編碼器並執行一次。'
+            if [[ $route != active ]]; then echo "本回合 openarm-dev / $payload。以 world 為準，收貨盤面 z=0.130 m，包裝中心 (0.245,-0.285,0.214) m，貨架支撐面 (0.407,-0.035,0.205) m。"; fi
+            if [[ $route == active ]]; then
+                echo '單包。雙臂在支撐起點；可沿用 openarm-dev 手動啟動的原生控制器。白桌取料位沿用第一包，貨架只留後包。'
+                echo '長邊著桌、紅色封口朝底座正 Y，袋面靠邊。手離開後才啟動。左手先抬起找視角，全程監看盲區。'
+                if (( shelf )); then
+                    if (( auto )); then
+                        echo '固定工位自動上架。確認底座、貨架與胸鏡支架位置固定。程式以固定背景和貨架深度核對相對位置，重算架位及第一包示教路徑。'
+                        echo '確認右肘可自由微彎、支架及線材無阻擋。兩筆均輕微低於下限時，GREEN 後驗路通過會自動微彎一次。'
+                        echo '自動上架。手在路線外可繼續。預測有衝突時暫停，停穩、雙鏡淨空複核及驗路通過即續走，不繞手。抬袋停穩後連桿投影重疊須雙鏡無手 5 秒。'
+                        echo '袋底接近原架位層板且影像、支撐區和夾持複核通過時會自動張爪，無放袋確認碼。'
+                    else
+                        echo '固定工位上架。確認與 12/07 18:54 同一胸鏡、底座與貨架。啟動時以胸鏡深度量測架位，沿第一包示教路線微調。'
+                        echo '胸鏡預測手框可能碰到路徑、腕鏡偵手無法定位或失去監看時鎖定停送，不繞行、不自動續走。'
+                    fi
+                    echo '已送出的短段仍可能移動。全程守實體急停，人員留在可達範圍外，禁止伸手測停。'
+                elif (( hand )); then
+                    echo '雙鏡偵手。紅框人手、藍框香絲。左臂留在觀察位，右臂按示範夾取。接近、搬運與右腕回程若人手阻擋前方，暫停並在清空驗路後自動續行。當前重疊、接觸階段風險、位置不明或斷流會鎖定。其他移動物體可能無法偵測，已送軌跡仍會運行一段。人員全程在可達範圍外，禁止伸手測停。'
+                else
+                    echo '遇障會停穩並自動重看，清除或繞路檢查通過後可自行恢復。請勿進入工作區。'
+                fi
+                if (( ! auto )); then echo '放袋前需目視核對與本輪 PLACE 確認碼。'; fi
+                echo '輸入 RED 停止後續指令，危急時使用實體急停。'
+                echo '確認取料位與貨架、支架及線材淨空。輸入 READY 授權本輪查詢編碼器（左腕起姿疑慮或右肘重現上次未動位置時自動重測一次）、使能及實機單包取放。'
+            else
+                if (( hand )); then
+                    echo '固定雙臂路線，無外參、無空間避障。任一鏡偵手即鎖定後續指令，已送短段仍可能運動。'
+                    echo '確認使用舊收貨盤與架位、腕鏡及線材整段淨空。人員退出雙臂範圍，急停可及，禁止伸手測停。'
+                    echo '確認取物盤與貨架已對齊。輸入 READY 授權查詢編碼器、使能雙臂與執行一次。看到 awaiting_lamp 並核對綠燈後才輸入 GREEN。'
+                else
+                    echo '確認取物盤與貨架已對齊。輸入 READY 授權必要時復原閒置 CAN、查詢雙臂編碼器並執行一次。'
+                fi
+            fi
         else
             echo '輸入 READY 授權必要時復原閒置 CAN，並查詢兩臂各 8 顆馬達。馬達維持目前狀態。'
         fi
@@ -106,28 +248,187 @@ main() {
         done
         still_requested || { echo '這輪已由 stop-all 取消。'; exit 1; }
         [[ ${answer:-} == READY ]] || exit 2
-        repair=1
+        if [[ $route != active && $hand == 0 ]]; then repair=1; fi
     fi
     mkdir -p "$data"
     run=$(mktemp -d "$data/$(date +%Y%m%d-%H%M%S)-XXXXXXXX")
     echo "本次紀錄 $run"
-    if [[ $mode == run ]]; then "$here/rviz.sh" 2>&1 | tee -a "$run/events.log"; fi
+    if [[ $mode == run && $route != active && $hand == 0 ]]; then "$here/rviz.sh" 2>&1 | tee -a "$run/events.log"; fi
     still_requested || { echo '這輪已由 stop-all 取消。'; exit 1; }
-    files=(ros-domain-id host.py native.py wire.py startup_feedback.py route.py shelf-route.json kinematics.py grip.py trajectory_profile.py
+    files=(ros-domain-id host.py native.py wire.py startup_feedback.py route.py shelf-route.json kinematics.py grip.py grip_response.py grip-response.json tracking.py trajectory_profile.py
+           running_driver.py supported_stop.py ros_domains.py
            motion.py cycle.py gateway_idle.py measured-start.patch build-native.sh native.launch.py
            image/verify_runtime.py image/native-lock.json run-recorded.sh)
-    dir=$(tar cz -C "$here" "${files[@]}" -C "$root/.agents/skills/openarm-can-diagnostics/scripts" can_preflight.py |
+    visual_files=()
+    if [[ $mode == run && ( $route == active || $hand == 1 ) ]]; then
+        stop_watch() {
+            if [[ -n $hand_pid ]]; then
+                kill "$hand_pid" 2>/dev/null || true
+                wait "$hand_pid" 2>/dev/null || true
+                hand_pid=
+                if still_requested && [[ $route == active && -s $run/active-data/hand-session ]]; then
+                    if bash "$here/active/display.sh" "$run/active-data" --labels </dev/null; then
+                        echo 'RViz 切回唯讀辨識，沒有恢復動作或偵手停機通道。'
+                    else
+                        echo 'RViz 唯讀辨識未啟動，請核對檢視器。' >&2
+                    fi
+                fi
+            fi
+        }
+        trap stop_watch EXIT
+    fi
+    if [[ $mode == run && $route == active ]]; then
+        trap 'stop_watch; python3 "$here/active/review.py" "$run" || echo "本輪摘要寫入失敗，請保留原始紀錄。" >&2' EXIT
+        if ! (cd "$here" && sha256sum openarm-cod-test active/*.py single/{planner,capture,nuc,inference,live_view,station,map_viewer,rgb_stream,hand_camera_source,hand_observe,semantic_display,relative_boxes,hand_flow}.py \
+            single/runtime.json sim3d/thor.py running_driver.py supported_stop.py ros_domains.py host.py cycle.py \
+            motion.py tracking.py trajectory_profile.py grip.py native.py route.py taught-route.json) > "$run/active-source.sha256"; then
+            mv "$run/active-source.sha256" "$run/active-source.partial" || true
+            echo '本輪程式指紋不完整。' >&2
+        fi
+        if (( direct )); then
+            echo '接入現有控制器、胸鏡與即時感知，取得本輪路徑後開始。'
+        else
+            echo '讀取本輪編碼器與胸鏡，檢查路徑。啟動驅動後請等 awaiting_lamp 再核對綠燈。'
+        fi
+        local attempt=0 rc answer read_status
+        while true; do
+            still_requested || { echo '這輪已由 stop-all 取消。'; exit 1; }
+            if python3 "$here/active/prepare.py" "$run/active-data" "${prep_opts[@]}" 2>&1 | tee -a "$run/active-prepare.log"; then
+                break
+            else
+                rc=$?
+            fi
+            # Only a pre-drive support recheck may request one stationary retake.
+            (( rc == 75 )) || exit "$rc"
+            if (( direct )); then
+                echo '本輪起姿資料不足，已結束本輪；現有控制器保持運行。' >&2
+                exit "$rc"
+            fi
+            if [[ -f $run/active-data/retry-stationary && ! -e $run/blocked-start-auto ]]; then
+                still_requested || { echo '這輪已由 stop-all 取消。'; exit 1; }
+                # Any pending operator input cancels an automatic retake.
+                if IFS= read -r -t .35 answer; then exit 2; else read_status=$?; fi
+                (( read_status > 128 )) && [[ -z $answer ]] || exit 2
+                mv -T -- "$run/active-data" "$run/blocked-start-auto"
+                continue
+            fi
+            if [[ -f $run/active-data/elbow-hold ]]; then
+                echo '等待右肘故障排查，請勿強推或反覆重測。輸入 RED 中止。'
+                if (( attempt == 0 )); then
+                    echo '僅在排除原因、雙臂停用且獨立支撐穩定、手已撤離並淨空後，可輸入 RECHECK，通過後沿用本輪 READY。'
+                fi
+            else
+                echo '確認雙臂仍停用、獨立支撐穩定、手已撤離且全程淨空。輸入 RECHECK 重測，通過後沿用本輪 READY 繼續啟動。輸入 RED 中止。'
+            fi
+            answer=
+            while still_requested; do
+                if IFS= read -r -t .35 answer; then
+                    case "$answer" in
+                        RECHECK) break ;;
+                        RED) exit 2 ;;
+                        *) echo '仍在等待，驅動未啟動。READY 只用於開場。請依上方提示操作，或輸入 RED 中止。' ;;
+                    esac
+                else
+                    read_status=$?
+                    (( read_status > 128 )) || exit 2
+                fi
+            done
+            still_requested || { echo '這輪已由 stop-all 取消。'; exit 1; }
+            attempt=$((attempt + 1))
+            mv -T -- "$run/active-data" "$run/blocked-start-$attempt"
+            echo '重新讀取本輪停用狀態的編碼器與胸鏡，從實測起姿重算完整取放和回程。'
+        done
+        still_requested || { echo '這輪已由 stop-all 取消。'; exit 1; }
+        if (( metric )); then
+            python3 "$here/active/metric_request.py" "$run/active-data"
+            # Retire only the read-only warmup before allocating this run's stream.
+            systemctl --user stop openarm-shelf-temporal-preview.service 2>/dev/null || true
+        fi
+        if (( survey )); then touch "$run/active-data/survey-rgb"; fi
+        if (( hand )); then touch "$run/active-data/hand-display"; fi
+        bash "$here/active/display.sh" "$run/active-data" </dev/null || echo 'RViz 未啟動，請核對工作站圖形環境。' >&2
+        if (( metric )); then
+            backend=$(python3 "$here/single/inference.py")
+            echo "等待 Temporal MASt3R 新曝光結果，後端策略 $backend。"
+            deadline=$((SECONDS + 180))
+            while ! python3 - "$run/active-data" <<'PY'
+import json, sys, time
+from pathlib import Path
+p = Path(sys.argv[1])
+try:
+    result = json.loads((p / 'inference-ready.json').read_text())
+    req = json.loads((p / 'request.json').read_text())
+    assert result['capture_sha256'] == req['capture_sha256']
+    assert -25_000_000 <= time.time_ns() - result['stamp_ns'] <= 1_000_000_000
+except (OSError, ValueError, KeyError, AssertionError):
+    sys.exit(1)
+print('TEMPORAL_READY', result['backend'], result['model_ms'], 'ms')
+PY
+            do
+                still_requested && (( SECONDS < deadline )) || { echo 'Temporal 推論未就緒，尚未送出控制指令。' >&2; exit 1; }
+                if IFS= read -r -t .25 answer; then exit 2; fi
+            done
+        fi
+    fi
+    if (( hand )); then
+        watch_opts=()
+        if (( auto )); then watch_opts+=(--shelf-auto); fi
+        if [[ $route == active && $observer == 0 && $shelf == 0 ]]; then
+            watch_opts+=(--mount "$OPENARM_RGB_MOUNT")
+        fi
+        if [[ $route == legacy ]]; then
+            mkdir "$run/active-data"
+            bash "$here/active/display.sh" "$run/active-data" --retire
+            watch_opts=(--any-hand)
+            files+=(active/hand_stop.py)
+        fi
+        if (( direct )); then
+            echo '連接胸鏡、腕鏡與雙鏡偵手，沿用現有驅動。'
+        else
+            echo '啟動胸鏡與腕鏡偵手。等待 NUC 確認，尚未啟動驅動。'
+        fi
+        python3 -u "$here/single/hand_watch.py" "${watch_opts[@]}" --ready "$run/active-data/hand-session" </dev/null >"$run/hand-watch.log" 2>&1 &
+        hand_pid=$!
+        deadline=$((SECONDS + 150))
+        while [[ ! -s $run/active-data/hand-session ]]; do
+            still_requested && kill -0 "$hand_pid" 2>/dev/null && (( SECONDS < deadline )) || {
+                tail -15 "$run/hand-watch.log" >&2
+                exit 1
+            }
+            if IFS= read -r -t .15 answer; then exit 2; fi
+        done
+        echo 'HAND_WATCH_READY 雙鏡偵手已連到 NUC。'
+    fi
+    if [[ $mode == run && $route == active ]]; then
+        for source in "$here"/active/*.py; do files+=("active/${source##*/}"); done
+        visual_files=(-C "$here" taught.py taught-route.json single/geometry.py single/capture.py single/scene.py
+            single/station.py single/rgb_check.py single/planning.launch.py single/planner.py
+            -C "$root/hardware/hand_guided" chest_depth.py camera_domains.py
+            -C "$run" active-data/request.json active-data/plan.json active-data/robot.srdf active-data/native.urdf
+            active-data/reference.jpg active-data/initial.jpg)
+    fi
+    if (( hand )); then visual_files+=(-C "$run" active-data/hand-session); fi
+    dir=$(tar cz -C "$here" "${files[@]}" -C "$root/.agents/skills/openarm-can-diagnostics/scripts" can_preflight.py "${visual_files[@]}" |
         "${remote[@]}" 'set -eu; d=$(mktemp -d /tmp/cod-trial-XXXXXXXX); tar xz --no-same-owner -C "$d"; echo "$d"')
     [[ $dir =~ ^/tmp/cod-trial-[[:alnum:]]{8}$ ]] || exit 1
     printf '%s\n' "$dir" > "$run/nuc-run.txt"
     heartbeat() {
+        local previous_map= current_map timeout=.35
+        if (( metric )); then timeout=.06; fi
         still_requested || { printf 'STOP\n'; return; }
-        if (( verify )); then
+        if (( verify || direct )); then
             while still_requested; do
-                if IFS= read -r -t .35 key; then
-                    case "$key" in GREEN|RED) printf '%s\n' "$key" ;; esac
+                if IFS= read -r -t "$timeout" key; then
+                    case "$key" in GREEN|RED|PLACE-[0-9A-F][0-9A-F][0-9A-F][0-9A-F]|RESUME-[0-9A-F][0-9A-F][0-9A-F][0-9A-F]) printf '%s\n' "$key" ;; esac
                 elif [[ ! -t 0 ]]; then return; fi
                 printf '.\n' || return
+                if (( metric )) && [[ -s $run/active-data/control-scene.json ]]; then
+                    current_map=$(<"$run/active-data/control-scene.json")
+                    if [[ $current_map != "$previous_map" && ${#current_map} -lt 8170 ]]; then
+                        printf 'TEMPORAL %s\n' "$current_map" || return
+                        previous_map=$current_map
+                    fi
+                fi
             done
         else
             while still_requested; do printf '.\n' || return; sleep .35; done
@@ -135,9 +436,12 @@ main() {
         printf 'STOP\n'
     }
     set +e
-    heartbeat | "${remote[@]}" "OPENARM_ALLOW_LINK_RECOVERY=$repair OPENARM_VERIFY_LED=$verify OPENARM_PAYLOAD=$payload bash $dir/run-recorded.sh $mode" 2>&1 | tee -a "$run/events.log"
+    # Keep full RViz coordinates in the log without burying live prompts.
+    heartbeat | "${remote[@]}" "OPENARM_DIRECT_START=$direct OPENARM_SHELF_AUTO=$auto OPENARM_SHELF_STOP=$shelf OPENARM_REQUIRE_HAND=$hand OPENARM_ALLOW_LINK_RECOVERY=$repair OPENARM_VERIFY_LED=$verify OPENARM_PAYLOAD=$payload OPENARM_ROUTE=$route bash $dir/run-recorded.sh $mode" 2>&1 |
+        tee -a "$run/events.log" | sed -u '/^{"time": [0-9.]*, "event": "active_path", /d'
     result=( "${PIPESTATUS[@]}" )
     set -e
+    if (( hand )); then stop_watch; fi
     if (( result[1] == 255 )); then
         echo "工作站與 NUC 的 SSH 已中斷。請先核對目前姿勢及控制器，接下來只取回紀錄。" | tee -a "$run/events.log"
     fi
@@ -153,6 +457,10 @@ main() {
     if (( result[1] )); then return "${result[1]}"; fi
     if (( collected )); then return "$collected"; fi
     if (( result[2] )); then return "${result[2]}"; fi
+    if (( result[3] )); then return "${result[3]}"; fi
+    if (( survey )); then
+        python3 "$here/single/rgb_mount.py" --finish "$run/active-data/rgb-poses"
+    fi
     return "$viewer_status"
 }
 

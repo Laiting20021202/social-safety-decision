@@ -9,7 +9,7 @@ import sys
 import time
 
 from wire import BUS, checked, decode_payload
-from route import JOINTS, joint_limits, supported_arm_command
+from route import JOINTS, active_rest_target, joint_limits, require_recovery_evidence, supported_arm_command
 
 
 FRAME = struct.Struct('=IBB2x64s')
@@ -66,7 +66,7 @@ def probe_encoders():
         return read_encoders(channels)
 
 
-def require_supported_feedback(samples):
+def require_supported_feedback(samples, *, enabled=False):
     missing = []
     for bus, names in BUS.items():
         ids = [f'0x{i:02X}' for i, name in enumerate(names, 0x11) if name not in samples]
@@ -74,7 +74,7 @@ def require_supported_feedback(samples):
             missing.append(f'{bus} 缺少 {", ".join(ids)}')
     if missing:
         raise RuntimeError('雙臂編碼器查詢未完成。' + '、'.join(missing) + '。請核對馬達電源、急停與 CAN 接線。')
-    checked(samples, time.time(), enabled=False)
+    checked(samples, time.time(), enabled=enabled)
     for bus, names in BUS.items():
         for slot, limit in ((0, .20), (1, .20), (3, .28)):
             if abs(samples[names[slot]][1]) > limit:
@@ -85,12 +85,25 @@ def require_supported_feedback(samples):
                                '超出取放測試啟動範圍 −2.00 至 46.00 mm。')
 
 
+def check_startup(samples, limits, request=None):
+    require_supported_feedback(samples)
+    pose = tuple(samples[name][1] for name in JOINTS[:-1])
+    if request is None:
+        supported_arm_command(pose, limits[:-1])
+        return
+    if request.get('active') is not True or not 0 < time.time_ns() - request['stamp_ns'] < 180e9:
+        raise RuntimeError('missing or expired active support observation')
+    active_rest_target(pose, limits[:-1])
+    require_recovery_evidence(pose, limits[:-1], request)
+
+
 if __name__ == '__main__':
     limits = installed_joint_limits()
     samples = probe_encoders()
     print(json.dumps(samples))
     try:
-        require_supported_feedback(samples)
-        supported_arm_command(tuple(samples[name][1] for name in JOINTS[:-1]), limits[:-1])
+        request = (json.loads(Path('active-data/request.json').read_text())
+                   if sys.argv[1:] == ['--active'] else None)
+        check_startup(samples, limits, request)
     except RuntimeError as exc:
         sys.exit(str(exc))

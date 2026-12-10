@@ -1,0 +1,111 @@
+{
+  "date": "2026-12-09",
+  "baseline": "e524113274be43639903de85f548ed371fb419f6",
+  "entrypoint": "openarm-cod-test shelf-auto --start",
+  "startup_authorization": "Explicit invocation for the existing native controller; no READY or GREEN input",
+  "root_cause": "NUC capture staging omitted candump; stdbuf could not execute its expected sibling binary",
+  "deployment_fix": "host.stage_candump copies NUC host binary into both native and existing-driver capture staging directories",
+  "live_driver": {
+    "pid": 2600764,
+    "start_ticks": 26706616,
+    "domain": 0,
+    "plugin": "lab"
+  },
+  "live_capture": {
+    "sha256": "d697619db9701741264ca6f1a17d5a1fe1a0276bdb67eff3ff433b31cba11254",
+    "enabled_joint_count": 16,
+    "acquisition": "passive motor feedback with the existing driver",
+    "independent_encoder_queries_sent": false
+  },
+  "readonly_native_attachment": {
+    "mode": "check-existing",
+    "exit_code": 0,
+    "running_driver_ready": true,
+    "controllers": "five active",
+    "hardware_components": "both active",
+    "existing_hold": "passed"
+  },
+  "left_gripper_consistency_fix": {
+    "before_after_raw_m": [
+      -0.00045680895384017493,
+      -0.00045680895384017493
+    ],
+    "request_raw_m": -0.00045680895384017493,
+    "private_planning_q_m": 0.0,
+    "accepted_closed_residual_m": [
+      -0.002,
+      0.0
+    ],
+    "request_and_measured_joints_modified": false,
+    "left_gripper_command_sent": false,
+    "other_joint_and_collision_limits_changed": false
+  },
+  "full_preparation": {
+    "exit_code": 0,
+    "fixed_reference_matches": 353,
+    "chest_rotation_deg": 0.7468,
+    "state_checks": 8038,
+    "left_view_strategy": "REPLAN",
+    "taught_knots": {
+      "packet": 1,
+      "knots": 22,
+      "kept": 22,
+      "repaired_spans": [],
+      "tail_segments": 1
+    },
+    "withdrawal_and_both_returns_checked": true
+  },
+  "hand_source": {
+    "paired_exposures": 15,
+    "matched_joint_pairs": 15,
+    "max_abs_skew_ms": 4.52
+  },
+  "metric_relay": {
+    "cameras": [
+      true,
+      true
+    ],
+    "joint_history": 32,
+    "joints": true,
+    "ages_ms": [
+      214.25,
+      166.93,
+      59.9
+    ]
+  },
+  "temporal_preview": {
+    "backend": "local",
+    "unit": "openarm-shelf-temporal-preview.service",
+    "capture_sha256": "d697619db9701741264ca6f1a17d5a1fe1a0276bdb67eff3ff433b31cba11254",
+    "sampled_results": 140,
+    "matched_joints_count": 140,
+    "within_450ms": 43,
+    "age_ms_p50_p95": [
+      480.0,
+      537.4799999999999
+    ],
+    "motion_authority": false
+  },
+  "isolated_tests": {
+    "passed": 471,
+    "warnings": 2,
+    "image": "laiting-openarm-test:humble",
+    "network": "none",
+    "can_devices": false,
+    "log_sha256": "c18116003928f023c5b7130e81e6a1b7e1093334210833f838ec0b380e12e82e"
+  },
+  "guards_retained": [
+    "Measured feedback and bounds",
+    "Collision-checked path and supported recovery",
+    "Independent dual-camera hand veto",
+    "450 ms Temporal freshness deadline",
+    "RED, STOP, heartbeat loss and stop generation",
+    "Pinned driver identity and existing hold"
+  ],
+  "motion_or_power_commands_sent_by_validation": false,
+  "acceptance_pending": [
+    "Actual movement from the new direct entry",
+    "Complete physical pick/place and stopping distance"
+  ],
+  "raw_evidence_directory": "/home/david/.local/state/openarm-manual-start-20261209"
+}

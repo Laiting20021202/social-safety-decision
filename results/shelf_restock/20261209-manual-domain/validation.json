@@ -1,0 +1,81 @@
+{
+  "date": "2026-12-09",
+  "baseline": "65e6a7b03a448176c26fe650c18e13955fa95efd",
+  "problem": "Manual V10 controller in ROS default domain 0 was rejected by a hard-coded domain 4 check.",
+  "runtime_domains": {
+    "manual_controller": "Read from verified manager environment; unset means 0",
+    "camera": 4,
+    "viewer": 188,
+    "offline_planning": 189,
+    "nuc_planning": 191
+  },
+  "initial_readonly_observation": {
+    "manager_pid": 2550698,
+    "ros_domain_id": 0,
+    "ros_domain_id_environment": "unset",
+    "controller_state": "five controllers active",
+    "joint_state_names": 16,
+    "joint_state_timestamps": "advancing",
+    "source": "Direct rclpy ListControllers and JointState query in this session; no ROS CLI daemon"
+  },
+  "can_preflight": {
+    "timestamp_utc": "2026-12-09T04:41:55.396257+00:00",
+    "container": "openarm-dev",
+    "traffic": {
+      "can0": {
+        "rx_packets": 1607,
+        "rx_errors": 0,
+        "rx_dropped": 0,
+        "tx_packets": 1616,
+        "tx_errors": 0,
+        "tx_dropped": 0
+      },
+      "can1": {
+        "rx_packets": 1615,
+        "rx_errors": 0,
+        "rx_dropped": 0,
+        "tx_packets": 1610,
+        "tx_errors": 0,
+        "tx_dropped": 0
+      }
+    },
+    "no_observed_link_fault": true,
+    "motor_health_verified": false,
+    "kernel_log_access": "not established by this check"
+  },
+  "controller_exit": {
+    "local_time": "2026-12-09T12:44:26+08:00",
+    "signal": "SIGINT",
+    "launch_message": "user interrupted with ctrl-c (SIGINT)",
+    "exit": "process has finished cleanly",
+    "source": "/root/.ros/log/2026-12-09-12-40-09-672390-hrclab-NUC15CRSU9-2550695/launch.log"
+  },
+  "post_exit_live_checks": {
+    "shelf_depth_capture": "passed with idle encoder queries; existing_driver absent",
+    "check_existing": "not completed: owner had already exited",
+    "rgb_relay": "both camera streams received; no joints after driver exit",
+    "hand_camera_source": "25 camera pairs; no joint pairing after driver exit",
+    "local_temporal_preview": "service running, fresh live results; matched_joints false, motion_authority false"
+  },
+  "isolated_validation": {
+    "image": "laiting-openarm-test:humble",
+    "network": "none",
+    "can_devices": false,
+    "passed": 461,
+    "warnings": 2,
+    "new_checks": [
+      "Unset ROS_DOMAIN_ID maps to 0 while explicit identity mismatches still fail",
+      "Real domain 0 and 4 JointState subscriptions preserve camera context",
+      "Active camera reader receives both JPEG streams in domain 4 while control context is domain 0; reader cleanup leaves control context alive",
+      "stop-all inventory accepts unset domain 0 only with matching parent, stock launch and loaded plugin"
+    ],
+    "pytest_log_sha256": "f69fa425d718db4c663dfd253be179bd3f2a6c88cef49aec2ad52dcd1ca186a2"
+  },
+  "acceptance_pending": [
+    "Live attachment with operator controller running",
+    "Actual commanded motion and complete pick/place",
+    "Resume behavior and physical stopping distance"
+  ],
+  "raw_evidence_directory": "/home/david/.local/state/openarm-manual-thor-20261209/domain-attach",
+  "motion_or_power_commands_sent_by_fix_validation": false
+}
