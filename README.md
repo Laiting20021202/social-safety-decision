@@ -15,45 +15,64 @@ The December 9, 2026 release adds `grasp-test` for single-pouch pick and place a
 
 ### Single-pouch test workflow
 
-```mermaid
-%%{init: {'flowchart': {'rankSpacing': 28, 'nodeSpacing': 34}}}%%
-flowchart TD
-    Start["Read joint feedback and check the taught route"] --> Mode{"Test mode"}
-    Mode -->|Preview| Preview["Report preflight and observation checks"]
-    Mode -->|Attended run| Check{"Can the next segment proceed?"}
-    Check -->|Clear| Segment["Send the next checked segment"]
-    Check -->|Hand interferes or vision is unavailable| Pause["Withhold further trajectory segments"]
-    Pause --> Clear{"Standstill and fresh clearance confirmed?"}
-    Clear -->|Waiting| Pause
-    Clear -->|Confirmed| Recheck["Recheck the remaining route from measured joints"]
-    Recheck -->|Route passes| Check
-    Recheck -->|Route rejected| End["End the test"]
-    Segment --> Done{"Taught route complete?"}
-    Done -->|Continue| Check
-    Done -->|Complete| Rest["Both arms at rest"]
-```
-
-The attended route includes any required startup correction, left-arm observation, pickup, transfer, placement, and return to rest. Each stage uses the hand guard.
+The attended route includes any required startup correction, left-arm observation, pickup, transfer, placement, and return to rest. The hand guard withholds further trajectory segments when the hand interferes with the route. After standstill and fresh clearance, the workstation checks the remaining route from measured joints before resuming.
 
 The offline transfer replay retained all 22 taught transfer waypoints. Peak clearance between the bottom of the pouch and the shelf dropped from 165.19 mm to 59.00 mm, and 5,835 sampled states passed from transfer to return to rest. An earlier hardware run lifted the pouch and stopped during transfer. The current release still requires on-site acceptance for complete pick and place, resumption after a pause, and stopping distance. [Replay conditions and evidence](hardware/retail_grasp/README.md#grasp-test-固定工位單包夾取)
 
-### Hardware test architecture
+### Hardware test data flow
 
 ```mermaid
-flowchart TB
-    NUC["OpenArm NUC · openarm-dev<br/>Chest and left-wrist cameras, V10 controllers"]
-    subgraph WS["Workstation"]
-        Vision["HandWatch and cod_grasp_rviz"]
-        Test["grasp_test.py and private MoveIt"]
-        RViz["RViz"]
-        Vision -->|"Hand detections"| Test
-        Test -->|"Hand-stop status and held pouch"| RViz
-        Vision -->|"Scene clouds and recognition markers"| RViz
+flowchart LR
+    subgraph NUC["NUC / openarm-dev"]
+        Cameras["Chest and left-wrist cameras / domain 4"]
+        Echo["Stock ROS 2 camera echo"]
+        Driver["Manually started V10 controllers"]
+        Cameras -->|"/camera/{camera1,fixed_left}/color/image_raw/compressed"| Echo
     end
-    Thor["Jetson Thor · GPU<br/>Dual-view Temporal MASt3R"]
-    NUC -->|"RGB via SSH · CameraInfo via DDS"| Vision
-    NUC <-->|"Joint feedback and checked commands · DDS"| Test
-    Vision <-->|"Paired RGB and reconstructed surfaces · SSH"| Thor
+    subgraph THOR["Jetson Thor / GPU"]
+        Temporal["Dual-view Temporal MASt3R / rgb / mast3r_joint_rgb.pt"]
+    end
+    subgraph Station["Workstation"]
+        Test["grasp_test.py / taught motion and hand guard"]
+        Hands["HandWatch / fast landmarks and exposed print check"]
+        Planner["Private MoveIt / loopback domains 189 and 191"]
+        Test -->|"Measured joints, held pouch, and carry trim"| Planner
+        Planner -->|"Checked carry height, compensated rejoin, and placement"| Test
+        Wrist["Wrist registration / carton, deck holes, deck edge, mount bounds"]
+        SAM["SAM3 on chest and wrist RGB / display only"]
+        Pair["grasp_cloud.py / exposure pairing and shelf print mask"]
+        Stereo["Local stereo / current 21-point hand landmarks"]
+        Display["cod_grasp_rviz / RViz publisher"]
+        RViz["RViz"]
+        Display -->|"Current chest and wrist RGB"| Hands
+        Display -->|"Chest and wrist RGB"| SAM
+        SAM -->|"Exposure-matched hand and bag overlays"| Display
+        Hands -->|"Wrist exposure and encoder pose"| Wrist
+        Wrist -->|"Registered wrist camera pose"| Hands
+        Display -->|"/cod_grasp/input/{camera1,fixed_left}"| Pair
+        Test -->|"/cod_grasp/hand_stop · std_msgs/msg/Bool"| Display
+        Test -->|"hand-stop.jsonl and JPG ROIs / matching exposure and landmarks"| Log["Run record"]
+        Hands -->|"/cod_grasp/detections · boxes, landmarks and wrist pose"| Test
+        Hands -->|"Current landmarks and unique wrist registration"| Stereo
+        Stereo -->|"Fresh stereo hand markers"| Display
+        Display -->|"/cod_grasp/status · transient-local MarkerArray"| RViz
+        Display -->|"/cod_grasp/tf and /cod_grasp/tf_static"| RViz
+        Display -->|"/cod_grasp/rgb/{camera1,fixed_left} · SAM3 overlays"| RViz
+        Display -->|"/cod_grasp/cloud, /cod_grasp/fixture_cloud, /cod_grasp/pouch_cloud"| RViz
+        Display -->|"/cod_grasp/recognition · shelf pouch and stereo hands"| RViz
+        Test -->|"/cod_grasp/held_pouch · right-tool FK and measured offset"| RViz
+    end
+    Cameras -->|"/camera/{camera1,fixed_left}/color/camera_info"| Pair
+    Cameras -->|"/camera/{camera1,fixed_left}/color/camera_info"| Hands
+    Echo -->|"Read-only RGB stream / SSH stdout"| Display
+    Driver -->|"/joint_states / DDS"| Test
+    Driver -->|"/joint_states / DDS"| Display
+    Display -->|"Exposure-matched joint states"| Pair
+    Pair -->|"JPEG pair, intrinsics, camera poses and joints / SSH"| Temporal
+    Temporal -->|"Current surface and image-aligned points / SSH stdout"| Pair
+    Pair -->|"Last scene and shelf pouch surface clipped to reference bounds"| Display
+    Test -->|"/{left,right}_joint_trajectory_controller/joint_trajectory / DDS"| Driver
+    Test -->|"/right_gripper_controller/commands / DDS"| Driver
 ```
 
 The test reads `/joint_states` and sends short trajectory segments to `/{left,right}_joint_trajectory_controller/joint_trajectory` and finger commands to `/right_gripper_controller/commands`. Control defaults to ROS domain 4 and can be set with `OPENARM_CONTROL_DOMAIN`. The cameras stay on domain 4 and use `/camera/{camera1,fixed_left}/color/image_raw/compressed` and `/camera/{camera1,fixed_left}/color/camera_info`, where `fixed_left` is the wrist camera.
@@ -103,9 +122,18 @@ The diagram summarizes the research pipeline. Taught motion and IK provide candi
 | Earlier Gazebo, Isaac LAN, Koch, and Tidybot work | [Historical host workflows](docs/history/2026-10-15-host-workflows.md) · [Previous deliverables](docs/DELIVERABLES.md) |
 
 <details>
+<summary>Docker Compose and sim-to-real architecture</summary>
+
+![OpenArm Docker Compose, ROS 2 control, and sim-to-real interfaces](docs/architecture.svg)
+
+</details>
+
+<details>
 <summary>November 26 chest-camera ROS 2 workflow</summary>
 
 ![English ROS 2 flow for the chest-camera curl experiment, with separate hardware and Isaac simulation deployments](docs/figures/2026-11-26-chest-curl-ros2.png)
+
+[Original deployment diagram](docs/figures/chest-curl-architecture.svg)
 
 </details>
 
