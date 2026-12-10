@@ -369,7 +369,7 @@ def view():
         from grasp_tracks import PouchTrack
         _, runtime, _ = station.temporal_sources()
         rig = json.loads((runtime / "config/camera-calibration.json").read_text())
-        tracker = PouchTrack(REFERENCE / "reference.jpg", np.asarray(req["chest"]["print_scale_m"]))
+        tracker = PouchTrack(REFERENCE / "reference.jpg", np.asarray(req["chest"]["print_scale_m"]), req["scene"])
         semantic = WorkcellBoxes(robot.model, temporal.joints, req["chest"]["base_from_chest"],
                                  rig["link_from_optical"][rig["camera_links"].index("openarm_left_hand")], tracker)
         temporal.tracker = tracker

@@ -42,8 +42,9 @@ def held_adjustment(row, nominal, now):
 
 
 class PouchTrack:
-    def __init__(self, photo, dimensions):
+    def __init__(self, photo, dimensions, scene):
         self.templates = [(xy * dimensions, desc) for xy, desc in print_templates(photo, (340,))]
+        self.scene = scene
         self.command = self.measurement = None
 
     def set_grip(self, wire, released, corrected, stamp):
@@ -84,14 +85,17 @@ class PouchTrack:
             return
         frame = prior["frame"]
         corners = CORNERS * HELD_SIZE/2 @ frame[:3, :3].T + frame[:3, 3]
+        reacquire = (prior["phase"] == "placed"
+                     and stamp-(prior["stamp"] or command[0]) > 650_000_000)
+        margin = 60 if reacquire else 16
         fits = []
         for i, view in enumerate(views):
             uv, depth = project(corners, view)
             if min(depth) <= .08:
                 continue
             image = cv2.imdecode(np.frombuffer(view["jpeg"], "u1"), cv2.IMREAD_COLOR)
-            x, y = np.maximum(0, np.floor(uv.min(axis=0)-16)).astype(int)
-            X, Y = np.minimum(image.shape[1::-1], np.ceil(uv.max(axis=0)+16)).astype(int)
+            x, y = np.maximum(0, np.floor(uv.min(axis=0)-margin)).astype(int)
+            X, Y = np.minimum(image.shape[1::-1], np.ceil(uv.max(axis=0)+margin)).astype(int)
             if min(X-x, Y-y) < 24:
                 continue
             try:
@@ -101,12 +105,19 @@ class PouchTrack:
             for yz, pixels in pairs(xy+[x, y], desc, self.templates):
                 local = np.column_stack((np.full(len(yz), -HALF_THICKNESS), yz))
                 try:
-                    fit = solve_print(local, pixels, view["K"], view["base_from_optical"], frame[:3, 3], frame[:3, :3])
+                    fit = solve_print(local, pixels, view["K"], view["base_from_optical"],
+                                      frame[:3, 3], frame[:3, :3],
+                                      max_shift=.105 if reacquire else .05,
+                                      max_angle=65. if reacquire else 37.)
                 except cv2.error:
                     continue
                 if fit is None:
                     continue
                 center, axes, matches, rms = fit
+                if prior["phase"] == "placed":
+                    lo, hi = np.asarray(self.scene["visible_bounds_m"])
+                    if not (lo <= center[:2]).all() or not (center[:2] <= hi).all() or center[0] >= self.scene["occupied_front_m"]-.003:
+                        continue
                 # An identical print on the shelf is a separate instance. Require
                 # current Thor returns inside this face at these source pixels.
                 xyz = outputs["pointmap_base"][i].reshape(-1, 3)
@@ -119,6 +130,11 @@ class PouchTrack:
                 if support.sum() >= 8:
                     fits.append((view["camera_id"], center, axes, matches/max(rms, .4)))
         if not fits or self.command is not command:
+            return
+        # A large pose jump after a finger occludes the print must be
+        # reobserved from both eyes before replacing the current track.
+        if len(fits) == 1 and (np.linalg.norm(fits[0][1]-frame[:3, 3]) > .05 or
+                Rotation.from_matrix(frame[:3, :3].T @ fits[0][2]).magnitude() > np.deg2rad(37)):
             return
         if len(fits) == 2 and (np.linalg.norm(fits[0][1]-fits[1][1]) > .025 or
                 Rotation.from_matrix(fits[0][2].T @ fits[1][2]).magnitude() > np.deg2rad(20)):

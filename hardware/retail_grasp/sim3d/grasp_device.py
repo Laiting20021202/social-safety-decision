@@ -10,6 +10,7 @@ import numpy as np
 
 OUT = Path("/out")
 W, H = 640, 360
+CAMERA_HZ = 15
 STROKE_M_PER_SHAFT_RAD = .044 / -1.0472
 # fixed_left D415 241222061342, 640x360 rectified colour CameraInfo.
 WRIST_K = [[454.25796509, 0., 321.10986328], [0., 453.45068359, 175.54833984], [0., 0., 1.]]
@@ -59,6 +60,8 @@ class RGB:
         if rgba is None or rgba.shape != (H, W, 4):
             return False
         frame = cv2.remap(rgba[:, :, 2::-1], *self.maps, cv2.INTER_LINEAR)
+        if np.ptp(frame) < 3:
+            return False
         ok, jpg = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 94])
         if not ok:
             raise RuntimeError(f"JPEG encode failed for {self.name}")
@@ -66,10 +69,10 @@ class RGB:
         self.info_msg.header = header
         self.info.publish(self.info_msg)
         self.pub.publish(CompressedImage(header=header, format="jpeg", data=jpg.tobytes()))
-        if warmed and not self.saved and frame.std() > 2:
+        if warmed and not self.saved:
             (OUT / (self.name+".jpg")).write_bytes(jpg.tobytes())
             self.saved = True
-        return self.saved
+        return True
 
 
 def run(app):
@@ -80,6 +83,7 @@ def run(app):
     from isaacsim.core.utils.types import ArticulationAction
     from sim3d.grasp_workcell import openarm, workcell
     from isaacsim.core.utils.xforms import get_world_pose
+    from omni.kit.viewport.utility import get_active_viewport
     from scipy.spatial.transform import Rotation
     from soft_packet import connect
 
@@ -93,7 +97,11 @@ def run(app):
     request = json.loads(Path("/survey/request.json").read_text())
     rig = json.loads(Path("/camera-rig/camera-calibration.json").read_text())
     wrist_mount = np.array(rig["link_from_optical"][rig["camera_links"].index("openarm_left_hand")])
-    world = World(stage_units_in_meters=1., physics_dt=1/120, rendering_dt=1/30)
+    world = World(stage_units_in_meters=1., physics_dt=1/120, rendering_dt=1/CAMERA_HZ)
+    viewport = get_active_viewport()
+    if viewport is not None:
+        # The workstation uses RViz. Only the two sensor render products need RTX.
+        viewport.updates_enabled = False
     # Spatial FXAA smooths oblique printed edges within the current exposure.
     carb.settings.get_settings().set_int("/rtx/post/aa/op", 1)
     carb.settings.get_settings().set_bool("/rtx/post/motionblur/enabled", False)
@@ -155,6 +163,7 @@ def run(app):
     chest.pose(np.array(request["chest"]["base_from_chest"]))
     next_render = next_status = tick_due = start = time.monotonic()
     renders = steps = 0
+    last_frame, rendered_packet = time.monotonic(), None
     entered = False
     startup_rest = None
     device_ready = False
@@ -266,14 +275,22 @@ def run(app):
                 hand_frame[:3, :3] = Rotation.from_quat(quat[[1, 2, 3, 0]]).as_matrix()
                 hand_frame[:3, 3] = xyz
                 wrist.pose(hand_frame @ wrist_mount)
-                packet.update_skin()
+                points, axes = packet.state()
+                if (rendered_packet is None or np.max(abs(points-rendered_packet[0])) >= .00015
+                        or np.max(abs(axes-rendered_packet[1])) >= .002):
+                    packet.asset.update_visual(points, axes)
+                    rendered_packet = points.copy(), axes.copy()
                 world.render()
                 stamp = feedback.header.stamp
                 captured = [cam.expose(stamp, renders >= 32) for cam in (chest, wrist)]
-                if all(captured) and not (OUT / "device.ready").exists():
-                    (OUT / "device.ready").touch()
+                if all(captured):
+                    last_frame = now
+                    if chest.saved and wrist.saved and not (OUT / "device.ready").exists():
+                        (OUT / "device.ready").touch()
+                elif now-last_frame > (2. if chest.saved and wrist.saved else 25.):
+                    raise RuntimeError("Isaac could not render a valid chest and wrist RGB pair")
                 renders += 1
-                next_render = now + 1/20
+                next_render = now + 1/CAMERA_HZ
             if now >= next_measurement and not (OUT / "trial-state.json").is_file():
                 print(json.dumps(measurement(), allow_nan=False), file=measurements)
                 contacts.clear()

@@ -105,7 +105,7 @@ def plan_open_seam(task, measured, frame, *, preview=False):
     # The existing rear pouch is the support face for the new row.
     row_y = scene["occupied_center_m"][1]
     on_face = frame[1, 3] - .025 * frame[1, 0]
-    y = row_y + np.clip(on_face-row_y, -.025, .025)
+    y = row_y + np.clip(on_face-row_y, -.012, .012)
     support_x = reference_bounds(scene)[0, 0]
     delta = np.array([support_x - fixture["board_x_m"],
                       y - first[1, 3], scene["deck_z_m"] - fixture["deck_z_m"]])
@@ -115,6 +115,7 @@ def plan_open_seam(task, measured, frame, *, preview=False):
     normal = frame[:3, 0]
     low_x = first[0, 3] + delta[0]
     end_x = task.fk("right", steps["seat_lower_seam"]["q"][-1], TIP)[0, 3] + delta[0]
+    contact_offset = .018
     min_face_x = frame[0, 3] - abs(frame[0, :3]) @ (HELD_SIZE/2)
     clear_x = min(low_x, min_face_x-.009)
     setback = low_x-clear_x
@@ -137,12 +138,25 @@ def plan_open_seam(task, measured, frame, *, preview=False):
         path = [current]
         # The preceding release and withdrawal have already run at their registered
         # poses. Join the demonstrated facing pose above the shelf from measured joints.
-        for raw in (original[-1:] if phase == "face_shelf" else original[1:]):
+        if phase == "seat_lower_seam":
+            # Take up lateral offset while the pads are still in front of the
+            # package. Most inward travel then pushes across its face.
+            start_push = task.fk("right", current, TIP)
+            start_push[1, 3] = y-contact_offset
+            path.append(facing_ik(task, current, start_push))
+        candidates = original[-1:] if phase == "face_shelf" else original[1:]
+        if phase == "release_lower_seam":
+            candidates = []
+            path = [np.asarray(point) for point in reversed(paths["seat_lower_seam"])]
+        for raw in candidates:
             goal = task.fk("right", raw, TIP)
             goal[:3, 3] += delta
             approach = np.clip((end_x-goal[0, 3])/(end_x-low_x), 0., 1.)
             goal[0, 3] -= setback*approach
-            goal[1, 3] -= .076*approach
+            if phase == "seat_lower_seam":
+                goal[1, 3] -= contact_offset*min(1., approach/.40)
+            else:
+                goal[1, 3] -= .076*approach
             # Preserve a low contact across the approach while leaving
             # elbow/column clearance as the native wrist turns outboard.
             low_guard = task.req["scene"]["deck_z_m"] + .062
@@ -173,7 +187,7 @@ def plan_open_seam(task, measured, frame, *, preview=False):
             # Reverse the verified outboard turn only after rising above
             # the package. Both fingers stay open until the shelf is clear.
             face = paths["face_shelf"]
-            path.extend(np.asarray(q) for q in reversed(face[1:]))
+            path.extend(np.asarray(q) for q in reversed(face))
         for point in dense(path, .012):
             update_contact(task, phase, task.fk("right", point, TIP))
             if not task.valid("right", point, finger=width):
@@ -190,7 +204,8 @@ def plan_open_seam(task, measured, frame, *, preview=False):
     a, b = (task.fk("right", v, TIP)[:3, 3] for v in (push[0], push[-1]))
     return dict(paths=paths, width_m=width, geometry=dict(
         start_m=a.tolist(), end_m=b.tolist(), travel_mm=np.round(1000*(b-a), 2).tolist(),
-        row_y_m=float(y), deck_z_m=scene["deck_z_m"], support_x_m=float(support_x), front_setback_m=setback))
+        row_y_m=float(y), contact_y_m=float(y-contact_offset), deck_z_m=scene["deck_z_m"],
+        support_x_m=float(support_x), front_setback_m=setback))
 
 
 def finish_seam(task, q, frame, rest):

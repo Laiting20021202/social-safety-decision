@@ -48,3 +48,23 @@ def test_planned_retraction_leaves_the_pouch_at_its_seated_pose():
 def test_all_open_finger_segments_resume_from_a_guarded_pause():
     guard = SimpleNamespace(grasp_test=True)
     assert all(hand_transit(SimpleNamespace(phase=p), guard) for p in PHASES)
+
+
+def test_wrist_reaim_and_seating_use_only_the_intended_controller():
+    from unittest.mock import Mock
+    from motion import Player
+
+    player = Player.__new__(Player)
+    player.release_epoch = None
+    player.arm = {"left": Mock(), "right": Mock()}
+    player.active = SimpleNamespace(grasp_test=True, phase="left_shelf_view")
+    samples = [(0., [0.]*15, [0.]*15, [0.]*15)]
+    path = SimpleNamespace(window=lambda _: (samples, .32))
+    with patch("motion.arm_window", side_effect=lambda points, start, side: side):
+        assert player.send_window(path, 0., 0) == .32
+        player.arm["left"].publish.assert_called_once_with("left")
+        player.arm["right"].publish.assert_not_called()
+        player.active.phase = "seat_lower_seam"
+        assert player.send_window(path, 0., 0) == .32
+        player.arm["left"].publish.assert_called_once_with("left")
+        player.arm["right"].publish.assert_called_once_with("right")

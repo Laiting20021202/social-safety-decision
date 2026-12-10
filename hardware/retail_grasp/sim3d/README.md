@@ -23,9 +23,15 @@
 
 同一 Thor 程序在雙鏡可用時走 `TemporalPair`。腕鏡朝地面時可用相鄰胸鏡 RGB 單獨更新點圖，並以重見的固定層板特徵核對公尺尺度。工作站以 RGB、曝光 FK、Thor 點及包裝尺寸追蹤從持袋到放袋的同一袋，以 `/cod_grasp/tracked_pouch` 顯示距離與姿勢。前測的持袋加深以張爪前的袋心位移評分，門檻為實測向內至少 3 mm 且達命令位移的一半。−3 mm 無手前測在張爪前量到袋心向內 13.92 mm，規劃值為 14.07 mm，手部停送 0 次，退爪後直立支撐。[張爪前的前測量測](../../../results/shelf_restock/20261210-isaac-chest-tracking/README.md)
 
-共用流程在抬袋後與放袋退爪後各評估一次左腕角度，用可見目標評分並驗路，再依已放袋位置與貨架幾何，以右爪開指重新進場推袋底。P3 無手、0 mm 工程試跑（`direct-grasp-5rp2rl24`）的兩次取景預測覆蓋分別由 17/20 增至 20/20、16/20 增至 20/20。物理紀錄顯示右爪在轉腕及開始下探時先接觸袋上緣，推入階段因追蹤誤差中止，完整推入未通過。原始 `app.log`、`physics.jsonl` 及 `episode.json` 位於工作站 `/dev/shm/openarm-formal-iiu1ouqs/pilot-seam-views-g_titzp6/trials/01-clear/`。正式 15 次仍在準備。
+共用流程在抬袋後與放袋退爪後各評估一次左腕角度，用可見目標評分並驗路，再依已放袋位置與貨架幾何，以右爪開指重新進場推袋底。P3 無手、0 mm 工程試跑（`direct-grasp-5rp2rl24`）的兩次取景預測覆蓋分別由 17/20 增至 20/20、16/20 增至 20/20。物理紀錄顯示右爪在轉腕及開始下探時先接觸袋上緣，推入階段因追蹤誤差中止，完整推入未通過。原始 `app.log`、`physics.jsonl` 及 `episode.json` 位於工作站 `/dev/shm/openarm-formal-iiu1ouqs/pilot-seam-views-g_titzp6/trials/01-clear/`。
 
-使用位置回授的初次預跑通過 9,476 次 MoveIt 預檢並進入抬袋，因開度不再符合持袋條件而停送。初次預跑證據在本機 `~/.local/state/openarm-guarded-grasp-artifacts/formal-isaac-1210-ltwlb54h/pilot-01.log`。三種手部條件各五次的[修正前對照](../../../results/shelf_restock/20261210-isaac-trials/README.md)已封存。新版的誤判、顯示連續性、速度與袋底判定仍待另輪驗收。
+P5 發生 Vulkan 顯示記憶體不足，連續黑幀使工作站暫停送出，該回合由操作員中斷並排除。P6 將雙鏡各設為 640 × 360，每秒排程 15 對，關閉 headless viewport，袋體網格只在變形超過閾值時更新。該輪無 GPU 中止。物理紀錄在轉腕、下探階段沒有右爪與袋體的接觸，進入 `seat_lower_seam` 後右臂左指接觸 Band2。底帶 X 由 258.3 增至 311.1 mm，袋體偏擺由 −54.7° 變為 −28.4°。終點精度微調被 `openarm_right_right_finger/reference_pouch` 碰撞檢查攔下，尚未驗到退爪後直立支撐。P6 原始資料位於工作站 `/dev/shm/openarm-formal-iiu1ouqs/pilot-seam-renderer-6pf968uw/trials/01-clear/`。
+
+P7 沿用同一取放程式。開指在低位先移到列中心減 18 mm，再主要沿 +X 推袋底，最後沿原入路退爪，取消額外的終點精度追蹤指令。P7 退爪並回垂姿後仍有層板支撐，底帶與底縫分別保留 +31.70 與 +29.51 mm 位移，袋體末段漂移 0 mm，手停 0 次。距後支撐 71.18 mm、偏擺 −11.81°，未達靠背對齊門檻。另一條 P8 路線側向位移更大且將袋推出，未納入正式試驗。P7 版離線套件通過 739 項，紀錄在工作站 `~/.local/state/openarm-guarded-grasp-artifacts/formal-isaac-1210-ltwlb54h/optimization/suite-normal-open-seam.log`。
+
+新版正式試驗已按凍結條件在 domain 198 啟動。三種手部條件各五次，採 P7 推法、列向配準限 ±12 mm，以及放手後 RGB 重定位。實機唯讀核對顯示已安裝的控制 YAML 與 Isaac SHA-256 相同，domain 4 當時沒有關節與雙鏡發布，未送實機指令。[前測樣本與正式試驗範圍](../../../results/shelf_restock/20261210-isaac-chest-tracking/README.md#開指推袋底工程試跑)
+
+使用位置回授的初次預跑通過 9,476 次 MoveIt 預檢並進入抬袋，因開度不再符合持袋條件而停送。初次預跑證據在本機 `~/.local/state/openarm-guarded-grasp-artifacts/formal-isaac-1210-ltwlb54h/pilot-01.log`。三種手部條件各五次的[修正前對照](../../../results/shelf_restock/20261210-isaac-trials/README.md)已封存。新版的誤判、顯示連續性、速度與袋底判定由本輪正式試驗驗收，結果待彙整。
 
 ## ROS 2 上架與手部追蹤
 

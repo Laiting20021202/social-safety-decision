@@ -1945,13 +1945,13 @@ class Active:
             frame, source = observed_pouch_frame(self.node.current_pouch_track(), released, time.time_ns())
             preview = self.request("open_seam", frame=frame.tolist(), preview=True)
             if self.placement_camera(frame, preview["paths"]["seat_lower_seam"]):
-                frame, source = observed_pouch_frame(self.node.current_pouch_track(), frame, time.time_ns())
+                refreshed, evidence = observed_pouch_frame(self.node.current_pouch_track(), frame, time.time_ns())
+                if evidence != "registered_release":
+                    frame, source = refreshed, evidence
             seam = self.request("open_seam", frame=frame.tolist())
             report("open_seam_planned", source=source, **seam["geometry"])
             for phase in OPEN_SEAM_PHASES:
-                self.move(phase, "right", seam["paths"][phase][1:], seam["width_m"],
-                          precision="seat" if phase == "seat_lower_seam" else None,
-                          dwell=.30)
+                self.move(phase, "right", seam["paths"][phase][1:], seam["width_m"], dwell=.30)
             frame, source = observed_pouch_frame(self.node.current_pouch_track(), frame, time.time_ns())
             plan = self.request("finish_seam", frame=frame.tolist(), rest=self.rest)
             self.vision.released = np.array(plan["placed"])

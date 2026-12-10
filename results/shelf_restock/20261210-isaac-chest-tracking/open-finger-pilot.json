@@ -1,0 +1,232 @@
+{
+  "scope": "Open-finger seating engineering pilots in Isaac and read-only hardware readiness. Formal batch results are pending.",
+  "axes": "Positive X points inward on the shelf. Positive Y is lateral. Retained displacement is final sample minus the supplied PhysX sample nearest the face_shelf stage start, after verified opening and withdrawal.",
+  "P7_open_fingers": {
+    "application_run": "direct-grasp-9olfqh5y",
+    "condition": "clear",
+    "feed_offset_mm": 0,
+    "application_exit_code": 0,
+    "sources": {
+      "episode": {
+        "path": "/dev/shm/openarm-formal-iiu1ouqs/pilot-seam-normal-nb63cwr_/trials/01-clear/episode.json",
+        "sha256": "8787dac64fc54674836ba28c1b16495c57088d3e04f0f8c68f4cc943b8adca67"
+      },
+      "application": {
+        "path": "/dev/shm/openarm-formal-iiu1ouqs/pilot-seam-normal-nb63cwr_/trials/01-clear/app.log",
+        "sha256": "a4a00e37d07addb100531085353eff96add526fde99c94e717e0ea957eea2b44"
+      },
+      "physics": {
+        "path": "/dev/shm/openarm-formal-iiu1ouqs/pilot-seam-normal-nb63cwr_/trials/01-clear/physics.jsonl",
+        "sha256": "bceea63b89e083d9f90f4d3656ef7256c6cd1572c8d54c42060c2dd91f50de1d"
+      },
+      "score": {
+        "path": "/dev/shm/openarm-formal-iiu1ouqs/pilot-seam-normal-nb63cwr_/scores.json",
+        "sha256": "8a0f9c1ea10b92e0ed5e44a6aff67f87c00a0c841a98fd15c5fe79af8ad10726"
+      },
+      "scorer": {
+        "path": "/dev/shm/openarm-formal-iiu1ouqs/pilot-seam-normal-nb63cwr_/score.py",
+        "sha256": "66e21bacfcf5aeea1884f4548fcf726ac442bc32bfc5d99ab68bc9cca14209b0"
+      }
+    },
+    "samples": {
+      "before_open_finger_approach": {
+        "stamp_ns": 1796891397411823143,
+        "pouch_bottom_band_m": [
+          0.25295424461364746,
+          -0.055137887597084045,
+          0.12549670040607452
+        ],
+        "pouch_lower_seam_m": [
+          0.2497962383343275,
+          -0.05067832757826524,
+          0.11250510069742863
+        ],
+        "yaw_deg": -54.2
+      },
+      "final": {
+        "stamp_ns": 1796891574497917646,
+        "pouch_bottom_band_m": [
+          0.28465208411216736,
+          -0.00047909587738104165,
+          0.12558312714099884
+        ],
+        "pouch_lower_seam_m": [
+          0.2793101389149769,
+          0.000668312423012389,
+          0.11259122897661343
+        ],
+        "yaw_deg": -11.81
+      }
+    },
+    "retained_bottom_band_shift_xyz_mm": [
+      31.7,
+      54.66,
+      0.09
+    ],
+    "score": {
+      "open_stages": [
+        "face_shelf",
+        "lower_open_fingers",
+        "seat_lower_seam",
+        "release_lower_seam",
+        "clear_shelf"
+      ],
+      "verified_open_mm": 39.85,
+      "lower_material_contact": [
+        [
+          "/World/OpenArm/root_joint/openarm_right_left_finger",
+          "/World/Pouch1/Band1"
+        ],
+        [
+          "/World/OpenArm/root_joint/openarm_right_left_finger",
+          "/World/Pouch1/Band2"
+        ]
+      ],
+      "retained_bottom_band_advance_mm": 31.7,
+      "retained_weld_advance_mm": 29.51,
+      "final_bottom_band_to_support_mm": 71.18,
+      "yaw_after_deg": -11.81,
+      "final_bottom_gap_mm": 0.0,
+      "final_drift_mm": 0.0,
+      "stops_total": 0,
+      "supported_after_withdrawal": true,
+      "returned": true,
+      "post_open_push_verified": false,
+      "endpoint_passed": false
+    },
+    "pilot_reference_alignment_limits": {
+      "bottom_band_to_backing_mm_max": 35,
+      "absolute_yaw_deg_max": 6
+    },
+    "orientation_reacquisition": {
+      "source": {
+        "path": "~/.local/state/openarm-guarded-grasp-artifacts/optimized-isaac-1210-qj3k5pss/orientation-reacquisition.json",
+        "sha256": "da8c1696e753baccf285db1c84b29cdf32b9ae83f9d60835d757e7f6df66bc46"
+      },
+      "method": "Offline replay of the original RGB and joint stream with the same Thor model. Final PhysX yaw is used as the evaluation reference.",
+      "updated_frames": 11,
+      "dual_camera_frames": 7,
+      "prior_yaw_deg": -43.31,
+      "final_physics_yaw_deg": -11.81,
+      "prior_absolute_yaw_error_deg": 31.5,
+      "dual_camera_yaw_deg": [
+        -11.15,
+        -11.57,
+        -10.2,
+        -10.46,
+        -11.26,
+        -11.95,
+        -11.04
+      ],
+      "dual_camera_yaw_range_deg": [
+        -11.95,
+        -10.2
+      ],
+      "dual_camera_absolute_yaw_error_deg": {
+        "min": 0.14,
+        "median": 0.66,
+        "max": 1.61
+      },
+      "formal_rviz_per_trial_check": "pending"
+    }
+  },
+  "P8_open_fingers": {
+    "application_run": "direct-grasp-ic2q_p9u",
+    "condition": "clear",
+    "feed_offset_mm": 0,
+    "application_exit_code": 0,
+    "sources": {
+      "episode": {
+        "path": "/dev/shm/openarm-formal-iiu1ouqs/pilot-seam-adaptive-_ovwuh6m/trials/01-clear/episode.json",
+        "sha256": "0a3b12699b536a4a1a9195c4a1f473abd0ce5d1544ed29ab838fc4f4cdea67b9"
+      },
+      "application": {
+        "path": "/dev/shm/openarm-formal-iiu1ouqs/pilot-seam-adaptive-_ovwuh6m/trials/01-clear/app.log",
+        "sha256": "77135b8d513986ef48e255aad4638de1a93c046279cfcb6ee31b74e6b7480511"
+      },
+      "physics": {
+        "path": "/dev/shm/openarm-formal-iiu1ouqs/pilot-seam-adaptive-_ovwuh6m/trials/01-clear/physics.jsonl",
+        "sha256": "07083eec12f0cb7467bbad2230661e69c10a514bd29e384cce3505c325f79c77"
+      }
+    },
+    "samples": {
+      "before_open_finger_approach": {
+        "stamp_ns": 1796891879977634213,
+        "pouch_bottom_band_m": [
+          0.2789275348186493,
+          -0.03946823254227638,
+          0.12641917169094086
+        ],
+        "pouch_lower_seam_m": [
+          0.2773992933583936,
+          -0.03789203730934977,
+          0.11249715930629565
+        ],
+        "yaw_deg": -45.49
+      },
+      "final": {
+        "stamp_ns": 1796892059196414904,
+        "pouch_bottom_band_m": [
+          0.2387263923883438,
+          0.1139250323176384,
+          0.13565701246261597
+        ],
+        "pouch_lower_seam_m": [
+          0.23843651386742243,
+          0.10298759767397563,
+          0.14454131525293515
+        ],
+        "yaw_deg": 89.87
+      }
+    },
+    "retained_bottom_band_shift_xyz_mm": [
+      -40.2,
+      153.39,
+      9.24
+    ],
+    "included_in_frozen_formal_set": false
+  },
+  "formal_protocol": {
+    "source": {
+      "path": "/dev/shm/openarm-formal-iiu1ouqs/formal-shared-openarm-ykyhslko/trials/protocol.json",
+      "sha256": "da3c763c055695495b6e5902081f7c7b6306f59c6a4aeb340acbf76a87c6a440"
+    },
+    "conditions": [
+      "clear",
+      "inside",
+      "outside"
+    ],
+    "feed_offsets_mm": [
+      0,
+      3,
+      -3,
+      6,
+      -6
+    ],
+    "device_ros_domain": 198,
+    "placement_path": "P7 offset inward stroke and retraced exit with shelf-row registration limited to ±12 mm and post-release RGB reacquisition",
+    "status_at_audit": "running"
+  },
+  "hardware_readiness": {
+    "controller_yaml_sha256": "be72b4744050693d8a2750a2a34c1495f6974cab44b358f53f54470baae9b230",
+    "installed_hardware_yaml": {
+      "path": "~/.local/state/openarm-guarded-grasp-artifacts/optimized-isaac-1210-qj3k5pss/hardware-resolution-1210.log",
+      "sha256": "1aa16fbe5f1a2b5d94389b7ffda45315468ddfb09c814ee50bac45e66f71b35e"
+    },
+    "isaac_device": {
+      "path": "/dev/shm/openarm-formal-iiu1ouqs/formal-shared-openarm-ykyhslko/runs/isaac-grasp-86s2jyjy/device.json",
+      "sha256": "193fba573e3d4175842e0686830c2b49b30413d526a9a50086b7d75ee2fe5f58"
+    },
+    "readiness_report": {
+      "path": "~/.local/state/openarm-guarded-grasp-artifacts/optimized-isaac-1210-qj3k5pss/hardware-ready-before-preview.log",
+      "sha256": "1eeb4bea0dcb75b4405a63413b336334473ff86b610154810c8c3e7cec1ad85c"
+    },
+    "ros_domain": 4,
+    "joint_state_topic_discovered": false,
+    "camera_publisher_counts": [
+      0,
+      0
+    ],
+    "actuation_sent": false
+  }
+}
