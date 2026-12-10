@@ -19,6 +19,7 @@ from trajectory_profile import arm_window, Profile, ARM_SPEED, FINGER_SPEED, BRA
 from tracking import ToolProgress, tool_tolerance, TransitLag, TrackingProgress, ARM_TOL, MAX_LEAD, PAUSE_LEAD, TRANSIT_RATE, TRIM_STEP, EndpointCorrection
 from active.hand_pause import DIRECT_RIGHT, LiftEndpoint, hand_transit
 from active.hand_stop import LiftHold
+from active.open_seam import PHASES as OPEN_SEAM_PHASES
 from grip import Grip, GripContactLost, LOAD_BAND, MAX_WIDTH, TAKEUP_BUDGET, PRELOAD, FIRM_LEAD, MAX_CLOSING_SHAFT, CLOSE_SPEED
 from kinematics import ToolCorrection
 from route import PINCH
@@ -26,6 +27,11 @@ from route import ARM, CONTROLLER, GRIPPER, SIDES
 
 PERIOD = .10          # seconds between overlapping arm messages
 FINGER_TOL = .0017
+
+def seating_fingers_are_open(phase, width, target, upper):
+    return (phase in OPEN_SEAM_PHASES and target >= .038
+            and target-FINGER_TOL <= width <= upper+FINGER_TOL)
+
 
 
 class TrackingLag(RuntimeError):
@@ -779,6 +785,11 @@ class Player:
             if self.grip is not None and self.grip.hold is not None:
                 finger = abs(actual[-1] - self.grip.width)
             finger_ready = finger <= FINGER_TOL
+            if grasp_test and seating_fingers_are_open(
+                    self.active.phase, actual[-1], target[-1], self.node.limits[-1][1]):
+                # The film can widen unloaded fingers during the push. Require
+                # a measured open jaw and the normal stationary arm dwell.
+                finger_ready = True
             if self.grip is not None and self.grip.load_target is not None:
                 # Jaw position can change under a soft, still-loaded pouch.
                 # The grip monitor checks width, load and deflection; the dwell

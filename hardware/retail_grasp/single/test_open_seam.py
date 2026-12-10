@@ -68,3 +68,14 @@ def test_wrist_reaim_and_seating_use_only_the_intended_controller():
         assert player.send_window(path, 0., 0) == .32
         player.arm["left"].publish.assert_called_once_with("left")
         player.arm["right"].publish.assert_called_once_with("right")
+
+
+
+def test_unloaded_push_accepts_only_open_finger_deflection():
+    from motion import seating_fingers_are_open
+
+    assert seating_fingers_are_open("seat_lower_seam", .044, .040, .044)
+    assert seating_fingers_are_open("release_lower_seam", .040, .040, .044)
+    assert not seating_fingers_are_open("seat_lower_seam", .036, .040, .044)
+    assert not seating_fingers_are_open("seat_lower_seam", .047, .040, .044)
+    assert not seating_fingers_are_open("release_on_shelf", .044, .040, .044)

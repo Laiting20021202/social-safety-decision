@@ -27,4 +27,6 @@
 
 另一開指候選 P8（`direct-grasp-ic2q_p9u`）在相同取樣區間將底帶往架外推 40.20 mm，側移 153.39 mm，超過 P7 的 54.66 mm，未納入正式試驗。正式版保留 P7 的推法，列向配準限 ±12 mm，並在放手後由 RGB 重定位。凍結的試驗為無手、區內手、區外手各跑 0、+3、−3、+6、−6 mm 五個供料偏移。
 
+首個正式區塊 `formal-shared-openarm-ykyhslko` 的第一輪無手、0 mm 試驗中，袋體將指寬從命令的 40 mm 撐到實測 44 mm，底帶向內移動約 59 mm。停穩等待將指寬差判為追蹤未收斂，回合中止，該區塊留作工程樣本。修正僅在開指推入階段接受符合限位的實測張開，沿用手臂停穩與層板支撐檢查。離線套件通過 740 項（`suite-open-finger-dwell.log`）。正式 15 回合已在 `formal-shared-openarm-final-5eqb8e83` 以同一修正版從頭重跑，結果待彙整。
+
 實機只完成唯讀準備。NUC 的 installed 控制 YAML SHA-256 與 Isaac 相同，當時 domain 4 沒有關節或雙鏡發布，沒有實機動作。[精選物理樣本、原始 SHA-256 與試驗來源](open-finger-pilot.json)
