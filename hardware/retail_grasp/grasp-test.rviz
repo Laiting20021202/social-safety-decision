@@ -20,7 +20,7 @@ Visualization Manager:
         Durability Policy: Transient Local
         Reliability Policy: Reliable
     - Class: rviz_default_plugins/PointCloud2
-      Name: Thor Temporal MASt3R surface
+      Name: Thor chest and wrist surface
       Enabled: true
       Topic:
         Value: /cod_grasp/cloud
@@ -63,11 +63,12 @@ Visualization Manager:
       Topic:
         Value: /cod_grasp/recognition
         Reliability Policy: Reliable
+        Durability Policy: Transient Local
     - Class: rviz_default_plugins/MarkerArray
-      Name: Held pouch
+      Name: Tracked pouch
       Enabled: true
       Topic:
-        Value: /cod_grasp/held_pouch
+        Value: /cod_grasp/tracked_pouch
         Reliability Policy: Reliable
         Durability Policy: Transient Local
     - Class: rviz_default_plugins/MarkerArray

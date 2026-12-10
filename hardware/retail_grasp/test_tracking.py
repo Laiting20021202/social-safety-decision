@@ -471,3 +471,23 @@ class NativeTrackingTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+def test_measured_dwell_resolves_small_latched_velocity_and_rejects_real_motion():
+    from types import SimpleNamespace
+    from motion import Player
+
+    moving = [0.] * 15
+    moving[12] = .076
+    pose = [0.] * 14
+    player = Player.__new__(Player)
+    player.active = SimpleNamespace(grasp_test=True)
+    player.last_stamp = 400_000_000
+    player.arm_samples = [(i*50_000_000, pose.copy()) for i in range(9)]
+    assert player.arm_stationary(moving, .045)
+    moving[12] = .31
+    assert player.arm_stationary(moving, .045)
+    player.arm_samples[4][1][12] = .002
+    assert not player.arm_stationary(moving, .045)
+    player.arm_samples = player.arm_samples[-3:]
+    assert not player.arm_stationary(moving, .045)

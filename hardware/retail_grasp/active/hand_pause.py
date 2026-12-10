@@ -5,17 +5,18 @@ import time
 import numpy as np
 
 from active.hand_stop import HandStop
+from active.open_seam import PHASES as OPEN_SEAM_PHASES
 
 
 HAND_TRANSITS = ("taught_start", "right_approach", "carry_to_shelf", "return_wrist")
 
 
-DIRECT_RIGHT = (*HAND_TRANSITS, "grasp", "lift", "seat_on_shelf", "release_on_shelf", "withdraw_from_shelf")
+DIRECT_RIGHT = (*HAND_TRANSITS, "grasp", "lift", "seat_on_shelf", "press", "release_on_shelf", "withdraw_from_shelf", *OPEN_SEAM_PHASES)
 
 
 def hand_transit(task, guard):
     return task.phase in HAND_TRANSITS or (
-        getattr(guard, "grasp_test", False) is True and task.phase in (*DIRECT_RIGHT, "natural_rest", "inspect_pouch", "confirm_placement")
+        getattr(guard, "grasp_test", False) is True and task.phase in (*DIRECT_RIGHT, "left_shelf_view", "natural_rest", "inspect_pouch", "confirm_placement")
     ) or (
         task.phase in ("left_observe", "left_aim")
         and guard.stop_only is True and guard.auto_resume is True

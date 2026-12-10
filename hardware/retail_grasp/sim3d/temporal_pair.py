@@ -526,6 +526,31 @@ class TemporalPair(SemanticPair):
                 self.close()
                 raise
 
+    def chest_depth(self, previous, current):
+        """Thor's relative optical Z on two chronological frames from the fixed camera."""
+        from sim3d.semantic import _jpeg_shape
+        from sim3d.stereo import RAW_HW, calibration
+
+        k, _ = calibration(current["K"], np.eye(4))
+        if (not 0 < current["stamp_ns"] - previous["stamp_ns"] <= 1_000_000_000
+                or not np.array_equal(k, previous["K"])):
+            raise TemporalError("Chest frames must share calibration and be less than one second apart")
+        frames = []
+        for f in (current, previous):
+            identity = _identity(f)
+            if identity["camera_id"] != "chest" or tuple(_jpeg_shape(f["jpeg"], identity)) != RAW_HW:
+                raise TemporalError("Invalid fixed-chest frame")
+            frames.append(dict(**identity, jpeg=base64.b64encode(f["jpeg"]).decode()))
+        with self._lock:
+            self.start()
+            result = self._request(dict(op="chest", request_id=uuid.uuid4().hex, views=frames, K=k.tolist()))
+        if result.get("views") != [_identity(f) for f in (current, previous)] or result.get("op") != "chest":
+            raise TemporalError("Chest pointmap does not match the input exposures")
+        data = base64.b64decode(result["optical_z"], validate=True)
+        if len(data) != 120*160*4:
+            raise TemporalError("Invalid chest pointmap size")
+        return np.frombuffer(data, "<f4").reshape(120, 160)
+
     def infer(self, views, q, *, features=False):
         if features not in (False, True, "rgbd", "hand"):
             raise TemporalError("Invalid Temporal output profile")
@@ -749,6 +774,28 @@ def _worker():
         request = json.loads(line)
         if request.get("op") == "shutdown":
             return
+        if request.get("op") == "chest":
+            from sim3d.semantic import _jpeg_shape
+            from sim3d.stereo import RAW_HW, calibration
+
+            k, _ = calibration(request["K"], np.eye(4))
+            mx, my = maps(tuple(k.ravel()), (), "")
+            images = []
+            for frame in request["views"]:
+                identity = _identity(frame)
+                jpeg = base64.b64decode(frame["jpeg"], validate=True)
+                if identity["camera_id"] != "chest" or tuple(_jpeg_shape(jpeg, identity)) != RAW_HW:
+                    raise TemporalError("Invalid Thor chest input")
+                images.append(cv2.remap(np.asarray(Image.open(io.BytesIO(jpeg)).convert("RGB")), mx, my, cv2.INTER_LINEAR))
+            if len(images) != 2 or not 0 < request["views"][0]["stamp_ns"] - request["views"][1]["stamp_ns"] <= 1_000_000_000:
+                raise TemporalError("Invalid fixed-chest exposure interval")
+            with torch.inference_mode(), contextlib.redirect_stdout(sys.stderr):
+                _, frozen = model.rgb_features(np.stack(images))
+                z = frozen["raw"][0, :, :, 2]
+                z = np.where((frozen["raw_conf"][0] > 1.) & np.isfinite(z) & (z > 0), z, 0).astype("<f4")
+            _emit(dict(op="chest", request_id=request["request_id"], views=[_identity(f) for f in request["views"]],
+                       optical_z=base64.b64encode(z.tobytes()).decode()))
+            continue
         if request.get("op") == "reset":
             model.reset()
             if state is None or request.get("new_session") is True:

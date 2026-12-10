@@ -99,7 +99,7 @@ def set_film_dimensions(print_scale):
     shape.cache_clear()
 
 
-def workcell(world, request):
+def workcell(world, request, feed_offset_mm=0.):
     stage, scene = world.stage, request["scene"]
     survey_surface(stage, request["chest"], scene)
     UsdLux.DomeLight.Define(stage, "/World/RoomLight").CreateIntensityAttr(950.)
@@ -120,26 +120,25 @@ def workcell(world, request):
     lo, hi = reference_bounds(scene)
     box("ShelfPouch", (lo+hi)/2, hi-lo)
     feed = json.loads(Path("/grasp/taught-route.json").read_text())["packets"][0]
-    center = np.array(feed["feed_center_m"])
-    # The operator presents the print between parallel pads. Set the passive
-    # holder to that orientation while preserving the recorded grasp on the film.
-    nominal = np.array(feed["feed_rotation"])
+    nominal = np.asarray(feed["feed_rotation"])
     pickup = np.asarray(feed["precision"]["pickup"])
     normal = pickup[:3, 1].copy()
     normal /= np.linalg.norm(normal)
     length = nominal[:, 2] - normal * (nominal[:, 2] @ normal)
     length /= np.linalg.norm(length)
     rot = np.column_stack((normal, np.cross(length, normal), length))
-    center = pickup[:3, 3] - rot @ (nominal.T @ (pickup[:3, 3]-center))
+    point_on_film = nominal.T @ (pickup[:3, 3] - np.asarray(feed["feed_center_m"]))
+    center = pickup[:3, 3] - rot @ point_on_film + length * feed_offset_mm / 1000.
     material(stage, "PrintedFilm", "/task/cod_snack_reference.jpg")
     material(stage, "ReverseFilm")
     set_film_dimensions(request["chest"]["print_scale_m"])
-    pouch = Packet(stage, 0, 839110, center, rot)
+    staging = np.array([0., -12., 0.])
+    pouch = Packet(stage, 0, 839110, center + staging, rot)
+    carriage = []
     local = pouch.asset.local.copy()
     local[:, 2] += CENTRES[pouch.asset.band_ids]
     boundary = local @ rot.T + center
     bottom = boundary[:, 2].min()
-    box("FeedRest", [center[0], center[1], bottom-.015], [.16, .22, .03], visible=True)
     # Support the lower edge of the packet at the measured handoff pose.
     height = .040
     strip = boundary[boundary[:, 2] < bottom+height]
@@ -150,13 +149,23 @@ def workcell(world, request):
     rail_center = strip.mean(axis=0)
     rail_center += up * (bottom + height/2 - rail_center[2]) / up[2]
     across = strip @ normal
+    # A narrow channel supports the lower edge without filling the neutral jaw volume.
+    horizontal = np.cross(along, [0., 0., 1.])
+    axes = np.column_stack((horizontal, along, [0., 0., 1.]))
+    footprint = strip @ axes
+    lo, hi = footprint.min(axis=0), footprint.max(axis=0)
+    middle = axes @ ((lo + hi) / 2)
+    rest = np.array([*middle[:2], bottom-.005])
+    carriage.append((box("FeedRest", rest + staging, [hi[0]-lo[0]+.012, hi[1]-lo[1]+.012, .010],
+                         visible=True, orientation=Rotation.from_matrix(axes).as_quat()[[3, 0, 1, 2]]), rest))
     for side, position in [("Front", across.min()-.004), ("Rear", across.max()+.004)]:
         location = rail_center + normal*(position - rail_center @ normal)
-        lip = box("FeedLip"+side, location, [.007, .22, height], visible=True, orientation=rail_q)
+        lip = box("FeedLip"+side, location+staging, [.007, hi[1]-lo[1]+.012, height], visible=True, orientation=rail_q)
+        carriage.append((lip, location))
         contact = PhysxSchema.PhysxCollisionAPI.Apply(lip.prim)
         contact.CreateContactOffsetAttr(.0005)
         contact.CreateRestOffsetAttr(0.)
-    return pouch, center, rot
+    return pouch, center, rot, carriage
 
 
 def openarm(world):
@@ -170,6 +179,7 @@ def openarm(world):
             continue
         if prim.HasAPI(UsdPhysics.RigidBodyAPI):
             PhysxSchema.PhysxRigidBodyAPI.Apply(prim).CreateDisableGravityAttr(True)
+            PhysxSchema.PhysxContactReportAPI.Apply(prim).CreateThresholdAttr(0.)
         if prim.IsA(UsdPhysics.PrismaticJoint) and "finger_joint" in prim.GetName():
             if "finger_joint2" in prim.GetName():
                 # One V10 motor moves both pads through the mechanical linkage.

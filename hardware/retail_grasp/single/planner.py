@@ -159,7 +159,8 @@ class Planning:
                 obj.primitives[0].dimensions = [
                     d + 2 * lift_buffer for d in obj.primitives[0].dimensions
                 ]
-        for i, (lo, hi) in enumerate(self.req.get("obstacles", [])):
+        bounds = [*self.req.get("obstacles", []), *getattr(self, "bottom_boxes", [])]
+        for i, (lo, hi) in enumerate(bounds):
             lo, hi = np.array(lo), np.array(hi)
             if lo.shape != (3,) or hi.shape != (3,) or np.any(hi <= lo):
                 raise ValueError("invalid obstacle bounds")
@@ -174,14 +175,17 @@ class Planning:
             raise RuntimeError("MoveIt scene rejected")
 
     def pedestal_matrix(self, fixtures):
+        return self.contact_matrix([(BASE, fixture) for fixture in fixtures], True)
+
+    def contact_matrix(self, pairs, enabled):
         from moveit_msgs.srv import GetPlanningScene
         from moveit_msgs.msg import PlanningSceneComponents, AllowedCollisionEntry
 
         query = GetPlanningScene.Request()
         query.components.components = PlanningSceneComponents.ALLOWED_COLLISION_MATRIX
         acm = self.call(GetPlanningScene, query).scene.allowed_collision_matrix
-        for fixture in fixtures:
-            for n in (BASE, fixture):
+        for first, second in pairs:
+            for n in (first, second):
                 if n not in acm.entry_names:
                     acm.entry_names.append(n)
                     for row in acm.entry_values:
@@ -189,9 +193,9 @@ class Planning:
                     acm.entry_values.append(
                         AllowedCollisionEntry(enabled=[False] * len(acm.entry_names))
                     )
-            i, j = acm.entry_names.index(BASE), acm.entry_names.index(fixture)
-            acm.entry_values[i].enabled[j] = True
-            acm.entry_values[j].enabled[i] = True
+            i, j = acm.entry_names.index(first), acm.entry_names.index(second)
+            acm.entry_values[i].enabled[j] = enabled
+            acm.entry_values[j].enabled[i] = enabled
         return acm
 
     def state(self, side, q, bag=None, finger=None):
@@ -477,9 +481,128 @@ class Planning:
                 return goal, dict(center_distance_m=float(separation), edge_px=float(margin))
         return None
 
+    def wrist_margins(self, goal, targets):
+        """Frustum margins of the native image and the crop actually sent to Thor."""
+        camera = self.req["observer_camera"]
+        k = np.asarray(camera["K"])
+        size = np.asarray(camera["size"])[::-1]
+        optical = self.fk("left", goal, HAND) @ np.asarray(camera["hand_from_wrist"])
+        xyz = (targets-optical[:3, 3]) @ optical[:3, :3]
+        depth = np.maximum(xyz[:, 2:], 1e-6)
+        uv = (xyz @ k.T)[:, :2]/depth
+        native = np.minimum(uv/size, 1.-uv/size)
+        thor = .5 - abs(xyz[:, :2]/depth)*(160./np.tan(np.deg2rad(25.)))/[320., 240.]
+        margin = np.minimum(native, thor).min(axis=1)
+        return np.where(xyz[:, 2] > .08, margin, -np.inf), optical[:3, 3]
+
+    def placement_camera(self, q, frame, bag=None, push=None):
+        """At a stopped boundary, choose a local left view of today's pouch and push corridor."""
+        from active.pouch import reference_bounds
+        from relative_boxes import HELD_SIZE
+        start = np.array(q[:7])
+        if not self.req.get("observer_camera"):
+            return dict(path=[], reason="missing wrist intrinsics")
+        scene = self.req["scene"]
+        signs = np.array([[x, y, z] for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)])
+        corners = (signs*HELD_SIZE/2) @ frame[:3, :3].T + frame[:3, 3]
+        rear_lo, rear_hi = reference_bounds(scene)
+        front, row, deck = rear_lo[0], scene["occupied_center_m"][1], scene["deck_z_m"]
+        corridor = np.array([[x, row+y, deck+z] for x in (front-.15, front-.03)
+                             for y in (-.045, .045) for z in (.04, .10)])
+        rear_face = np.array([[front, y, z] for y in (rear_lo[1], rear_hi[1])
+                              for z in (deck+.01, deck+.195)])
+        palm = self.fk("right", q[7:14], "openarm_right_hand")[:3, 3]
+        tip = self.fk("right", q[7:14], TIP)
+        blockers = palm + np.linspace(0., .65, 4)[:, None]*(tip[:3, 3]-palm)
+        # Weight the bottom corners twice and keep the rear pouch and both
+        # fingertips framed throughout the proposed push as well as at rest.
+        targets = np.vstack((corners, corners[signs[:, 2]<0], corridor, rear_face))
+        finger_targets = []
+        for joints, opening in [(q[7:14], q[-1]), *((j, .04) for j in (push or []))]:
+            tool = self.fk("right", joints, TIP)
+            local = np.array([[x, side*opening, z] for side in (-1, 1)
+                              for x in (-.01,.01) for z in (-.025,.006)])
+            finger_targets.extend(local @ tool[:3, :3].T + tool[:3, 3])
+        all_targets = np.vstack((targets, finger_targets))
+        def score(goal):
+            margins, eye = self.wrist_margins(goal, all_targets)
+            margin, fingers = margins[:len(targets)], margins[len(targets):]
+            rays = targets-eye
+            depths = np.linalg.norm(rays, axis=1)
+            unit = rays/depths[:, None]
+            along = (blockers-eye) @ unit.T
+            radius = np.linalg.norm((blockers-eye)[:, None, :] - along[:, :, None]*unit, axis=2)
+            blocked = ((radius<.027) & (along>0.) & (along<depths-.025)).any(axis=0)
+            visible = (margin>=.025) & ~blocked
+            covered = int(visible.sum() + (fingers>=.025).sum())
+            return covered, round(float(np.clip(margins.min(), -1, 1)), 4)
+        before = score(start)
+        candidates = []
+        lo, hi = self.limits[7:14].T
+        for shoulder, elbow in ((0.,0.),(.16,0.),(-.16,0.),(0.,.16),(0.,-.16)):
+            for wrist in (-.22,-.11,0.,.11,.22):
+                for roll in (-.22,0.,.22):
+                    goal = start.copy()
+                    goal[[1,3,5,6]] += [shoulder,elbow,wrist,roll]
+                    if np.any(goal<lo) or np.any(goal>hi) or np.allclose(goal,start):
+                        continue
+                    rank = score(goal)
+                    if rank[0]>before[0] or rank[0]==before[0] and rank[1]>=before[1]+.025:
+                        candidates.append((rank,-np.linalg.norm(goal-start),goal))
+        info = dict(before=list(before), target_count=len(all_targets))
+        self.update(scene, lift_buffer=.02)
+        try:
+            for rank, _, goal in sorted(candidates,key=lambda v:v[:2],reverse=True):
+                path = np.array([start,goal])
+                if all(self.valid("left", a, bag, q[-1]) for a in dense(path, .012)):
+                    return dict(path=path.tolist(), after=list(rank), **info)
+        finally:
+            self.update(scene)
+        return dict(path=[], after=list(before), **info)
+
+    def workcell_views(self):
+        """Rank optical poses by how much of the feed and the full shelf pouch fits on screen."""
+        scene, example = self.req["scene"], self.record()
+        half = np.array([.012, .072, .096])
+        corners = np.array([[x, y, z] for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)]) * half
+        shelf = np.array([*self.req["slots"][:1], scene["occupied_center_m"]])
+        targets = np.vstack([center + corners for center in shelf] +
+                            [example["feed_center_m"] + corners @ np.asarray(example["feed_rotation"]).T])
+        pickup_frame = np.eye(4)
+        pickup_frame[:3, :3], pickup_frame[:3, 3] = example["feed_rotation"], example["feed_center_m"]
+        grasp = np.linalg.solve(example["precision"]["pickup"], pickup_frame)
+        carry = next(step["q"] for step in example["segments"] if step["name"] == "carry")
+        for index in np.linspace(0, len(carry)-1, 4, dtype=int):
+            pouch = self.fk("right", carry[index], TIP) @ grasp
+            targets = np.vstack([targets, corners @ pouch[:3, :3].T + pouch[:3, 3]])
+        candidates = []
+        lo, hi = self.limits[7:14].T
+        for shoulder in (0., -.35, -.58, -.76, -.91):
+            for elbow in (-.40, -.16, 0., .19):
+                for roll in (0., -.40, -.80, -1.10):
+                    for sweep, yaw, pitch in ((0., 0., 0.), (0., .30, 0.), (.16, .30, 0.), (0., -.30, 0.), (0., 0., -.25)):
+                        goal = D415_OBSERVER.copy()
+                        goal[[0, 1, 3, 4, 5, 6]] += [sweep, shoulder, elbow, yaw, pitch, roll]
+                        if np.any(goal < lo) or np.any(goal > hi):
+                            continue
+                        border, _ = self.wrist_margins(goal, targets)
+                        if not np.isfinite(border).all():
+                            continue
+                        coverage, worst = float(np.mean(border >= .025)), float(border.min())
+                        score = (coverage, worst, -np.linalg.norm(goal-D415_OBSERVER))
+                        candidates.append((score, goal, dict(visible_corners=round(coverage*len(targets)),
+                              total_corners=len(targets), min_margin_fraction=round(worst, 4))))
+        return sorted(candidates, key=lambda row: row[0], reverse=True)
+
     def view(self):
         self.update(self.req["scene"], lift_buffer=0.02)
         try:
+            if self.req.get("grasp_test") and self.req.get("observer_camera"):
+                for _, goal, score in self.workcell_views()[:12]:
+                    if self.valid("left", goal):
+                        attempt = self.lift(goal)
+                        if "path" in attempt:
+                            return dict(attempt, target="Full pouch and shelf view", projection=score)
             if (self.req.get("active") and self.req.get("wrist_rgb") and self.req.get("slots")
                     and not self.req.get("attended_observer") and not self.req.get("lift_only")):
                 selected = self.placement_view()
@@ -698,7 +821,7 @@ class Planning:
         final[2, 3] = self.req["scene"]["deck_z_m"] + bottom + 0.004
         return final
 
-    def fit_angles(self, above, bag, slot, tilt, yaw):
+    def fit_angles(self, above, bag, slot, tilt, yaw, *, grip_yaw=None):
         """Optimize the two free orientation coordinates at the same measured slot."""
         angles = np.array([tilt, yaw])
         inv_bag = np.linalg.inv(bag)
@@ -716,8 +839,9 @@ class Planning:
 
         lo, hi = self.limits[:7].T
         radius = np.deg2rad(6.0)
-        lower = np.r_[lo, np.maximum([0.0, -0.28], angles - radius)]
-        upper = np.r_[hi, np.minimum([0.24, 0.0], angles + radius)]
+        yaw_lo, yaw_hi = (-.28, 0.) if grip_yaw is None else (grip_yaw-.40, grip_yaw+.40)
+        lower = np.r_[lo, np.maximum([0.0, yaw_lo], angles - radius)]
+        upper = np.r_[hi, np.minimum([0.24, yaw_hi], angles + radius)]
         fit = least_squares(residual, np.r_[above, angles], bounds=(lower, upper), max_nfev=45)
         return tuple(map(float, fit.x[7:]))
 
@@ -798,7 +922,7 @@ class Planning:
         return np.array(path[::-1]), dict(rise_m=rise, crossing_gap_mm=round(1000 * crossing, 2),
                                            over_index=len(path) - 1 - over_index)
 
-    def transfer(self, *, start=None, verify_exit=None, connect=None, tip_from_bag=None,
+    def transfer(self, *, start=None, verify_exit=None, connect=None, tip_from_bag=None, grip_yaw=None,
                  rise_m=0., verify_carry=None):
         if self.req.get("grasp_test"):
             from active.pouch import pouch_hits_shelf
@@ -853,6 +977,11 @@ class Planning:
         # without changing the measured lane, shelf gap or IK tolerances.
         if verify_exit is not None:
             angles += ((0.24, -0.24), (0.21, -0.24))
+        if grip_yaw is not None:
+            # Preserve the measured jaw heading when the wrist turns the pouch upright.
+            # Let the upper edge lean toward the rear support at a reachable slot.
+            angles = tuple((tilt, grip_yaw + turn) for turn in (0., .12, -.12, .25, -.25)
+                           for tilt in (.21, .12, .24))
         candidates = deque((slot, tilt, yaw, 4, None) for slot in self.req["slots"] for tilt, yaw in angles)
         cells = {tuple(pair) for pair in self.req.get("deck_cells", [])}
         while candidates:
@@ -876,7 +1005,7 @@ class Planning:
                     if divisions == 4 and reason == "local IK branch changed":
                         candidates.append((slot, tilt, yaw, 8, None))
                     elif repair is None and "recoverable_ik" in descent:
-                        fitted = self.fit_angles(end, tip_from_bag, slot, tilt, yaw)
+                        fitted = self.fit_angles(end, tip_from_bag, slot, tilt, yaw, grip_yaw=grip_yaw)
                         info = dict(initial=descent["recoverable_ik"], tilt_rad=tilt, yaw_rad=yaw)
                         candidates.appendleft((slot, *fitted, 8, info))
                     raise ValueError("descent " + reason)

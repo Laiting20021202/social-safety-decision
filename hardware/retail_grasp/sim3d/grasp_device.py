@@ -98,9 +98,10 @@ def run(app):
     carb.settings.get_settings().set_int("/rtx/post/aa/op", 1)
     carb.settings.get_settings().set_bool("/rtx/post/motionblur/enabled", False)
     robot = openarm(world)
-    packet, feed_center, feed_rotation = workcell(world, request)
+    packet, feed_center, feed_rotation, carriage = workcell(world, request, float(os.environ.get("OPENARM_FEED_OFFSET_MM", 0.)))
     visitor = None
-    if os.environ.get("OPENARM_SIM_VISITOR") == "1":
+    hand = os.environ.get("OPENARM_SIM_VISITOR", "none")
+    if hand != "none":
         from types import SimpleNamespace
         from sim3d.visitor import Visitor
         visitor = Visitor(SimpleNamespace(world=world), 120, OUT)
@@ -120,7 +121,6 @@ def run(app):
     robot.set_joint_velocities(np.zeros_like(target))
     # Initialize the free body after the USD articulation has assumed its
     # measured rest pose. No further pose writes to the arm or packet.
-    packet.supply(feed_center, feed_rotation)
     robot.set_solver_position_iteration_count(48)
     robot.set_solver_velocity_iteration_count(12)
     ctl = robot.get_articulation_controller()
@@ -159,50 +159,105 @@ def run(app):
     startup_rest = None
     device_ready = False
 
-    def save_measurement(filename):
+    # Independent scoring stays on disk, outside the workstation ROS graph.
+    import omni.physx
+    from pxr import PhysicsSchemaTools, Usd, UsdGeom
+    contacts = set()
+    actor_paths = {}
+
+    def contact_report(headers, data):
+        for header in headers:
+            if not header.num_contact_data:
+                continue
+            ids = (header.actor0, header.actor1)
+            for i in ids:
+                if i not in actor_paths:
+                    actor_paths[i] = str(PhysicsSchemaTools.intToSdfPath(i))
+            pair = sorted(actor_paths[i] for i in ids)
+            if not any("/OpenArm/" in name or "VisitorHand" in name for name in pair) and not (packet.issued and any("/ShelfDeck" in name for name in pair)):
+                continue
+            i = header.contact_data_offset
+            if tuple(pair) not in contacts and any(sum(v*v for v in c.impulse) > 1e-14
+                                                  for c in data[i:i+header.num_contact_data]):
+                contacts.add(tuple(pair))
+
+    reports = omni.physx.get_physx_simulation_interface().subscribe_contact_report_events(contact_report)
+    measurements = (OUT / "physics.jsonl").open("w", buffering=1)
+    next_measurement = 0.
+
+    def measurement():
         points, rotations = packet.state()
         boundary = packet.asset.boundary(points, rotations)
-        audit = dict(pouch_center_m=points.mean(axis=0).tolist(),
+        bottom = packet.asset.band_ids == 0
+        # The same material vertices at every sample, through bends and rotations.
+        hem = bottom & (packet.asset.local[:, 2] <= packet.asset.local[bottom, 2].min() + .004)
+        audit = dict(stamp_ns=time.time_ns(), pouch_center_m=points.mean(axis=0).tolist(),
+                     pouch_lower_seam_m=boundary[hem].mean(axis=0).tolist(), pouch_bottom_band_m=points[0].tolist(),
+                     pouch_rotation=rotations[len(rotations)//2].tolist(),
                      pouch_min_m=boundary.min(axis=0).tolist(), pouch_max_m=boundary.max(axis=0).tolist(),
                      deck_z_m=request["scene"]["deck_z_m"], renders=renders, native_commands=received,
-                     physics_steps=steps, wall_s=time.monotonic()-start, visitor_entered=entered)
-        (OUT / filename).write_text(json.dumps(audit, allow_nan=False))
+                     physics_steps=steps, wall_s=time.monotonic()-start, visitor_entered=entered,
+                     contacts=sorted(contacts), supplied=packet.issued,
+                     finger_position_m=float(pos[indices[14]]), shaft_effort_nm=shaft_effort)
+        if visitor is not None and visitor.start is not None:
+            transform = np.asarray(UsdGeom.Xformable(visitor.mesh).ComputeLocalToWorldTransform(Usd.TimeCode.Default()))
+            vertices = np.asarray(visitor.mesh.GetPointsAttr().Get()) @ transform[:3, :3] + transform[3, :3]
+            audit["visitor_min_m"], audit["visitor_max_m"] = vertices.min(0).tolist(), vertices.max(0).tolist()
+        return audit
 
+    pickup = np.asarray(json.loads(Path("/grasp/taught-route.json").read_text())["packets"][0]["precision"]["pickup"])
+    pos = robot.get_joint_positions()
+    shaft_effort = 0.
     try:
         while app.is_running() and not (OUT / "stop").exists():
             rclpy.spin_once(node, timeout_sec=0.)
+            if not packet.issued:
+                # Supply once at the open receiving pose, as in the operator handoff.
+                # Trigger only on measured device geometry, independently of application state.
+                palm, orientation = get_world_pose("/World/OpenArm/root_joint/openarm_right_hand")
+                r = Rotation.from_quat(orientation[[1, 2, 3, 0]]).as_matrix()
+                tip = palm + r @ [0., 0., .08]
+                if (np.linalg.norm(tip - pickup[:3, 3]) < .004 and pos[indices[14]] > .021
+                        and np.linalg.norm(r - pickup[:3, :3]) < .12):
+                    for support, position in carriage:
+                        support.set_world_pose(position=position, orientation=support.get_world_pose()[1])
+                    packet.supply(feed_center, feed_rotation)
+                    print(json.dumps(dict(event="feed_supplied", stamp_ns=time.time_ns(), palm=palm.tolist())), flush=True)
             if visitor is not None:
                 # The visitor observes the moving packet in the scene. The
                 # workstation receives only rendered pixels of this gesture.
-                if not entered:
+                if packet.issued and not entered:
                     center = packet.state()[0].mean(axis=0)
                     if center[0] > .18 and center[2] > .16:
                         visitor.start = steps
                         entered = True
                         print(json.dumps(dict(event="visitor_enter", stamp_ns=time.time_ns(), step=steps)), flush=True)
                 if visitor.start is not None:
-                    visitor.natural_reach(steps, scenario="shelf-reach")
+                    visitor.natural_reach(steps, scenario="shelf-reach" if hand == "inside" else "outside-reach")
                     if visitor.start is None:
                         print(json.dumps(dict(event="visitor_exit", stamp_ns=time.time_ns(), step=steps)), flush=True)
             ctl.apply_action(ArticulationAction(joint_positions=target))
             world.step(render=False)
             pos, vel, effort = robot.get_joint_positions(), robot.get_joint_velocities(), robot.get_measured_joint_efforts()
             measured = effort[indices].copy()
-            for name, pair in finger_pairs.items():
-                # Virtual work of the V10 44 mm / -1.0472 rad gripper transmission.
-                measured[names.index(name)] = effort[pair].sum() * STROKE_M_PER_SHAFT_RAD
+            # The pinned V10 ROS adapter exports finger position and publishes zero
+            # for the two unmapped finger states. Actual PhysX effort is audit-only.
+            shaft_effort = float(effort[finger_pairs[names[14]]].sum() * STROKE_M_PER_SHAFT_RAD)
+            speeds = vel[indices].copy()
+            for name in finger_pairs:
+                measured[names.index(name)] = speeds[names.index(name)] = 0.
             feedback = JointState(name=names, position=pos[indices].astype(float).tolist(),
-                                  velocity=vel[indices].astype(float).tolist(), effort=measured.astype(float).tolist())
+                                  velocity=speeds.astype(float).tolist(), effort=measured.astype(float).tolist())
             feedback.header.stamp = node.get_clock().now().to_msg()
             pub.publish(feedback)
             now = time.monotonic()
             if not device_ready:
                 # The native controllers briefly initialize their joints at startup.
                 # Advertise a ready device after their measured arm feedback has settled.
-                if received and np.max(np.abs(vel[indices[:14]])) < .12:
+                if received and np.max(np.abs(vel[indices[:14]])) < .035:
                     if startup_rest is None:
                         startup_rest = now
-                    device_ready = now - startup_rest >= .2
+                    device_ready = now - startup_rest >= .5
                 else:
                     startup_rest = None
             if now >= next_render:
@@ -219,15 +274,20 @@ def run(app):
                     (OUT / "device.ready").touch()
                 renders += 1
                 next_render = now + 1/20
+            if now >= next_measurement and not (OUT / "trial-state.json").is_file():
+                print(json.dumps(measurement(), allow_nan=False), file=measurements)
+                contacts.clear()
+                next_measurement = now + .1
             if now >= next_status:
                 if device_ready and now - last_command_at < 2. and pub.get_subscription_count():
                     (OUT / "actuator-link.ready").touch()
                 print(json.dumps(dict(physics_steps=steps, wall_s=round(now-start, 3), renders=renders, native_commands=received,
                                       max_displacement_rad=float(max(abs(initial[:14]-pos[indices[:14]]))),
                                       max_arm_speed_rad_s=float(np.max(np.abs(vel[indices[:14]]))),
+                                      fastest_joint=names[int(np.argmax(np.abs(vel[indices[:14]])))],
                                       pouch_center_m=packet.state()[0].mean(axis=0).tolist())), flush=True)
                 if (OUT / "trial.finished").is_file() and not (OUT / "trial-state.json").is_file():
-                    save_measurement("trial-state.json")
+                    (OUT / "trial-state.json").write_text(json.dumps(measurement(), allow_nan=False))
                 next_status = now + 2.
             steps += 1
             # Recover render time with fixed PhysX substeps between exposures.
@@ -235,7 +295,9 @@ def run(app):
             tick_due = max(tick_due+1/120, time.monotonic()-.10)
             time.sleep(max(0., tick_due-time.monotonic()))
     finally:
-        save_measurement("final-state.json")
+        (OUT / "final-state.json").write_text(json.dumps(measurement(), allow_nan=False))
+        measurements.close()
+        del reports
         for camera in (chest, wrist):
             camera.node.destroy_node()
         node.destroy_node()

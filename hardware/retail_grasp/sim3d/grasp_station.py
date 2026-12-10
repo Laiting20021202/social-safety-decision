@@ -14,7 +14,7 @@ import time
 
 import numpy as np
 
-from grasp_test import HERE, REFERENCE, STATE, isaac_io
+from grasp_test import HERE, REFERENCE, RUN_DIR, STATE, isaac_io
 from route import JOINTS, LEFT_FINGER
 from sim3d.hand_controllers import controllers
 import station
@@ -42,7 +42,7 @@ def wait_device(plant, marker, timeout):
         time.sleep(.2)
 
 
-def device(out, *, hand):
+def device(out, *, hand, feed_offset_mm):
     if not isaac_io():
         raise RuntimeError("Use openarm-cod-test grasp-test --isaac")
     root = HERE.parents[1]
@@ -71,7 +71,7 @@ def device(out, *, hand):
            "--gpus", "all", "--shm-size=1g", "-e", "ACCEPT_EULA=Y", "-e", "PRIVACY_CONSENT=N",
            "-e", "NVIDIA_DRIVER_CAPABILITIES=all", "-e", "ROS_DOMAIN_ID", "-e", "ROS_LOCALHOST_ONLY",
            "-e", "RMW_IMPLEMENTATION", "-e", "ROS_DISTRO=humble", "-e", "FASTRTPS_DEFAULT_PROFILES_FILE=/fastdds.xml",
-           "-e", f"OPENARM_SIM_VISITOR={int(hand)}", "-e", "PYTHONPATH=/grasp:/task:/sim-code:/curl", "-e", "PYTHONUNBUFFERED=1", "-e", "OPENBLAS_NUM_THREADS=1",
+           "-e", f"OPENARM_SIM_VISITOR={hand or 'none'}", "-e", f"OPENARM_FEED_OFFSET_MM={feed_offset_mm}", "-e", "PYTHONPATH=/grasp:/task:/sim-code:/curl", "-e", "PYTHONUNBUFFERED=1", "-e", "OPENBLAS_NUM_THREADS=1",
            "-v", f"{out}:/out", "-v", "laiting-isaac-rtx-cache:/root/.cache",
            "-v", "laiting-isaac-kit-cache:/isaac-sim/kit/cache"]
     for src, dest in mounts:
@@ -91,7 +91,8 @@ def device(out, *, hand):
                                 controller_yaml_sha256=station.digest(model / "openarm_v10_bimanual_controllers.yaml"),
                                 urdf_sha256=station.digest(model / "native.urdf"), camera_rig_sha256=station.digest(
                                     runtime / "config/camera-calibration.json"), survey_sha256=request["capture_sha256"],
-                                print_size_m=request["chest"]["print_scale_m"], robot_usd=str(usd), simulated_visitor=hand)
+                                print_size_m=request["chest"]["print_scale_m"], robot_usd=str(usd), simulated_visitor=bool(hand),
+                                hand_scenario=hand or "none", feed_offset_mm=feed_offset_mm)
                 (out / "device.json").write_text(json.dumps(manifest, indent=2))
                 (out / "station.ready").touch()
                 while plant.poll() is None:
@@ -117,7 +118,7 @@ def unit_active(unit):
     return subprocess.run(["systemctl", "--user", "is-active", "--quiet", unit]).returncode == 0
 
 
-def start(mode, *, hand=False):
+def start(mode, *, hand=None, feed_offset_mm=0.):
     if not isaac_io():
         raise RuntimeError("Use openarm-cod-test grasp-test --isaac")
     STATE.mkdir(parents=True, exist_ok=True)
@@ -128,7 +129,8 @@ def start(mode, *, hand=False):
             raise RuntimeError("An Isaac grasp test is already running") from None
         if unit_active(DEVICE):
             subprocess.run(["systemctl", "--user", "stop", DEVICE], check=True)
-        out = Path(tempfile.mkdtemp(prefix="isaac-grasp-", dir=STATE))
+        RUN_DIR.mkdir(parents=True, exist_ok=True)
+        out = Path(tempfile.mkdtemp(prefix="isaac-grasp-", dir=RUN_DIR))
         print(f"Isaac device log {out}", flush=True)
         args = ["systemd-run", "--user", "--quiet", "--collect", "--unit="+DEVICE,
                 "--property=KillMode=mixed", "--property=TimeoutStopSec=25",
@@ -140,7 +142,7 @@ def start(mode, *, hand=False):
                 args.append("--setenv="+key+"="+os.environ[key])
         subprocess.run([*args, "/bin/bash", "-c", 'source /opt/ros/humble/setup.bash; exec "$@"', "isaac-device",
                         sys.executable, "-u", str(Path(__file__).resolve()), "--device", str(out),
-                        *(["--hand"] if hand else [])], check=True)
+                        "--feed-offset-mm", str(feed_offset_mm), *(["--hand", hand] if hand else [])], check=True)
         try:
             until = time.monotonic() + 225
             while not (out / "station.ready").exists():
@@ -172,15 +174,19 @@ if __name__ == "__main__":
     for name in ("start", "preview"):
         modes.add_argument("--" + name, dest="mode", action="store_const", const="--" + name)
     modes.add_argument("--device", type=Path, metavar="RUN", help=argparse.SUPPRESS)
-    parser.add_argument("--hand", action="store_true", help="Introduce a visible Isaac hand during transport")
+    parser.add_argument("--hand", nargs="?", const="inside", choices=("inside", "outside"),
+                        help="Introduce a visitor during transport")
+    parser.add_argument("--feed-offset-mm", type=float, default=0., help="Shift the supplied film along its length")
     args = parser.parse_args()
-    if args.hand and args.device is None and args.mode != "--start":
-        parser.error("--hand requires --start")
+    if not np.isfinite(args.feed_offset_mm) or abs(args.feed_offset_mm) > 10:
+        parser.error("Feed offset must be within ±10 mm of the measured pose")
+    if (args.hand or args.feed_offset_mm) and args.device is None and args.mode != "--start":
+        parser.error("Scene conditions require --start")
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     try:
         if args.device is not None:
-            device(args.device, hand=args.hand)
+            device(args.device, hand=args.hand, feed_offset_mm=args.feed_offset_mm)
         else:
-            sys.exit(start(args.mode, hand=args.hand))
+            sys.exit(start(args.mode, hand=args.hand, feed_offset_mm=args.feed_offset_mm))
     except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
         sys.exit(f"Isaac grasp: {error}")

@@ -59,7 +59,7 @@ class RegistrationTests(unittest.TestCase):
             show.assert_not_called()
             Active.register_pouch(task)
             self.assertTrue(show.call_args.kwargs["rgb_corrected"])
-            np.testing.assert_allclose(show.call_args.args[0], corrected_grasp(np.eye(4), self.target))
+            np.testing.assert_allclose(show.call_args.args[0], corrected_grasp(np.eye(4), self.target, jaw_plane=True))
             Active.register_pouch(task)
             show.assert_called_once()
 
@@ -226,7 +226,7 @@ class PlacementTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invalid joint compensation"):
             t.transfer()
 
-    def test_standoff_uses_measured_pose_and_zero_carry_bias_to_register_landing(self):
+    def test_standoff_resets_carry_bias_for_reference_landing(self):
         t = self.t
         t.grasp_test = t.loaded = True
         t.placement_rise = .03
@@ -235,16 +235,15 @@ class PlacementTests(unittest.TestCase):
                     raised_crossing={"rise_m": .03}, final_descent={"waypoints": [[.04]*7, [.03]*7]})
         t.move = Mock()
 
-        def registered():
+        def reference_landing(reference):
             self.assertEqual(t.player.trim[7:14], [0.]*7)
-            t.registered_epoch = t.player.scene_resumes
-            return plan
+            return reference
 
-        t.measured_placement = registered
+        t.reference_landing = reference_landing
         self.assertIs(t.carry_and_seat(plan), plan)
         self.assertEqual(t.move.call_args.args[2], plan["approach"] + [[.03]*7])
 
-    def test_profile_collision_replans_gripped_and_reacquires_pouch_before_descent(self):
+    def test_profile_collision_replans_gripped_and_seats_without_a_visual_wait(self):
         t = self.t
         t.grasp_test = t.loaded = True
         t.registered_epoch = 0
@@ -262,10 +261,11 @@ class PlacementTests(unittest.TestCase):
 
         t.move = move
         t.transfer = Mock(return_value=new)
-        t.measured_placement = Mock(return_value=new)
+        t.reference_landing = Mock(side_effect=lambda reference: reference)
+        t.measured_placement = Mock()
         self.assertIs(t.carry_and_seat(old), new)
         t.transfer.assert_called_once_with(higher=True)
-        t.measured_placement.assert_called_once()
+        t.measured_placement.assert_not_called()
         self.assertEqual(seen[-1], ("seat_on_shelf", new["approach"] + [[.03]*7], 0.))
         self.assertEqual(t.player.grip.hold, .005)
 

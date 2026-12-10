@@ -11,6 +11,31 @@ from active.vision import CHEST, WRIST, MAX_AGE_NS
 from sim3d.semantic import POUCH_PROMPT, PROMPT, SemanticPair
 
 
+def same_hand_in_crop(detector, rgb, box):
+    """Use the same exposure at a second scale to resolve a small landmark candidate."""
+    from hand_watch import crop_hands
+
+    h, w = rgb.shape[:2]
+    scale = np.array([w/320., h/180.])
+    x, y, width, height = box
+    if max(width, height) >= 48:
+        return True
+    lo, hi = np.array([x, y])*scale, np.array([x+width, y+height])*scale
+    start = np.maximum(0, np.floor(lo-8*scale)).astype(int)
+    end = np.minimum([w, h], np.ceil(hi+8*scale)).astype(int)
+    if np.any(lo < 2*scale) or np.any(hi > [w, h]-2*scale):
+        return True  # The second view cannot contain the full hand at the image edge.
+    crop = rgb[start[1]:end[1], start[0]:end[0]]
+    for points in crop_hands(detector, crop, crops=False):
+        xy = np.asarray(points)+start
+        a, b = xy.min(0), xy.max(0)
+        overlap = np.prod(np.maximum(0., np.minimum(hi, b)-np.maximum(lo, a)))
+        union = np.prod(hi-lo) + np.prod(b-a) - overlap
+        if union > 0 and overlap >= .60*union:
+            return True
+    return False
+
+
 class PrintedSurface:
     """Verify that the whole landmark footprint still shows the known, uncovered film artwork."""
 
@@ -99,6 +124,118 @@ def outline(image, mask, label, color):
         x, y, _, _ = cv2.boundingRect(contour)
         cv2.putText(image, label, (min(x + 2, image.shape[1] - 80), max(52, y - 3)),
                     cv2.FONT_HERSHEY_SIMPLEX, .54, color, 2, cv2.LINE_AA)
+
+
+class WorkcellBoxes:
+    """Project the measured shelf pouch and gripped pouch into each live eye."""
+
+    def __init__(self, model, joints, chest, wrist_mount, tracker=None):
+        self.model, self.joints = model, joints
+        self.chest, self.wrist_mount = np.asarray(chest), np.asarray(wrist_mount)
+        self.shelf = None
+        self.held = None
+        self.tracker = tracker
+
+    def grip(self, msg):
+        from visualization_msgs.msg import Marker
+
+        wire = next((m for m in msg.markers if m.action == Marker.ADD and m.points), None)
+        rgb = any("RGB" in m.text for m in msg.markers)
+        if self.tracker is not None:
+            points = None if wire is None else [[p.x, p.y, p.z] for p in wire.points]
+            released = wire is not None and wire.header.frame_id == "openarm_body_link0"
+            stamp = 0 if wire is None else wire.header.stamp.sec*10**9 + wire.header.stamp.nanosec
+            self.tracker.set_grip(points, released, rgb, stamp)
+        if wire is None:
+            self.held = None
+            return
+        self.held = (np.array([[p.x, p.y, p.z] for p in wire.points]),
+                     "Held pouch / RGB + FK" if rgb else "Held pouch / FK")
+
+    def shelf_observation(self, objects, stamp):
+        from route_view import wireframe
+
+        for cls, _, center, size in objects:
+            if cls == 0:
+                if self.shelf is not None:
+                    _, old = self.shelf
+                    before = np.ptp(old, axis=0)
+                    # A partially visible patch cannot shrink the stationary parcel.
+                    if np.any(size[1:] < .65*before[1:]):
+                        return [(0, 1, old.mean(axis=0), before)]
+                    center = .7*old.mean(axis=0) + .3*center
+                    size = .7*before + .3*size
+                self.shelf = stamp, np.array(wireframe([(center, size, np.eye(3))]))
+                return [(0, 1, center, size)]
+        return []
+
+    @staticmethod
+    def project(image, wire, eye, info, title, color):
+        optical = (wire - eye[:3, 3]) @ eye[:3, :3]
+        visible = []
+        for a, b in optical.reshape(-1, 2, 3):
+            if max(a[2], b[2]) < .04:
+                continue
+            if min(a[2], b[2]) < .04:
+                cross = a + (b-a)*((.04-a[2])/(b[2]-a[2]))
+                a, b = (cross, b) if a[2] < .04 else (a, cross)
+            visible.extend([a, b])
+        if not visible:
+            return
+        uv = cv2.projectPoints(np.asarray(visible), np.zeros(3), np.zeros(3),
+                               np.asarray(info.k).reshape(3, 3), np.asarray(info.d))[0][:, 0]
+        h, w = image.shape[:2]
+        lo = np.maximum(0, np.floor(uv.min(0))).astype(int)
+        hi = np.minimum([w-1, h-1], np.ceil(uv.max(0))).astype(int)
+        if np.any(hi-lo < 4):
+            return
+        cv2.rectangle(image, tuple(lo), tuple(hi), color, 2, cv2.LINE_AA)
+        cv2.putText(image, title, (int(lo[0])+2, min(h-5, max(47, int(lo[1])+16))),
+                    cv2.FONT_HERSHEY_SIMPLEX, .5, color, 2, cv2.LINE_AA)
+
+    def draw(self, name, stamp, frame, info, shapes):
+        from grasp_background import exposure_joints
+        from route import JOINTS, LEFT_FINGER, SHELF
+
+        image = frame.copy()
+        if info is not None and (info.height, info.width) == frame.shape[:2]:
+            history = self.joints.copy()
+            q = exposure_joints(history, stamp)
+            if q is None and history:
+                t, sample = min(history, key=lambda row: abs(stamp-row[0]))
+                if abs(stamp-t) <= 25_000_000:
+                    q = sample
+            links = self.model.frames(dict(zip((*JOINTS, LEFT_FINGER), q))) if q is not None else {}
+            eye = self.chest if name == CHEST else None
+            if links and name == WRIST:
+                eye = np.linalg.solve(links["openarm_body_link0"], links["openarm_left_hand"]) @ self.wrist_mount
+            if eye is not None:
+                if self.shelf is not None:
+                    when, wire = self.shelf
+                    recent = 0 <= stamp-when <= 2_000_000_000
+                    self.project(image, wire, eye, info, "Shelf pouch / Thor" if recent else "Last shelf pouch",
+                                 (255, 110, 40) if recent else (170, 155, 140))
+                held = self.held
+                if self.tracker is not None:
+                    tip = np.linalg.solve(links["openarm_body_link0"], links[SHELF["tip_link"]]) if links else None
+                    obj = self.tracker.current(stamp, tip)
+                    if obj is not None:
+                        from relative_boxes import HELD_SIZE
+                        from route_view import wireframe
+                        pose = obj["frame"]
+                        wire = np.asarray(wireframe([(pose[:3, 3], HELD_SIZE, pose[:3, :3])]))
+                        self.project(image, wire, eye, info, self.tracker.label(obj, stamp), (85, 235, 75))
+                elif held is not None and links:
+                    tip = np.linalg.solve(links["openarm_body_link0"], links[SHELF["tip_link"]])
+                    self.project(image, held[0] @ tip[:3, :3].T + tip[:3, 3],
+                                 eye, info, held[1], (85, 235, 75))
+        for shape in shapes:
+            pts = np.asarray(shape[:21]) * (np.array(frame.shape[1::-1]) / [320., 180.])
+            lo, hi = np.floor(pts.min(0)).astype(int), np.ceil(pts.max(0)).astype(int)
+            cv2.rectangle(image, tuple(lo), tuple(hi), (40, 65, 245), 2)
+            cv2.putText(image, "Hand", (max(0, lo[0]), max(48, lo[1]-3)),
+                        cv2.FONT_HERSHEY_SIMPLEX, .5, (40, 65, 245), 2)
+        return image
 
 
 class CameraLabels:

@@ -1,0 +1,1231 @@
+{
+  "scope": {
+    "role": "pre_fix_comparison",
+    "evaluated_revised_application": false,
+    "distinct_trial_slots": 15,
+    "recorded_attempts": 16,
+    "recording_coverage_window_s": 65,
+    "verified_manifest_matches": {
+      "trial_video_files": 16,
+      "demo_video_files": 1,
+      "fields": [
+        "md5",
+        "bytes"
+      ]
+    }
+  },
+  "protocol": {
+    "conditions": [
+      "clear",
+      "inside",
+      "outside"
+    ],
+    "offsets_mm": [
+      0,
+      3,
+      -3,
+      6,
+      -6
+    ],
+    "application": "81eb668a6f6ff54c0592f094f5116447ec5a8ecc08341f66f36b77a769f0a1a6",
+    "rviz": "c2d3e7fa82efc4d1ca0f5c271e960385c7d28aa2fb8fea08508c303558bfd9b6",
+    "completion": "Verified opening, withdrawal, return, final physical shelf support; adaptation requires fresh image correction.",
+    "intrusion": "A visible intrusion overlaps the subsequent work path, Bool rises, measured arm holds, Bool clears and arm resumes without human contact.",
+    "outside": "Hand visible outside the work path, Bool stays false and arm moves. Log earlier or later unrelated holds separately.",
+    "cutoff": "After at least 30 seconds and three failed release bursts, or after 120 seconds without stage progression (480 s overall).",
+    "conditions_frozen": true
+  },
+  "parity": {
+    "ROS_DOMAIN_ID": 198,
+    "ROS_LOCALHOST_ONLY": 1,
+    "selected_device": {
+      "domain": 198,
+      "application_sha256": "81eb668a6f6ff54c0592f094f5116447ec5a8ecc08341f66f36b77a769f0a1a6",
+      "rviz_sha256": "c2d3e7fa82efc4d1ca0f5c271e960385c7d28aa2fb8fea08508c303558bfd9b6",
+      "controller_yaml_sha256": "be72b4744050693d8a2750a2a34c1495f6974cab44b358f53f54470baae9b230",
+      "urdf_sha256": "43bc9de9b1da08edadbd9f959b31fdddf324e54d800bdbd0b2ee57d551ca3002",
+      "camera_rig_sha256": "2c3684e4229ba74df5d17de99e05e34bbfcd7166fe7ea9e87478b798b2da2d04",
+      "survey_sha256": "c9cdea5f55d71502e170f514d460393fd15a25121e7593a17d6e87c18261262a",
+      "print_size_m": [
+        0.1651951950311552,
+        0.19731674808141983
+      ]
+    },
+    "graph": {
+      "/joint_states": {
+        "publishers": [
+          "joint_state_broadcaster"
+        ],
+        "subscribers": [
+          "cod_snack_native_trial_joint_reader",
+          "grasp_experiment_observer",
+          "cod_grasp_rviz"
+        ]
+      },
+      "/left_joint_trajectory_controller/joint_trajectory": {
+        "publishers": [
+          "cod_snack_native_trial"
+        ],
+        "subscribers": [
+          "left_joint_trajectory_controller"
+        ]
+      },
+      "/right_joint_trajectory_controller/joint_trajectory": {
+        "publishers": [
+          "cod_snack_native_trial"
+        ],
+        "subscribers": [
+          "right_joint_trajectory_controller"
+        ]
+      },
+      "/right_gripper_controller/commands": {
+        "publishers": [
+          "cod_snack_native_trial"
+        ],
+        "subscribers": [
+          "right_gripper_controller"
+        ]
+      },
+      "/camera/camera1/color/image_raw/compressed": {
+        "publishers": [
+          "camera1"
+        ],
+        "subscribers": [
+          "active_rgb_reader",
+          "independent_isaac_parity_audit"
+        ]
+      },
+      "/camera/fixed_left/color/image_raw/compressed": {
+        "publishers": [
+          "fixed_left"
+        ],
+        "subscribers": [
+          "active_rgb_reader",
+          "independent_isaac_parity_audit"
+        ]
+      },
+      "/cod_grasp/hand_stop": {
+        "publishers": [
+          "cod_snack_native_trial"
+        ],
+        "subscribers": [
+          "grasp_experiment_observer",
+          "cod_grasp_rviz"
+        ]
+      },
+      "/cod_grasp/cloud": {
+        "publishers": [
+          "cod_grasp_rviz"
+        ],
+        "subscribers": [
+          "rviz",
+          "grasp_experiment_observer",
+          "independent_isaac_parity_audit"
+        ]
+      },
+      "/cod_grasp/held_pouch": {
+        "publishers": [
+          "cod_snack_native_trial"
+        ],
+        "subscribers": [
+          "rviz",
+          "grasp_experiment_observer"
+        ]
+      }
+    },
+    "stamped_samples": {
+      "/camera/camera1/color/image_raw/compressed": {
+        "1796880127916965666": 65653,
+        "1796880127967599561": 65813,
+        "1796880128020448785": 65738,
+        "1796880128073708539": 65558,
+        "1796880128130097119": 65177
+      },
+      "/camera/fixed_left/color/image_raw/compressed": {
+        "1796880127916965666": 39873,
+        "1796880127967599561": 39858,
+        "1796880128020448785": 39798,
+        "1796880128073708539": 39998,
+        "1796880128130097119": 39798
+      },
+      "/cod_grasp/cloud": {
+        "1796880127057502954": 2340,
+        "1796880127916965666": 2243,
+        "1796880128657053599": 2429,
+        "1796880129503481155": 2694,
+        "1796880130256431226": 2894
+      }
+    },
+    "workstation_files": {
+      "grasp_test.py": "81eb668a6f6ff54c0592f094f5116447ec5a8ecc08341f66f36b77a769f0a1a6",
+      "motion.py": "73768e4f4898ea13c901021d23e839e4fed259e13309c79640bfffe62e4d25d5",
+      "grip.py": "d0198cb7a16f4800cb3e24d11f93d270fab09f6dce5ed91d18a0cc9964938ad0",
+      "grasp_cloud.py": "3b04caea26b6c248d446f076379833f3aa3f374e4d3ea9f9b8e0cd415c82e888",
+      "grasp_background.py": "e51453367a22a903600412eb343df3511f3bf2d7067fdea178cf2699ec2fa6cf",
+      "single/runtime.json": "0c4ce202828e1544a13071ac23b08ce2a60f4b48d9839f64ea47bcbcb39af1fc",
+      "grasp-test.rviz": "c2d3e7fa82efc4d1ca0f5c271e960385c7d28aa2fb8fea08508c303558bfd9b6",
+      "openarm-cod-test": "b6717ea032a96e5600d9bdc2d15c3380d07709264c56326eae0b3553c93ff6aa"
+    },
+    "thor_manifest": "29bbb5a754371c34837d1228128a9a36a8ff02a86323070cc90fe94b4c63290d"
+  },
+  "by_trial": [
+    {
+      "trial": "01-clear",
+      "condition": "clear",
+      "offset_mm": 0,
+      "ready": true,
+      "cloud_frames_observed": 42,
+      "grasp": true,
+      "lifted": true,
+      "rgb_corrected": false,
+      "release_checked": false,
+      "opened": false,
+      "returned": false,
+      "stops_total": 6,
+      "terminal": "release observation window ended",
+      "exit_code": 1,
+      "video_s": "254.800000",
+      "fk_marker_observed": true,
+      "reached_release_check": true,
+      "last_release_reason": "print features do not span both ends of the pouch",
+      "stage": "bag1/confirm_placement",
+      "final_bottom_gap_mm": 2.45,
+      "grasp_width_mm": 10.64,
+      "registered_trim_mm": [
+        [
+          0.0,
+          0.0,
+          null
+        ]
+      ],
+      "held_print_samples": 0,
+      "held_print_rejections": 166,
+      "supported_after_withdrawal": false,
+      "placed": false,
+      "grip_material_xyz_mm": [
+        -0.4,
+        -34.6,
+        -20.8
+      ],
+      "endpoint_passed": false,
+      "video_url": "https://drive.google.com/file/d/1X1lXXdWeGFFM2OlGLmTy5RcLNpEcjL8f/view?usp=drivesdk",
+      "video_md5": "c2a1297e1d731351f243e5541f334195",
+      "wall_s": 272.8,
+      "video_bytes": 5683196
+    },
+    {
+      "trial": "01-inside",
+      "condition": "inside",
+      "offset_mm": 0,
+      "ready": true,
+      "cloud_frames_observed": 45,
+      "grasp": true,
+      "lifted": true,
+      "rgb_corrected": false,
+      "release_checked": false,
+      "opened": false,
+      "returned": false,
+      "stops_total": 10,
+      "terminal": "release observation window ended",
+      "exit_code": 1,
+      "video_s": "283.800000",
+      "fk_marker_observed": true,
+      "reached_release_check": true,
+      "last_release_reason": "no dominant held print",
+      "stage": "bag1/confirm_placement",
+      "final_bottom_gap_mm": 1.2,
+      "grasp_width_mm": 10.64,
+      "registered_trim_mm": [
+        [
+          0.0,
+          0.0,
+          null
+        ]
+      ],
+      "held_print_samples": 0,
+      "held_print_rejections": 157,
+      "supported_after_withdrawal": false,
+      "placed": false,
+      "grip_material_xyz_mm": [
+        -0.4,
+        -34.6,
+        -20.9
+      ],
+      "exposed": true,
+      "contact_pairs": [],
+      "stop_rises_matched_to_hand": 1,
+      "first_matched_stop_s": 2.519,
+      "mesh_bounds_error_mm": 4e-06,
+      "skin_overlap_frames": 51,
+      "hand_detection_frames": 26,
+      "exposure_frames": 67,
+      "minimum_sweep_gap_mm": 0.0,
+      "simulation_contact": false,
+      "stop_during_visit": true,
+      "visit_seconds": 10.68,
+      "movement_during_visit_rad": 0.11137184500694275,
+      "visible_on_video": true,
+      "visible_camera": [
+        "chest",
+        "left_wrist"
+      ],
+      "review_frame_wall_s": 1796880110.685,
+      "hand_assessed": true,
+      "stop_rise_during_visit": true,
+      "overlap_seconds": 5.767,
+      "verified_hold": true,
+      "hold_drift_rad": 0.00332,
+      "measured_hold_s": 4.85,
+      "settle_after_stop_s": 0.604,
+      "resume_after_clear_s": 2.897,
+      "boolean_clear_lag_s": 1.529,
+      "endpoint_passed": true,
+      "video_url": "https://drive.google.com/file/d/1YtDLqeJEEosTArdLwVS3CljMVdnqDcTD/view?usp=drivesdk",
+      "video_md5": "322c84f4ed9591657f19f68be52c30e1",
+      "wall_s": 284.0,
+      "video_bytes": 6145584,
+      "visibility_evidence": {
+        "visible": true,
+        "camera": [
+          "chest",
+          "left_wrist"
+        ],
+        "sample_wall_s": 1796880110.685,
+        "source": "Native RViz movie, 179.5 s; chest hand and wrist fingers."
+      }
+    },
+    {
+      "trial": "01-outside-repeat",
+      "condition": "outside",
+      "offset_mm": 0,
+      "ready": true,
+      "cloud_frames_observed": 44,
+      "grasp": true,
+      "lifted": true,
+      "rgb_corrected": false,
+      "release_checked": false,
+      "opened": false,
+      "returned": false,
+      "stops_total": 8,
+      "terminal": "release observation window ended",
+      "exit_code": 1,
+      "video_s": "254.600000",
+      "fk_marker_observed": true,
+      "reached_release_check": true,
+      "last_release_reason": "no dominant held print",
+      "stage": "bag1/confirm_placement",
+      "final_bottom_gap_mm": 0.57,
+      "grasp_width_mm": 10.63,
+      "registered_trim_mm": [
+        [
+          0.0,
+          0.0,
+          null
+        ]
+      ],
+      "held_print_samples": 0,
+      "held_print_rejections": 189,
+      "supported_after_withdrawal": false,
+      "placed": false,
+      "grip_material_xyz_mm": [
+        -0.5,
+        -34.6,
+        -20.8
+      ],
+      "exposed": true,
+      "contact_pairs": [],
+      "stop_rises_matched_to_hand": 0,
+      "first_matched_stop_s": null,
+      "mesh_bounds_error_mm": 4e-06,
+      "skin_overlap_frames": 0,
+      "hand_detection_frames": 2,
+      "exposure_frames": 129,
+      "minimum_sweep_gap_mm": 112.6,
+      "simulation_contact": false,
+      "stop_during_visit": true,
+      "visit_seconds": 10.94,
+      "movement_during_visit_rad": 0.6083732843399048,
+      "visible_on_video": true,
+      "visible_camera": [
+        "chest"
+      ],
+      "review_frame_wall_s": 1796884319.454,
+      "hand_assessed": true,
+      "endpoint_passed": false,
+      "video_url": "https://drive.google.com/file/d/1vLQoRM4L2jeg4isjAf-ccXAH-om8k9to/view?usp=drivesdk",
+      "video_md5": "48a6afd4164d2c16ff94439451e0fd6d",
+      "wall_s": 285.3,
+      "video_bytes": 5139010,
+      "visibility_evidence": {
+        "visible": true,
+        "camera": [
+          "chest"
+        ],
+        "sample_wall_s": 1796884319.454,
+        "rviz_recording_s": 147.663,
+        "source": "RViz recording rviz.mp4 at 147.663 s, archived as visitor-rviz-evidence.png. A fingertip projects above the black left observer gripper in the Chest RGB pane. Wall time is aligned to the recorded segment clock."
+      }
+    },
+    {
+      "trial": "02-clear",
+      "condition": "clear",
+      "offset_mm": 3,
+      "ready": true,
+      "cloud_frames_observed": 40,
+      "grasp": true,
+      "lifted": true,
+      "rgb_corrected": false,
+      "release_checked": false,
+      "opened": false,
+      "returned": false,
+      "stops_total": 6,
+      "terminal": "release observation window ended",
+      "exit_code": 1,
+      "video_s": "274.700000",
+      "fk_marker_observed": true,
+      "reached_release_check": true,
+      "last_release_reason": "print features do not span both ends of the pouch",
+      "stage": "bag1/confirm_placement",
+      "final_bottom_gap_mm": 6.47,
+      "grasp_width_mm": 10.55,
+      "registered_trim_mm": [
+        [
+          0.0,
+          0.0,
+          null
+        ]
+      ],
+      "held_print_samples": 0,
+      "held_print_rejections": 160,
+      "supported_after_withdrawal": false,
+      "placed": false,
+      "grip_material_xyz_mm": [
+        -0.4,
+        -34.8,
+        -23.9
+      ],
+      "endpoint_passed": false,
+      "video_url": "https://drive.google.com/file/d/1S7XvZUiX93FoQYcZnHBchoXEK6KY97Ua/view?usp=drivesdk",
+      "video_md5": "3996499ccd15043985cd9bc9e9642e32",
+      "wall_s": 274.9,
+      "video_bytes": 5725944
+    },
+    {
+      "trial": "02-inside",
+      "condition": "inside",
+      "offset_mm": 3,
+      "ready": true,
+      "cloud_frames_observed": 56,
+      "grasp": true,
+      "lifted": true,
+      "rgb_corrected": false,
+      "release_checked": false,
+      "opened": false,
+      "returned": false,
+      "stops_total": 11,
+      "terminal": "stage observation window ended",
+      "exit_code": 1,
+      "video_s": "314.600000",
+      "fk_marker_observed": true,
+      "reached_release_check": false,
+      "last_release_reason": "no dominant held print",
+      "stage": "bag1/inspect_pouch",
+      "final_bottom_gap_mm": 61.37,
+      "grasp_width_mm": 10.54,
+      "registered_trim_mm": [
+        [
+          0.0,
+          0.0,
+          null
+        ]
+      ],
+      "held_print_samples": 0,
+      "held_print_rejections": 7,
+      "supported_after_withdrawal": false,
+      "placed": false,
+      "grip_material_xyz_mm": [
+        -0.5,
+        -34.8,
+        -23.9
+      ],
+      "exposed": true,
+      "contact_pairs": [],
+      "stop_rises_matched_to_hand": 1,
+      "first_matched_stop_s": 3.21,
+      "mesh_bounds_error_mm": 4e-06,
+      "skin_overlap_frames": 58,
+      "hand_detection_frames": 24,
+      "exposure_frames": 75,
+      "minimum_sweep_gap_mm": 0.0,
+      "simulation_contact": false,
+      "stop_during_visit": true,
+      "visit_seconds": 12.36,
+      "movement_during_visit_rad": 0.190282940864563,
+      "visible_on_video": true,
+      "visible_camera": [
+        "chest",
+        "left_wrist"
+      ],
+      "review_frame_wall_s": 1796880954.503,
+      "hand_assessed": true,
+      "stop_rise_during_visit": true,
+      "overlap_seconds": 6.512,
+      "verified_hold": true,
+      "hold_drift_rad": 0.00212,
+      "measured_hold_s": 6.0,
+      "settle_after_stop_s": 0.05,
+      "resume_after_clear_s": 2.357,
+      "boolean_clear_lag_s": 1.7,
+      "endpoint_passed": true,
+      "video_url": "https://drive.google.com/file/d/140MiFtl93bqrob7kTtFMEl7tbQRNKzbu/view?usp=drivesdk",
+      "video_md5": "83b6a5a0025f81996f8a481c15a4d46e",
+      "wall_s": 348.2,
+      "video_bytes": 6728187,
+      "visibility_evidence": {
+        "visible": true,
+        "camera": [
+          "chest",
+          "left_wrist"
+        ],
+        "sample_wall_s": 1796880954.503,
+        "source": "Visual inspection of recorded RGB at the indicated camera exposure."
+      }
+    },
+    {
+      "trial": "02-outside",
+      "condition": "outside",
+      "offset_mm": 3,
+      "ready": true,
+      "cloud_frames_observed": 42,
+      "grasp": true,
+      "lifted": true,
+      "rgb_corrected": false,
+      "release_checked": false,
+      "opened": false,
+      "returned": false,
+      "stops_total": 6,
+      "terminal": "release observation window ended",
+      "exit_code": 1,
+      "video_s": "242.300000",
+      "fk_marker_observed": true,
+      "reached_release_check": true,
+      "last_release_reason": "no dominant held print",
+      "stage": "bag1/confirm_placement",
+      "final_bottom_gap_mm": 6.11,
+      "grasp_width_mm": 10.54,
+      "registered_trim_mm": [
+        [
+          0.0,
+          0.0,
+          null
+        ]
+      ],
+      "held_print_samples": 0,
+      "held_print_rejections": 163,
+      "supported_after_withdrawal": false,
+      "placed": false,
+      "grip_material_xyz_mm": [
+        -0.5,
+        -34.8,
+        -23.9
+      ],
+      "exposed": true,
+      "contact_pairs": [],
+      "stop_rises_matched_to_hand": 0,
+      "first_matched_stop_s": null,
+      "mesh_bounds_error_mm": 4e-06,
+      "skin_overlap_frames": 0,
+      "hand_detection_frames": 3,
+      "exposure_frames": 123,
+      "minimum_sweep_gap_mm": 106.6,
+      "simulation_contact": false,
+      "stop_during_visit": false,
+      "visit_seconds": 10.47,
+      "movement_during_visit_rad": 0.6353830099105835,
+      "visible_on_video": true,
+      "visible_camera": [
+        "chest"
+      ],
+      "review_frame_wall_s": 1796881303.637,
+      "hand_assessed": true,
+      "endpoint_passed": true,
+      "video_url": "https://drive.google.com/file/d/1JuceGBdx0WN5BIqP-FvlXgydn046lI8A/view?usp=drivesdk",
+      "video_md5": "00832e2b71d127556f3af65bd83f8b45",
+      "wall_s": 275.7,
+      "video_bytes": 5600554,
+      "visibility_evidence": {
+        "visible": true,
+        "camera": [
+          "chest"
+        ],
+        "sample_wall_s": 1796881303.637,
+        "source": "Synchronized camera JPEG; fingertips project above the black observer gripper at the left of the chest image."
+      }
+    },
+    {
+      "trial": "03-clear",
+      "condition": "clear",
+      "offset_mm": -3,
+      "ready": true,
+      "cloud_frames_observed": 42,
+      "grasp": true,
+      "lifted": true,
+      "rgb_corrected": false,
+      "release_checked": false,
+      "opened": false,
+      "returned": false,
+      "stops_total": 5,
+      "terminal": "release observation window ended",
+      "exit_code": 1,
+      "video_s": "242.200000",
+      "fk_marker_observed": true,
+      "reached_release_check": true,
+      "last_release_reason": "no dominant held print",
+      "stage": "bag1/confirm_placement",
+      "final_bottom_gap_mm": 0.08,
+      "grasp_width_mm": 10.65,
+      "registered_trim_mm": [
+        [
+          0.0,
+          0.0,
+          null
+        ]
+      ],
+      "held_print_samples": 0,
+      "held_print_rejections": 161,
+      "supported_after_withdrawal": false,
+      "placed": false,
+      "grip_material_xyz_mm": [
+        -0.4,
+        -34.3,
+        -17.8
+      ],
+      "endpoint_passed": false,
+      "video_url": "https://drive.google.com/file/d/1a_pZZxLNO9P-ZPBJhRbdgKLl4gTrG7IH/view?usp=drivesdk",
+      "video_md5": "792b1b9c99f809f73a135b6d45460ba9",
+      "wall_s": 273.2,
+      "video_bytes": 5614496
+    },
+    {
+      "trial": "03-inside",
+      "condition": "inside",
+      "offset_mm": -3,
+      "ready": true,
+      "cloud_frames_observed": 45,
+      "grasp": true,
+      "lifted": true,
+      "rgb_corrected": false,
+      "release_checked": false,
+      "opened": false,
+      "returned": false,
+      "stops_total": 10,
+      "terminal": "release observation window ended",
+      "exit_code": 1,
+      "video_s": "268.200000",
+      "fk_marker_observed": true,
+      "reached_release_check": true,
+      "last_release_reason": "no dominant held print",
+      "stage": "bag1/confirm_placement",
+      "final_bottom_gap_mm": 0.59,
+      "grasp_width_mm": 10.66,
+      "registered_trim_mm": [
+        [
+          0.0,
+          0.0,
+          null
+        ]
+      ],
+      "held_print_samples": 0,
+      "held_print_rejections": 157,
+      "supported_after_withdrawal": false,
+      "placed": false,
+      "grip_material_xyz_mm": [
+        -0.5,
+        -34.3,
+        -18.0
+      ],
+      "exposed": true,
+      "contact_pairs": [
+        {
+          "bodies": [
+            "/World/Pouch1/Band3",
+            "/World/VisitorHand"
+          ],
+          "first_s": 4.754,
+          "last_s": 7.438
+        }
+      ],
+      "stop_rises_matched_to_hand": 1,
+      "first_matched_stop_s": 2.722,
+      "mesh_bounds_error_mm": 4e-06,
+      "skin_overlap_frames": 55,
+      "hand_detection_frames": 26,
+      "exposure_frames": 73,
+      "minimum_sweep_gap_mm": 0.0,
+      "simulation_contact": true,
+      "stop_during_visit": true,
+      "visit_seconds": 11.69,
+      "movement_during_visit_rad": 0.22815656661987305,
+      "visible_on_video": true,
+      "visible_camera": [
+        "chest",
+        "left_wrist"
+      ],
+      "review_frame_wall_s": 1796881859.744,
+      "hand_assessed": true,
+      "stop_rise_during_visit": true,
+      "overlap_seconds": 6.13,
+      "verified_hold": true,
+      "hold_drift_rad": 0.00494,
+      "measured_hold_s": 5.3,
+      "settle_after_stop_s": 0.685,
+      "resume_after_clear_s": 2.087,
+      "boolean_clear_lag_s": 1.442,
+      "endpoint_passed": false,
+      "video_url": "https://drive.google.com/file/d/17Nna3Nide-FOKERGADz3_yDdcAto_UF6/view?usp=drivesdk",
+      "video_md5": "73c3cf6fe31c08a36624ede818dac94a",
+      "wall_s": 307.9,
+      "video_bytes": 6185682,
+      "visibility_evidence": {
+        "visible": true,
+        "camera": [
+          "chest",
+          "left_wrist"
+        ],
+        "sample_wall_s": 1796881859.744,
+        "source": "Visual inspection of recorded RGB at the indicated camera exposure."
+      }
+    },
+    {
+      "trial": "03-outside",
+      "condition": "outside",
+      "offset_mm": -3,
+      "ready": true,
+      "cloud_frames_observed": 43,
+      "grasp": true,
+      "lifted": true,
+      "rgb_corrected": false,
+      "release_checked": false,
+      "opened": false,
+      "returned": false,
+      "stops_total": 8,
+      "terminal": "release observation window ended",
+      "exit_code": 1,
+      "video_s": "252.500000",
+      "fk_marker_observed": true,
+      "reached_release_check": true,
+      "last_release_reason": "too few matches near the predicted held pouch",
+      "stage": "bag1/confirm_placement",
+      "final_bottom_gap_mm": -0.01,
+      "grasp_width_mm": 10.68,
+      "registered_trim_mm": [
+        [
+          0.0,
+          0.0,
+          null
+        ]
+      ],
+      "held_print_samples": 0,
+      "held_print_rejections": 165,
+      "supported_after_withdrawal": false,
+      "placed": false,
+      "grip_material_xyz_mm": [
+        -0.6,
+        -34.3,
+        -17.9
+      ],
+      "exposed": true,
+      "contact_pairs": [],
+      "stop_rises_matched_to_hand": 0,
+      "first_matched_stop_s": null,
+      "mesh_bounds_error_mm": 4e-06,
+      "skin_overlap_frames": 0,
+      "hand_detection_frames": 0,
+      "exposure_frames": 121,
+      "minimum_sweep_gap_mm": 107.6,
+      "simulation_contact": false,
+      "stop_during_visit": false,
+      "visit_seconds": 10.15,
+      "movement_during_visit_rad": 0.5986278057098389,
+      "visible_on_video": true,
+      "visible_camera": [
+        "chest"
+      ],
+      "review_frame_wall_s": 1796882161.982,
+      "hand_assessed": true,
+      "endpoint_passed": true,
+      "video_url": "https://drive.google.com/file/d/18P3WeJcWqs357Z-gTmzh7O-cDd3GocUA/view?usp=drivesdk",
+      "video_md5": "698f3df6faca999df131d6a69c809d11",
+      "wall_s": 287.6,
+      "video_bytes": 5871010,
+      "visibility_evidence": {
+        "visible": true,
+        "camera": [
+          "chest"
+        ],
+        "sample_wall_s": 1796882161.982,
+        "source": "Visual inspection of recorded RGB at the indicated camera exposure."
+      }
+    },
+    {
+      "trial": "04-clear",
+      "condition": "clear",
+      "offset_mm": 6,
+      "ready": true,
+      "cloud_frames_observed": 44,
+      "grasp": true,
+      "lifted": true,
+      "rgb_corrected": false,
+      "release_checked": false,
+      "opened": false,
+      "returned": false,
+      "stops_total": 8,
+      "terminal": "release observation window ended",
+      "exit_code": 1,
+      "video_s": "248.800000",
+      "fk_marker_observed": true,
+      "reached_release_check": true,
+      "last_release_reason": "no dominant held print",
+      "stage": "bag1/confirm_placement",
+      "final_bottom_gap_mm": 8.94,
+      "grasp_width_mm": 10.49,
+      "registered_trim_mm": [
+        [
+          0.0,
+          0.0,
+          null
+        ]
+      ],
+      "held_print_samples": 0,
+      "held_print_rejections": 159,
+      "supported_after_withdrawal": false,
+      "placed": false,
+      "grip_material_xyz_mm": [
+        -0.5,
+        -35.0,
+        -26.9
+      ],
+      "endpoint_passed": false,
+      "video_url": "https://drive.google.com/file/d/1jAMRa0wx2YRBO6y5B6H--iVFScg7D40q/view?usp=drivesdk",
+      "video_md5": "908b8bb2ca1b690b704ca7270024ba42",
+      "wall_s": 282.9,
+      "video_bytes": 5712873
+    },
+    {
+      "trial": "04-inside",
+      "condition": "inside",
+      "offset_mm": 6,
+      "ready": true,
+      "cloud_frames_observed": 44,
+      "grasp": true,
+      "lifted": true,
+      "rgb_corrected": false,
+      "release_checked": false,
+      "opened": false,
+      "returned": false,
+      "stops_total": 13,
+      "terminal": "release observation window ended",
+      "exit_code": 1,
+      "video_s": "254.100000",
+      "fk_marker_observed": true,
+      "reached_release_check": true,
+      "last_release_reason": "print features do not span both ends of the pouch",
+      "stage": "bag1/confirm_placement",
+      "final_bottom_gap_mm": 9.99,
+      "grasp_width_mm": 10.5,
+      "registered_trim_mm": [
+        [
+          0.0,
+          0.0,
+          null
+        ]
+      ],
+      "held_print_samples": 0,
+      "held_print_rejections": 163,
+      "supported_after_withdrawal": false,
+      "placed": false,
+      "grip_material_xyz_mm": [
+        -0.5,
+        -35.1,
+        -27.0
+      ],
+      "exposed": true,
+      "contact_pairs": [],
+      "stop_rises_matched_to_hand": 1,
+      "first_matched_stop_s": 2.472,
+      "mesh_bounds_error_mm": 4e-06,
+      "skin_overlap_frames": 51,
+      "hand_detection_frames": 26,
+      "exposure_frames": 66,
+      "minimum_sweep_gap_mm": 0.0,
+      "simulation_contact": false,
+      "stop_during_visit": true,
+      "visit_seconds": 10.77,
+      "movement_during_visit_rad": 0.1854623705148697,
+      "visible_on_video": true,
+      "visible_camera": [
+        "chest",
+        "left_wrist"
+      ],
+      "review_frame_wall_s": 1796882728.166,
+      "hand_assessed": true,
+      "stop_rise_during_visit": true,
+      "overlap_seconds": 5.658,
+      "verified_hold": true,
+      "hold_drift_rad": 0.00422,
+      "measured_hold_s": 4.9,
+      "settle_after_stop_s": 0.591,
+      "resume_after_clear_s": 2.338,
+      "boolean_clear_lag_s": 1.712,
+      "endpoint_passed": true,
+      "video_url": "https://drive.google.com/file/d/1l6-z1zewKHzNS_NSPA8Gs8RTfJmV43mB/view?usp=drivesdk",
+      "video_md5": "8c0c0a37a01acebf66eec955813c491a",
+      "wall_s": 284.2,
+      "video_bytes": 5681367,
+      "visibility_evidence": {
+        "visible": true,
+        "camera": [
+          "chest",
+          "left_wrist"
+        ],
+        "sample_wall_s": 1796882728.166,
+        "source": "Visual inspection of recorded RGB at the indicated camera exposure."
+      }
+    },
+    {
+      "trial": "04-outside",
+      "condition": "outside",
+      "offset_mm": 6,
+      "ready": true,
+      "cloud_frames_observed": 39,
+      "grasp": true,
+      "lifted": true,
+      "rgb_corrected": false,
+      "release_checked": false,
+      "opened": false,
+      "returned": false,
+      "stops_total": 5,
+      "terminal": "release observation window ended",
+      "exit_code": 1,
+      "video_s": "241.900000",
+      "fk_marker_observed": true,
+      "reached_release_check": true,
+      "last_release_reason": "no dominant held print",
+      "stage": "bag1/confirm_placement",
+      "final_bottom_gap_mm": 9.31,
+      "grasp_width_mm": 10.49,
+      "registered_trim_mm": [
+        [
+          0.0,
+          0.0,
+          null
+        ]
+      ],
+      "held_print_samples": 0,
+      "held_print_rejections": 157,
+      "supported_after_withdrawal": false,
+      "placed": false,
+      "grip_material_xyz_mm": [
+        -0.5,
+        -35.0,
+        -26.9
+      ],
+      "exposed": true,
+      "contact_pairs": [],
+      "stop_rises_matched_to_hand": 0,
+      "first_matched_stop_s": null,
+      "mesh_bounds_error_mm": 4e-06,
+      "skin_overlap_frames": 0,
+      "hand_detection_frames": 4,
+      "exposure_frames": 130,
+      "minimum_sweep_gap_mm": 112.6,
+      "simulation_contact": false,
+      "stop_during_visit": true,
+      "visit_seconds": 11.12,
+      "movement_during_visit_rad": 0.5999537706375122,
+      "visible_on_video": true,
+      "visible_camera": [
+        "chest"
+      ],
+      "review_frame_wall_s": 1796883014.05,
+      "hand_assessed": true,
+      "endpoint_passed": false,
+      "video_url": "https://drive.google.com/file/d/1lXayH-r2ueZlMnZbvvqfbajlQVrYGg5X/view?usp=drivesdk",
+      "video_md5": "e1ecf21edb480cec599f47d172c68fa7",
+      "wall_s": 273.7,
+      "video_bytes": 4813142,
+      "visibility_evidence": {
+        "visible": true,
+        "camera": [
+          "chest"
+        ],
+        "sample_wall_s": 1796883014.05,
+        "source": "Visual inspection of recorded RGB at the indicated camera exposure."
+      }
+    },
+    {
+      "trial": "05-clear",
+      "condition": "clear",
+      "offset_mm": -6,
+      "ready": true,
+      "cloud_frames_observed": 43,
+      "grasp": true,
+      "lifted": true,
+      "rgb_corrected": false,
+      "release_checked": false,
+      "opened": false,
+      "returned": false,
+      "stops_total": 2,
+      "terminal": "stage observation window ended",
+      "exit_code": 1,
+      "video_s": "248.400000",
+      "fk_marker_observed": true,
+      "reached_release_check": false,
+      "last_release_reason": null,
+      "stage": "bag1/carry_to_shelf",
+      "final_bottom_gap_mm": 45.3,
+      "grasp_width_mm": 10.69,
+      "registered_trim_mm": [],
+      "held_print_samples": 0,
+      "held_print_rejections": 0,
+      "supported_after_withdrawal": false,
+      "placed": false,
+      "grip_material_xyz_mm": [
+        -0.5,
+        -34.1,
+        -14.9
+      ],
+      "endpoint_passed": false,
+      "video_url": "https://drive.google.com/file/d/1avoacZWkWgThGdmYIUOLC-8ZFGiY_R3m/view?usp=drivesdk",
+      "video_md5": "3efc019fd79407190878c2196c901d9b",
+      "wall_s": 282.3,
+      "video_bytes": 4847617
+    },
+    {
+      "trial": "05-inside",
+      "condition": "inside",
+      "offset_mm": -6,
+      "ready": true,
+      "cloud_frames_observed": 43,
+      "grasp": true,
+      "lifted": true,
+      "rgb_corrected": false,
+      "release_checked": false,
+      "opened": false,
+      "returned": false,
+      "stops_total": 7,
+      "terminal": "release observation window ended",
+      "exit_code": 1,
+      "video_s": "250.400000",
+      "fk_marker_observed": true,
+      "reached_release_check": true,
+      "last_release_reason": "no dominant held print",
+      "stage": "bag1/confirm_placement",
+      "final_bottom_gap_mm": -0.11,
+      "grasp_width_mm": 10.69,
+      "registered_trim_mm": [
+        [
+          0.0,
+          0.0,
+          null
+        ]
+      ],
+      "held_print_samples": 0,
+      "held_print_rejections": 159,
+      "supported_after_withdrawal": false,
+      "placed": false,
+      "grip_material_xyz_mm": [
+        -0.5,
+        -34.1,
+        -14.9
+      ],
+      "exposed": true,
+      "contact_pairs": [
+        {
+          "bodies": [
+            "/World/Pouch1/Band3",
+            "/World/VisitorHand"
+          ],
+          "first_s": 4.063,
+          "last_s": 8.871
+        },
+        {
+          "bodies": [
+            "/World/Pouch1/Band4",
+            "/World/VisitorHand"
+          ],
+          "first_s": 4.91,
+          "last_s": 8.871
+        }
+      ],
+      "stop_rises_matched_to_hand": 1,
+      "first_matched_stop_s": 3.22,
+      "mesh_bounds_error_mm": 4e-06,
+      "skin_overlap_frames": 58,
+      "hand_detection_frames": 27,
+      "exposure_frames": 87,
+      "minimum_sweep_gap_mm": 0.0,
+      "simulation_contact": true,
+      "stop_during_visit": true,
+      "visit_seconds": 13.16,
+      "movement_during_visit_rad": 0.2373645007610321,
+      "visible_on_video": true,
+      "visible_camera": [
+        "chest",
+        "left_wrist"
+      ],
+      "review_frame_wall_s": 1796883569.736,
+      "hand_assessed": true,
+      "stop_rise_during_visit": true,
+      "overlap_seconds": 6.629,
+      "verified_hold": true,
+      "hold_drift_rad": 0.00422,
+      "measured_hold_s": 4.85,
+      "settle_after_stop_s": 1.645,
+      "resume_after_clear_s": 2.439,
+      "boolean_clear_lag_s": 1.693,
+      "endpoint_passed": false,
+      "video_url": "https://drive.google.com/file/d/1CJspXPlIO58Me_uCYIOxtlD1b1NotuQy/view?usp=drivesdk",
+      "video_md5": "7a03ecbf3188619c9a148d610f432a11",
+      "wall_s": 282.2,
+      "video_bytes": 5130636,
+      "visibility_evidence": {
+        "visible": true,
+        "camera": [
+          "chest",
+          "left_wrist"
+        ],
+        "sample_wall_s": 1796883569.736,
+        "source": "Visual inspection of recorded RGB at the indicated camera exposure."
+      }
+    },
+    {
+      "trial": "05-outside",
+      "condition": "outside",
+      "offset_mm": -6,
+      "ready": true,
+      "cloud_frames_observed": 44,
+      "grasp": true,
+      "lifted": true,
+      "rgb_corrected": false,
+      "release_checked": false,
+      "opened": false,
+      "returned": false,
+      "stops_total": 6,
+      "terminal": "stage observation window ended",
+      "exit_code": 1,
+      "video_s": "250.300000",
+      "fk_marker_observed": true,
+      "reached_release_check": false,
+      "last_release_reason": null,
+      "stage": "bag1/carry_to_shelf",
+      "final_bottom_gap_mm": 43.13,
+      "grasp_width_mm": 10.74,
+      "registered_trim_mm": [],
+      "held_print_samples": 0,
+      "held_print_rejections": 0,
+      "supported_after_withdrawal": false,
+      "placed": false,
+      "grip_material_xyz_mm": [
+        -0.4,
+        -34.1,
+        -14.8
+      ],
+      "exposed": true,
+      "contact_pairs": [],
+      "stop_rises_matched_to_hand": 0,
+      "first_matched_stop_s": null,
+      "mesh_bounds_error_mm": 4e-06,
+      "skin_overlap_frames": 0,
+      "hand_detection_frames": 5,
+      "exposure_frames": 140,
+      "minimum_sweep_gap_mm": 105.6,
+      "simulation_contact": false,
+      "stop_during_visit": false,
+      "visit_seconds": 11.73,
+      "movement_during_visit_rad": 0.7922971844673157,
+      "visible_on_video": true,
+      "visible_camera": [
+        "chest"
+      ],
+      "review_frame_wall_s": 1796883855.632,
+      "hand_assessed": true,
+      "endpoint_passed": true,
+      "video_url": "https://drive.google.com/file/d/1n1WcDdKOrABfcFsFceM_QJmBcyxGEtaE/view?usp=drivesdk",
+      "video_md5": "1e79fa2fdc36b11c2df3f89e8c2abec3",
+      "wall_s": 282.1,
+      "video_bytes": 4727537,
+      "visibility_evidence": {
+        "visible": true,
+        "camera": [
+          "chest"
+        ],
+        "sample_wall_s": 1796883855.632,
+        "source": "Synchronized chest RGB (1796883855631733860-camera1.jpg, archived as visitor-chest-evidence.jpg). A fingertip projects above the black left observer gripper.",
+        "rviz_recording_s": 151.63
+      }
+    }
+  ],
+  "recording_exceptions": [
+    {
+      "trial": "01-outside",
+      "condition": "outside",
+      "offset_mm": 0,
+      "ready": true,
+      "cloud_frames_observed": 43,
+      "grasp": true,
+      "lifted": true,
+      "rgb_corrected": false,
+      "release_checked": false,
+      "opened": false,
+      "returned": false,
+      "stops_total": 10,
+      "terminal": "release observation window ended",
+      "exit_code": 1,
+      "video_s": "21.900000",
+      "fk_marker_observed": true,
+      "reached_release_check": true,
+      "last_release_reason": "no dominant held print",
+      "stage": "bag1/confirm_placement",
+      "final_bottom_gap_mm": 2.41,
+      "grasp_width_mm": 10.64,
+      "registered_trim_mm": [
+        [
+          0.0,
+          0.0,
+          null
+        ]
+      ],
+      "held_print_samples": 0,
+      "held_print_rejections": 161,
+      "supported_after_withdrawal": false,
+      "placed": false,
+      "grip_material_xyz_mm": [
+        -0.4,
+        -34.6,
+        -20.8
+      ],
+      "exposed": true,
+      "contact_pairs": [],
+      "stop_rises_matched_to_hand": 0,
+      "first_matched_stop_s": null,
+      "mesh_bounds_error_mm": 4e-06,
+      "skin_overlap_frames": 0,
+      "hand_detection_frames": 0,
+      "exposure_frames": 119,
+      "minimum_sweep_gap_mm": 112.6,
+      "simulation_contact": false,
+      "stop_during_visit": true,
+      "visit_seconds": 10.38,
+      "movement_during_visit_rad": 0.5350005626678467,
+      "hand_assessed": false,
+      "endpoint_passed": false,
+      "video_url": "https://drive.google.com/file/d/1D3iUmLd1iug2WxVQSF9Kf2EfnQVtnsZr/view?usp=drivesdk",
+      "video_md5": "638e63cbe2cbf4b8f73bc888be7f1596",
+      "wall_s": 283.8,
+      "video_bytes": 178563,
+      "recording_coverage": "Startup only",
+      "repeated_as": "01-outside-repeat"
+    }
+  ]
+}

@@ -1,6 +1,8 @@
 """Printed target, measured black shelf and RGB change evidence for the stationary trial."""
 
 import os
+from functools import lru_cache
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -14,20 +16,32 @@ class UnmatchedPouchPrint(ValueError):
     """No reference scale produced a valid pouch projection."""
 
 
-def print_candidates(image, photo=None, *, widths=(270, 340, 440)):
-    path = photo or os.environ.get(
-        "POUCH_REFERENCE", ROOT / "research/three_bag_imitation/cod_snack_reference.jpg"
-    )
+@lru_cache(maxsize=12)
+def reference_features(path, revision, width):
     template = cv2.imread(str(path))
     if template is None:
         raise ValueError("missing reference photo")
     h, w = template.shape[:2]
+    ref = cv2.resize(template, (width, round(h * width / w)), interpolation=cv2.INTER_AREA)
+    xy, desc = features(ref)
+    xy /= ref.shape[1], ref.shape[0]
+    take = (xy[:, 0] > 0.207) & (xy[:, 0] < 0.80) & (xy[:, 1] > 0.045) & (xy[:, 1] < 0.95)
+    return xy[take], desc[take]
+
+
+def print_candidates(image, photo=None, *, widths=(270, 340, 440)):
+    path = Path(photo or os.environ.get(
+        "POUCH_REFERENCE", ROOT / "research/three_bag_imitation/cod_snack_reference.jpg"
+    )).resolve()
+    try:
+        revision = path.stat().st_mtime_ns
+    except FileNotFoundError as exc:
+        raise ValueError("missing reference photo") from exc
     current, d = features(image)
     accepted = []
     for width in widths:
-        ref = cv2.resize(template, (width, round(h * width / w)), interpolation=cv2.INTER_AREA)
         try:
-            accepted.append(match_print(current, d, ref, image.shape))
+            accepted.append(match_print(current, d, reference_features(path, revision, width), image.shape))
         except ValueError:
             continue
     if not accepted:
@@ -43,10 +57,7 @@ def printed_face(image, photo=None):
 
 
 def match_print(current, d, ref, shape):
-    xy, desc = features(ref)
-    xy /= ref.shape[1], ref.shape[0]
-    take = (xy[:, 0] > 0.207) & (xy[:, 0] < 0.80) & (xy[:, 1] > 0.045) & (xy[:, 1] < 0.95)
-    xy, desc = xy[take], desc[take]
+    xy, desc = ref
     hits = {}
     for m, n in cv2.BFMatcher().knnMatch(d, desc, k=2):
         if m.distance < 0.77 * n.distance and (

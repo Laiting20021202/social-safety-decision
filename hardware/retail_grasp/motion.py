@@ -1,5 +1,6 @@
 """Replay synchronized smooth curves on the native JTCs with bounded stopping distance."""
 from math import degrees
+from collections import deque
 import os
 import secrets
 import select
@@ -122,6 +123,7 @@ class Player:
         self.startup_deadline = None
         self.next_check = 0.
         self.last_stamp = 0
+        self.arm_samples = deque(maxlen=192)
         self.feedback_stamp = 0
         self.last_stamp_change = time.monotonic()
 
@@ -218,6 +220,7 @@ class Player:
         if stamp > self.last_stamp:
             self.last_stamp_change = now
             self.last_stamp = stamp
+            self.arm_samples.append((stamp, tuple(actual[:-1])))
         if self.startup_deadline is None and now - self.last_stamp_change > .24:
             raise RuntimeError('encoder sequence stopped')
         for name, q, (lo, hi) in zip((*ARM['left'], *ARM['right']), actual, self.node.limits):
@@ -387,7 +390,7 @@ class Player:
         if getattr(active, 'grasp_test', False) is True and lift is None:
             if active.phase in DIRECT_RIGHT:
                 sides = ('right',)
-            elif active.phase == 'natural_rest':
+            elif active.phase in ('natural_rest', 'left_shelf_view'):
                 sides = ('left',)
         for side in sides:
             msg = arm_window(points, origin_ns, side)
@@ -728,6 +731,20 @@ class Player:
                 self.node.pump(.010 if active is not None and not self.node.mock else .018)
         return smallest_overlap
 
+    def arm_stationary(self, velocity, limit):
+        speed = max(map(abs, velocity[:-1]))
+        if speed <= limit:
+            return True
+        if not np.isfinite(speed) or getattr(getattr(self, "active", None), "grasp_test", False) is not True:
+            return False
+        # A native state can retain the last moving velocity after the encoders settle.
+        # Require fresh, contiguous position samples from both arms for that case.
+        samples = [(t, q) for t, q in self.arm_samples if self.last_stamp-t <= 400_000_000]
+        if len(samples) < 4 or samples[-1][0]-samples[0][0] < 300_000_000:
+            return False
+        stamps, poses = zip(*samples)
+        return np.max(np.diff(stamps)) <= 100_000_000 and np.max(np.ptp(poses, axis=0)) <= .0015
+
     def settled(self, target, dwell=.80, precision=None, *, hold_width=False, lift_endpoint=False):
         endpoint = None
         correction = EndpointCorrection()
@@ -758,7 +775,7 @@ class Player:
                 since = first = quiet_since = None
                 best = float('inf')
             arm, finger = errors(actual, target)
-            stable = max(map(abs, velocity[:-1])) <= .075
+            stable = self.arm_stationary(velocity, .075)
             if self.grip is not None and self.grip.hold is not None:
                 finger = abs(actual[-1] - self.grip.width)
             finger_ready = finger <= FINGER_TOL
@@ -795,7 +812,9 @@ class Player:
                 joint = ARM[SIDES[worst // 7]][worst % 7]
                 report('tracking_residual', stage=self.node.stage, joint=joint,
                        target_rad=target[worst], measured_rad=actual[worst],
-                       commanded_rad=self.command[worst], trim_rad=self.trim[worst])
+                       commanded_rad=self.command[worst], trim_rad=self.trim[worst],
+                       stationary=bool(stable), peak_reported_rad_s=max(map(abs, velocity[:-1])),
+                       finger_ready=bool(finger_ready), pose_ok=bool(pose_ok))
                 raise TrackingLag(f'{self.node.stage}: tracking did not converge; arm={arm:.4f}rad finger={finger:.4f}m{detail} joint={joint}')
             if not stable or (arm_ready and pose_ok):
                 quiet_since = None

@@ -34,16 +34,33 @@ def reference_bounds(scene):
     return np.array([[front - .009, y - .082, z], [back + .009, y + .082, z + .250]])
 
 
-def corrected_grasp(nominal, adjustment):
+def jaw_frame(nominal):
+    """A pinched film normal follows the closing axis. Preserve the recorded pinch point."""
+    normal = np.array([0., 1., 0.])
+    length = nominal[:3, 2] - normal * (nominal[:3, 2] @ normal)
+    span = np.linalg.norm(length)
+    if not np.isfinite(span) or span < .5:
+        raise ValueError("held length is unresolved in the jaw plane")
+    length /= span
+    rotation = np.column_stack((normal, np.cross(length, normal), length))
+    frame = np.eye(4)
+    frame[:3, :3] = rotation
+    frame[:3, 3] = rotation @ (nominal[:3, :3].T @ nominal[:3, 3])
+    return frame
+
+
+def corrected_grasp(nominal, adjustment, *, jaw_plane=False):
     """Apply dy, dz, roll and optional measured normal shift in the nominal bag frame."""
     if adjustment is None:
         return nominal
     delta = np.asarray(adjustment, dtype=float)
+    shift_limit = .032 if jaw_plane else MAX_SHIFT
+    roll_limit = np.deg2rad(25.) if jaw_plane else MAX_ROLL
     if (
         delta.shape not in ((3,), (4,))
         or not np.isfinite(delta).all()
-        or np.linalg.norm(delta[:2]) > MAX_SHIFT
-        or abs(delta[2]) > MAX_ROLL
+        or np.linalg.norm(delta[:2]) > shift_limit
+        or abs(delta[2]) > roll_limit
         or len(delta) == 4 and abs(delta[3]) > MAX_DEPTH
     ):
         raise ValueError("in-hand pouch correction outside measured search bounds")
@@ -52,7 +69,7 @@ def corrected_grasp(nominal, adjustment):
     if len(delta) == 4:
         local[0, 3] = delta[3]
     local[:3, :3] = Rotation.from_euler("x", delta[2]).as_matrix()
-    return nominal @ local
+    return (jaw_frame(nominal) if jaw_plane else nominal) @ local
 
 
 class PrintOccluded(ValueError):
@@ -98,8 +115,8 @@ def consensus(samples):
     a = np.asarray([s["adjustment"] for s in samples], dtype=float)
     if a.shape not in ((len(samples), 3), (len(samples), 4)) or not np.isfinite(a).all():
         raise ValueError("bad in-hand measurements")
-    for row in a:
-        corrected_grasp(np.eye(4), row)
+    for sample, row in zip(samples, a):
+        corrected_grasp(np.eye(4), row, jaw_plane=sample.get("source") == "jaw_plane_rgb")
     if np.any(np.ptp(a, axis=0) > REPEAT_LIMIT[:a.shape[1]]):
         raise ValueError("inconsistent in-hand observations")
     return np.median(a, axis=0).tolist()
@@ -179,14 +196,14 @@ def fit_print(model_yz, pixels, camera_from_bag, K, *, depth=False):
     }
 
 
-def print_templates(photo):
+def print_templates(photo, sizes=(270, 340, 440)):
     """Artwork coordinates are relative to the film in the studio reference."""
     from geometry import features
 
     template = cv2.imread(str(photo))
     if template is None:
         raise ValueError("missing pouch print reference")
-    for size in (270, 340, 440):
+    for size in sizes:
         xy, d = features(
             cv2.resize(template, (size, size), interpolation=cv2.INTER_AREA)
         )
@@ -253,7 +270,7 @@ def print_scale(view, poly, photo):
 
 
 class HeldPrint:
-    def __init__(self, photo, background, chest):
+    def __init__(self, photo, background, chest, *, coarse=False):
         self.background = cv2.GaussianBlur(background, (5, 5), 0)
         self.K = np.asarray(chest["K"])
         self.camera_from_base = np.linalg.inv(chest["base_from_chest"])
@@ -262,7 +279,72 @@ class HeldPrint:
             0.10 <= scale[0] <= 0.19 and 0.14 <= scale[1] <= 0.24
         ):
             raise ValueError("invalid t0 print scale")
-        self.templates = [(model * scale, d) for model, d in print_templates(photo)]
+        self.print_size = scale
+        self.templates = [(model * scale, d) for model, d in
+                          print_templates(photo, (340,) if coarse else (270, 340, 440))]
+
+    def grip_height(self, image, base_from_tip, nominal):
+        """Locate the held print along the pouch using the measured jaw plane."""
+        from geometry import features
+
+        predicted = base_from_tip @ jaw_frame(nominal)
+        normal, axes = predicted[:3, 0], predicted[:3, 1:3]
+        jaw = base_from_tip[:3, 3]
+        center = predicted[:3, 3]
+        w, h = self.print_size / 2 + .015
+        face = center - HALF_THICKNESS * normal + np.array(
+            [[y, z] for y in (-w, w) for z in (-h, h)]) @ axes.T
+        eye = self.camera_from_base
+        optical = face @ eye[:3, :3].T + eye[:3, 3]
+        if optical[:, 2].min() <= .08:
+            raise PrintOccluded("held print behind camera")
+        projected = optical @ self.K.T
+        uv = projected[:, :2] / projected[:, 2:]
+        x0, y0 = np.maximum(0, np.floor(uv.min(0) - 12)).astype(int)
+        x1, y1 = np.minimum(image.shape[1::-1], np.ceil(uv.max(0) + 12)).astype(int)
+        if min(x1-x0, y1-y0) < 12:
+            raise PrintOccluded("held print outside the image")
+        roi = image[y0:y1, x0:x1]
+        xy, desc = features(roi)
+        delta = cv2.absdiff(self.background[y0:y1, x0:x1], cv2.GaussianBlur(roi, (5, 5), 0))
+        changed = cv2.boxFilter((delta.max(2) > 26).astype("f4"), -1, (9, 9))
+        x, y = xy.astype(int).T
+        keep = changed[y, x] > .35
+        if keep.sum() < 12:
+            raise PrintOccluded("no changed artwork in the jaw region")
+        camera_center = -eye[:3, :3].T @ eye[:3, 3]
+        for artwork, pixels in pairs(xy[keep] + [x0, y0], desc[keep], self.templates):
+            rays = np.linalg.solve(self.K, np.c_[pixels, np.ones(len(pixels))].T).T @ eye[:3, :3]
+            cosine = rays @ normal
+            if np.any(np.abs(cosine) < .15):
+                continue
+            distance = ((jaw - HALF_THICKNESS * normal - camera_center) @ normal) / cosine
+            if np.min(distance) <= .08:
+                continue
+            hits = (camera_center + distance[:, None] * rays - jaw) @ axes
+            fit, mask = cv2.estimateAffinePartial2D(artwork, hits, method=cv2.RANSAC,
+                                                    ransacReprojThreshold=.004)
+            if fit is None or mask.sum() < max(12, .55 * len(artwork)):
+                continue
+            support = mask.ravel().astype(bool)
+            scale = np.linalg.norm(fit[:, 0])
+            if not .92 <= scale <= 1.08 or np.ptp(artwork[support, 0]) < .035:
+                continue
+            shifts = hits[support] - artwork[support] @ (fit[:, :2]/scale).T
+            offset = np.median(shifts, axis=0)
+            residual = np.linalg.norm(shifts-offset, axis=1)
+            measured = jaw + axes @ offset
+            error = predicted[:3, :3].T @ (measured - predicted[:3, 3])
+            rms = float(np.sqrt(np.mean(residual**2)))
+            if np.linalg.norm(measured-center) > .032 or rms > .0035:
+                continue
+            roll = np.arctan2(fit[1, 0], fit[0, 0])
+            adjustment = [float(error[1]), float(error[2]), float(roll)]
+            corrected_grasp(nominal, adjustment, jaw_plane=True)
+            return dict(adjustment=adjustment, inliers=int(support.sum()),
+                        rms_mm=round(1000*rms, 2),
+                        scale=round(float(scale), 4), source="jaw_plane_rgb")
+        raise PrintOccluded("no supported held print near the measured jaws")
 
     def measure(self, image, base_from_bag, *, depth=False):
         from geometry import features

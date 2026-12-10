@@ -33,6 +33,7 @@ class GraspMap(NamedTuple):
     layers: tuple
     objects: list
     chest: tuple
+    source: str
 
 
 def display_layers(result, pouch=None):
@@ -84,6 +85,68 @@ def pouch_surface(result, mask, bounds=None):
         return points[:0], []
     lo, hi = np.percentile(points, [1, 99], axis=0)
     return points, [(0, 1, (hi + lo) / 2, hi - lo + VOXEL_M)]
+
+
+def shelf_views(views, result, bounds):
+    """Fuse only artwork-supported returns inside the rear pouch's registered volume."""
+    corners = np.array(list(product(*bounds.T)))
+    observed = []
+    for i, view in enumerate(views):
+        uv, depth = project(corners, view)
+        if min(depth) <= .05:
+            continue
+        _, mask = pouch_image(view["jpeg"], uv)
+        per_eye = {k: result[k][i:i+1] for k in ("image_uv", "pointmap_base", "point_confidence")}
+        points, _ = pouch_surface(per_eye, mask, bounds)
+        if len(points):
+            observed.append(points)
+    if not observed:
+        return np.empty((0,3)), []
+    points = np.vstack(observed)
+    _, ix = np.unique(np.floor(points / VOXEL_M).astype(int), axis=0, return_index=True)
+    lo, hi = np.percentile(points, [1, 99], axis=0)
+    return points[ix], [(0, 1, (hi + lo)/2, hi - lo + VOXEL_M)]
+
+
+def chest_surface(raw, image, k, base, survey):
+    """Scale the live Thor pointmap with reobserved fixed shelf features in metres."""
+    from rgb_start import scale_check
+
+    h, w = raw.shape
+    focal = w / np.tan(np.deg2rad(25.))
+    virtual = np.array([[focal, 0., w], [0., focal, h], [0., 0., 1.]])
+    world, uv = survey.board_matches(image)
+    local = (world - base[:3, 3]) @ base[:3, :3]
+    if not len(local):
+        raise ValueError("shelf landmarks out of view")
+    projected = local @ k.T
+    rays = np.c_[uv, np.ones(len(uv))] @ np.linalg.inv(k).T
+    pixel = np.rint((rays @ virtual.T)[:, :2] / 2).astype(int)
+    keep = ((local[:, 2] > .1) & (np.linalg.norm(projected[:, :2]/projected[:, 2:] - uv, axis=1) <= 2.)
+            & (pixel >= 0).all(axis=1) & (pixel < [w, h]).all(axis=1))
+    samples = np.flatnonzero(keep)
+    if len(samples) < 32:
+        raise ValueError("insufficient reobserved shelf landmarks")
+    # Hold out alternating spatial cells so duplicate SIFT orientations cannot validate themselves.
+    _, distinct = np.unique(pixel[samples]//3, axis=0, return_index=True)
+    samples = samples[distinct]
+    u, v = pixel[samples].T
+    depth, expected = raw[v, u], local[samples, 2]
+    scale = scale_check(depth, expected, uv[samples])
+    z = raw * scale
+    v, u = np.nonzero((z > .16) & (z < 1.2))
+    rays = np.c_[2*u, 2*v, np.ones(len(u))] @ np.linalg.inv(virtual).T
+    xyz = rays*z[v, u, None] @ base[:3, :3].T + base[:3, 3]
+    native_uv = (rays @ k.T)[:, :2]
+    x, y = np.rint(native_uv).astype(int).T
+    inside = ((xyz > ORIGIN) & (xyz < np.asarray(ORIGIN) + VOXEL_M*np.array([48,64,32]))).all(axis=1)
+    inside &= (x >= 0) & (x < image.shape[1]) & (y >= 0) & (y < image.shape[0])
+    xyz, native_uv = xyz[inside], native_uv[inside]
+    colors = image[y[inside], x[inside], ::-1]
+    if not len(xyz):
+        raise ValueError("no chest points inside workcell")
+    _, ids = np.unique(np.floor(xyz/VOXEL_M).astype(int), axis=0, return_index=True)
+    return xyz[ids], colors[ids], native_uv[ids], len(samples)
 
 
 class VisibleHands:
@@ -144,6 +207,8 @@ class GraspCloud:
 
     def __init__(self, camera_node, folder, chest, scene):
         self.pair = self.latest = self.chest_image = None
+        self.chest_frames = deque(maxlen=5)
+        self.tracker = None
         self.joints = deque(maxlen=256)
         self.status = "STARTING THOR"
         self.stop = threading.Event()
@@ -156,8 +221,21 @@ class GraspCloud:
                 sources.append(message_filters.Subscriber(camera_node, kind, topic, qos_profile=qos_profile_sensor_data))
         self.sync = message_filters.ApproximateTimeSynchronizer(sources, 20, MAX_SKEW_NS / 1e9)
         self.sync.registerCallback(self.receive)
+        self.chest_sync = message_filters.ApproximateTimeSynchronizer(sources[:2], 12, .025)
+        self.chest_sync.registerCallback(lambda image, info: self.chest_frames.append((image, info)))
         self.thread = threading.Thread(target=self.run, name="thor-grasp-cloud", daemon=True)
         self.thread.start()
+
+    def track(self, views, result, model, q):
+        tracker = self.tracker
+        if tracker is None or tracker.command is None:
+            return
+        tip = None
+        if q is not None:
+            from route import SHELF
+            frames = model.frames(dict(zip((*JOINTS, LEFT_FINGER), q)))
+            tip = np.linalg.solve(frames["openarm_body_link0"], frames[SHELF["tip_link"]])
+        tracker.update(views, result, tip)
 
     def receive(self, chest, chest_info, wrist, wrist_info):
         if max(abs(ns(chest) - ns(chest_info)), abs(ns(wrist) - ns(wrist_info))) <= 25_000_000:
@@ -180,52 +258,81 @@ class GraspCloud:
             rig = json.loads((runtime / "config/camera-calibration.json").read_text())
             wrist = rig["link_from_optical"][rig["camera_links"].index("openarm_left_hand")]
             calibration = Model((self.folder / "native.urdf").read_text()), rigid(self.chest), rigid(wrist)
+            from active.handoff import FixtureProjection
+
+            request = json.loads((self.folder / "request.json").read_text())
+            survey = FixtureProjection(self.folder, request)
+            corners = np.array(list(product(*self.reference.T)))
+            seen = pair_seen = (0, 0)
+            last_surface = 0
             with TemporalPair() as model:
                 print(f"Thor Temporal MASt3R ready, RGB head {model.model['head_sha256']}", flush=True)
-                self.status = "WAITING FOR RGB PAIR / JOINTS"
-                seen = last = (0, 0)
                 while not self.stop.wait(.015):
-                    pair = self.pair
-                    if pair is None or time.time_ns() - min(ns(rgb) for rgb, _ in pair) > 350_000_000:
-                        self.status = "WAITING FOR RGB PAIR"
+                    chest_frames = self.chest_frames.copy()
+                    if len(chest_frames) < 2 or time.time_ns() - ns(chest_frames[-1][0]) > 650_000_000:
+                        self.status = "WAITING FOR CHEST RGB"
                         continue
-                    stamps = tuple(ns(rgb) for rgb, _ in pair)
-                    if any(s <= old for s, old in zip(stamps, seen)):
-                        continue
-                    history = self.joints.copy()
-                    if not history:
-                        self.status = "WAITING FOR /joint_states"
-                        continue
-                    joints = [min(history, key=lambda row: abs(row[0]-stamp)) for stamp in stamps]
-                    if any(abs(stamp-q[0]) > 25_000_000 for stamp, q in zip(stamps, joints)):
-                        self.status = "WAITING FOR MATCHING JOINTS"
+                    stamps = tuple(ns(rgb) for rgb, _ in list(chest_frames)[-2:])
+                    if stamps == seen or not 0 < stamps[1] - stamps[0] <= 1_000_000_000:
                         continue
                     seen = stamps
-                    try:
-                        views = [canonical(view(name, rgb, info), camera)
-                                 for name, camera, (rgb, info) in zip((CHEST, WRIST), ("chest", "wrist"), pair)]
-                        q = exposure_pose(views, joints, calibration)
-                        corners = np.array(list(product(*self.reference.T)))
-                        pixels, depth = project(corners, views[0])
-                        if np.min(depth) <= 0.:
-                            raise ValueError("Surveyed shelf is behind the chest camera")
-                        frame, mask = pouch_image(views[0]["jpeg"], pixels)
-                        self.chest_image = stamps[0], frame
-                    except ValueError:
-                        self.status = "INVALID RGB PAIR"
-                        model.reset("invalid_rgb_pair")
+                    pair, history = self.pair, self.joints.copy()
+                    if pair and history:
+                        times = tuple(ns(rgb) for rgb, _ in pair)
+                        joints = [min(history, key=lambda row: abs(row[0]-t)) for t in times]
+                        usable = (min(times) > last_surface and max(stamps[1]-t for t in times) < 250_000_000
+                                  and all(t > old for t, old in zip(times, pair_seen))
+                                  and all(abs(t-q[0]) <= 25_000_000 for t, q in zip(times, joints)))
+                        if usable:
+                            views = [canonical(view(name, rgb, info), eye)
+                                     for name, eye, (rgb, info) in zip((CHEST, WRIST), ("chest", "wrist"), pair)]
+                            q = exposure_pose(views, joints, calibration)
+                            uv, z = project(corners, views[1])
+                            in_wrist = (z > .05) & np.all((uv >= [0, 0]) & (uv < [640, 360]), axis=1)
+                            if np.sum(in_wrist) >= 4:
+                                if pair_seen[0] and min(times)-min(pair_seen) > 1_000_000_000:
+                                    model.reset("stereo_resumed")
+                                pair_seen = times
+                                result = model.infer(views, q, features="rgbd")
+                                if result["processed"]:
+                                    pouch, objects = shelf_views(views, result, self.reference)
+                                    layers = display_layers(result, pouch)
+                                    if len(layers[0][0]) >= 32:
+                                        last_surface = min(times)
+                                        self.track(views, result, calibration[0], q)
+                                        self.chest_image = times[0], views[0]["jpeg"]
+                                        self.latest = GraspMap(last_surface, layers, objects, self.chest_image, "chest+wrist")
+                                        self.status = "CHEST + WRIST RGB"
+                                        continue
+                    # The fixed camera supplies its own current RGB geometry when
+                    # the moving camera looks away or misses an exposure.
+                    if stamps[1] <= last_surface:
                         continue
-                    if last[0] and max(s - old for s, old in zip(stamps, last)) > 1_000_000_000:
-                        model.reset("camera_gap")
-                    last = stamps
-                    # The existing "rgbd" output profile adds per-pixel XYZ and UV to RGB inference.
-                    result = model.infer(views, q, features="rgbd")
-                    if result["processed"]:
-                        pouch, objects = pouch_surface(result, mask, self.reference)
-                        self.latest = GraspMap(min(stamps), display_layers(result, pouch), objects, self.chest_image)
-                        self.status = "RGB PAIR / NOMINAL WRIST MOUNT"
-                    else:
-                        self.status = result["failure"]
+                    frames = [canonical(view(CHEST, rgb, info), "chest") for rgb, info in list(chest_frames)[-2:]]
+                    current = frames[-1]
+                    if not np.allclose(current["K"], request["chest"]["K"], rtol=0, atol=.1):
+                        self.status = "CHEST CALIBRATION CHANGED"
+                        continue
+                    raw = model.chest_depth(*frames)
+                    picture = cv2.imdecode(np.frombuffer(current["jpeg"], "u1"), 1)
+                    try:
+                        xyz, colors, uv, anchors = chest_surface(raw, picture, current["K"], calibration[1], survey)
+                    except ValueError as exc:
+                        self.status = "CHEST: " + str(exc)
+                        continue
+                    pixels, _ = project(corners, {**current, "base_from_optical": calibration[1]})
+                    _, mask = pouch_image(current["jpeg"], pixels)
+                    result = dict(image_uv=uv[None], pointmap_base=xyz[None],
+                                  point_confidence=np.full((1, len(xyz)), 2.))
+                    pouch, objects = pouch_surface(result, mask, self.reference)
+                    from grasp_background import exposure_joints
+                    self.track([{**current, "base_from_optical": calibration[1]}], result,
+                               calibration[0], exposure_joints(history, stamps[1]))
+                    self.chest_image = stamps[1], picture
+                    self.latest = GraspMap(stamps[1], ((xyz, colors), (xyz[:0], None), (pouch, None)),
+                                           objects, self.chest_image, "chest")
+                    self.status = f"CHEST RGB / {anchors} SHELF LANDMARKS"
+                    last_surface = stamps[1]
         except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError) as exc:
             self.status = "INFERENCE UNAVAILABLE"
             print(f"Thor Temporal MASt3R: {exc}", flush=True)

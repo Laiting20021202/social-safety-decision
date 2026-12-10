@@ -312,9 +312,33 @@ class RecheckRelease(Exception):
 
 
 class PlacementUpdate(Exception):
-    def __init__(self, offset):
+    def __init__(self, offset, *, fresh_rgb=True, obstacle=None):
         self.offset = offset
+        self.fresh_rgb = fresh_rgb
+        self.obstacle = obstacle
         super().__init__("Held pouch moved relative to the jaws")
+
+
+def bottom_obstruction(frame, obstacles, deck):
+    """Test reported scene boxes against the seam's short path down to the deck."""
+    import cv2
+    import numpy as np
+    from itertools import product
+
+    if not len(obstacles):
+        return None
+    seam = np.array(list(product((-.020, .020), (-.075, .075), (-.100,))))
+    seam = seam @ frame[:3, :3].T + frame[:3, 3]
+    footprint = cv2.convexHull(seam[:, :2].astype("f4"))
+    for box in obstacles:
+        lo, hi = np.asarray(box)
+        if hi[2] <= deck or lo[2] > seam[:, 2].max() + .002:
+            continue
+        corners = np.array(list(product(*zip(lo[:2], hi[:2]))), dtype="f4")
+        overlap, _ = cv2.intersectConvexConvex(footprint, cv2.convexHull(corners))
+        if overlap > 0:
+            return np.asarray(box).tolist()
+    return None
 
 
 def confirm_release(task, plan, report):
@@ -330,16 +354,18 @@ def confirm_release(task, plan, report):
     def settled():
         q, speed = p.monitor()
         p.check_seat(q)
-        pair = camera.fresh_pair(synchronized=True)
+        pair = direct or camera.fresh_pair(synchronized=True)
         guard.check()
-        if direct and (guard.paused or epoch != p.scene_resumes or not pair):
+        quiet = p.arm_stationary(speed, .045) if direct else max(map(abs, speed[:-1])) <= .045
+        if direct and (guard.paused or epoch != p.scene_resumes or not pair or not quiet):
+            p.wait(.02)
             return None
         if (not task.loaded or not guard.auto_resume or guard.paused
                 or (guard.present and (not camera.carrying or not guard.visible_clear(boundary)))
                 or epoch != p.scene_resumes or (not direct and task.registered_epoch != epoch)
                 or not pair
                 or p.grip is None or p.grip.hold is None or p.grip.lost is not None
-                or not np.isfinite([q, speed]).all() or max(map(abs, speed[:-1])) > .045):
+                or not np.isfinite([q, speed]).all() or not quiet):
             raise RuntimeError("自動放袋條件失效，保持夾持")
         return q
 
@@ -349,18 +375,31 @@ def confirm_release(task, plan, report):
         if start is None:
             continue
         # Request a new stationary observation after every hand hold.
-        offset = camera.held_pouch(p)
+        offset = None if direct else camera.held_pouch(p)
         q = settled()
-        if q is None or offset is None or np.max(abs(np.subtract(start[:-1], q[:-1]))) > .005:
+        if q is None or np.max(abs(np.subtract(start[:-1], q[:-1]))) > .005:
             if not direct:
                 raise RuntimeError("落點袋面無法穩定辨識，保持夾持")
             report("awaiting_release_observation", phase=task.phase, epoch=p.scene_resumes)
             continue
         frames = task.node.model.frames(dict(zip((*JOINTS, LEFT_FINGER), [*q, camera.project.lf])))
         tip = np.linalg.solve(frames["openarm_body_link0"], frames[SHELF["tip_link"]])
-        measured = corrected_grasp(camera.project.nominal, offset)
+        if offset is None and not direct:
+            raise RuntimeError("落點袋面無法穩定辨識，保持夾持")
+        source = plan.get("press_source", "carried_pose") if direct else "release_rgb"
+        measured = (corrected_grasp(camera.project.nominal, offset, jaw_plane=direct)
+                    if offset is not None else camera.project.bag)
+        frame = tip @ measured
+        if direct:
+            live = task.node.current_shelf_boxes()
+            obstacle = bottom_obstruction(frame, [*task.auto_shelf.get("obstacles", []), *live],
+                                          task.auto_shelf["scene"]["deck_z_m"])
+            if obstacle is not None:
+                report("placement_obstruction", box=obstacle)
+                raise PlacementUpdate(offset if offset is not None else task.pouch_adjustment,
+                                      fresh_rgb=offset is not None, obstacle=obstacle)
         try:
-            gap = release_gap(task.auto_shelf, tip @ measured, plan["placed"])
+            gap = release_gap(task.auto_shelf, frame, plan["placed"])
         except ValueError as exc:
             if not direct:
                 raise
@@ -368,8 +407,11 @@ def confirm_release(task, plan, report):
             if (np.linalg.norm(previous[:3, 3] - measured[:3, 3]) > .002
                     or np.linalg.norm(previous[:3, :3] - measured[:3, :3]) > .025):
                 raise PlacementUpdate(offset) from exc
-            report("awaiting_supported_release", reason=str(exc))
-            continue
+            # The controller reached the collision-checked seat within its native
+            # pose tolerance. Verify the planned support again at that exact seat.
+            seat_frame = task.node.precision_frames["seat"] @ measured
+            gap = release_gap(task.auto_shelf, seat_frame, plan["placed"])
+            report("release_at_checked_seat", actual_reason=str(exc))
         report("shelf_auto_release_checked", gap_mm=round(gap * 1000, 2), contact_verified=False,
-               adjustment=offset, epoch=epoch)
+               adjustment=task.pouch_adjustment if direct else offset, pose_source=source, bottom_obstruction=None, epoch=epoch)
         return q

@@ -20,6 +20,57 @@ def test_rgb_support_and_semantic_candidates_share_the_model_frame():
     assert fixture.shape == (0, 3)
 
 
+def test_chest_cloud_uses_the_current_pointmap_and_independent_metric_landmarks():
+    from types import SimpleNamespace
+    from grasp_cloud import chest_surface
+    from numpy.testing import assert_raises
+
+    k = np.array([[454., 0, 320.], [0, 454., 180.], [0, 0, 1.]])
+    base = np.eye(4)
+    raw = np.full((120, 160), .8, dtype=np.float32)
+    image = np.full((360, 640, 3), [10, 33, 201], dtype="u1")
+    v, u = np.mgrid[110:250:16, 200:465:16]
+    uv = np.column_stack((u.ravel(), v.ravel()))
+    measured = np.c_[uv, np.ones(len(uv))] @ np.linalg.inv(k).T * .4
+    base[0, 3] = .3
+    fixture = SimpleNamespace(board_matches=lambda im: (measured + base[:3, 3], uv))
+    xyz, colors, _, count = chest_surface(raw, image, k, base, fixture)
+    assert len(xyz) > 30 and count >= 32
+    np.testing.assert_allclose(xyz[:, 2], .4)
+    np.testing.assert_array_equal(colors[0], [201, 33, 10])
+    with assert_raises(ValueError):
+        chest_surface(raw*0, image, k, base, fixture)
+
+
+def test_released_pouch_keeps_identity_when_the_gripper_retracts_and_images_drop():
+    from grasp_tracks import PouchTrack, held_adjustment
+    from relative_boxes import HELD_SIZE
+    from route_view import wireframe
+    from active.pouch import corrected_grasp
+
+    track = PouchTrack.__new__(PouchTrack)
+    pose = corrected_grasp(np.eye(4), [.008, -.004, .05], jaw_plane=True)
+    points = wireframe([(pose[:3, 3], HELD_SIZE, pose[:3, :3])])
+    track.set_grip(points, False, True, 10)
+    track.measurement = track.command, 12, pose, ["chest", "wrist"]
+    obj = track.current(13, np.eye(4))
+    assert "chest+wrist" in track.label(obj, 13)
+    row = dict(phase="held", stamp_ns=12, eyes=obj["eyes"], tip_from_pouch=obj["offset"].tolist())
+    np.testing.assert_allclose(held_adjustment(row, np.eye(4), 14), [.008, -.004, .05])
+    assert held_adjustment(row, np.eye(4), 2_000_000_013) is None
+    track.set_grip(points, True, False, 15)
+    assert track.current(14, None) is None
+    np.testing.assert_allclose(track.current(20, None)["frame"], pose, atol=1e-15)
+    track.measurement = track.command, 25, pose, ["wrist"]
+    away = np.eye(4)
+    away[:3, 3] = [1., 1., 1.]
+    obj = track.current(3_000_000_000, away)
+    np.testing.assert_allclose(obj["frame"], pose)
+    assert track.label(obj, 3_000_000_000) == "Placed pouch / last seen"
+    track.set_grip(None, False, False, 0)
+    assert track.current(4_000_000_000, None) is None
+
+
 def test_pouch_box_requires_current_print_and_matching_surface_points():
     from grasp_test import recognition_markers
     from visualization_msgs.msg import Marker
@@ -128,7 +179,7 @@ def test_current_uncovered_print_is_filtered_but_an_occluding_finger_is_retained
     frame[40:40+h, 220:220+w] = film
     grid = np.stack(np.meshgrid(np.linspace(300, 312, 5), np.linspace(70, 86, 5)), axis=-1)
     points = grid.reshape(-1, 2)[[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18, 19, 20, 21, 22, 23, 24]]
-    with patch("hand_watch.crop_hands", return_value=[points]):
+    with patch("hand_watch.crop_hands", return_value=[points]), patch("grasp_images.same_hand_in_crop", return_value=True):
         assert HandWatch.hands(None, frame, printed) == ([], [])
         cv2.ellipse(frame, (306, 78), (5, 10), 15, 0, 360, (108, 148, 190), -1)
         boxes, shapes = HandWatch.hands(None, frame, printed)
@@ -147,3 +198,31 @@ def test_old_sam_hand_never_propagates_to_the_new_camera_exposure():
     assert not np.array_equal(labels.draw(WRIST, 100, image), image)
     np.testing.assert_array_equal(labels.draw(WRIST, 101, image), image)
     np.testing.assert_array_equal(labels.draw(WRIST, 100, image, fresh_hands=False), image)
+
+
+def test_incomplete_or_expired_shelf_boxes_do_not_reach_the_landing():
+    from unittest.mock import patch
+    from grasp_test import HandFeed, MAP_AGE_NS
+
+    feed = HandFeed.__new__(HandFeed)
+    now = 5_000_000_000
+    box = [[[.3, .02, .10], [.32, .06, .12]]]
+    with patch("time.time_ns", return_value=now):
+        feed.result = {"shelf_stamp_ns": now-100_000_000, "shelf_boxes_m": box}
+        assert feed.current_shelf_boxes() == box
+        feed.result["shelf_boxes_m"] = []
+        assert feed.current_shelf_boxes() == []
+        feed.result = {"shelf_stamp_ns": now-MAP_AGE_NS-1, "shelf_boxes_m": box}
+        assert feed.current_shelf_boxes() == []
+
+
+def test_small_hand_reconfirmation_uses_the_same_part_of_the_frame():
+    from unittest.mock import patch
+    from grasp_images import same_hand_in_crop
+
+    image = np.zeros((360, 640, 3), "u1")
+    box = [100, 70, 14, 18]
+    with patch("hand_watch.crop_hands", return_value=[[[16., 16.], [44., 52.]]]):
+        assert same_hand_in_crop(None, image, box)
+    with patch("hand_watch.crop_hands", return_value=[[[0., 1.], [23., 20.]]]):
+        assert not same_hand_in_crop(None, image, box)

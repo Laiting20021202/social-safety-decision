@@ -38,6 +38,9 @@ def validate(task, points, phase, bag, *, raised=False, pickup_bag=None):
     try:
         for q in points:
             task.q.update(zip(JOINTS, q))
+            if getattr(task, "seam_contact", None):
+                from active.open_seam import update_contact
+                update_contact(task, phase, task.fk("right", q[7:14], TIP))
             if not task.valid("right", q[7:14], bag, float(q[-1])):
                 raise ValueError(f"{phase} collision: {task.failure}")
             if check and not check(task.fk("right", q[7:14], TIP) @ pickup_bag):
@@ -297,8 +300,6 @@ def check_return(task, q, rest, placed):
     from moveit_msgs.srv import ApplyPlanningScene
     from planner import box
 
-    lo, hi = np.array(placed)
-
     def apply(obj):
         req = ApplyPlanningScene.Request()
         req.scene.is_diff = req.scene.robot_state.is_diff = True
@@ -307,7 +308,9 @@ def check_return(task, q, rest, placed):
             raise RuntimeError("cannot update release forecast")
 
     before = task.q.copy()
-    apply(box("forecast", (lo + hi) / 2, hi - lo + 0.020))
+    if placed is not None:
+        lo, hi = np.asarray(placed)
+        apply(box("forecast", (lo + hi) / 2, hi - lo + 0.020))
     try:
         task.q[FINGER] = 0.028
         right = planned_connection(task, "right", q, np.array(rest[7:14]))
@@ -319,7 +322,8 @@ def check_return(task, q, rest, placed):
         return {"right": right.tolist(), "left": left.tolist()}
     finally:
         task.q = before
-        apply(CollisionObject(id="forecast", operation=CollisionObject.REMOVE))
+        if placed is not None:
+            apply(CollisionObject(id="forecast", operation=CollisionObject.REMOVE))
         task.update(task.req["scene"])
 
 
@@ -358,8 +362,92 @@ def withdrawal(task, seat, bag, rest):
     raise ValueError("no clear open-hand withdrawal: " + str(reasons))
 
 
-def checked_transfer(task, rest, start=None, *, bag=None, rise_m=0., measured=None):
-    plan = _checked_transfer(task, rest, start, bag=bag, rise_m=rise_m, measured=measured)
+def reserve_press(task, plan, bag):
+    """Seat just in front of the final slot and reserve a checked inward stroke before opening."""
+    descent = np.asarray(plan["final_descent"]["waypoints"])
+    end = descent[-1]
+    deck = task.req["scene"]["deck_z_m"]
+    last_tip = task.fk("right", end, TIP)
+    limits = []
+    for distance in (.024, .020, .016, .012, .008, .005):
+        shifted = [descent[0]]
+        try:
+            for fraction, knot in zip(np.linspace(0., 1., len(descent))[1:], descent[1:]):
+                goal = task.fk("right", knot, TIP).copy()
+                goal[0, 3] -= fraction*distance
+                goal[2, 3] += fraction*.008
+                candidate = task.ik(shifted[-1], goal)
+                if np.max(abs(candidate-shifted[-1])) > .22:
+                    raise ValueError("different descent IK branch")
+                shifted.append(candidate)
+            first_tip = task.fk("right", shifted[-1], TIP)
+            supported = first_tip @ bag
+            # The gripper is still bearing the load at this end of the stroke.
+            # Only the release end needs full seam support.
+            if pouch_bottom(supported) - deck < .004:
+                raise ValueError("insufficient clearance at start of press")
+            # Check both descent and press, including their join, while still gripping.
+            if not all(task.valid("right", j, bag) for j in dense([*shifted, end], .005)):
+                raise ValueError(task.failure)
+            return {**plan, "final_descent": {**plan["final_descent"], "waypoints": np.array(shifted).tolist()},
+                    "reference_press": dict(path=[shifted[-1].tolist(), end.tolist()], source="reference_press",
+                           displacement_mm=np.round(1000*(last_tip[:3, 3]-first_tip[:3, 3]), 2).tolist(),
+                           material_inward_mm=round(1000*((last_tip @ bag)[0, 3]-supported[0, 3]), 2))}
+        except ValueError as exc:
+            limits.append([distance, str(exc)])
+    return {**plan, "press_limits": limits}
+
+
+def shelf_press(task, q, rest, bag, observed, reference_end=None):
+    """Register the example's final inward movement to the current shelf and jaw pose."""
+    steps = {step["name"]: step["q"][-1] for step in task.record()["segments"]}
+    relative = np.linalg.solve(task.fk("right", steps["seat"], TIP), task.fk("right", steps["press"], TIP))
+    start = q[7:14]
+    tool = task.fk("right", start, TIP)
+    reference = task.fk("right", reference_end, TIP) if reference_end is not None else tool @ relative
+    cells = {tuple(cell) for cell in task.req["deck_cells"]}
+    nominal = grasp_transform(task.record())
+    candidates = []
+    if observed is not None:
+        fitted = corrected_grasp(nominal, observed, jaw_plane=True)
+        # A different pinch height or angle changes the wrist pose needed to put
+        # the actual pouch into the same registered shelf slot.
+        target = task.seat_pose(reference @ bag)
+        inv = np.linalg.inv(fitted)
+        for retreat in (0., .003, .006):
+            placed = target.copy()
+            placed[0, 3] -= retreat
+            candidates.append(("release_rgb", placed @ inv, fitted))
+    if reference_end is None:
+        candidates.append(("reference_press", task.seat_pose(reference @ bag) @ np.linalg.inv(bag), bag))
+    before = task.q.copy()
+    rejected = []
+    for source, goal, payload in candidates:
+        try:
+            end = task.ik(start, goal)
+            if np.max(np.abs(end-start)) > .22:
+                raise ValueError("press exceeds local IK branch")
+            frame = task.fk("right", end, TIP) @ payload
+            material_dx = 1000*(frame[0, 3]-(tool @ payload)[0, 3])
+            if reference_end is not None and material_dx < 4:
+                raise ValueError("correction consumed the inward stroke")
+            if not task.supported_pose(frame, cells) or not .002 <= pouch_bottom(frame)-task.req["scene"]["deck_z_m"] <= .006:
+                raise ValueError("final seam outside surveyed support")
+            if not all(task.valid("right", v, payload, float(q[-1])) for v in dense([start, end], .004)):
+                raise ValueError("press sweep: " + task.failure)
+            exit_plan = withdrawal(task, end, payload, rest)
+            return dict(**exit_plan, path=[start.tolist(), end.tolist()], source=source, material_inward_mm=round(material_dx, 2),
+                        displacement_mm=np.round(1000*(goal[:3, 3]-tool[:3, 3]), 2).tolist())
+        except ValueError as exc:
+            rejected.append(str(exc))
+        finally:
+            task.q = before.copy()
+    # The preceding descent already included a checked seat, opening and withdrawal.
+    return dict(path=[], source="checked_seat", displacement_mm=[0., 0., 0.], rejected=rejected)
+
+
+def checked_transfer(task, rest, start=None, *, bag=None, rise_m=0., measured=None, grip_yaw=None):
+    plan = _checked_transfer(task, rest, start, bag=bag, rise_m=rise_m, measured=measured, grip_yaw=grip_yaw)
     if (start is None and getattr(task, "req", {}).get("grasp_test") is True
             and plan.get("carry_reference") and plan.get("carry")):
         if bag is None:
@@ -378,7 +466,7 @@ def checked_transfer(task, rest, start=None, *, bag=None, rise_m=0., measured=No
     return plan
 
 
-def _checked_transfer(task, rest, start=None, *, bag=None, rise_m=0., measured=None):
+def _checked_transfer(task, rest, start=None, *, bag=None, rise_m=0., measured=None, grip_yaw=None):
     """Reject individual candidates without leaking an open jaw or forecast obstacle."""
 
     def verify_exit(seat, bag):
@@ -392,6 +480,8 @@ def _checked_transfer(task, rest, start=None, *, bag=None, rise_m=0., measured=N
         return planned_connection(task, side, start, goal, carried)
 
     options = dict(start=start, verify_exit=verify_exit, connect=connect, tip_from_bag=bag)
+    if grip_yaw is not None:
+        options["grip_yaw"] = grip_yaw
     if not rise_m:
         return task.transfer(**options)
     if not task.req.get("grasp_test") or rise_m not in SHELF_RISES:
@@ -497,6 +587,11 @@ def solve(task, cmd):
         raise ValueError("bad measured joint state")
     task.q.update(zip(JOINTS, q))
     op = cmd["op"]
+    if op == "transfer" and "bottom_boxes" in cmd and task.req.get("grasp_test"):
+        boxes = cmd.get("bottom_boxes", [])
+        if boxes != getattr(task, "bottom_boxes", []):
+            task.bottom_boxes = boxes
+            task.update(task.req["scene"])
     if op == "support_sweep":
         from active.recovery import check_sweep
 
@@ -504,7 +599,20 @@ def solve(task, cmd):
     adjustment = cmd.get("pouch_adjustment")
     if adjustment is not None and len(adjustment) == 4 and not task.req.get("grasp_test"):
         raise ValueError("Normal-depth trim requires the registered workstation grasp")
-    bag = corrected_grasp(grasp_transform(task.record()), adjustment)
+    jaw_plane = cmd.get("jaw_plane", False)
+    if jaw_plane and not task.req.get("grasp_test"):
+        raise ValueError("Jaw-plane registration requires the workstation grasp")
+    bag = corrected_grasp(grasp_transform(task.record()), adjustment, jaw_plane=jaw_plane)
+    if op == "press" and task.req.get("grasp_test") is True:
+        return shelf_press(task, q, cmd["rest"], bag, cmd.get("observed"), cmd.get("reference_end"))
+    if op == "placement_camera" and task.req.get("grasp_test") is True:
+        return task.placement_camera(q, np.asarray(cmd["frame"]), bag if cmd.get("loaded") else None, cmd.get("push"))
+    if op == "open_seam" and task.req.get("grasp_test") is True:
+        from active.open_seam import plan_open_seam
+        return plan_open_seam(task, q, cmd["frame"], preview=bool(cmd.get("preview")))
+    if op == "finish_seam" and task.req.get("grasp_test") is True:
+        from active.open_seam import finish_seam
+        return finish_seam(task, q, cmd["frame"], cmd["rest"])
     if op == "view":
         return task.view()
     if op == "view_pose":
@@ -589,16 +697,28 @@ def solve(task, cmd):
             "strategy": "REPLAN" if rerouted else "REBUILD",
         }
     if op == "validate":
-        return validate(
-            task,
-            np.asarray(cmd["points"]),
-            cmd["phase"],
-            bag if cmd["loaded"] else None,
-            raised=cmd["raised"],
-            pickup_bag=bag
-            if cmd.get("rgb_obstacle") is not None and cmd["phase"] in ("grasp", "lift")
-            else None,
-        )
+        seam = getattr(task, "seam_contact", None)
+        if seam:
+            from active.open_seam import update_contact
+            observed = cmd.get("placed_observation")
+            actual_tip = task.fk("right", q[7:14], TIP)
+            # Commit progress only from measured joints. A checked spline can
+            # still be interrupted by a hand before reaching its endpoint.
+            at = "seat_lower_seam" if cmd["phase"] == "release_lower_seam" else cmd["phase"]
+            update_contact(task, at, actual_tip, np.asarray(observed) if observed is not None else None)
+            committed = dict(seam)
+        try:
+            return validate(
+                task, np.asarray(cmd["points"]), cmd["phase"], bag if cmd["loaded"] else None,
+                raised=cmd["raised"],
+                pickup_bag=bag if cmd.get("rgb_obstacle") is not None and cmd["phase"] in ("grasp", "lift") else None,
+            )
+        finally:
+            if seam:
+                task.seam_contact = committed
+                if (committed["bin"], committed.get("fingers")) != (seam["bin"], seam.get("fingers")):
+                    committed["bin"] = None
+                    update_contact(task, "stationary", actual_tip)
     if op == "refine":
         # First point is the old start, never a destination after a pause.
         seed = np.asarray(cmd["path"], dtype=float)
@@ -610,6 +730,9 @@ def solve(task, cmd):
                     strategy="REPLAN" if repairs else "DIRECT" if len(path) == 2 else "REFINED")
     if op == "transfer":
         options = {}
+        if jaw_plane:
+            measured_orientation = np.asarray(task.record()["precision"]["seat"]) @ bag
+            options["grip_yaw"] = float(np.arctan2(measured_orientation[1, 0], measured_orientation[0, 0]))
         if cmd.get("rise_m"):
             options.update(rise_m=cmd["rise_m"], measured=q[7:14])
         elif cmd.get("preview") and task.req.get("grasp_test") is True:
@@ -623,6 +746,8 @@ def solve(task, cmd):
                 "no supported transfer: "
                 + str(answer.get("hold", answer.get("final_descent")))
             )
+        if getattr(task, "req", {}).get("grasp_test") is True and not cmd.get("preview"):
+            answer = reserve_press(task, answer, bag)
         return answer
     if op == "placed":
         # A resumed request can repeat the acknowledgement of the same placement.

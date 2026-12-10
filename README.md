@@ -4,19 +4,25 @@ OpenArm ROS 2 workspace for the thesis **Active Visual Perception and Dynamic Ri
 
 ## Current test system
 
-The December 9, 2026 release adds `grasp-test` for single-pouch pick and place at the fixed workcell. The workstation plans an adaptive trajectory from the reference waypoints, camera observations, and measured joint positions. The left arm raises the wrist camera into an observation pose. The right arm then picks up the pouch, transfers it to the shelf, releases it, and withdraws. Both arms return to rest.
+The December 9, 2026 release adds `grasp-test` for single-pouch pick and place at the fixed workcell. The workstation plans an adaptive trajectory from the reference waypoints, camera observations, and measured joint positions. The left arm raises the wrist camera into an observation pose. The right arm picks up the pouch, transfers it to the shelf, releases it, and withdraws. It then reapproaches with open fingers to push the pouch bottom inward before both arms return to rest.
 
 | Task | Where to start |
 |---|---|
 | Preview the route without sending motion commands | Run `./hardware/retail_grasp/openarm-cod-test grasp-test --preview` from the workstation with live cameras, joint feedback, and the taught reference data. [Test handbook](hardware/retail_grasp/README.md#grasp-test-固定工位單包夾取) |
-| Run the same test against Isaac | `./hardware/retail_grasp/openarm-cod-test grasp-test --isaac --start` uses live PhysX feedback and two RTX cameras on localhost domain 198. The workstation still uses Thor and opens RViz. [Hardware and Isaac architecture](hardware/retail_grasp/sim3d/grasp-parity.svg) · [Usage and evidence](hardware/retail_grasp/README.md#isaac-裝置重跑) · [Parity skill](.agents/skills/openarm-sim-parity/SKILL.md) |
+| Run the same test against Isaac | `./hardware/retail_grasp/openarm-cod-test grasp-test --isaac --start` uses live PhysX feedback and two RTX cameras on localhost domain 198, with the same Thor and RViz setup as hardware. Use `--hand inside` or `--hand outside` to select a visitor path and `--feed-offset-mm` to shift the initial pouch. [Hardware and Isaac architecture](hardware/retail_grasp/sim3d/grasp-parity.svg) · [Simulation commands and trial conditions](hardware/retail_grasp/sim3d/README.md#固定工位共用取放測試) · [Parity skill](.agents/skills/openarm-sim-parity/SKILL.md) |
 | Prepare an attended hardware test | [Startup and support requirements](hardware/retail_grasp/NOTES.md) · [Test procedure and ROS 2 interfaces](hardware/retail_grasp/README.md#grasp-test-固定工位單包夾取) |
+| Review the Isaac chest-only mapping and closed-grip press | [Point clouds, placement outcome, and press measurements](results/shelf_restock/20261210-isaac-chest-tracking/README.md) |
+| Review the December 10 pre-fix Isaac comparison | [Trial protocol, individual recordings, and measured outcomes](results/shelf_restock/20261210-isaac-trials/README.md) |
 | Review the December 9 evidence | [Existing controller connection](results/shelf_restock/20261209-manual-domain/README.md) · [Startup checks](results/shelf_restock/20261209-manual-start/README.md) · [Thor measurements](results/shelf_restock/20261209-manual-thor/README.md) · [Request validation and RViz screenshot](results/shelf_restock/20261209-request-box/README.md) |
 | Find other test modes | [`shelf-auto` and `shelf-stop`](hardware/retail_grasp/README.md#shelf-auto-固定工位自動上架) · [`single-pouch` viewpoint and route preview](hardware/retail_grasp/single/README.md) |
 
 ### Single-pouch test workflow
 
-The attended route includes any required startup correction, left-arm observation, pickup, transfer, placement, and return to rest. The hand guard withholds further trajectory segments when the hand interferes with the route. After standstill and fresh clearance, the workstation checks the remaining route from measured joints before resuming.
+The attended route includes any required startup correction, left-arm observation, pickup, transfer, placement, and return to rest. HandWatch uses a full-frame pass per camera and withholds further trajectory segments when the hand interferes with the route. After standstill and fresh clearance, the workstation checks the remaining route from measured joints before resuming.
+
+The shared application matches a single reference print scale in chest RGB and uses right-gripper forward kinematics to estimate the pouch offset in the jaw plane. Visible upper artwork can support the estimate. At release, an empty bottom-obstacle check records no observed jam. Opening still requires fresh paired images, a stationary verified grip, hand clearance, and a checked shelf support footprint and gap. After lifting the pouch and again after withdrawal, the left arm evaluates wrist-camera angles for coverage of the pouch bottom, rear pouch, and push corridor. MoveIt checks the selected view motion and the open-finger push planned from the released pouch and measured shelf geometry.
+
+The held and released pouch share one track. The workstation combines RGB, exposure-matched joint FK, Thor points, and the measured package size. The fixed chest camera can supply current Thor point maps from consecutive frames when the wrist camera looks away. Reobserved shelf features validate the metric scale. The earlier closed-grip press audit measures the pouch center from the start to the end of the press before the gripper opens. The −3 mm Isaac pilot measured 13.92 mm inward against 14.07 mm planned. It had zero hand stops and the pouch remained upright on the shelf after opening and withdrawal. The P3 Isaac engineering run improved both wrist viewpoints and stopped on a tracking fault during the open-finger push after earlier contact with the pouch top. Post-release seating and the fifteen-trial set remain pending. [P3 measurements and log locations](hardware/retail_grasp/sim3d/README.md#固定工位共用取放測試)
 
 The offline transfer replay retained all 22 taught transfer waypoints. Peak clearance between the bottom of the pouch and the shelf dropped from 165.19 mm to 59.00 mm, and 5,835 sampled states passed from transfer to return to rest. An earlier hardware run lifted the pouch and stopped during transfer. The current release still requires on-site acceptance for complete pick and place, resumption after a pause, and stopping distance. [Replay conditions and evidence](hardware/retail_grasp/README.md#grasp-test-固定工位單包夾取)
 
@@ -31,23 +37,41 @@ flowchart LR
         Cameras -->|"/camera/{camera1,fixed_left}/color/image_raw/compressed"| Echo
     end
     subgraph THOR["Jetson Thor / GPU"]
-        Temporal["Dual-view Temporal MASt3R / rgb / mast3r_joint_rgb.pt"]
+        Temporal["Thor RGB / TemporalPair or consecutive chest frames"]
     end
     subgraph Station["Workstation"]
         Test["grasp_test.py / adaptive trajectory and hand guard"]
-        Hands["HandWatch / fast landmarks and exposed print check"]
+        Hands["HandWatch / full-frame landmarks and background checks"]
         Planner["Private MoveIt / loopback domains 189 and 191"]
         Test -->|"Measured joints, held pouch, and carry trim"| Planner
-        Planner -->|"Checked carry height, compensated rejoin, and placement"| Test
+        Planner -->|"Checked carry height, compensated rejoin, placement, and bottom push"| Test
+        View["Wrist viewpoint search / pouch, shelf, and corridor visibility"]
+        Seating["Post-release seating / open fingers at the pouch bottom"]
+        Test -->|"After lift and after withdrawal"| View
+        View -->|"Visibility-ranked left motion"| Planner
+        ObjectTrack -->|"Released pouch pose"| Seating
+        Test -->|"Measured joints and shelf geometry after withdrawal"| Seating
+        Seating -->|"Open-finger approach, push, and retreat"| Planner
         Wrist["Wrist registration / carton, deck holes, deck edge, mount bounds"]
-        SAM["SAM3 on chest and wrist RGB / display only"]
-        Pair["grasp_cloud.py / exposure pairing and shelf print mask"]
+        Boxes["WorkcellBoxes / projected pouch and hand boxes"]
+        HeldPrint["Chest RGB + jaw FK / jaw-plane correction"]
+        Release["Release gate / support geometry, bottom boxes, and hand clearance"]
+        Pair["grasp_cloud.py / stereo or chest RGB with shelf scale check"]
+        ObjectTrack["Pouch track / RGB, exposure FK, Thor points, and SKU size"]
         Stereo["Local stereo / current 21-point hand landmarks"]
         Display["cod_grasp_rviz / RViz publisher"]
         RViz["RViz"]
         Display -->|"Current chest and wrist RGB"| Hands
-        Display -->|"Chest and wrist RGB"| SAM
-        SAM -->|"Exposure-matched hand and bag overlays"| Display
+        Display -->|"Current chest RGB"| HeldPrint
+        HeldPrint -->|"Measured jaw-plane offset if supported"| Test
+        Test -->|"/cod_grasp/held_pouch · grip and release seed"| ObjectTrack
+        Pair -->|"One or two RGB views, exposure FK, and points"| ObjectTrack
+        ObjectTrack -->|"Tracked pouch pose and geometric distances"| Hands
+        ObjectTrack -->|"/cod_grasp/tracked_pouch · MarkerArray"| RViz
+        Test -->|"Current joint pose and checked placement"| Release
+        Release -->|"Verified release criteria"| Test
+        Display -->|"Monotonic RGB and current model geometry"| Boxes
+        Boxes -->|"Projected shelf, held pouch and hand boxes"| Display
         Hands -->|"Wrist exposure and encoder pose"| Wrist
         Wrist -->|"Registered wrist camera pose"| Hands
         Display -->|"/cod_grasp/input/{camera1,fixed_left}"| Pair
@@ -58,7 +82,7 @@ flowchart LR
         Stereo -->|"Fresh stereo hand markers"| Display
         Display -->|"/cod_grasp/status · transient-local MarkerArray"| RViz
         Display -->|"/cod_grasp/tf and /cod_grasp/tf_static"| RViz
-        Display -->|"/cod_grasp/rgb/{camera1,fixed_left} · SAM3 overlays"| RViz
+        Display -->|"/cod_grasp/rgb/{camera1,fixed_left} · projected boxes"| RViz
         Display -->|"/cod_grasp/cloud, /cod_grasp/fixture_cloud, /cod_grasp/pouch_cloud"| RViz
         Display -->|"/cod_grasp/recognition · shelf pouch and stereo hands"| RViz
         Test -->|"/cod_grasp/held_pouch · right-tool FK and measured offset"| RViz
@@ -69,8 +93,8 @@ flowchart LR
     Driver -->|"/joint_states / DDS"| Test
     Driver -->|"/joint_states / DDS"| Display
     Display -->|"Exposure-matched joint states"| Pair
-    Pair -->|"JPEG pair, intrinsics, camera poses and joints / SSH"| Temporal
-    Temporal -->|"Current surface and image-aligned points / SSH stdout"| Pair
+    Pair -->|"Chest+wrist with FK, or consecutive fixed-chest JPEGs / SSH"| Temporal
+    Temporal -->|"Stereo points or relative chest pointmap / SSH"| Pair
     Pair -->|"Last scene and shelf pouch surface clipped to reference bounds"| Display
     Test -->|"/{left,right}_joint_trajectory_controller/joint_trajectory / DDS"| Driver
     Test -->|"/right_gripper_controller/commands / DDS"| Driver
@@ -78,9 +102,11 @@ flowchart LR
 
 The test reads `/joint_states` and sends short trajectory segments to `/{left,right}_joint_trajectory_controller/joint_trajectory` and finger commands to `/right_gripper_controller/commands`. Control defaults to ROS domain 4 and can be set with `OPENARM_CONTROL_DOMAIN`. The cameras stay on domain 4 and use `/camera/{camera1,fixed_left}/color/image_raw/compressed` and `/camera/{camera1,fixed_left}/color/camera_info`, where `fixed_left` is the wrist camera.
 
+Both device backends report measured finger position and publish zero for finger velocity and effort in `/joint_states`. The workstation uses the same `PositionGrip` check against measured finger opening. Isaac keeps the measured PhysX shaft effort in its local physics audit. [Pinned V10 driver and interface details](hardware/retail_grasp/sim3d/README.md#固定工位共用取放測試)
+
 The green held-pouch marker follows the right gripper after confirmed closure. Its label changes from FK to RGB-corrected FK after successful print registration. [Observed behavior in Isaac and hardware replay](results/shelf_restock/20261210-isaac-parity/observations.json)
 
-HandWatch publishes `/cod_grasp/detections` for the guard. The workstation displays `/cod_grasp/hand_stop`, `/cod_grasp/held_pouch`, and `/cod_grasp/recognition` alongside the Thor cloud layers in RViz. [Full data flow and exact topic names](hardware/retail_grasp/README.md#grasp-test-固定工位單包夾取) · [System interfaces](docs/ARCHITECTURE.md#固定工位單包取放測試)
+HandWatch publishes `/cod_grasp/detections` with hand evidence and the tracked pouch pose. `/cod_grasp/hand_stop` remains the independent Boolean hold signal. RViz displays `/cod_grasp/tracked_pouch` alongside the shelf recognition and Thor cloud layers. The tracked box reports geometric distances to the shelf and rear pouch, plus a hand distance when current stereo hand geometry is available. [Full data flow and exact topic names](hardware/retail_grasp/README.md#grasp-test-固定工位單包夾取) · [System interfaces](docs/ARCHITECTURE.md#固定工位單包取放測試)
 
 ### Offline regression
 

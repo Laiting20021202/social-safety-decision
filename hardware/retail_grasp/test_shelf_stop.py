@@ -363,3 +363,45 @@ class ShelfStop(unittest.TestCase):
         self.assertEqual(p.scene_resumes, 1)
         self.assertIsNone(task.sweep)
         task.plan_hand_detour.assert_not_called()
+def test_only_an_observed_box_beneath_the_seam_counts_as_a_jam():
+    import numpy as np
+    from active.shelf_stop import bottom_obstruction
+
+    frame = np.eye(4)
+    frame[:3, 3] = [.3, .05, .204]
+    on_deck = [[.299, .03, .100], [.305, .06, .103]]
+    side = [[.34, .03, .100], [.36, .06, .105]]
+    above = [[.299, .03, .15], [.305, .06, .16]]
+    assert bottom_obstruction(frame, [], .1) is None
+    assert bottom_obstruction(frame, [side, above], .1) is None
+    assert bottom_obstruction(frame, [on_deck], .1) == on_deck
+
+
+def test_direct_release_uses_carried_pose_on_a_missing_bottom_view():
+    from types import SimpleNamespace
+    from unittest.mock import Mock, patch
+    import numpy as np
+    from active.shelf_stop import confirm_release
+    from route import SHELF
+
+    task = Mock(grasp_test=True, loaded=True, pouch_adjustment=[0., .003, 0.])
+    eye = np.eye(4)
+    task.node.model.frames.return_value = {"openarm_body_link0": eye, SHELF["tip_link"]: eye}
+    task.auto_shelf = {"scene": {"deck_z_m": .1}, "obstacles": []}
+    task.node.current_shelf_boxes.return_value = []
+    task.node.hand_guard.paused = task.node.hand_guard.present = False
+    task.node.hand_guard.auto_resume = True
+    q = [0.] * 15
+    task.player.monitor.return_value = (q, q)
+    task.player.scene_resumes = 1
+    task.player.grip = SimpleNamespace(hold=True, lost=None)
+    task.vision.project.lf = 0.
+    task.vision.project.bag = eye.copy()
+    task.vision.project.bag[2, 3] = .204
+    task.vision.held_pouch.return_value = None
+    log = Mock()
+    with patch("active.shelf_stop.release_gap", return_value=.004) as check:
+        assert confirm_release(task, {"placed": []}, log) == q
+    np.testing.assert_array_equal(check.call_args.args[1], task.vision.project.bag)
+    task.vision.held_pouch.assert_not_called()
+    assert log.call_args.kwargs["pose_source"] == "carried_pose"

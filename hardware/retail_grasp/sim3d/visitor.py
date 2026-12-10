@@ -26,6 +26,7 @@ def reach_pose(t, scenario):
     arc = 4 * amount * (1 - amount)
     target = {
         "deep-reach": np.array([0.237, -0.069, 0.283]),
+        "outside-reach": np.array([0.345, 0.215, 0.285]),
         "shelf-reach": np.array([0.295, -0.069, 0.285]),
     }.get(scenario, REACHES[0])
     wrist = PARK + amount * (target - PARK)

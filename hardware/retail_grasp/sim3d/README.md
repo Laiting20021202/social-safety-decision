@@ -4,6 +4,29 @@
 
 新 `dual-audit` 是[雙鏡感知診斷](../../../research/object_scene_fusion/README.md#雙鏡感知診斷批次)，維持 MONITOR，三包與避障閉環尚未驗收。其失敗與進行中回合見下方[目前雙鏡診斷](#目前雙鏡診斷)。
 
+## 固定工位共用取放測試
+
+`grasp-test --isaac` 以 Isaac 裝置替換實機，從 localhost ROS 2 domain 198 接入同一工作站程式、Humble 控制器、MoveIt、Thor Temporal MASt3R 與 RViz。胸鏡與左腕鏡即時渲染 RGB。安裝及工位素材見[固定工位入口](../README.md#isaac-裝置重跑)。[實機與模擬比較圖](grasp-parity.svg)
+
+```bash
+./hardware/retail_grasp/openarm-cod-test grasp-test --isaac --preview
+./hardware/retail_grasp/openarm-cod-test grasp-test --isaac --start
+./hardware/retail_grasp/openarm-cod-test grasp-test --isaac --start --hand inside --feed-offset-mm 3
+./hardware/retail_grasp/openarm-cod-test grasp-test --isaac --start --hand outside --feed-offset-mm -3
+```
+
+`--preview` 驗證取像、起姿與路徑。執行 `--start` 時可選無訪客、`--hand inside` 或 `--hand outside`。兩個 LibHand 條件分別瞄準預設的路徑內與路徑外位置，`--hand` 未指定值時沿用 `inside`。手是否威脅實際路徑仍交給共用工作站從當下雙鏡畫面判定。`--feed-offset-mm` 的範圍為 ±10 mm，沿袋面長向調整模擬供料位置，預設為 0。
+
+實機 V10 驅動的 `v10_simple_hardware.cpp` 第 417–421 行把馬達角度換成手指位置，手指速度與力矩欄位固定輸出 0。Isaac 以 PhysX 量測的手指位置及相同的零值欄位供應 `/joint_states`，兩者走同一個 `PositionGrip` 夾持確認，使用實測開度及閉合命令之間的差與穩定時間。PhysX 夾爪軸力、袋體姿勢與接觸另外保存在裝置輸出目錄的 `physics.jsonl`，供離線評分。實機來源 SHA-256 為 `d02455ef5cd6ef026afaf27e220582dddfdbbbc78f93df73ec3741b485583585`，可用[原生驅動鎖定檔](../image/native-lock.json)核對。
+
+新版共用流程以胸鏡 RGB 的單尺度印花和實測右爪 FK 估計夾持平面內的偏移，袋上半部有足夠印花時即可更新持袋姿勢。沒有底部相交的工位障礙框時記為未見卡底。張爪仍須有新鮮雙鏡、停穩、有效夾持、人手淨空和已核對的層板支撐區及間隙。
+
+同一 Thor 程序在雙鏡可用時走 `TemporalPair`。腕鏡朝地面時可用相鄰胸鏡 RGB 單獨更新點圖，並以重見的固定層板特徵核對公尺尺度。工作站以 RGB、曝光 FK、Thor 點及包裝尺寸追蹤從持袋到放袋的同一袋，以 `/cod_grasp/tracked_pouch` 顯示距離與姿勢。前測的持袋加深以張爪前的袋心位移評分，門檻為實測向內至少 3 mm 且達命令位移的一半。−3 mm 無手前測在張爪前量到袋心向內 13.92 mm，規劃值為 14.07 mm，手部停送 0 次，退爪後直立支撐。[張爪前的前測量測](../../../results/shelf_restock/20261210-isaac-chest-tracking/README.md)
+
+共用流程在抬袋後與放袋退爪後各評估一次左腕角度，用可見目標評分並驗路，再依已放袋位置與貨架幾何，以右爪開指重新進場推袋底。P3 無手、0 mm 工程試跑（`direct-grasp-5rp2rl24`）的兩次取景預測覆蓋分別由 17/20 增至 20/20、16/20 增至 20/20。物理紀錄顯示右爪在轉腕及開始下探時先接觸袋上緣，推入階段因追蹤誤差中止，完整推入未通過。原始 `app.log`、`physics.jsonl` 及 `episode.json` 位於工作站 `/dev/shm/openarm-formal-iiu1ouqs/pilot-seam-views-g_titzp6/trials/01-clear/`。正式 15 次仍在準備。
+
+使用位置回授的初次預跑通過 9,476 次 MoveIt 預檢並進入抬袋，因開度不再符合持袋條件而停送。初次預跑證據在本機 `~/.local/state/openarm-guarded-grasp-artifacts/formal-isaac-1210-ltwlb54h/pilot-01.log`。三種手部條件各五次的[修正前對照](../../../results/shelf_restock/20261210-isaac-trials/README.md)已封存。新版的誤判、顯示連續性、速度與袋底判定仍待另輪驗收。
+
 ## ROS 2 上架與手部追蹤
 
 [可編輯整合架構圖](tracking-reconstruction.drawio) · [V2 影片 · Isaac 上架與 RViz 點雲回放](https://drive.google.com/file/d/1K8Mj6KuU8I5ajZEE2jka3BjP5chMi68j/view)
