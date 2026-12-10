@@ -4,17 +4,22 @@
 
 ## Active Work
 
+12 月 9 日的固定工位單包取放已整理為軟體測試交付。先看[單包系統手冊與實機紀錄](hardware/retail_grasp/README.md#grasp-test-固定工位單包夾取)和 [PR #27](https://github.com/Laiting20021202/social-safety-decision/pull/27)。本次的驗收證據為離線回放、關節與影像紀錄、RViz 顯示及 ROS 2 隔離測試。新版完整取放、暫停後續走與停距待實機驗收。
+
 - [ ] 雙鏡幾何進控制 — 新增共同曝光、兩鏡 K／FK 位姿與影像 hash 的輸入；以官方 MASt3R 描述子互配與已知基線三角測量產生公制點，未匹配區不得標為淨空。先離線 replay 自體／持袋／外來物，再接 MoveIt。
 - [ ] 三包真正閉環 — 讓同一 Isaac 場景消費 HOLD／已驗 reroute／恢復，移除放置控制對當前 PhysX 袋姿的依賴，左手保持可用觀察位。驗收含無障礙、固定障礙與活動人手，三包獨立物理計分、零非預期接觸、恢復後完成並錄影。
-- [ ] 實機測試入口 — 只在模擬同一控制介面通過後準備指令，明列未驗實機標定；本輪禁止實機動作、NUC 或 CAN 控制。
+- [ ] 三包閉環實機測試入口 — 先驗收同一模擬控制介面的三包全程，再準備實機入口及未驗標定清單。實機動作依專案規則取得當輪授權。
 - [x] ~~新版抬腕三包單設定驗收~~ — `24-1x-LKYTfjPe` 三包獨立 PhysX 計分通過，九次階段檢查皆保留初始抬腕位，沒有觸發重選。仍為 Temporal MONITOR，詳見[模擬入口與證據](hardware/retail_grasp/sim3d/README.md)。
 - [ ] 物件融合配對驗證 — 依[研究紀錄](research/object_scene_fusion/README.md)比較 Temporal 原版、單張 mask、影片 ID 及外來人手 veto。驗收需同曝光／時戳、遮擋反例與獨立標註，再考慮接入控制。
 - [x] ~~固定真人影像比較與裁切搜尋回歸~~ — [三個 profile](results/object_scene_fusion/real-hand-search-probe.json)共 63 次離線推論，任一手為 7／12、10／12、10／12，新增完整搜尋找回 813 的右下接觸手框，406 兩接觸手保留。10 項 sim3d 測試通過，340／380 仍漏、兩張胸鏡盲區無偵測，未驗完整手部召回或控制。
 
-### Next session — 2026-12-07 Temporal decoder reconnection
+### Next session — 三包障礙閉環
 
-- W=`/home/david/.local/state/openarm-single-20261206`, branch `feat/retail-single-preview`, HEAD `3a3f3c741acdb0087ad71068ccda8a128ec28857`, draft PR27. Root user tree/index untouched. Batch uncommitted. E=`/home/david/.local/state/openarm-readiness/dual-control-20261207`.
-- E/checkpoint-before.json is independently restored on Thor `/home/hrc/.local/state/openarm-readiness/dual-control-recovery-Dbl9WD`. After explicit staging use E/verify-remote.py + checkpoint-module.py and verify after checkpoint before commit/push. Do not reset user's dirty root.
+以最新 `origin/main` 建立隔離 checkout，依[雙鏡模擬手冊](hardware/retail_grasp/sim3d/README.md)的固定版本取得站點資料。先用相同曝光重播 run10 的持袋碰撞，驗證包絡涵蓋袋體及量測不確定度，再測試障礙暫停、可行改道及撤出後續走。驗收包含三包各自的物理計分、零非預期接觸，以及三種場景的感知時效。原工作樹及暫存區仍有使用者工作。
+
+### 2026-12-07 Temporal decoder reconnection evidence
+
+- Evidence root E is `~/.local/state/openarm-readiness/dual-control-20261207`. Its `checkpoint-before.json` records the independent restore on Thor. The source recording and site assets stay private.
 - User explicitly requested the learned Temporal decoder back. `temporal_pair.py` runs real **RGB** `mast3r_joint_rgb.pt` SHA `5cd7d82fd3ae0bc7058c99d88e7f47119803eee22cf3b75305e87ad1f01f5670` on Thor, both JPEG/K/T/q16, current extrinsics, geometry + learned memories. Does NOT substitute the RGB-D-trained thin/chest.pt. `OPENARM_TEMPORAL_RGB_HEAD` defaults to the original site root checkpoint.
 - `dual_bridge` concurrently runs StereoPair, SemanticPair and TemporalPair. Head geometry/classes/probability/evidence/K/T saved in `sample-NNN-temporal.npz`; JSON binds images/calibration/joints, head/runtime hashes and sequence/reset. `temporal_fusion` positive 12.5mm voxels containing current foreign metric centres expand their collision envelope (union, no new box count); all measured geometry remains. Unsupported inference stays unknown. Boxes enter scene.boxes_mm→evaluate, but strict unknown gate still HOLDs: this is not closed-loop qualification.
 - E/temporal-pair-worker-smoke: 11 tests and true Thor120/121 success (1289/317ms), repeated stamp rejected; private CPU true_shape patch hashes recorded and six arrays exactly match original runtime for these two samples. Latest full sim3d suite 158 passed; single 35 passed.
@@ -29,11 +34,11 @@
 - Runs 8 and 9 stopped during wrist reacquisition because the observation entered the right-arm correction checks. `observe_backing` now checks the stationary right arm separately, and actual `repair_backing` uses the exposure-measured finger position and the current grip drive target.
 - Run10 `24-1x-bmTNivOa`, E/isaac-dual-10.log: the corrected request reached FCL. First-pouch estimated backing gap 6.34 mm, 1 mm correction rejected on right_link7/carried_pouch, zero steps executed and no release. 48 probes, 36 successful heads and 30 memory reuses, no expanded groups. All held (29 unobserved routes, 7 insufficient reciprocal matches, 12 invalid metric scale), all exceeded 450 ms (p50 1,277.8 ms). The 20×124×174 mm test box missed true seven-band vertices by up to 16.02 mm in 7/13 exposures; original 40×150×200 mm also missed up to 6.02 mm in 2/13. Sim collision dimensions unchanged.
 - Reproduction: OPENARM_SIM_SITE=/home/david/Desktop/laiting/碩論 ACCEPT_EULA=Y SIM_OUTPUT_ROOT=/run/user/1004/openarm-dual SIM_RVIZ=0 ./hardware/retail_grasp/sim3d/run.sh 1 24 dual-audit. E/score-payload-envelope.py compares audit-only same-tick shell geometry offline with the controller RGB/FK attachment.
-- RViz input panels show receipt-checked actual chest/wrist JPEGs and head memory state. image_msg argument crash fixed via direct Image. Private Xvfb:95 session76561, auth E/rviz-runtime/Xauthority. Run5 replay session89586, recording53037 E/rviz-run5-replay.mp4; verify completion. Do not stop unrelated services/GUIs. Root output renders and records the simulation only.
+- RViz input panels show receipt-checked actual chest/wrist JPEGs and head memory state. image_msg argument crash fixed via direct Image. Run5 replay evidence is indexed under E/rviz-run5-replay.mp4.
 - Storage root~1GB, tmpfs~620MB before run6. Finished runs1–5 independently SHA archived on Thor E-equivalent isaac-archive; E/isaac-archive-manifest*.json. Local sample NPZ losslessly compressed; original byte SHA refers to Thor copy. Stock now writes compressed samples directly. Archive before any deletion.
 - DA3 and SGBM held-out free-space candidates failed (E/dense-heldout,E/sgbm-heldout); no GT tuned correction. Scout allows explicit separate Isaac-only observed-occupancy/unknown-assumed-free comparison, but none implemented. Do not silently weaken strict/hardware gate.
 
-Remaining: model the bent held pouch with an uncertainty envelope; fix anonymous ghost retention, sparse route coverage and exposure-to-decision latency; genuine three-bag human/vase stop/reroute/resume control; honest demo; then dual hardware command. No NUC/CAN/physical motion this arc. 3–4x end-to-end speed and sim2real NOT passed. Use this draft PR for follow-up; keep source recordings private and verify the recovery checkpoint before further commits. Do not merge incomplete qualification.
+Remaining research includes the deformed pouch envelope, ghost occupancy, route coverage and exposure-to-decision latency. Three-bag obstacle control, 3–4× end-to-end speed and sim-to-real qualification remain open. Keep the acceptance evidence with the next research delivery.
 
 ### Hand-only Isaac branch
 
