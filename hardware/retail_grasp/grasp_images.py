@@ -193,7 +193,7 @@ class WorkcellBoxes:
         cv2.putText(image, title, (int(lo[0])+2, min(h-5, max(47, int(lo[1])+16))),
                     cv2.FONT_HERSHEY_SIMPLEX, .5, color, 2, cv2.LINE_AA)
 
-    def draw(self, name, stamp, frame, info, shapes):
+    def draw(self, name, stamp, frame, info, shapes, *, now=None):
         from grasp_background import exposure_joints
         from route import JOINTS, LEFT_FINGER, SHELF
 
@@ -219,7 +219,7 @@ class WorkcellBoxes:
                 if self.tracker is not None:
                     tip = np.linalg.solve(links["openarm_body_link0"], links[SHELF["tip_link"]]) if links else None
                     obj = self.tracker.current(stamp, tip)
-                    if obj is not None:
+                    if self.tracker.displayable(obj, stamp if now is None else now):
                         from relative_boxes import HELD_SIZE
                         from route_view import wireframe
                         pose = obj["frame"]

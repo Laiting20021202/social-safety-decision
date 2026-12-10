@@ -27,6 +27,16 @@
 
 另一開指候選 P8（`direct-grasp-ic2q_p9u`）在相同取樣區間將底帶往架外推 40.20 mm，側移 153.39 mm，超過 P7 的 54.66 mm，未納入正式試驗。正式版保留 P7 的推法，列向配準限 ±12 mm，並在放手後由 RGB 重定位。凍結的試驗為無手、區內手、區外手各跑 0、+3、−3、+6、−6 mm 五個供料偏移。
 
-首個正式區塊 `formal-shared-openarm-ykyhslko` 的第一輪無手、0 mm 試驗中，袋體將指寬從命令的 40 mm 撐到實測 44 mm，底帶向內移動約 59 mm。停穩等待將指寬差判為追蹤未收斂，回合中止，該區塊留作工程樣本。修正僅在開指推入階段接受符合限位的實測張開，沿用手臂停穩與層板支撐檢查。離線套件通過 740 項（`suite-open-finger-dwell.log`）。正式 15 回合已在 `formal-shared-openarm-final-5eqb8e83` 以同一修正版從頭重跑，結果待彙整。
+首個正式區塊 `formal-shared-openarm-ykyhslko` 的第一輪無手、0 mm 試驗中，袋體將指寬從命令的 40 mm 撐到實測 44 mm，底帶向內移動約 59 mm。停穩等待將指寬差判為追蹤未收斂，回合中止，該區塊留作工程樣本。修正僅在開指推入階段接受符合限位的實測張開，沿用手臂停穩與層板支撐檢查。離線套件通過 740 項（`suite-open-finger-dwell.log`）。下一區塊 `formal-shared-openarm-final-5eqb8e83` 同樣保留作正式前工程樣本。
+
+該區塊的 `01-clear` 完成回垂姿，袋體支撐穩定且底帶保留 34.25 mm 向內位移，PhysX 最終偏擺 −1.51°。舊框最後為 −2.98°，退指後未更新。另有一次腕鏡將金屬右爪誤檢為手。`01-inside` 量到區內手觸發停穩，淨空後 1.962 秒續走，無人手接觸。訪客手退到 Isaac 的 PARK 位置後仍在腕鏡畫面內，左腕回位時再次保守停送，最後達階段觀察上限。
+
+上一區塊 `formal-shared-openarm-stereo-4aq7n_o_` 沿用原訪客運動軌跡，訪客僅在獨立記錄的進出場期間顯示。共用腕鏡配準備援採曝光配對 FK 與原 40 mm 投影裕量。較大的框重新定位以胸鏡 RGB 印花和腕鏡 Thor 獨立近面點驗證，排除後袋投影，連續兩次確認後更新。舊區塊 `01-clear` 退指後影像離線重播有 9／11 組更新，估測偏擺介於 −1.29° 與 +1.08°。多角度樣本位於工作站 `~/.local/state/openarm-guarded-grasp-artifacts/formal-isaac-1210-ltwlb54h/optimization/replay_formal_stereo_exclusive.log`。該版離線測試 740 項通過（`suite-stereo-cohort.log`）。
+
+`formal-shared-openarm-liveboxes-rrb07zmp` 導入雙畫面框的時效規則。兩種畫面重畫時使用相同時效。張爪時的預設袋位最多顯示 0.7 秒，視覺量過的放置框超過 2 秒未獲新確認便隱藏，涵蓋 3D 與 RGB 疊圖。內部保留上次位姿供重新定位，辨識回來後再畫，持袋框沿用夾爪 FK。3D 約每秒重畫 10 次，RGB 有新影格或顯示狀態變化時重畫。回歸涵蓋兩個逾時條件、保持物件身分及重現，完整離線套件 740 項通過（`suite-liveboxes.log`）。
+
+該區塊 `01-clear` 完成架上開指推入，中止時底帶仍向內約 33.4 mm，袋體偏擺 3.2°。退爪後段 `release_lower_seam` 由 MoveIt 判定 `openarm_right_link7/openarm_body_link0` 碰撞，手停 Bool 維持 false。原始 `app.log`、`physics.jsonl` 與 `rviz.mp4` 留在工作站 `/dev/shm/openarm-formal-iiu1ouqs/formal-shared-openarm-liveboxes-rrb07zmp/trials/01-clear/` 作工程樣本。
+
+正式版 `formal-shared-openarm-retreat-tv2_djoi` 已重啟。右爪從實測姿態重驗退路，清除載袋期間累積的關節補償，先移至較外側並抬起，再接回原轉腕路線。顯示沿用 0.7 秒／2 秒時效。離線套件 740 項通過（`suite-frozen-retreat.log`），正式 15 回合結果及逐輪 RViz 待核對。
 
 實機只完成唯讀準備。NUC 的 installed 控制 YAML SHA-256 與 Isaac 相同，當時 domain 4 沒有關節或雙鏡發布，沒有實機動作。[精選物理樣本、原始 SHA-256 與試驗來源](open-finger-pilot.json)

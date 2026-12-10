@@ -60,13 +60,20 @@ def test_released_pouch_keeps_identity_when_the_gripper_retracts_and_images_drop
     assert held_adjustment(row, np.eye(4), 2_000_000_013) is None
     track.set_grip(points, True, False, 15)
     assert track.current(14, None) is None
-    np.testing.assert_allclose(track.current(20, None)["frame"], pose, atol=1e-15)
+    released = track.current(20, None)
+    np.testing.assert_allclose(released["frame"], pose, atol=1e-15)
+    assert track.displayable(released, 20)
+    assert not track.displayable(released, 700_000_016)
     track.measurement = track.command, 25, pose, ["wrist"]
     away = np.eye(4)
     away[:3, 3] = [1., 1., 1.]
     obj = track.current(3_000_000_000, away)
     np.testing.assert_allclose(obj["frame"], pose)
     assert track.label(obj, 3_000_000_000) == "Placed pouch / last seen"
+    assert track.displayable(obj, 2_000_000_025)
+    assert not track.displayable(obj, 3_000_000_000)
+    track.measurement = track.command, 3_100_000_000, pose, ["chest", "wrist"]
+    assert track.displayable(track.current(3_100_000_001, None), 3_100_000_001)
     track.set_grip(None, False, False, 0)
     assert track.current(4_000_000_000, None) is None
 

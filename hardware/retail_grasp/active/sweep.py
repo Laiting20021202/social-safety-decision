@@ -274,7 +274,7 @@ class RouteSweep:
             return "unknown wrist"
         for pose in poses:
             transform = np.linalg.inv(self.optical @ rigid(pose))
-            if feeding:
+            if feeding and view.get("source") != "surveyed_wrist_mount":
                 # An apparent separation with the jaws outside the wrist image cannot clear a visible hand.
                 centers, _ = self.optical_parts(q)
                 fingers = [i for i, n in enumerate(self.names) if n.startswith("openarm_right_") and "finger" in n]

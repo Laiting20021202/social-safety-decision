@@ -449,6 +449,9 @@ class Player:
         active = getattr(self, 'active', None)
         registered_landing = (side == 'right' and getattr(active, 'placement_rise', 0.)
                               and active.phase == 'seat_on_shelf')
+        unloaded_retreat = (side == "right" and getattr(active, "phase", None) in ("release_lower_seam", "clear_shelf"))
+        if unloaded_retreat:
+            self.trim[axes] = [0.]*7
         remaining = list(targets)
         while remaining:
             target = remaining.pop(0)
@@ -503,7 +506,7 @@ class Player:
                     raise
                 remaining = active.targets('right', path[1:], target[-1])
                 continue
-            if registered_landing:
+            if registered_landing or unloaded_retreat:
                 # Each next span starts at feedback. Only the terminal TCP servo
                 # may add a new landing correction, validated before publishing.
                 continue

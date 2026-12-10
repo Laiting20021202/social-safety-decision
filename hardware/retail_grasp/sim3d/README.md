@@ -29,7 +29,7 @@ P5 發生 Vulkan 顯示記憶體不足，連續黑幀使工作站暫停送出，
 
 P7 沿用同一取放程式。開指在低位先移到列中心減 18 mm，再主要沿 +X 推袋底，最後沿原入路退爪，取消額外的終點精度追蹤指令。P7 退爪並回垂姿後仍有層板支撐，底帶與底縫分別保留 +31.70 與 +29.51 mm 位移，袋體末段漂移 0 mm，手停 0 次。距後支撐 71.18 mm、偏擺 −11.81°，未達靠背對齊門檻。另一條 P8 路線側向位移更大且將袋推出，未納入正式試驗。P7 版離線套件通過 739 項，紀錄在工作站 `~/.local/state/openarm-guarded-grasp-artifacts/formal-isaac-1210-ltwlb54h/optimization/suite-normal-open-seam.log`。
 
-新版正式試驗已按凍結條件在 domain 198 啟動。三種手部條件各五次，採 P7 推法、列向配準限 ±12 mm，以及放手後 RGB 重定位。實機唯讀核對顯示已安裝的控制 YAML 與 Isaac SHA-256 相同，domain 4 當時沒有關節與雙鏡發布，未送實機指令。[前測樣本與正式試驗範圍](../../../results/shelf_restock/20261210-isaac-chest-tracking/README.md#開指推袋底工程試跑)
+正式版 `formal-shared-openarm-stereo-4aq7n_o_` 已在 domain 198 啟動。三種手部條件各五次，採 P7 推法與 ±12 mm 列向配準。沿用原訪客軌跡，Isaac 只在獨立記錄的 `visitor_enter` 至 `visitor_exit` 期間顯示訪客。共用程式遇腕鏡視覺配準不足，使用符合曝光時間的實測關節 FK、校正安裝姿勢與既有 40 mm 投影裕量。放手後若袋體框需大幅重定位，胸鏡 RGB 印花配準要有腕鏡 Thor 的獨立近面支持，排除後袋投影，並連續兩次確認。上一區塊保留工程樣本。實機唯讀核對顯示已安裝的控制 YAML 與 Isaac SHA-256 相同，domain 4 當時沒有關節與雙鏡發布，未送實機指令。[前測樣本與正式試驗範圍](../../../results/shelf_restock/20261210-isaac-chest-tracking/README.md#開指推袋底工程試跑)
 
 使用位置回授的初次預跑通過 9,476 次 MoveIt 預檢並進入抬袋，因開度不再符合持袋條件而停送。初次預跑證據在本機 `~/.local/state/openarm-guarded-grasp-artifacts/formal-isaac-1210-ltwlb54h/pilot-01.log`。三種手部條件各五次的[修正前對照](../../../results/shelf_restock/20261210-isaac-trials/README.md)已封存。新版的誤判、顯示連續性、速度與袋底判定由本輪正式試驗驗收，結果待彙整。
 

@@ -4,7 +4,7 @@ import cv2
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-from active.pouch import HALF_THICKNESS, pairs, print_templates
+from active.pouch import HALF_THICKNESS, pairs, print_templates, reference_bounds
 from geometry import features
 from relative_boxes import HELD_SIZE
 from route_view import CORNERS
@@ -45,14 +45,27 @@ class PouchTrack:
     def __init__(self, photo, dimensions, scene):
         self.templates = [(xy * dimensions, desc) for xy, desc in print_templates(photo, (340,))]
         self.scene = scene
-        self.command = self.measurement = None
+        self.command = self.measurement = self.reacquire_candidate = None
 
     def set_grip(self, wire, released, corrected, stamp):
+        self.reacquire_candidate = None
         if wire is None:
             self.command = self.measurement = None
             return
         self.command = (stamp, "placed" if released else "held", wire_pose(wire), corrected)
         self.measurement = None
+
+    @staticmethod
+    def displayable(obj, now):
+        if obj is None:
+            return False
+        if obj["phase"] == "held":
+            return True
+        # Preserve a brief occlusion and keep the identity for reacquisition.
+        # A released pouch needs current vision to stay visible in the viewer.
+        if obj["stamp"]:
+            return 0 <= now-obj["stamp"] <= 2_000_000_000
+        return 0 <= now-obj["since"] <= 700_000_000
 
     @staticmethod
     def label(obj, now):
@@ -75,7 +88,8 @@ class PouchTrack:
         if observation is not None and observation[0] is command and observation[1] <= stamp:
             _, observed, pose, eyes = observation
         frame = tip @ pose if phase == "held" else pose
-        return dict(phase=phase, frame=frame, offset=pose, stamp=observed, eyes=eyes, corrected=corrected)
+        return dict(phase=phase, frame=frame, offset=pose, since=since, stamp=observed,
+                    eyes=eyes, corrected=corrected)
 
     def update(self, views, outputs, tip):
         stamp = min(v["stamp_ns"] for v in views)
@@ -131,11 +145,12 @@ class PouchTrack:
                     fits.append((view["camera_id"], center, axes, matches/max(rms, .4)))
         if not fits or self.command is not command:
             return
-        # A large pose jump after a finger occludes the print must be
-        # reobserved from both eyes before replacing the current track.
+        # The oblique wrist image can provide reliable geometric returns
+        # without enough unwarped artwork for a second PnP fit.
         if len(fits) == 1 and (np.linalg.norm(fits[0][1]-frame[:3, 3]) > .05 or
                 Rotation.from_matrix(frame[:3, :3].T @ fits[0][2]).magnitude() > np.deg2rad(37)):
-            return
+            if not (reacquire and len(views) == 2 and self.stereo_confirmation(views, outputs, fits[0], stamp)):
+                return
         if len(fits) == 2 and (np.linalg.norm(fits[0][1]-fits[1][1]) > .025 or
                 Rotation.from_matrix(fits[0][2].T @ fits[1][2]).magnitude() > np.deg2rad(20)):
             return
@@ -145,3 +160,29 @@ class PouchTrack:
         observed[:3, :3] = Rotation.from_matrix([fit[2] for fit in fits]).mean(weights=weights).as_matrix()
         local = np.linalg.solve(tip, observed) if prior["phase"] == "held" else observed
         self.measurement = command, stamp, local, [fit[0] for fit in fits]
+
+    def stereo_confirmation(self, views, outputs, fit, stamp):
+        eye, center, axes, _ = fit
+        i = next(i for i, view in enumerate(views) if view["camera_id"] != eye)
+        xyz = outputs["pointmap_base"][i].reshape(-1, 3)
+        valid = ((outputs["point_confidence"][i].ravel() > 1.)
+                 & (xyz[:, 0] < self.scene["occupied_front_m"] - .005))
+        local = (xyz[valid]-center) @ axes
+        near_plane = (abs(local[:, 0]+HALF_THICKNESS)<.024) & (abs(local[:, 1:])<HELD_SIZE[1:]/2).all(axis=1)
+        bounds = reference_bounds(self.scene)
+        rear = bounds.mean(axis=0) + CORNERS*((bounds[1]-bounds[0])/2+.008)
+        uv, depth = project(rear, views[i])
+        if min(depth) <= .08:
+            return False
+        outline = cv2.convexHull(uv.astype("f4"))
+        pixels = outputs["image_uv"][i].reshape(-1, 2)[valid][near_plane]
+        beyond_rear = [cv2.pointPolygonTest(outline, tuple(map(float, pt)), True)<-2 for pt in pixels]
+        patch = local[near_plane][beyond_rear]
+        if len(patch)<12 or (np.ptp(patch[:, 1:], axis=0)<[.040,.055]).any():
+            self.reacquire_candidate = None
+            return False
+        previous = self.reacquire_candidate
+        self.reacquire_candidate = stamp, center, axes
+        return (previous is not None and 0 < stamp-previous[0] <= 1_500_000_000
+                and np.linalg.norm(center-previous[1])<.016
+                and Rotation.from_matrix(axes.T @ previous[2]).magnitude()<np.deg2rad(10))

@@ -204,13 +204,20 @@ class HandWatch:
                     if sample and abs(sample[0]-wt) <= 25_000_000:
                         links = self.model.frames(dict(zip((*JOINTS, LEFT_FINGER), sample[1])))
                         hand = np.linalg.solve(links["openarm_body_link0"], links["openarm_left_hand"])
-                        view = locator.locate(image, np.asarray(info.k).reshape(3, 3), np.asarray(info.d))
+                        k = np.asarray(info.k).reshape(3, 3)
+                        view = locator.locate(image, k, np.asarray(info.d))
                         if view:
                             # The imaged optical center must lie inside the left hand's camera housing.
                             view["candidates"] = [pose for pose in view["candidates"] if np.all(
                                 abs(np.linalg.solve(hand, pose)[:3, 3] - [0, 0, .035]) <= [.101, .101, .081])]
                             if not view["candidates"]:
                                 view = None
+                        if view is None:
+                            # Exposure-matched FK and the same surveyed mount
+                            # used by Thor still locate the current camera rays.
+                            view = dict(K=k.tolist(), size=list(image.shape[:2]),
+                                        candidates=[(hand @ wrist_mount).tolist()], margin_m=.040,
+                                        source="surveyed_wrist_mount")
                 chest_t, chest_boxes, chest_shapes = chest_sample or (0, [], [])
                 last = max(ct, last[0]), wt
                 shelf_stamp, shelf_boxes = self.shelf_boxes
@@ -455,6 +462,8 @@ def view():
                     links = robot.model.frames(row[2])
                     tip = np.linalg.solve(links["openarm_body_link0"], links[SHELF["tip_link"]])
                 obj = tracker.current(now, tip)
+                if obj is not None and not tracker.displayable(obj, now):
+                    obj = last_tracked_pose = None
                 if obj is not None:
                     from relative_boxes import HELD_SIZE
                     pose = obj["frame"]
@@ -527,7 +536,7 @@ def view():
                 if key == last.get(name):
                     continue
                 info = watch.chest_info if name == CHEST else watch.wrist_info
-                frame = semantic.draw(name, stamp, frame, info, shapes if not expired else [])
+                frame = semantic.draw(name, stamp, frame, info, shapes if not expired else [], now=now)
                 message = image_msg(frame, label)
                 message.header.frame_id = name + "_color_optical_frame"
                 message.header.stamp = rclpy.time.Time(nanoseconds=stamp).to_msg()

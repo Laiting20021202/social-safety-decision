@@ -133,6 +133,7 @@ def plan_open_seam(task, measured, frame, *, preview=False):
     task.q[FINGER] = width
     current = np.array(measured[7:14])
     paths = {}
+    retreat_x = float(np.clip(low_x-setback+.04, .205, .229))
     for phase in PHASES:
         original = steps[phase]["q"]
         path = [current]
@@ -147,7 +148,10 @@ def plan_open_seam(task, measured, frame, *, preview=False):
         candidates = original[-1:] if phase == "face_shelf" else original[1:]
         if phase == "release_lower_seam":
             candidates = []
-            path = [np.asarray(point) for point in reversed(paths["seat_lower_seam"])]
+            path = [np.asarray(point) for point in reversed(paths["seat_lower_seam"][2:])]
+            outboard = task.fk("right", path[-1], TIP)
+            outboard[:3, 3] = [retreat_x, y-.076, scene["deck_z_m"]+.072]
+            path.append(facing_ik(task, path[-1], outboard))
         for raw in candidates:
             goal = task.fk("right", raw, TIP)
             goal[:3, 3] += delta
@@ -161,6 +165,8 @@ def plan_open_seam(task, measured, frame, *, preview=False):
             # elbow/column clearance as the native wrist turns outboard.
             low_guard = task.req["scene"]["deck_z_m"] + .062
             goal[2, 3] = max(goal[2, 3], low_guard)
+            if phase == "clear_shelf":
+                goal[0, 3] = max(goal[0, 3], retreat_x)
             candidate = facing_ik(task, np.array(raw) if phase == "face_shelf" else path[-1], goal)
             if phase == "face_shelf":
                 # Turn the empty wrist in the demonstrated outboard corridor,

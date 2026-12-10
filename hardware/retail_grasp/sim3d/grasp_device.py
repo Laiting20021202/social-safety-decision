@@ -113,6 +113,9 @@ def run(app):
         from types import SimpleNamespace
         from sim3d.visitor import Visitor
         visitor = Visitor(SimpleNamespace(world=world), 120, OUT)
+        # The visit begins when the person enters camera coverage and ends
+        # when they leave. The off-duty pose is only a trajectory anchor.
+        visitor.mesh.MakeInvisible()
     world.get_physics_context().set_solver_type("TGS")
     world.reset()
     physics = connect([packet])
@@ -239,11 +242,13 @@ def run(app):
                     center = packet.state()[0].mean(axis=0)
                     if center[0] > .18 and center[2] > .16:
                         visitor.start = steps
+                        visitor.mesh.MakeVisible()
                         entered = True
                         print(json.dumps(dict(event="visitor_enter", stamp_ns=time.time_ns(), step=steps)), flush=True)
                 if visitor.start is not None:
                     visitor.natural_reach(steps, scenario="shelf-reach" if hand == "inside" else "outside-reach")
                     if visitor.start is None:
+                        visitor.mesh.MakeInvisible()
                         print(json.dumps(dict(event="visitor_exit", stamp_ns=time.time_ns(), step=steps)), flush=True)
             ctl.apply_action(ArticulationAction(joint_positions=target))
             world.step(render=False)
