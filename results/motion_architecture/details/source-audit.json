@@ -1,0 +1,202 @@
+{
+  "audit_date": "2026-12-07",
+  "scope": "Read-only source/checkpoint audit and offline architecture drawing; no retraining or hardware run. Paths identify audited source snapshots, not files promised in main. Original imagery provenance: ../asset-sources.json.",
+  "source_files": [
+    {
+      "source_path": "hardware/retail_grasp/single/runtime.json",
+      "sha256": "0c4ce202828e1544a13071ac23b08ce2a60f4b48d9839f64ea47bcbcb39af1fc",
+      "bytes": 1566,
+      "publication": "byte-identical to pinned public research commit",
+      "commit": "1a9dcc6d0bd8a6da68d3a13baaf0418f69a33a3a",
+      "url": "https://github.com/Laiting20021202/social-safety-decision/blob/1a9dcc6d0bd8a6da68d3a13baaf0418f69a33a3a/hardware/retail_grasp/single/runtime.json"
+    },
+    {
+      "source_path": "hardware/retail_grasp/single/temporal_stream.py",
+      "sha256": "eda5b7d75de3a3d23d280cb4e156b31949876312386e80178b7e9997ffff2893",
+      "bytes": 5281,
+      "publication": "byte-identical to pinned public research commit",
+      "commit": "1a9dcc6d0bd8a6da68d3a13baaf0418f69a33a3a",
+      "url": "https://github.com/Laiting20021202/social-safety-decision/blob/1a9dcc6d0bd8a6da68d3a13baaf0418f69a33a3a/hardware/retail_grasp/single/temporal_stream.py"
+    },
+    {
+      "source_path": "hardware/retail_grasp/active/metric.py",
+      "sha256": "2058e48040d269f76e37c59f918ecd2e5df4633e8c9039e45584e47f9be499fa",
+      "bytes": 16810,
+      "publication": "byte-identical to pinned public research commit",
+      "commit": "1a9dcc6d0bd8a6da68d3a13baaf0418f69a33a3a",
+      "url": "https://github.com/Laiting20021202/social-safety-decision/blob/1a9dcc6d0bd8a6da68d3a13baaf0418f69a33a3a/hardware/retail_grasp/active/metric.py"
+    },
+    {
+      "source_path": "openarm-temporal-mast3r/src/live.py",
+      "sha256": "ff0adaceb0fdbfa686467ade1f307db1d282cbd1e144c8d1fc589a08ec8ca124",
+      "bytes": 10178,
+      "publication": "local source audited; source not included in figure package"
+    },
+    {
+      "source_path": "openarm-temporal-mast3r/src/joint.py",
+      "sha256": "a8e1c389020f8213ee790a33948c75e0719b12f423428d84b0ada259de63b6d4",
+      "bytes": 7412,
+      "publication": "local source audited; source not included in figure package"
+    },
+    {
+      "source_path": "openarm-temporal-mast3r/src/network.py",
+      "sha256": "15da87e62e14d5504e1b7d45ff1bafca4819b81e0c7069e902b5d5ddf104f918",
+      "bytes": 1671,
+      "publication": "local source audited; source not included in figure package"
+    },
+    {
+      "source_path": "openarm-temporal-mast3r/src/volume.py",
+      "sha256": "2a651cf0427726070946524ebab59720d06abdd85090772cee62a263e8228e47",
+      "bytes": 9515,
+      "publication": "local source audited; source not included in figure package"
+    },
+    {
+      "source_path": "research/shelf_restock/train_thin.py",
+      "sha256": "2e730dcb10bd375d03700ab885db8edb978bfe5e73d9097768e97b156fe61e88",
+      "bytes": 9701,
+      "publication": "local source audited; source not included in figure package"
+    },
+    {
+      "source_path": "results/thin-pouch/model/training.json",
+      "sha256": "a4edb56e9fcc9493d5f2b923fd25e404b79b298163a02c2a8a8f0ede7252b8cf",
+      "bytes": 51129,
+      "publication": "local source audited; source not included in figure package"
+    },
+    {
+      "source_path": "research/three_bag_imitation/policy.py",
+      "sha256": "ed6c50b3f84079b2e468c355895e1f2b10c8e0b735f41110ada506055fa4f18d",
+      "bytes": 5463,
+      "publication": "byte-identical to pinned public research commit",
+      "commit": "ca52181e93832fe5a5ef59cc50954202ccb74f7e",
+      "url": "https://github.com/Laiting20021202/social-safety-decision/blob/ca52181e93832fe5a5ef59cc50954202ccb74f7e/research/three_bag_imitation/policy.py"
+    },
+    {
+      "source_path": "research/three_bag_imitation/train.py",
+      "sha256": "b9c3637d2e63a2b72063c4f31332ed8c27f72a32dcb4b06c32aea614c2ca8202",
+      "bytes": 8625,
+      "publication": "byte-identical to pinned public research commit",
+      "commit": "1a9dcc6d0bd8a6da68d3a13baaf0418f69a33a3a",
+      "url": "https://github.com/Laiting20021202/social-safety-decision/blob/1a9dcc6d0bd8a6da68d3a13baaf0418f69a33a3a/research/three_bag_imitation/train.py"
+    },
+    {
+      "source_path": "research/three_bag_imitation/rollout.py",
+      "sha256": "48068eb1cf88d8642a92e9fde118693017f929652741573d96ac511747664074",
+      "bytes": 25236,
+      "publication": "byte-identical to pinned public research commit",
+      "commit": "ca52181e93832fe5a5ef59cc50954202ccb74f7e",
+      "url": "https://github.com/Laiting20021202/social-safety-decision/blob/ca52181e93832fe5a5ef59cc50954202ccb74f7e/research/three_bag_imitation/rollout.py"
+    },
+    {
+      "source_path": "results/three_bag_imitation/training.json",
+      "sha256": "b60666511a34e50c75ad743a4f652e4483768967500cbde792919068a6e450ea",
+      "bytes": 4312,
+      "publication": "byte-identical to pinned public research commit",
+      "commit": "1a9dcc6d0bd8a6da68d3a13baaf0418f69a33a3a",
+      "url": "https://github.com/Laiting20021202/social-safety-decision/blob/1a9dcc6d0bd8a6da68d3a13baaf0418f69a33a3a/results/three_bag_imitation/training.json"
+    },
+    {
+      "source_path": "hardware/retail_grasp/trajectory_profile.py",
+      "sha256": "a25acb84f51ed7c16ec468f855428f8a8571f8986f164bb5d39d71c2e2515466",
+      "bytes": 8256,
+      "publication": "byte-identical to pinned public research commit",
+      "commit": "1a9dcc6d0bd8a6da68d3a13baaf0418f69a33a3a",
+      "url": "https://github.com/Laiting20021202/social-safety-decision/blob/1a9dcc6d0bd8a6da68d3a13baaf0418f69a33a3a/hardware/retail_grasp/trajectory_profile.py"
+    },
+    {
+      "source_path": "hardware/retail_grasp/active/temporal_control.py",
+      "sha256": "b4493c2c4cb4bc9d1155c3939cda8896fda0fd8881fc3c88f69bf03b722f45ba",
+      "bytes": 4014,
+      "publication": "byte-identical to pinned public research commit",
+      "commit": "1a9dcc6d0bd8a6da68d3a13baaf0418f69a33a3a",
+      "url": "https://github.com/Laiting20021202/social-safety-decision/blob/1a9dcc6d0bd8a6da68d3a13baaf0418f69a33a3a/hardware/retail_grasp/active/temporal_control.py"
+    },
+    {
+      "source_path": "hardware/retail_grasp/active/worker.py",
+      "sha256": "1c38880679f1e292ce50626da9e26d1e71dcc50e6a7a4a029e07f89122e6d6fd",
+      "bytes": 14615,
+      "publication": "byte-identical to pinned public research commit",
+      "commit": "1a9dcc6d0bd8a6da68d3a13baaf0418f69a33a3a",
+      "url": "https://github.com/Laiting20021202/social-safety-decision/blob/1a9dcc6d0bd8a6da68d3a13baaf0418f69a33a3a/hardware/retail_grasp/active/worker.py"
+    },
+    {
+      "source_path": "hardware/retail_grasp/active/client.py",
+      "sha256": "5c2eac69fa9a528e5b0c27fc5cb452e8a5b0d97b86c9bac47b9601a1afa5a6bd",
+      "bytes": 4131,
+      "publication": "byte-identical to pinned public research commit",
+      "commit": "1a9dcc6d0bd8a6da68d3a13baaf0418f69a33a3a",
+      "url": "https://github.com/Laiting20021202/social-safety-decision/blob/1a9dcc6d0bd8a6da68d3a13baaf0418f69a33a3a/hardware/retail_grasp/active/client.py"
+    },
+    {
+      "source_path": "hardware/retail_grasp/single/planner.py",
+      "sha256": "3dc4b6cc1abd10476b04d80ff580d29bbd0014d98f7d1495d75e04e3a06fe938",
+      "bytes": 40261,
+      "publication": "byte-identical to pinned public research commit",
+      "commit": "1a9dcc6d0bd8a6da68d3a13baaf0418f69a33a3a",
+      "url": "https://github.com/Laiting20021202/social-safety-decision/blob/1a9dcc6d0bd8a6da68d3a13baaf0418f69a33a3a/hardware/retail_grasp/single/planner.py"
+    },
+    {
+      "source_path": "hardware/retail_grasp/single/planning.launch.py",
+      "sha256": "29dcf6f09d3d1b8a2744dc7024d3f4a5dae96fb90ba02eb97e1cad7f8d084908",
+      "bytes": 1795,
+      "publication": "byte-identical to pinned public research commit",
+      "commit": "1a9dcc6d0bd8a6da68d3a13baaf0418f69a33a3a",
+      "url": "https://github.com/Laiting20021202/social-safety-decision/blob/1a9dcc6d0bd8a6da68d3a13baaf0418f69a33a3a/hardware/retail_grasp/single/planning.launch.py"
+    },
+    {
+      "source_path": "hardware/retail_grasp/sim3d/README.md",
+      "sha256": "70b7cecfb4ab7000ad63755b870574ac67c22c52a52b75132c397f8d09b130b4",
+      "bytes": 39786,
+      "publication": "byte-identical to pinned public research commit",
+      "commit": "1a9dcc6d0bd8a6da68d3a13baaf0418f69a33a3a",
+      "url": "https://github.com/Laiting20021202/social-safety-decision/blob/1a9dcc6d0bd8a6da68d3a13baaf0418f69a33a3a/hardware/retail_grasp/sim3d/README.md"
+    }
+  ],
+  "runtime_manifest": {
+    "runtime_sha256": "29bbb5a754371c34837d1228128a9a36a8ff02a86323070cc90fe94b4c63290d",
+    "temporal_files": {
+      "config/camera-calibration.json": "2c3684e4229ba74df5d17de99e05e34bbfcd7166fe7ea9e87478b798b2da2d04",
+      "config/openarm-samples.npz": "daf5e16c840aa93472d7bd57bbde5bdc2f15230ca0abbaadbd97c794569fbb80",
+      "licenses/MASt3R.txt": "949b1a3b437ed0b38ce51dae24babcca3395c9adae55163311ba84d44766b8ec",
+      "licenses/OpenArm-Apache-2.0.txt": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+      "src/joint.py": "a8e1c389020f8213ee790a33948c75e0719b12f423428d84b0ada259de63b6d4",
+      "src/live.py": "ff0adaceb0fdbfa686467ade1f307db1d282cbd1e144c8d1fc589a08ec8ca124",
+      "src/network.py": "15da87e62e14d5504e1b7d45ff1bafca4819b81e0c7069e902b5d5ddf104f918",
+      "src/packed_cad.py": "da931c1a17fc860e3ee1690b91d899b993b807216934812a574694c0b1641f68",
+      "src/rectify.py": "656e4b947c80afadc06e843a0288c226832fb89ff9e6e514185f4519f9134d5d",
+      "src/volume.py": "2a651cf0427726070946524ebab59720d06abdd85090772cee62a263e8228e47",
+      "weights/thin/chest.pt": "b80d0c4d2e4859a42cf53e6e13850ae1a4b61f7c0e0768f05259d0c5897ed212"
+    },
+    "upstream": "https://github.com/rmurai0610/MASt3R-SLAM",
+    "upstream_commit": "e6f4e3d474fad0e11f561482012be864ba8c3f17",
+    "subtree": "thirdparty/mast3r",
+    "subtree_git_tree": "f1d41c602346b83db40270e2667f62e58fca829d",
+    "python_tree_sha256": "653da473f20d8f81c7d7994ee503f8bdaeda0c97047032a979f6ed73a7b65acb",
+    "backbone_sha256": "e28f91b488554653e2b46ddae9c78c1143e0bcb2e27d3e26cdb0b717f1568eb2"
+  },
+  "verified_checkpoint_facts": {
+    "thin_checkpoint_sha256": "b80d0c4d2e4859a42cf53e6e13850ae1a4b61f7c0e0768f05259d0c5897ed212",
+    "thin_selected_epoch": 16,
+    "thin_training_epochs": 22,
+    "trainable_parameters": 105348,
+    "trainable_parameter_breakdown": {
+      "decoder_tail_biases": 1536,
+      "final_layer_norm": 1536,
+      "projector": 37304,
+      "retention_scalar": 1,
+      "voxel_head": 64971
+    },
+    "encoder_depth": 24,
+    "encoder_dimension": 1024,
+    "encoder_heads": 16,
+    "decoder_depth_per_view": 12,
+    "decoder_dimension": 768,
+    "decoder_heads": 12,
+    "learned_retention_sigmoid": 0.9636314,
+    "validation_method": "CPU checkpoint metadata / tensor shapes / source inspection by research_scout; no model inference"
+  },
+  "design_reference": {
+    "tool": "Built-in image_gen",
+    "role": "Non-authoritative composition study only. Final scientific content and connections were rebuilt from the audited implementation as native editable geometry.",
+    "prompt": "Create a restrained academic diagram COMPOSITION REFERENCE, landscape 3:2 white background. Two horizontal panels, abundant space and precise thin arrows. Panel A title Temporal 3D perception: a chest RGB image placeholder, shared vision encoder, paired decoder, temporal memory, voxel volume, 3D prediction head, point cloud / occupancy output. Put an auxiliary training strip below, showing dataset, loss, update arrows; distinguish frozen and trainable blocks with blue and teal fills. Panel B title Demonstration to checked motion: demonstration image placeholder, normalized Gaussian basis plot with 17 smooth bumps, linear weights, seven joint curves, constrained IK target block, endpoint adaptation, path validation, RRTConnect and execution gate. Auxiliary fit strip showing ridge regression; do not suggest IK or planner are neural networks. Use only these concise English labels and simple clean line icons / schematics; no fictional robot photos, no invented metrics or numeric layer sizes. Palette navy #173246, teal #207F7A, blue #386D9A, amber #A46D24. This is only a composition study for later native editable drawing, not a final scientific artifact."
+  }
+}
