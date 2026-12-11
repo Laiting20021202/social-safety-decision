@@ -20,6 +20,10 @@ class FixtureProjection:
         from geometry import decode, project
         from scene import printed_face
 
+        if req["scene"].get("fixture") == "x9-b3-037":
+            from sim3d.x9_survey import landmarks
+            landmarks(self, folder, req)
+            return
         path = folder / "data.npz"
         if hashlib.sha256(path.read_bytes()).hexdigest() != "c9cdea5f55d71502e170f514d460393fd15a25121e7593a17d6e87c18261262a":
             raise ValueError("Changed surveyed shelf geometry")

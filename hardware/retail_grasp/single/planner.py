@@ -27,6 +27,21 @@ D415_OBSERVER = np.array([0.2836, -0.7569, 0.3997, 1.5028, -0.0468, -0.6946, -0.
 LIFT_SPACING = 0.005
 
 
+def b3_approach(task, reference):
+    """Resolve the same ordered poses along the aisle, then enter the clear B3 lane."""
+    adjusted = reference.copy()
+    for index in range(11, len(reference)):
+        # Ease away from the cans before crossing the rail. Preserve the taught
+        # wrist orientation and lift profile, including the assisted pickup.
+        t = (index-10)/(len(reference)-11)
+        weight = t*t*(3-2*t)
+        goal = task.fk("right", reference[index], TIP)
+        goal[0, 3] -= .093*weight
+        goal[1, 3] += .094*weight
+        adjusted[index] = task.ik(reference[index], goal)
+    return adjusted
+
+
 def supported_seam(frame, cells, occupied_front):
     # Check both the proposal and the FK result. A missing cell is unknown space.
     half = np.array([0.020, 0.075, 0.100])
@@ -152,6 +167,21 @@ class Planning:
             box("backboard", [x + 0.010, 0, h + 0.155], [0.026, 0.66, 0.31]),
             box("reference_pouch", (lo + hi) / 2, hi - lo),
         ]
+        if scene.get("fixture") == "x9-b3-037":
+            cy = scene["occupied_center_m"][1]
+            obstacles = [obj for obj in obstacles if obj.id not in ("shelf", "backboard")]
+            obstacles.extend([
+                box("shelf", [.350, cy-.14, h-.025], [.250, .900, .050]),
+                box("price_rail", [.216, cy-.14, h+.003], [.021, .900, .036]),
+                box("hooks", [.349, cy-.14, h+.468], [.256, .900, .056]),
+                # The observer's wrist can reach the lower hooks in bay 043.
+                box("adjacent_hooks", [.352, cy+.750, .471], [.266, .840, .066]),
+                box("rack_rear", [.479, cy-.14, h+.220], [.027, .900, .440]),
+                box("left_stock", [.377, cy+.232, h+.074], [.16, .182, .148]),
+                box("right_stock", [.366, cy-.46, h+.074], [.193, .260, .148]),
+                box("inner_can", [.395, cy-.291, h+.074], [.156, .156, .150]),
+                box("end_post", [.178, cy-.627, .18], [.035, .070, 1.30]),
+            ])
         # Extra clearance around uncertain shelf geometry applies to the observation motion.
         # Restore the measured scene for the right arm's pre-contact forecast.
         for obj in obstacles:
@@ -572,6 +602,8 @@ class Planning:
         pickup_frame[:3, :3], pickup_frame[:3, 3] = example["feed_rotation"], example["feed_center_m"]
         grasp = np.linalg.solve(example["precision"]["pickup"], pickup_frame)
         carry = next(step["q"] for step in example["segments"] if step["name"] == "carry")
+        if scene.get("fixture") == "x9-b3-037":
+            carry = b3_approach(self, np.asarray(carry))
         for index in np.linspace(0, len(carry)-1, 4, dtype=int):
             pouch = self.fk("right", carry[index], TIP) @ grasp
             targets = np.vstack([targets, corners @ pouch[:3, :3].T + pouch[:3, 3]])
@@ -598,7 +630,10 @@ class Planning:
         self.update(self.req["scene"], lift_buffer=0.02)
         try:
             if self.req.get("grasp_test") and self.req.get("observer_camera"):
-                for _, goal, score in self.workcell_views()[:12]:
+                views = self.workcell_views()
+                if self.req["scene"].get("fixture") != "x9-b3-037":
+                    views = views[:12]
+                for _, goal, score in views:
                     if self.valid("left", goal):
                         attempt = self.lift(goal)
                         if "path" in attempt:
@@ -955,6 +990,9 @@ class Planning:
                     or not np.isfinite(reference).all()
                     or not np.allclose(reference[0], start, atol=1e-6, rtol=0)):
                 return dict(hold=["recorded carry does not start at lift"])
+            b3 = self.req["scene"].get("fixture") == "x9-b3-037"
+            if b3:
+                reference = b3_approach(self, reference)
             # A moved shelf or a previous pouch may occupy the old end of
             # carry. Join the new standoff from the last usable taught knot.
             keep = len(reference)
@@ -982,6 +1020,15 @@ class Planning:
             # Let the upper edge lean toward the rear support at a reachable slot.
             angles = tuple((tilt, grip_yaw + turn) for turn in (0., .12, -.12, .25, -.25)
                            for tilt in (.21, .12, .24))
+        if self.req["scene"].get("fixture") == "x9-b3-037":
+            # Face down the free lane. The demonstration's old yaw points at
+            # the neighbouring can, even after matching the true jaw plane.
+            if grip_yaw is not None:
+                angles = ((.21, -.24), (.18, -.26), (.16, -.28), (.12, -.30), (.12, -.33),
+                          (.12, -.26), (.17, -.22), (.21, -.18), (.12, -.18))
+            else:
+                angles = ((.21, -.18), (.12, -.18), (.21, -.10), (.12, -.10), (.24, -.10))
+            grip_yaw = None
         candidates = deque((slot, tilt, yaw, 4, None) for slot in self.req["slots"] for tilt, yaw in angles)
         cells = {tuple(pair) for pair in self.req.get("deck_cells", [])}
         while candidates:
@@ -992,7 +1039,8 @@ class Planning:
             # Keep the entire provisional bag envelope above the measured deck.
             goal[2, 3] += 0.020
             pre = goal.copy()
-            pre[:3, 3] += [-0.022, 0, 0.044]
+            standoff = .053 if self.req["scene"].get("fixture") == "x9-b3-037" else .022
+            pre[:3, 3] += [-standoff, 0, .044]
             try:
                 end = self.ik(seed, goal @ np.linalg.inv(tip_from_bag))
                 if not self.valid("right", end, tip_from_bag):
@@ -1046,6 +1094,9 @@ class Planning:
                     result["carry_reference"] = dict(packet=1, knots=len(reference),
                                                      kept=keep - sum(b - a for a, b in repairs),
                                                      repaired_spans=repairs, tail_segments=len(tail)-1)
+                    if b3:
+                        result["carry_reference"]["profile"] = "x9-b3-037"
+                        result["carry_reference"]["adapted_knots"] = list(range(11, 22))
                     if raised_knots:
                         result["carry_reference"]["raised_knots"] = raised_knots
                 result["final_descent"] = descent

@@ -49,6 +49,8 @@ def test_released_pouch_keeps_identity_when_the_gripper_retracts_and_images_drop
     from active.pouch import corrected_grasp
 
     track = PouchTrack.__new__(PouchTrack)
+    track.command = None
+    track.package_size = HELD_SIZE.copy()
     pose = corrected_grasp(np.eye(4), [.008, -.004, .05], jaw_plane=True)
     points = wireframe([(pose[:3, 3], HELD_SIZE, pose[:3, :3])])
     track.set_grip(points, False, True, 10)
@@ -63,15 +65,15 @@ def test_released_pouch_keeps_identity_when_the_gripper_retracts_and_images_drop
     released = track.current(20, None)
     np.testing.assert_allclose(released["frame"], pose, atol=1e-15)
     assert track.displayable(released, 20)
-    assert not track.displayable(released, 700_000_016)
+    assert track.displayable(released, 700_000_016)
     track.measurement = track.command, 25, pose, ["wrist"]
     away = np.eye(4)
     away[:3, 3] = [1., 1., 1.]
     obj = track.current(3_000_000_000, away)
     np.testing.assert_allclose(obj["frame"], pose)
-    assert track.label(obj, 3_000_000_000) == "Placed pouch / last seen"
+    assert track.label(obj, 3_000_000_000) == "Placed pouch / Occluded / Last seen"
     assert track.displayable(obj, 2_000_000_025)
-    assert not track.displayable(obj, 3_000_000_000)
+    assert track.displayable(obj, 3_000_000_000)
     track.measurement = track.command, 3_100_000_000, pose, ["chest", "wrist"]
     assert track.displayable(track.current(3_100_000_001, None), 3_100_000_001)
     track.set_grip(None, False, False, 0)
@@ -233,3 +235,47 @@ def test_small_hand_reconfirmation_uses_the_same_part_of_the_frame():
         assert same_hand_in_crop(None, image, box)
     with patch("hand_watch.crop_hands", return_value=[[[0., 1.], [23., 20.]]]):
         assert not same_hand_in_crop(None, image, box)
+
+
+def test_partial_pouch_boundary_keeps_identity_and_original_measurement(monkeypatch):
+    import grasp_tracks
+    from grasp_tracks import PouchTrack
+    from route_view import wireframe
+    from sim3d.temporal_pair import ORIGIN, SHAPE, VOXEL_M
+
+    track = PouchTrack.__new__(PouchTrack)
+    track.command = None
+    track.scene = {}
+    track.package_size = np.array([.040, .150, .200])
+    pose = np.eye(4)
+    pose[:3, 3] = [.32, 0., .24]
+    track.set_grip(wireframe([(pose[:3, 3], track.package_size, pose[:3, :3])]), True, False, 10)
+    track.measurement = track.command, 100, pose, ["chest"]
+    probability = np.zeros((3, *SHAPE), np.float16)
+    geometry = np.zeros((19, *SHAPE), np.uint8)
+    nominal_rear = np.array([[.35, -.1, .12], [.45, .1, .36]])
+    monkeypatch.setattr(grasp_tracks, "reference_bounds", lambda _: nominal_rear)
+
+    def voxels(points):
+        return tuple(np.floor((np.array(points) - ORIGIN)/VOXEL_M).astype(int).T)
+
+    front = voxels([[.309, y, .245] for y in np.linspace(-.037, .037, 7)])
+    rear = voxels([[.351, y, .245] for y in np.linspace(-.037, .037, 7)])
+    geometry[0][rear] = 255
+    probability[2][rear] = .95
+    output = dict(probability=probability, geometry=geometry)
+    assert track.voxel_boundary(pose, output, track.size, True) is None
+
+    geometry[0][front] = 255
+    probability[2][front] = .95
+    outline = track.voxel_boundary(pose, output, track.size, True)
+    np.testing.assert_allclose(outline, track.size)
+    track.visibility = track.command, 200, outline
+    display = track.current(210, None)
+    assert display["state"] == "partial"
+    assert display["stamp"] == 100 and display["evidence_stamp"] == 200
+    np.testing.assert_allclose(display["frame"], pose)
+    assert track.current(3_000_000_000, None)["state"] == "occluded"
+    assert track.displayable(track.current(3_000_000_000, None), 3_000_000_000)
+    track.measurement = track.command, 3_000_000_001, pose, ["wrist"]
+    assert track.current(3_000_000_002, None)["state"] == "observed"

@@ -1,6 +1,7 @@
 """Attended packet-one placement with one chest RGB-D measurement and a latching hand veto."""
 
 import json
+import os
 from pathlib import Path
 
 from active.observer_trial import FILES, TRIAL, fixture_pairs, zone_count
@@ -202,7 +203,11 @@ def measure_shelf(folder, data, *, auto=False):
     )
 
 
-GRASP_FIXTURE = "20261209-143523-esqITx3a"
+X9_REFERENCE = os.environ.get("OPENARM_X9_REFERENCE")
+if X9_REFERENCE and (os.environ.get("OPENARM_GRASP_IO"), os.environ.get("ROS_DOMAIN_ID"),
+                     os.environ.get("ROS_LOCALHOST_ONLY")) != ("isaac", "198", "1"):
+    raise RuntimeError("The X9 survey is restricted to local Isaac I/O")
+GRASP_FIXTURE = "x9-b3-037" if X9_REFERENCE else "20261209-143523-esqITx3a"
 
 
 def grasp_fixture(rgb, k):
@@ -212,12 +217,21 @@ def grasp_fixture(rgb, k):
     from active.observer_trial import check_fixture
 
     old = Path.home() / ".local/state/openarm-cod-grasp" / GRASP_FIXTURE / "active-data"
-    for name, digest in {
+    hashes = {
         "request.json": "7ea3733571415321c1ca161687d350b7e91361c5d88577e598ee4cb300999c86",
         "initial.jpg": "746dba897f8c066874ba807d3ed816cca114bcd861f6d0c9526aaf1b31c7b01a",
-    }.items():
+    }
+    if X9_REFERENCE:
+        old = Path(X9_REFERENCE)
+        hashes = {"request.json": os.environ["OPENARM_X9_DIGEST"]}
+    for name, digest in hashes.items():
         if station.digest(old / name) != digest:
             raise ValueError("Changed grasp reference " + name)
+    if X9_REFERENCE:
+        survey = json.loads((old / "request.json").read_text())
+        if (survey["scene"]["fixture"] != GRASP_FIXTURE or station.digest(old / "initial.jpg") != survey["initial_sha256"]
+                or station.digest(old / "data.npz") != survey["capture_sha256"]):
+            raise ValueError("Changed B3 reference")
     if station.digest(old / "native.urdf") != FILES["native.urdf"]:
         raise ValueError("Changed V10 robot description")
     prior = json.loads((old / "request.json").read_text())

@@ -218,13 +218,14 @@ class WorkcellBoxes:
                 held = self.held
                 if self.tracker is not None:
                     tip = np.linalg.solve(links["openarm_body_link0"], links[SHELF["tip_link"]]) if links else None
-                    obj = self.tracker.current(stamp, tip)
-                    if self.tracker.displayable(obj, stamp if now is None else now):
-                        from relative_boxes import HELD_SIZE
+                    when = stamp if now is None else now
+                    obj = self.tracker.current(stamp, tip, now=when)
+                    if self.tracker.displayable(obj, when):
                         from route_view import wireframe
                         pose = obj["frame"]
-                        wire = np.asarray(wireframe([(pose[:3, 3], HELD_SIZE, pose[:3, :3])]))
-                        self.project(image, wire, eye, info, self.tracker.label(obj, stamp), (85, 235, 75))
+                        wire = np.asarray(wireframe([(pose[:3, 3], obj["size"], pose[:3, :3])]))
+                        color = (155, 170, 160) if obj["state"] in ("partial", "occluded") else (85, 235, 75)
+                        self.project(image, wire, eye, info, self.tracker.label(obj, when), color)
                 elif held is not None and links:
                     tip = np.linalg.solve(links["openarm_body_link0"], links[SHELF["tip_link"]])
                     self.project(image, held[0] @ tip[:3, :3].T + tip[:3, 3],

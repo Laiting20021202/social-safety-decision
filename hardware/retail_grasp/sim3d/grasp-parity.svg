@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1260" height="774" viewBox="0 0 1260 774" role="img" aria-labelledby="title desc">
 <title id="title">OpenArm grasp test — hardware and Isaac Sim</title>
-<desc id="desc">The workstation shares MoveIt adaptive placement, post-release seating with open fingers, a visibility-ranked wrist view after lift and after withdrawal, PositionGrip, RGB pouch tracking, Thor inference and RViz. The tracker follows a pouch from grip to release using RGB, exposure-matched FK, Thor geometry and the measured SKU size. Thor accepts dual RGB or consecutive chest frames with surveyed shelf scale on both device backends. Both use the same Humble ROS commands, feedback and camera topics. Hardware cameras use domain 4. Isaac uses localhost domain 198. Both report measured finger position with zero finger velocity and effort. Isaac records physical gripper effort in its local physics audit.</desc>
+<desc id="desc">The workstation selects a wrist view after lift, adjusts placement while gripping the pouch, then releases and withdraws. MoveIt checks the return of both arms with the placed pouch as a collision obstacle. The tracker follows a pouch from grip to release using RGB, exposure-matched FK, Thor geometry and the measured SKU size. Thor accepts dual RGB or consecutive chest frames with surveyed shelf scale on both device backends. Both use the same Humble ROS commands, feedback and camera topics. Hardware cameras use domain 4. Isaac uses localhost domain 198. Both report measured finger position with zero finger velocity and effort. Isaac records physical gripper effort in its local physics audit.</desc>
 <defs>
   <marker id="out" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10z" fill="#80501b"/></marker>
   <marker id="in" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10z" fill="#166968"/></marker>
@@ -10,7 +10,7 @@
 <text x="38" y="48" class="title">OpenArm grasp test</text><text x="39" y="77" class="sub">One workstation application, two device backends</text>
 <rect x="38" y="103" width="857" height="181" rx="10" fill="#edf4f8" stroke="#b2c8d6"/>
 <text x="58" y="131" class="cap">WORKSTATION  /  ROS 2 HUMBLE</text>
-<text x="59" y="170" class="head">grasp_test.py</text><text x="59" y="194" class="body">Adaptive placement · MoveIt</text><text x="59" y="215" class="body">Open fingers push pouch bottom</text><text x="59" y="236" class="body">Wrist view · visibility search</text>
+<text x="59" y="170" class="head">grasp_test.py</text><text x="59" y="194" class="body">Adaptive placement · MoveIt</text><text x="59" y="215" class="body">Wrist view · closed-grip press</text><text x="59" y="236" class="body">Release · withdraw · return</text>
 <text x="350" y="170" class="head">Perception</text><text x="350" y="199" class="body">Pouch track / grip to release</text><text x="350" y="224" class="body">RGB · timed FK · Thor · SKU</text>
 <text x="350" y="246" class="body">Shelf features set chest scale</text>
 <text x="652" y="170" class="head">RViz</text><text x="652" y="199" class="body">Cloud · shelf and pouch gaps</text><text x="652" y="224" class="body">Hand stop and RGB views</text>

@@ -44,10 +44,14 @@ class RGB:
         self.info_msg = CameraInfo(width=W, height=H, distortion_model="plumb_bob", d=[0.]*5,
                                    k=self.k.ravel().tolist(), r=np.eye(3).ravel().tolist(),
                                    p=np.c_[self.k, np.zeros(3)].ravel().tolist())
+        self.survey = name == "camera1" and Path("/x9").is_dir()
+        if self.survey:
+            self.cam.add_distance_to_image_plane_to_frame()
         self.saved = False
 
     def pose(self, transform):
         from scipy.spatial.transform import Rotation
+        self.transform = transform.copy()
         quat = Rotation.from_matrix(transform[:3, :3]).as_quat()[[3, 0, 1, 2]]
         self.cam.set_world_pose(position=transform[:3, 3], orientation=quat, camera_axes="ros")
 
@@ -70,6 +74,16 @@ class RGB:
         self.info.publish(self.info_msg)
         self.pub.publish(CompressedImage(header=header, format="jpeg", data=jpg.tobytes()))
         if warmed and not self.saved:
+            if self.survey:
+                depth = self.cam.get_depth()
+                if depth is None or depth.shape != (H, W):
+                    raise RuntimeError("Missing RTX chest survey")
+                z = cv2.remap(depth, *self.maps, cv2.INTER_NEAREST)
+                z = np.where(np.isfinite(z) & (z > 0) & (z < 6), z, 0.)
+                # A single, synchronized setup exposure. Runtime topics remain RGB only.
+                np.savez(OUT / "rack.npz", jpeg=jpg, depth_mm=np.rint(z*1000).astype("u2"),
+                         K=self.k, pose=self.transform, stamp_ns=stamp.sec*10**9+stamp.nanosec)
+                self.cam.remove_distance_to_image_plane_from_frame()
             (OUT / (self.name+".jpg")).write_bytes(jpg.tobytes())
             self.saved = True
         return True
@@ -111,11 +125,13 @@ def run(app):
     hand = os.environ.get("OPENARM_SIM_VISITOR", "none")
     if hand != "none":
         from types import SimpleNamespace
-        from sim3d.visitor import Visitor
-        visitor = Visitor(SimpleNamespace(world=world), 120, OUT)
-        # The visit begins when the person enters camera coverage and ends
-        # when they leave. The off-duty pose is only a trajectory anchor.
-        visitor.mesh.MakeInvisible()
+        if Path("/x9").is_dir():
+            from sim3d.x9_visitor import Shopper
+            visitor = Shopper(SimpleNamespace(world=world), 120, OUT)
+        else:
+            from sim3d.visitor import Visitor
+            visitor = Visitor(SimpleNamespace(world=world), 120, OUT)
+            visitor.mesh.MakeInvisible()
     world.get_physics_context().set_solver_type("TGS")
     world.reset()
     physics = connect([packet])
@@ -163,7 +179,14 @@ def run(app):
     node.create_subscription(JointState, "/robot_joint_commands", command, QoSProfile(depth=1))
     chest = RGB("camera1", request["chest"]["K"])
     wrist = RGB("fixed_left", WRIST_K)
-    chest.pose(np.array(request["chest"]["base_from_chest"]))
+    mount = np.array(request["chest"]["base_from_chest"])
+    if Path("/x9").is_dir():
+        mount[:3, :3] = mount[:3, :3] @ Rotation.from_euler("x", 12., degrees=True).as_matrix()
+    chest.pose(mount)
+    overview = None
+    if Path("/x9").is_dir():
+        from sim3d.x9_store import Overview
+        overview = Overview(OUT)
     next_render = next_status = tick_due = start = time.monotonic()
     renders = steps = 0
     last_frame, rendered_packet = time.monotonic(), None
@@ -186,7 +209,7 @@ def run(app):
                 if i not in actor_paths:
                     actor_paths[i] = str(PhysicsSchemaTools.intToSdfPath(i))
             pair = sorted(actor_paths[i] for i in ids)
-            if not any("/OpenArm/" in name or "VisitorHand" in name for name in pair) and not (packet.issued and any("/ShelfDeck" in name for name in pair)):
+            if not any("/OpenArm/" in name or "VisitorHand" in name or "Shopper" in name for name in pair) and not (packet.issued and any("/ShelfDeck" in name or "/B3_shelf/" in name or "/B3_tag_bar/" in name or "/ShelfPouch" in name for name in pair)):
                 continue
             i = header.contact_data_offset
             if tuple(pair) not in contacts and any(sum(v*v for v in c.impulse) > 1e-14
@@ -195,7 +218,20 @@ def run(app):
 
     reports = omni.physx.get_physx_simulation_interface().subscribe_contact_report_events(contact_report)
     measurements = (OUT / "physics.jsonl").open("w", buffering=1)
+    static_hand = os.environ.get("OPENARM_SIM_HAND_PREVIEW") == "1"
+    preview_flag = OUT / "preview-hand-visible"
+    preview_motion = OUT / "preview-hand-motion"
+    preview_truth = (OUT / "preview-exposures.jsonl").open("w", buffering=1) if static_hand or (overview and visitor) else None
+    hand_scenario = "shelf-reach" if hand == "inside" else "outside-reach"
+    preview_visible = False
+    preview_requested = False
+    playing_preview = False
     next_measurement = 0.
+
+    def hand_bounds():
+        transform = np.asarray(UsdGeom.Xformable(visitor.mesh).ComputeLocalToWorldTransform(Usd.TimeCode.Default()))
+        vertices = np.asarray(visitor.mesh.GetPointsAttr().Get()) @ transform[:3, :3] + transform[3, :3]
+        return vertices.min(0).tolist(), vertices.max(0).tolist()
 
     def measurement():
         points, rotations = packet.state()
@@ -212,9 +248,7 @@ def run(app):
                      contacts=sorted(contacts), supplied=packet.issued,
                      finger_position_m=float(pos[indices[14]]), shaft_effort_nm=shaft_effort)
         if visitor is not None and visitor.start is not None:
-            transform = np.asarray(UsdGeom.Xformable(visitor.mesh).ComputeLocalToWorldTransform(Usd.TimeCode.Default()))
-            vertices = np.asarray(visitor.mesh.GetPointsAttr().Get()) @ transform[:3, :3] + transform[3, :3]
-            audit["visitor_min_m"], audit["visitor_max_m"] = vertices.min(0).tolist(), vertices.max(0).tolist()
+            audit["visitor_min_m"], audit["visitor_max_m"] = hand_bounds()
         return audit
 
     pickup = np.asarray(json.loads(Path("/grasp/taught-route.json").read_text())["packets"][0]["precision"]["pickup"])
@@ -235,7 +269,25 @@ def run(app):
                         support.set_world_pose(position=position, orientation=support.get_world_pose()[1])
                     packet.supply(feed_center, feed_rotation)
                     print(json.dumps(dict(event="feed_supplied", stamp_ns=time.time_ns(), palm=palm.tolist())), flush=True)
-            if visitor is not None:
+            if static_hand:
+                visible = preview_flag.is_file()
+                if visible and not preview_requested:
+                    playing_preview = preview_motion.is_file()
+                    visitor.start = steps if playing_preview else steps - round(1.65 * visitor.hz)
+                    visitor.natural_reach(steps, scenario=hand_scenario)
+                    visitor.mesh.MakeVisible()
+                    preview_visible = True
+                elif not visible and preview_requested:
+                    visitor.mesh.MakeInvisible()
+                    visitor.start = None
+                    preview_visible = False
+                if playing_preview and visitor.start is not None:
+                    visitor.natural_reach(steps, scenario=hand_scenario)
+                    if visitor.start is None:
+                        visitor.mesh.MakeInvisible()
+                        preview_visible = False
+                preview_requested = visible
+            elif visitor is not None:
                 # The visitor observes the moving packet in the scene. The
                 # workstation receives only rendered pixels of this gesture.
                 if packet.issued and not entered:
@@ -246,9 +298,10 @@ def run(app):
                         entered = True
                         print(json.dumps(dict(event="visitor_enter", stamp_ns=time.time_ns(), step=steps)), flush=True)
                 if visitor.start is not None:
-                    visitor.natural_reach(steps, scenario="shelf-reach" if hand == "inside" else "outside-reach")
+                    visitor.natural_reach(steps, scenario=hand_scenario)
                     if visitor.start is None:
-                        visitor.mesh.MakeInvisible()
+                        if overview is None:
+                            visitor.mesh.MakeInvisible()
                         print(json.dumps(dict(event="visitor_exit", stamp_ns=time.time_ns(), step=steps)), flush=True)
             ctl.apply_action(ArticulationAction(joint_positions=target))
             world.step(render=False)
@@ -289,6 +342,12 @@ def run(app):
                 stamp = feedback.header.stamp
                 captured = [cam.expose(stamp, renders >= 32) for cam in (chest, wrist)]
                 if all(captured):
+                    if overview and renders >= 32 and not (OUT / "trial-state.json").exists():
+                        overview.capture(stamp)
+                    if preview_truth is not None and not (OUT / "trial-state.json").exists():
+                        shape = hand_bounds() if preview_visible or visitor.start is not None else None
+                        print(json.dumps(dict(stamp_ns=stamp.sec * 10**9 + stamp.nanosec,
+                                              hand_bounds_m=shape)), file=preview_truth)
                     last_frame = now
                     if chest.saved and wrist.saved and not (OUT / "device.ready").exists():
                         (OUT / "device.ready").touch()
@@ -319,6 +378,8 @@ def run(app):
     finally:
         (OUT / "final-state.json").write_text(json.dumps(measurement(), allow_nan=False))
         measurements.close()
+        if preview_truth is not None:
+            preview_truth.close()
         del reports
         for camera in (chest, wrist):
             camera.node.destroy_node()

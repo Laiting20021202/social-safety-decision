@@ -1,6 +1,7 @@
 """Workstation ROS 2 client for adaptive single-pouch handoff and placement."""
 
 import ast
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import hashlib
@@ -28,7 +29,7 @@ from std_msgs.msg import Bool, String
 from visualization_msgs.msg import Marker, MarkerArray
 
 from active.hand_stop import FRESH_NS, SERIALS, Guard, HandStop
-from active.shelf_stop import GRASP_FIXTURE, grasp_fixture, verify
+from active.shelf_stop import GRASP_FIXTURE, X9_REFERENCE, grasp_fixture, verify
 from active.vision import CHEST, WRIST, RGBReader, matched_exposures
 from native import Native, report
 from route import JOINTS, LEFT_FINGER, SHELF, active_rest_target, joint_limits, require_recovery_evidence
@@ -43,7 +44,7 @@ from relative_boxes import draw
 
 STATE = Path.home() / ".local/state/openarm-cod-grasp"
 RUN_DIR = Path(os.environ.get("OPENARM_GRASP_RUN_DIR", STATE))
-REFERENCE = STATE / GRASP_FIXTURE / "active-data"
+REFERENCE = Path(X9_REFERENCE) if X9_REFERENCE else STATE / GRASP_FIXTURE / "active-data"
 MESHES = Path.home() / ".cache/openarm-multimodal/nuc-v10-description"
 STOP_TOPIC = "/cod_grasp/hand_stop"
 HELD_TOPIC = "/cod_grasp/held_pouch"
@@ -53,36 +54,45 @@ MAP_AGE_NS = 2_000_000_000
 HAND_OPTIONS = dict(static_image_mode=True, max_num_hands=2, model_complexity=0, min_detection_confidence=.35)
 
 
-def recognition_markers(objects, stamp, previous=(), *, now=None, last_shelf=False):
+def recognition_markers(objects, stamp, previous=(), *, now=None, last_shelf=False,
+                        hand_age=FRESH_NS, hand_deadline=None, followed=False):
     markers = MarkerArray()
     now = time.time_ns() if now is None else now
-    hand_lifetime = FRESH_NS - (now - stamp)
-    draw(markers, [o for o in objects if o[0] != 1 or 0 < hand_lifetime <= FRESH_NS])
+    hand_lifetime = hand_age - (now - stamp)
+    if hand_deadline is not None:
+        hand_lifetime = min(hand_lifetime, hand_deadline - now)
+    draw(markers, [o for o in objects if o[0] != 1 or 0 < hand_lifetime <= hand_age])
     current = {(m.ns, m.id) for m in markers.markers}
     markers.markers.extend(Marker(ns=ns, id=i, action=Marker.DELETE) for ns, i in set(previous) - current)
     for marker in markers.markers:
         marker.header.frame_id = "openarm_body_link0"
         marker.header.stamp = rclpy.time.Time(nanoseconds=stamp).to_msg()
         if marker.action == Marker.ADD and marker.ns.startswith("relative_1_"):
-            marker.lifetime.nanosec = hand_lifetime
+            marker.lifetime.sec, marker.lifetime.nanosec = divmod(hand_lifetime, 1_000_000_000)
         if last_shelf and marker.ns.startswith("relative_0_"):
             marker.color.r, marker.color.g, marker.color.b = .52, .62, .68
         if marker.text:
             if marker.ns == "relative_0_1":
                 marker.text = "Last shelf pouch" if last_shelf else "Shelf pouch"
             else:
-                marker.text = f"Hand {marker.id} / stereo"
+                from active.hand_voxel_gate import checkpoint, display_only
+                suffix = "D/E 3D preview" if display_only() else "D/E 3D"
+                if checkpoint() and followed:
+                    suffix += " / 2D tracked"
+                elif checkpoint() and now - stamp > FRESH_NS:
+                    suffix += " / Last localized"
+                marker.text = f"Hand {marker.id} / {suffix if checkpoint() else 'stereo'}"
             marker.scale.z = .029
             marker.pose.position.z += .018
     return markers
 
 
-def held_markers(offset, *, rgb_corrected=False, released=False):
+def held_markers(offset, *, rgb_corrected=False, released=False, size=None):
     markers = MarkerArray()
     if offset is None:
         markers.markers.append(Marker(action=Marker.DELETEALL))
         return markers
-    draw(markers, [], held=np.asarray(offset))
+    draw(markers, [], held=np.asarray(offset), **({"held_size": size} if size is not None else {}))
     for marker in markers.markers:
         marker.header.frame_id = "openarm_body_link0" if released else SHELF["tip_link"]
         marker.frame_locked = not released
@@ -96,7 +106,7 @@ def held_markers(offset, *, rgb_corrected=False, released=False):
 class HandWatch:
     """Use each new pair of camera images without extrapolating hand motion."""
 
-    def __init__(self, images, detections, joints, model):
+    def __init__(self, images, detections, joints, model, temporal=None):
         from grasp_images import PrintedSurface
 
         self.printed = PrintedSurface(REFERENCE / "reference.jpg",
@@ -105,6 +115,11 @@ class HandWatch:
         self.detections = detections
         self.joints, self.model = joints, model
         self.result = None
+        self.temporal = temporal
+        self.voxel_pairs = deque(maxlen=24)
+        self.hand_epoch = 0
+        if self.temporal is not None:
+            self.temporal.hand_watch = self
         self.views = {}
         self.shelf_boxes = (0, [])
         self.chest_info = self.wrist_info = None
@@ -150,14 +165,14 @@ class HandWatch:
         reference = json.loads((REFERENCE / "request.json").read_text())
         locator = FixtureProjection(REFERENCE, reference)
         from grasp_background import SurveyedCarton, exposure_joints
-        carton = SurveyedCarton(*locator.measured_board)
+        carton = SurveyedCarton(*locator.measured_board) if locator.measured_board else None
         _, runtime, _ = station.temporal_sources()
         rig = json.loads((runtime / "config/camera-calibration.json").read_text())
         wrist_mount = np.asarray(rig["link_from_optical"][rig["camera_links"].index("openarm_left_hand")])
         chest_pose = np.asarray(reference["chest"]["base_from_chest"])
 
         def remove_carton(image, boxes, shapes, info, pose):
-            if (not boxes or info is None or pose is None or (info.height, info.width) != image.shape[:2]):
+            if (carton is None or not boxes or info is None or pose is None or (info.height, info.width) != image.shape[:2]):
                 return boxes, shapes
             k, distortion = np.asarray(info.k).reshape(3, 3), np.asarray(info.d)
             keep = [(b, s) for b, s in zip(boxes, shapes) if not carton.covers(image, s, k, pose, distortion)]
@@ -221,13 +236,32 @@ class HandWatch:
                 chest_t, chest_boxes, chest_shapes = chest_sample or (0, [], [])
                 last = max(ct, last[0]), wt
                 shelf_stamp, shelf_boxes = self.shelf_boxes
-                self.result = dict(run="workstation", serials=SERIALS, veto=False, independent=True,
+                row = dict(run="workstation", serials=SERIALS, veto=False, independent=True,
                                    stamps=[chest_t, wt], hands=chest_boxes, hand_shapes=chest_shapes,
                                    wrist_boxes=boxes, wrist_shapes=shapes, wrist_view=view,
                                    shelf_stamp_ns=shelf_stamp, shelf_boxes_m=shelf_boxes,
                                    cloud_source=getattr(self, "cloud_source", None),
-                                   tracked_pouch=getattr(self, "tracked_pouch", None))
-                self.detections.publish(String(data=json.dumps(self.result, allow_nan=False)))
+                                   tracked_pouch=getattr(self, "tracked_pouch", None),
+                                   pouch_display=getattr(self, "pouch_display", None))
+                if self.temporal is not None:
+                    from active.hand_voxel_gate import current_geometry
+
+                    chest_image = frames[CHEST].get(chest_t)
+                    valid = (pair is not None and list(pair) == row["stamps"]
+                             and chest_image is not None and chest_image[::8, ::8].std() >= 8
+                             and self.chest_info is not None and self.wrist_info is not None)
+                    row["camera_pair_valid"] = bool(valid)
+                    if not valid or not (chest_boxes or boxes):
+                        self.hand_epoch = 0
+                    elif not self.hand_epoch:
+                        self.hand_epoch = min(pair)
+                    row["hand_epoch"] = self.hand_epoch
+                    if valid:
+                        self.voxel_pairs.append(row.copy())
+                    if self.hand_epoch:
+                        row["hand_voxels"] = current_geometry(self.temporal.latest_hand, row, now)
+                self.result = row
+                self.detections.publish(String(data=json.dumps(row, allow_nan=False)))
 
     def read(self):
         if not self.thread.is_alive() or self.result is None:
@@ -367,10 +401,15 @@ def view():
         previous_objects = set()
         shelf_objects, shelf_stamp, shelf_stale = [], 0, False
         detections = node.create_publisher(String, "/cod_grasp/detections", qos_profile_sensor_data)
-        watch = HandWatch(images, detections, temporal.joints, robot.model)
+        from active.hand_voxel_gate import DISPLAY_OBSERVATION_NS, current_geometry, display_only, follow_preview, preview_age
+        hand_preview = display_only()
+        watch = HandWatch(images, detections, temporal.joints, robot.model,
+                          temporal if temporal.hand_checkpoint else None)
         hands = VisibleHands()
         hand_geometry = 0, []
         previous_hands = set()
+        hand_draw = None
+        last_hand_notice = None
         stack.callback(watch.close)
         from grasp_images import WorkcellBoxes
         from grasp_tracks import PouchTrack
@@ -465,10 +504,9 @@ def view():
                 if obj is not None and not tracker.displayable(obj, now):
                     obj = last_tracked_pose = None
                 if obj is not None:
-                    from relative_boxes import HELD_SIZE
                     pose = obj["frame"]
-                    last_tracked_pose = (tracker.command, pose)
-                    half = abs(pose[:3, :3]) @ (HELD_SIZE/2)
+                    size = obj["size"]
+                    half = abs(pose[:3, :3]) @ (size/2)
                     lo, hi = pose[:3, 3]-half, pose[:3, 3]+half
                     ref_lo, ref_hi = temporal.reference
                     rear_gap = np.linalg.norm(np.maximum(np.maximum(ref_lo-hi, lo-ref_hi), 0.))
@@ -477,22 +515,35 @@ def view():
                     hand_gap = min((np.linalg.norm(np.maximum(np.maximum(c-s/2-hi, lo-c-s/2), 0.))
                                     for _, _, c, s in hands_now), default=None)
                     state_label = tracker.label(obj, now)
-                    watch.tracked_pouch = dict(object_id="stocked_pouch_1", phase=obj["phase"], stamp_ns=obj["stamp"], eyes=obj["eyes"],
-                        base_from_pouch=pose.tolist(), tip_from_pouch=obj["offset"].tolist() if obj["phase"]=="held" else None,
-                        deck_gap_m=float(deck_gap), rear_gap_m=float(rear_gap), hand_gap_m=hand_gap)
-                    marker = held_markers(pose, released=True)
+                    display = dict(object_id="stocked_pouch_1", phase=obj["phase"], stamp_ns=obj["stamp"],
+                                   evidence_stamp_ns=obj["evidence_stamp"], eyes=obj["eyes"], state=obj["state"],
+                                   base_from_pouch=pose.tolist(), size_m=size.tolist(),
+                                   tip_from_pouch=obj["offset"].tolist() if obj["phase"] == "held" else None,
+                                   deck_gap_m=float(deck_gap), rear_gap_m=float(rear_gap), hand_gap_m=hand_gap)
+                    last_tracked_pose = (tracker.command, pose, size, display)
+                    watch.pouch_display = display
+                    from grasp_tracks import FRESH_POUCH_NS
+                    # Control gets the last verified visual pose only while its original exposure is fresh.
+                    watch.tracked_pouch = (display if obj["eyes"] and 0 <= now-obj["stamp"] <= FRESH_POUCH_NS
+                                           else None)
+                    marker = held_markers(pose, released=True, size=size)
                     for m in marker.markers:
                         if m.text:
                             m.text = f"{state_label} | deck {deck_gap*1000:.0f} mm | rear {rear_gap*1000:.0f} mm"
                             if hand_gap is not None:
                                 m.text += f" | hand {hand_gap*1000:.0f} mm"
+                            if obj["state"] != "observed" and obj["stamp"]:
+                                m.text += f" | seen {(now-obj['stamp'])*1e-9:.1f} s ago"
+                        if obj["state"] in ("partial", "occluded"):
+                            m.color.r, m.color.g, m.color.b = .53, .65, .68
                     tracked.publish(marker)
                 elif tracker.command is None or last_tracked_pose is None or last_tracked_pose[0] is not tracker.command:
-                    watch.tracked_pouch = None
+                    watch.tracked_pouch = watch.pouch_display = None
                     tracked.publish(held_markers(None))
                 else:
                     watch.tracked_pouch = None
-                    marker = held_markers(last_tracked_pose[1], released=True)
+                    watch.pouch_display = {**last_tracked_pose[3], "state": "occluded"}
+                    marker = held_markers(last_tracked_pose[1], released=True, size=last_tracked_pose[2])
                     for m in marker.markers:
                         m.color.r, m.color.g, m.color.b = .53, .63, .68
                         if m.text:
@@ -500,17 +551,56 @@ def view():
                     tracked.publish(marker)
                 last_track_draw = now
             row = watch.result
-            if row is not None and tuple(row["stamps"]) != hands.last:
+            if row is not None and (temporal.hand_checkpoint or tuple(row["stamps"]) != hands.last):
+                hand_age, hand_deadline, observed_slot, followed = FRESH_NS, None, 0, False
                 info = watch.chest_info
                 chest = req["chest"]
                 calibrated = (info is not None and not any(info.d)
                               and [info.height, info.width] == chest["size"]
                               and np.allclose(np.asarray(info.k).reshape(3, 3), chest["K"], atol=.01, rtol=0))
-                objects = hands.update(row, chest if calibrated else None, now)
-                hand_geometry = min(row["stamps"]), objects
-                observed = recognition_markers(objects, min(row["stamps"]), previous_hands, now=now)
-                previous_hands = {(m.ns, m.id) for m in observed.markers if m.action == Marker.ADD}
-                updates.markers.extend(observed.markers)
+                if temporal.hand_checkpoint:
+                    sample = temporal.last_localized_hand if hand_preview else temporal.latest_hand
+                    packet = current_geometry(sample, row, now, preview=hand_preview)
+                    if packet and hand_preview:
+                        packet = follow_preview(packet, row, now)
+                    hand_stamp = min(packet["stamps"]) if packet else min(row["stamps"])
+                    objects = []
+                    if packet:
+                        if hand_preview:
+                            hand_age = preview_age(packet, row)
+                            hand_deadline = min(row["stamps"]) + DISPLAY_OBSERVATION_NS
+                            observed_slot = min(row["stamps"]) // 100_000_000
+                            followed = packet.get("display_followed", False)
+                        for i, box in enumerate(packet["boxes_m"], 1):
+                            extent = np.array(box)
+                            objects.append((1, i, extent.mean(0), np.ptp(extent, axis=0)))
+                    hands.last = tuple(row["stamps"])
+                    fresh = row.get("camera_pair_valid") and 0 <= now-min(row["stamps"]) <= FRESH_NS
+                    notice = ""
+                    if not fresh:
+                        notice = "Hand observation unknown"
+                    elif not objects and (row["hands"] or row["wrist_boxes"]):
+                        notice = "Hand detected / 3D pending"
+                    if notice != last_hand_notice:
+                        marker = labels(notice, []).markers[0]
+                        marker.ns = "hand_localization"
+                        marker.pose.position.x, marker.pose.position.z = .42, .87
+                        marker.scale.z = .026
+                        if not notice:
+                            marker.action = Marker.DELETE
+                        updates.markers.append(marker)
+                        last_hand_notice = notice
+                else:
+                    hand_stamp = min(row["stamps"])
+                    objects = hands.update(row, chest if calibrated else None, now)
+                drawn = (hand_stamp, len(objects), now - hand_stamp > FRESH_NS, observed_slot, followed) if objects else None
+                if drawn != hand_draw:
+                    hand_geometry = hand_stamp, objects
+                    observed = recognition_markers(objects, hand_stamp, previous_hands, now=now,
+                                                   hand_age=hand_age, hand_deadline=hand_deadline, followed=followed)
+                    previous_hands = {(m.ns, m.id) for m in observed.markers if m.action == Marker.ADD}
+                    updates.markers.extend(observed.markers)
+                    hand_draw = drawn
             if updates.markers:
                 recognition.publish(updates)
             frames, _, _, _, _ = images.snapshot()
@@ -549,9 +639,17 @@ def open_view(node):
     running = subprocess.run(["systemctl", "--user", "is-active", "--quiet", unit]).returncode == 0
     sources = ("grasp_test.py", "grasp_images.py", "grasp_background.py", "grasp_cloud.py",
                "single/hand_watch.py", "single/scene.py", "active/handoff.py", "sim3d/temporal_pair.py",
-               "grasp_tracks.py", "grasp-test.rviz")
+               "grasp_tracks.py", "active/hand_voxel_gate.py", "sim3d/hand_voxels.py",
+               "sim3d/hand_rays.py", "sim3d/hand_presence.py", "sim3d/hand_extent.py", "grasp-test.rviz")
     revision = hashlib.sha256("".join(station.digest(HERE / f) for f in sources).encode()).hexdigest()
-    version = "OPENARM_GRASP_VIEW_VERSION=" + revision
+    from active.hand_voxel_gate import checkpoint, display_only
+
+    hand_head = checkpoint()
+    version = "OPENARM_GRASP_VIEW_VERSION=" + revision + (station.digest(Path(hand_head)) if hand_head else "")
+    if X9_REFERENCE:
+        version += "-" + os.environ["OPENARM_X9_DIGEST"]
+    if hand_head and display_only():
+        version += "-preview"
     def rviz_reads(topic):
         return any(s.node_name == "rviz" for s in node.get_subscriptions_info_by_topic(topic))
 
@@ -572,7 +670,9 @@ def open_view(node):
         if isaac_io():
             args.append("--property=UnsetEnvironment=FASTDDS_DEFAULT_PROFILES_FILE ROS_DISCOVERY_SERVER")
         for name in ("DISPLAY", "XAUTHORITY", "ROS_DOMAIN_ID", "ROS_LOCALHOST_ONLY",
-                     "RMW_IMPLEMENTATION", "PYTHONPATH", "OPENARM_GRASP_IO", "FASTRTPS_DEFAULT_PROFILES_FILE"):
+                     "RMW_IMPLEMENTATION", "PYTHONPATH", "OPENARM_GRASP_IO", "FASTRTPS_DEFAULT_PROFILES_FILE",
+                     "OPENARM_X9_REFERENCE", "OPENARM_X9_DIGEST",
+                     "OPENARM_HAND_VOXEL_CHECKPOINT", "OPENARM_HAND_VOXEL_DISPLAY_ONLY"):
             if name in os.environ:
                 args.append(f"--setenv={name}={os.environ[name]}")
         subprocess.run([*args, "/bin/bash", "-c", 'source /opt/ros/humble/setup.bash; exec "$@"',
@@ -726,6 +826,9 @@ def run(preview):
             return
         guard = Guard("workstation", read_pair=watch.read)
         guard.grasp_test = True
+        from active.hand_voxel_gate import checkpoint, display_only
+
+        guard.voxel_gate = bool(checkpoint()) and not display_only()
         publisher = node.create_publisher(Bool, STOP_TOPIC, LATCHED)
         held = node.create_publisher(MarkerArray, HELD_TOPIC, LATCHED)
 

@@ -101,8 +101,12 @@ def _view_identity(frame):
     return {**_identity(frame), "calibration_sha256": frame["calibration_sha256"]}
 
 
-def provenance():
+def provenance(hand_sha=None):
     return {
+        **({"hand_head_sha256": hand_sha,
+            "hand_readout_sha256": {name: _sha(Path(__file__).with_name(name))
+                                    for name in ("hand_voxels.py", "hand_rays.py", "hand_presence.py", "hand_extent.py")}}
+           if hand_sha else {}),
         "head_sha256": HEAD_SHA,
         "backbone_sha256": BACKBONE_SHA,
         "runtime_sha256": RUNTIME_SHA,
@@ -280,11 +284,12 @@ def _decode_arrays(payload, *, features=False):
     if not isinstance(payload, str) or len(payload) > MAX_OUTPUT:
         raise TemporalError("Oversized Temporal arrays")
     raw = base64.b64decode(payload, validate=True)
-    extra = 3 if features in ("rgbd", "hand") else len(FEATURE_ARRAYS) if features else 0
+    extra = 3 if features in ("rgbd", "hand", "hand_train") else len(FEATURE_ARRAYS) if features is True else 0
+    expected = {"hand_train": 3, "hand": 2, "hand_box": 2}.get(features, 6)
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
         members = archive.infolist()
         if (
-            len(members) != (2 if features == "hand" else 6) + extra
+            len(members) != expected + extra
             or sum(f.file_size for f in members)
             > MAX_ARRAY_BYTES + int(bool(features)) * 512 * 1024
         ):
@@ -294,10 +299,11 @@ def _decode_arrays(payload, *, features=False):
 
 
 class _TemporalLease(_ThorLease):
-    def __init__(self, head_checkpoint):
+    def __init__(self, head_checkpoint, hand_checkpoint):
         super().__init__()
         self.name = f"openarm-temporal-pair-{uuid.uuid4().hex}"
         self.head_checkpoint = Path(head_checkpoint).resolve()
+        self.hand_checkpoint = hand_checkpoint
 
     def prepare(self):
         from single import station
@@ -313,6 +319,10 @@ class _TemporalLease(_ThorLease):
         with tarfile.open(fileobj=stream, mode="w:gz") as archive:
             archive.add(vendor, "vendor")
             archive.add(self.head_checkpoint, "weights/mast3r_joint_rgb.pt")
+            if self.hand_checkpoint:
+                archive.add(self.hand_checkpoint, "weights/hand-readout.pt")
+                for name in ("hand_voxels.py", "hand_rays.py", "hand_presence.py", "hand_extent.py"):
+                    archive.add(Path(__file__).with_name(name), f"task/sim3d/{name}")
             for name, expected in SOURCE_SHAS.items():
                 source = (runtime / "src" / name).read_bytes()
                 if hashlib.sha256(source).hexdigest() != expected:
@@ -411,6 +421,7 @@ class TemporalPair(SemanticPair):
         *,
         worker_command=None,
         head_checkpoint=None,
+        hand_checkpoint=None,
         startup_timeout=180,
         timeout=60,
     ):
@@ -430,9 +441,11 @@ class TemporalPair(SemanticPair):
         if (not head_checkpoint and not os.environ.get("OPENARM_TEMPORAL_RGB_HEAD")
                 and not Path(head).exists()):
             head = Path.home() / ".cache/openarm-multimodal/head/mast3r_joint_rgb.pt"
-        self._lease = None if worker_command else _TemporalLease(head)
+        hand = Path(hand_checkpoint).resolve() if hand_checkpoint else None
+        hand_sha = _sha(hand) if hand else None
+        self._lease = None if worker_command else _TemporalLease(head, hand)
         self._state = SequenceState(uuid.uuid4().hex)
-        self._expected_model = provenance()
+        self._expected_model = provenance(hand_sha)
 
     def _reader(self):
         while True:
@@ -551,9 +564,11 @@ class TemporalPair(SemanticPair):
             raise TemporalError("Invalid chest pointmap size")
         return np.frombuffer(data, "<f4").reshape(120, 160)
 
-    def infer(self, views, q, *, features=False):
-        if features not in (False, True, "rgbd", "hand"):
+    def infer(self, views, q, *, features=False, hand_boxes=None):
+        if features not in (False, True, "rgbd", "hand", "hand_train", "hand_box"):
             raise TemporalError("Invalid Temporal output profile")
+        if features == "hand_box" and hand_boxes is None:
+            raise TemporalError("Compact hand output requires hand regions")
         with self._lock:
             try:
                 frames = validate_pair(views)
@@ -585,6 +600,7 @@ class TemporalPair(SemanticPair):
                         "joints": joints,
                         "sequence": sequence,
                         **({"features": features} if features else {}),
+                        **({"hand_boxes": hand_boxes} if hand_boxes is not None else {}),
                     }
                 )
                 if (
@@ -636,11 +652,17 @@ class TemporalPair(SemanticPair):
                     raise TemporalError("Temporal metric scale invalid or fallback")
                 arrays = _decode_arrays(result.pop("arrays_npz"), features=features)
                 feature_arrays = (
-                    shared_features(arrays, geometry_only=features in ("rgbd", "hand"))
-                    if features
+                    shared_features(arrays, geometry_only=features in ("rgbd", "hand", "hand_train"))
+                    if features and features != "hand_box"
                     else {}
                 )
-                if features == "hand":
+                if features in ("hand", "hand_train", "hand_box"):
+                    if features == "hand_train":
+                        decoder = arrays.pop("decoder", None)
+                        if (decoder is None or decoder.shape != (12, *SHAPE)
+                                or decoder.dtype != np.float16 or not np.isfinite(decoder).all()):
+                            raise TemporalError("Invalid 3D decoder features")
+                        feature_arrays["decoder"] = decoder
                     if set(arrays) != {"K", "T"}:
                         raise TemporalError("Unexpected hand camera fields")
                     validate_cameras(arrays, frames)
@@ -762,7 +784,26 @@ def _worker():
             return scale
 
         volume.metric_scale = audited_scale
-    metadata = provenance()
+    checkpoint = Path(os.environ["OPENARM_RECON_RESULTS"]) / "hand-readout.pt"
+    hand_head = hand_rays = completion = None
+    if checkpoint.is_file():
+        from sim3d.hand_voxels import CHANNELS, make_head
+
+        hand_state = torch.load(checkpoint, map_location="cpu", weights_only=True)
+        if (hand_state["scene_head_sha256"] != HEAD_SHA or hand_state["channels"] != CHANNELS
+                or not 0 < hand_state["threshold"] < 1):
+            raise TemporalError("Hand readout does not match the RGB decoder")
+        hand_head = make_head().cuda().eval().requires_grad_(False)
+        hand_head.load_state_dict(hand_state["state"])
+        if "rgb_ray_depth" in hand_state:
+            from sim3d.hand_rays import RGBHandRays
+
+            hand_rays = RGBHandRays(hand_state["rgb_presence"], hand_state["rgb_ray_depth"], "cuda")
+        if "hand_completion" in hand_state:
+            from sim3d.hand_extent import CompleteHandBox
+
+            completion = CompleteHandBox(hand_state["rgb_presence"], hand_state["hand_completion"], "cuda")
+    metadata = provenance(_sha(checkpoint) if hand_head is not None else None)
     _emit({"op": "ready", "model": metadata})
     state = None
     while True:
@@ -825,8 +866,13 @@ def _worker():
         }
         try:
             output_profile = request.get("features", False)
-            if output_profile not in (False, True, "rgbd", "hand"):
+            hand_boxes = request.get("hand_boxes")
+            if hand_boxes is not None and (hand_head is None or not output_profile):
+                raise TemporalError("Hand readout requires its checkpoint and paired geometry")
+            if output_profile not in (False, True, "rgbd", "hand", "hand_train", "hand_box"):
                 raise TemporalError("Invalid Temporal output profile")
+            if output_profile == "hand_box" and hand_boxes is None:
+                raise TemporalError("Compact hand output requires hand regions")
             frames = validate_pair(
                 [
                     {**f, "jpeg": base64.b64decode(f["jpeg_b64"], validate=True)}
@@ -863,13 +909,22 @@ def _worker():
                 intrinsics = np.stack([K, K])
                 robot_points = model.cad.points(JOINT_NAMES, joints["positions"])
                 started = time.perf_counter()
+                previous_geometry, previous_features = model.geometry_memory, model.learned_memory
                 if output_profile:
-                    with capture_dpt(
-                        model, descriptors=output_profile is True
-                    ) as dense:
-                        logits, geometry, output_T = model._decode_views(
-                            images, None, intrinsics, transforms, robot_points
+                    decoder = []
+                    hook = None
+                    if output_profile == "hand_train" or hand_boxes is not None:
+                        hook = model.net.head.output[-1].register_forward_pre_hook(
+                            lambda _, args: decoder.append(args[0][0].half().cpu().numpy())
                         )
+                    try:
+                        with capture_dpt(model, descriptors=output_profile is True) as dense:
+                            logits, geometry, output_T = model._decode_views(
+                                images, None, intrinsics, transforms, robot_points
+                            )
+                    finally:
+                        if hook is not None:
+                            hook.remove()
                     if set(dense) != {1, 2} or len(scale_log) != 1:
                         raise TemporalError("Missing shared DPT output")
                 else:
@@ -917,14 +972,50 @@ def _worker():
                                     [dense[i]["conf"] for i in (1, 2)]
                                 ).astype("f2"),
                             },
-                            geometry_only=output_profile in ("rgbd", "hand"),
+                            geometry_only=output_profile in ("rgbd", "hand", "hand_train", "hand_box"),
                         )
                     )
+                hand_result = None
+                if hand_boxes is not None:
+                    from sim3d.hand_voxels import SCENE_START, localize, validate_boxes
+
+                    hand_boxes = validate_boxes(hand_boxes)
+                    hand_inputs = {**arrays, "decoder": decoder[0]}
+                    if hand_rays is not None:
+                        hand_inputs, hand_boxes = hand_rays.evidence(hand_inputs, frames, hand_boxes)
+                    hand_result, occupied = localize(
+                        hand_head, hand_state["threshold"], hand_inputs, frames, hand_boxes,
+                    )
+                    if completion is not None:
+                        hand_result = completion.complete(hand_inputs, frames, hand_boxes, hand_head,
+                                                          hand_state["threshold"], hand_result)
+                    # Skip this hand update without erasing fixed objects previously seen there.
+                    local = occupied - SCENE_START
+                    local = local[np.all((local >= 0) & (local < SHAPE), axis=1)]
+                    if len(local):
+                        mask = np.zeros(SHAPE, dtype=bool)
+                        mask[tuple(local.T)] = True
+                        columns = mask.ravel()
+                        model.geometry_memory[:, columns] = (0 if previous_geometry is None
+                                                            else previous_geometry[:, columns])
+                        mask_gpu = torch.as_tensor(mask, device="cuda")
+                        if previous_features is None:
+                            model.learned_memory.masked_fill_(mask_gpu, 0)
+                        else:
+                            model.learned_memory = torch.where(mask_gpu, previous_features, model.learned_memory)
                 buffer = io.BytesIO()
-                if output_profile == "hand":
-                    # The full volume was checked above. Preserve every hand input losslessly.
-                    np.savez(buffer, **{k: arrays[k] for k in
-                             ("K", "T", "image_uv", "pointmap_base", "point_confidence")})
+                if output_profile == "hand_box":
+                    np.savez(buffer, K=arrays["K"], T=arrays["T"])
+                elif output_profile in ("hand", "hand_train"):
+                    # The full volume was checked above. Keep hand inputs tied to this request.
+                    hand_arrays = {key: arrays[key] for key in
+                                   ("K", "T", "image_uv", "pointmap_base", "point_confidence")}
+                    if output_profile == "hand_train":
+                        hand_arrays["decoder"] = decoder[0]
+                    if output_profile == "hand_train":
+                        np.savez_compressed(buffer, **hand_arrays)
+                    else:
+                        np.savez(buffer, **hand_arrays)
                 else:
                     np.savez_compressed(buffer, **arrays)
             result = dict(
@@ -934,6 +1025,7 @@ def _worker():
                 metric_scale=scale_log[0],
                 inference_ms=inference_ms,
                 arrays_npz=base64.b64encode(buffer.getvalue()).decode(),
+                **({"hand_geometry": hand_result} if hand_result is not None else {}),
             )
             _emit(result)
             state.success()

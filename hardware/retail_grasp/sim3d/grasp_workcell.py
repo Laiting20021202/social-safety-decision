@@ -101,7 +101,6 @@ def set_film_dimensions(print_scale):
 
 def workcell(world, request, feed_offset_mm=0.):
     stage, scene = world.stage, request["scene"]
-    survey_surface(stage, request["chest"], scene)
     UsdLux.DomeLight.Define(stage, "/World/RoomLight").CreateIntensityAttr(950.)
     key = UsdLux.DistantLight.Define(stage, "/World/WorkLight")
     key.CreateIntensityAttr(600.)
@@ -112,13 +111,20 @@ def workcell(world, request, feed_offset_mm=0.):
                                            color=np.array([.21, .20, .18])))
     (x0, y0), (x1, y1) = scene["visible_bounds_m"]
     board, deck = scene["board_x_m"], scene["deck_z_m"]
-    # Extend the real support surfaces outside the chest scan for the wrist view.
-    box("LabTable", [(x0+1.15)/2, 0., -.005], [1.15-x0, 1.4, .055], visible=True)
-    box("CartonInterior", [board+.022, -.025, deck+.12], [.015, .63, .47], visible=True)
-    box("ShelfDeck", [(x0+x1)/2, (y0+y1)/2, deck-.02], [x1-x0, y1-y0, .04])
-    box("Backboard", [board+.01, (y0+y1)/2, deck+.13], [.02, y1-y0, .26])
-    lo, hi = reference_bounds(scene)
-    box("ShelfPouch", (lo+hi)/2, hi-lo)
+    store = Path("/x9").is_dir()
+    if store:
+        from sim3d.x9_store import install
+        lane, surface = install(stage)
+        scene["deck_z_m"] = surface
+    else:
+        survey_surface(stage, request["chest"], scene)
+        # Extend the real support surfaces outside the chest scan for the wrist view.
+        box("LabTable", [(x0+1.15)/2, 0., -.005], [1.15-x0, 1.4, .055], visible=True)
+        box("CartonInterior", [board+.022, -.025, deck+.12], [.015, .63, .47], visible=True)
+        box("ShelfDeck", [(x0+x1)/2, (y0+y1)/2, deck-.02], [x1-x0, y1-y0, .04])
+        box("Backboard", [board+.01, (y0+y1)/2, deck+.13], [.02, y1-y0, .26])
+        lo, hi = reference_bounds(scene)
+        box("ShelfPouch", (lo+hi)/2, hi-lo)
     feed = json.loads(Path("/grasp/taught-route.json").read_text())["packets"][0]
     nominal = np.asarray(feed["feed_rotation"])
     pickup = np.asarray(feed["precision"]["pickup"])
@@ -132,6 +138,9 @@ def workcell(world, request, feed_offset_mm=0.):
     material(stage, "PrintedFilm", "/task/cod_snack_reference.jpg")
     material(stage, "ReverseFilm")
     set_film_dimensions(request["chest"]["print_scale_m"])
+    if store:
+        from sim3d.x9_store import stock
+        stock(stage, lane, surface)
     staging = np.array([0., -12., 0.])
     pouch = Packet(stage, 0, 839110, center + staging, rot)
     carriage = []

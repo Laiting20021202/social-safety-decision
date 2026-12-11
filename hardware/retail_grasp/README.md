@@ -6,7 +6,7 @@
 
 ## grasp-test 固定工位單包夾取
 
-沿用第一包示教取料位及固定底座、貨架和胸鏡。每輪由現場操作員復位至原支撐垂姿後重播。現場操作員手動啟動 NUC `openarm-dev` 的原生雙臂驅動，確認雙臂綠燈、獨立支撐和路線淨空。工作站終端執行下列指令，維持急停可及。左臂先抬起觀察，右臂以第一包參考路點進行自適應夾取、搬運與放置，放袋退爪後以開指重新進場推袋底，再退回垂姿。
+沿用第一包示教取料位及固定底座、貨架和胸鏡。每輪由現場操作員復位至原支撐垂姿後重播。現場操作員手動啟動 NUC `openarm-dev` 的原生雙臂驅動，確認雙臂綠燈、獨立支撐和路線淨空。工作站終端執行下列指令，維持急停可及。左臂先抬起觀察，右臂以第一包參考路點進行自適應夾取及搬運，在夾持時調整放置位置。張爪並退離後，雙臂沿 MoveIt 驗證過的路徑依序回垂姿。**回合結束時，放開的袋子仍直立在目標桌面即為放置成功。** [驗收與舊版物理對照](sim3d/README.md#放手後直立留桌驗收)
 
 ```bash
 ./hardware/retail_grasp/openarm-cod-test grasp-test --start
@@ -38,7 +38,7 @@
 
 真機與 Isaac 的 `grasp-test` 用胸鏡 RGB 的單尺度印花配對及右爪 FK 修正夾持平面內的偏移，袋上半部有足夠印花時即可量測。張爪前核對新鮮雙鏡、停穩的實測關節與夾持、人手淨空，以及袋底所在的層板支撐區和 2–6 mm 模型間隙。印花無法重測時使用既有持袋姿勢。底部檢查合併已載入的工位障礙框和當前可用的貨架框，沒有相交框時記為未見卡底。若可信的持袋位姿使原放袋條件失效，從當下夾持姿勢重算落點、退爪與回程，重新確認後才張爪。
 
-抬袋後與放袋退爪後，工作站依袋體、袋底、後袋、推入走廊及右爪指尖的預計可見度選擇左腕取景角度，MoveIt 查核有改善的候選路徑。退爪後依已放袋位姿、層板及後袋幾何重算右爪路徑。右爪保持開指，先在架外調整方向和下降，再朝袋底推入，離架後雙臂回垂姿。兩端共用同一套規劃、手部停續及 ROS 2 控制介面。
+抬袋後，工作站依預計可見度選擇左腕取景角度，MoveIt 查核有改善的候選路徑。`press` 在持袋時用近期影像及右爪 FK 修正落點。張爪後按 `withdraw_from_shelf` 退爪。工作站採用有效的已放袋追蹤位姿，缺少合格觀測時用張爪時登錄的袋位。`finish_seam` 在 MoveIt 世界中加入帶方向的袋體碰撞框，回程規劃將該框設為禁觸障礙。從退爪後的實測關節驗證右、左臂回程，記錄 `placed_pouch_return_checked` 與位姿來源，依序執行 `return_wrist` 和 `natural_rest`。兩端共用規劃、手部停續及 ROS 2 控制介面。[取放流程](active/session.py) · [已放袋碰撞框與回程檢查](active/open_seam.py)
 
 實機回合 `direct-grasp-1t81oist` 第一次暫停後已續行，第二次在右臂進場時因工作站的停穩漂移檢查中止。當輪手框與實際手部影像未錄存。離線用該輪兩個實測姿勢及注入手框，沿原示教點重驗 39 與 136 個軌跡取樣。回歸另涵蓋同一次人手暫停遇影像空窗後須取得六對影像的情況。完整實機夾取待現場驗證。證據見本機 `~/.local/state/openarm-guarded-grasp-artifacts/repeated-hand-vtMIkk12/recorded-approach.json`。
 
@@ -46,11 +46,11 @@
 
 Thor GPU 以兩鏡 JPEG、`CameraInfo` 和時間配對的 `/joint_states` 執行 Temporal MASt3R 的 `rgb` 模式，沿用腕鏡名義安裝與實測正運動學。RViz 的 `/cod_grasp/recognition` 顯示參考袋區間內的 Thor 貨架袋面框，以及工作站以當下雙鏡各 21 個手部關鍵點配對及三角定位的手框。三維手框須有唯一腕鏡配準及唯一雙鏡配對，超時清除。`/cod_grasp/held_pouch` 以已確認夾持的右爪 FK 及袋面定位偏移顯示持袋框。地圖或 RGB 中斷時，保留上次畫面並標示 `LAST MAP`／`LAST RGB` 與時間。工作站由 `/joint_states` 產生雙臂 TF，RViz 在中央 3D 視窗可用左鍵拖曳旋轉。
 
-工作站從 `/cod_grasp/held_pouch` 取得已確認夾持或張爪的袋位，並用當前胸、腕 RGB、曝光對應的 FK、Thor 點與已量包裝尺寸維持同一袋的識別。放袋後以開爪位置作下一次辨識的起點。`/cod_grasp/tracked_pouch` 向 RViz 顯示持袋或已放袋的框與至層板、後袋區的估算距離。`/cod_grasp/detections` 同步提供位姿、來源鏡頭及距離欄位。只有不超過 450 ms 的立體手部資料才附袋與手距離。手的停續仍由獨立 `/cod_grasp/hand_stop` Bool 表示。推入路段只採用不超過一秒的影像追蹤修正，視覺追蹤超過兩秒則顯示最後一次觀測的狀態。
+工作站從 `/cod_grasp/held_pouch` 取得已確認夾持或張爪的袋位，並用當前胸、腕 RGB、曝光對應的 FK、Thor 點與已量包裝尺寸維持同一袋的識別。放袋後以開爪位置作下一次辨識的起點。`/cod_grasp/tracked_pouch` 向 RViz 顯示持袋或已放袋的框與至層板、後袋區的估算距離。`/cod_grasp/detections` 同步提供位姿、來源鏡頭及距離欄位。只有不超過 450 ms 的立體手部資料才附袋與手距離。手的停續仍由獨立 `/cod_grasp/hand_stop` Bool 表示。持袋 `press` 取用一秒內的有效追蹤修正。退爪後選擇已放袋回程障礙框時，追蹤量測的時限為兩秒。
 
 雙鏡能看到工位時沿用 `TemporalPair`。腕鏡朝向地面或有效雙鏡配對缺失時，同一 Thor GPU 工作程序用相鄰的固定胸鏡 RGB 曝光推得相對點圖，工作站以重見的固定層板特徵設定公尺尺度並複核。兩種輸入均使用即時 RGB 和相機標定。既有工位測量提供尺度先驗，Isaac 的物理力、袋位與接觸只進離線紀錄。
 
-前測的持袋加深以張爪前袋心位移評分，門檻為實測向內至少 3 mm 且達命令位移的一半。−3 mm 無手試跑在張爪前量到袋心向內 13.92 mm，規劃值為 14.07 mm。開爪退爪後袋仍直立並接觸層板。放手後的推袋底另列工程試跑結果，完整推入仍待驗證。[Isaac P3 工程試跑](sim3d/README.md#固定工位共用取放測試) · [胸鏡備援與推入前測](../../results/shelf_restock/20261210-isaac-chest-tracking/README.md)。
+前測的持袋加深以張爪前袋心位移評分，門檻為實測向內至少 3 mm 且達命令位移的一半。−3 mm 無手試跑在張爪前量到袋心向內 13.92 mm，規劃值為 14.07 mm。開爪退爪後袋仍直立並接觸層板。放手後開指推袋底的實驗屬較早版本。[Isaac 工程試跑](sim3d/README.md#舊版開指推袋底試跑) · [胸鏡備援與推入前測](../../results/shelf_restock/20261210-isaac-chest-tracking/README.md)
 
 ### Isaac 裝置重跑
 
@@ -128,14 +128,14 @@ flowchart LR
         Hands -->|"Landmarks and unique wrist registration"| Stereo
         Stereo -->|"Fresh stereo hand markers"| Display
         Test -->|"Measured joints, held pouch, and carry trim"| Planner
-        Planner -->|"Checked motion, placement, and bottom push"| Test
+        Planner -->|"Checked carry, closed-grip press, withdrawal and both return paths"| Test
         View["Wrist viewpoint search / pouch, shelf, and corridor visibility"]
-        Seating["Post-release seating / open fingers at the pouch bottom"]
-        Test -->|"After lift and after withdrawal"| View
+        Return["Return check / released pouch as a collision obstacle"]
+        Test -->|"After lift"| View
         View -->|"Visibility-ranked left motion"| Planner
-        ObjectTrack -->|"Released pouch pose"| Seating
-        Test -->|"Measured joints and shelf geometry after withdrawal"| Seating
-        Seating -->|"Open-finger approach, push, and retreat"| Planner
+        ObjectTrack -->|"Recent tracked pose when available"| Return
+        Test -->|"Measured joints after withdrawal and registered release pose"| Return
+        Return -->|"finish_seam / oriented pouch and right-then-left return"| Planner
         Test -->|"/cod_grasp/hand_stop · std_msgs/msg/Bool"| Display
         Test -->|"hand-stop.jsonl and exposure-matched JPG ROIs"| Log["Run record"]
         Display -->|"Timestamped /joint_states"| Pair

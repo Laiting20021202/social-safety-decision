@@ -57,11 +57,24 @@ def device(out, *, hand, feed_offset_mm):
     names = [*JOINTS, LEFT_FINGER]
     # Start the simulated encoders at the documented, supported in-range pose.
     q = [max(0., request["joints"][n]) if "finger" in n else request["joints"][n] for n in names]
+    anchor = out / "preview-anchor.npy"
+    if os.environ.get("OPENARM_SIM_HAND_PREVIEW") == "1" and anchor.is_file():
+        q = np.load(anchor, allow_pickle=False)
+        if q.shape != (len(names),) or not np.isfinite(q).all():
+            raise ValueError("The stationary Isaac preview anchor must contain the native joint vector")
     np.savez(out / "anchor.npz", names=names, q=q)
     container = "openarm-grasp-" + out.name.removeprefix("isaac-grasp-")
     mounts = [(HERE, "/grasp"), (REFERENCE, "/survey"), (runtime / "config", "/camera-rig"),
               (usd.parent, "/robot"), (site / "research/three_bag_imitation", "/task"),
               (site / "src/openarm_sim", "/sim-code"), (HERE / "sim3d/grasp-loopback.xml", "/fastdds.xml")]
+    if os.environ.get("OPENARM_X9_ASSETS"):
+        assets = Path(os.environ["OPENARM_X9_ASSETS"]).resolve()
+        tidy = Path.home() / "Downloads/tidybot_isaac_local_2"
+        for path in (assets / "main_with_colliders.usd", assets / "Sheila_anim.usd",
+                     tidy / "payloads/instances.usda", assets / "products.usdc"):
+            if not path.is_file():
+                raise FileNotFoundError(path)
+        mounts.extend([(assets, "/x9"), (tidy, "/tidy")])
     if hand:
         rig = Path(os.environ.get("SIM_HAND_RIG", Path.home() / ".local/state/openarm-readiness/hand-study-20261206/hand/rig.npz"))
         if not rig.is_file() or not (site / "hardware/isaac_curl/libhand_scene.py").is_file():
@@ -71,7 +84,8 @@ def device(out, *, hand, feed_offset_mm):
            "--gpus", "all", "--shm-size=1g", "-e", "ACCEPT_EULA=Y", "-e", "PRIVACY_CONSENT=N",
            "-e", "NVIDIA_DRIVER_CAPABILITIES=all", "-e", "ROS_DOMAIN_ID", "-e", "ROS_LOCALHOST_ONLY",
            "-e", "RMW_IMPLEMENTATION", "-e", "ROS_DISTRO=humble", "-e", "FASTRTPS_DEFAULT_PROFILES_FILE=/fastdds.xml",
-           "-e", f"OPENARM_SIM_VISITOR={hand or 'none'}", "-e", f"OPENARM_FEED_OFFSET_MM={feed_offset_mm}", "-e", "PYTHONPATH=/grasp:/task:/sim-code:/curl", "-e", "PYTHONUNBUFFERED=1", "-e", "OPENBLAS_NUM_THREADS=1",
+           "-e", f"OPENARM_SIM_VISITOR={hand or 'none'}", "-e", "OPENARM_SIM_HAND_PREVIEW",
+           "-e", f"OPENARM_FEED_OFFSET_MM={feed_offset_mm}", "-e", "PYTHONPATH=/grasp:/task:/sim-code:/curl", "-e", "PYTHONUNBUFFERED=1", "-e", "OPENBLAS_NUM_THREADS=1",
            "-v", f"{out}:/out", "-v", "laiting-isaac-rtx-cache:/root/.cache",
            "-v", "laiting-isaac-kit-cache:/isaac-sim/kit/cache"]
     for src, dest in mounts:
@@ -137,7 +151,8 @@ def start(mode, *, hand=None, feed_offset_mm=0.):
                 "--property=UnsetEnvironment=FASTDDS_DEFAULT_PROFILES_FILE ROS_DISCOVERY_SERVER"]
         for key in ("ROS_DOMAIN_ID", "ROS_LOCALHOST_ONLY", "RMW_IMPLEMENTATION", "FASTRTPS_DEFAULT_PROFILES_FILE",
                     "OPENARM_GRASP_IO", "OPENARM_SIM_SITE", "OPENARM_STUDY_CACHE", "OPENARM_TEST_IMAGE",
-                    "MAST3R_ROOT", "SIM_HAND_RIG", "PYTHONPATH"):
+                    "MAST3R_ROOT", "SIM_HAND_RIG", "OPENARM_SIM_HAND_PREVIEW", "PYTHONPATH",
+                    "OPENARM_X9_ASSETS"):
             if key in os.environ:
                 args.append("--setenv="+key+"="+os.environ[key])
         subprocess.run([*args, "/bin/bash", "-c", 'source /opt/ros/humble/setup.bash; exec "$@"', "isaac-device",
@@ -149,6 +164,11 @@ def start(mode, *, hand=None, feed_offset_mm=0.):
                 if not unit_active(DEVICE) or time.monotonic() > until:
                     raise RuntimeError(f"Isaac device startup failed. See {out}/isaac.log and journalctl --user -u {DEVICE}")
                 time.sleep(.25)
+            if os.environ.get("OPENARM_X9_ASSETS"):
+                from sim3d.x9_survey import calibrate
+                reference = calibrate(out, REFERENCE)
+                os.environ["OPENARM_X9_REFERENCE"] = str(reference)
+                os.environ["OPENARM_X9_DIGEST"] = station.digest(reference / "request.json")
             with subprocess.Popen([sys.executable, "-u", HERE / "grasp_test.py", mode]) as trial:
                 try:
                     while trial.poll() is None:
@@ -180,7 +200,10 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if not np.isfinite(args.feed_offset_mm) or abs(args.feed_offset_mm) > 10:
         parser.error("Feed offset must be within ±10 mm of the measured pose")
-    if (args.hand or args.feed_offset_mm) and args.device is None and args.mode != "--start":
+    static_hand = os.environ.get("OPENARM_SIM_HAND_PREVIEW") == "1"
+    if static_hand and args.device is None and (args.mode != "--preview" or not args.hand or args.feed_offset_mm):
+        parser.error("The static hand fixture requires --preview with --hand and no feed offset")
+    if (args.hand or args.feed_offset_mm) and args.device is None and args.mode != "--start" and not static_hand:
         parser.error("Scene conditions require --start")
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     try:

@@ -10,6 +10,9 @@ from relative_boxes import HELD_SIZE
 from route_view import CORNERS
 from sim3d.dual_world import project
 from sim3d.pouch_rgb import solve_print
+from sim3d.temporal_pair import ORIGIN, VOXEL_M
+
+FRESH_POUCH_NS = 650_000_000
 
 
 def wire_pose(points):
@@ -45,38 +48,40 @@ class PouchTrack:
     def __init__(self, photo, dimensions, scene):
         self.templates = [(xy * dimensions, desc) for xy, desc in print_templates(photo, (340,))]
         self.scene = scene
+        self.package_size = np.array([HELD_SIZE[0], *dimensions], float)
         self.command = self.measurement = self.reacquire_candidate = None
+        self.visibility = None
 
     def set_grip(self, wire, released, corrected, stamp):
-        self.reacquire_candidate = None
+        self.reacquire_candidate = self.visibility = self.reobserved = None
+        self.last_print = {}
         if wire is None:
             self.command = self.measurement = None
+            self.size = getattr(self, "package_size", HELD_SIZE).copy()
             return
+        if self.command is None:
+            self.size = getattr(self, "package_size", HELD_SIZE).copy()
         self.command = (stamp, "placed" if released else "held", wire_pose(wire), corrected)
         self.measurement = None
 
     @staticmethod
     def displayable(obj, now):
-        if obj is None:
-            return False
-        if obj["phase"] == "held":
-            return True
-        # Preserve a brief occlusion and keep the identity for reacquisition.
-        # A released pouch needs current vision to stay visible in the viewer.
-        if obj["stamp"]:
-            return 0 <= now-obj["stamp"] <= 2_000_000_000
-        return 0 <= now-obj["since"] <= 700_000_000
+        return obj is not None and obj["since"] <= now
 
     @staticmethod
     def label(obj, now):
         name = "Placed pouch" if obj["phase"] == "placed" else "Held pouch"
-        if obj["stamp"] and now-obj["stamp"] <= 2_000_000_000:
+        if obj["state"] == "observed":
             return f"{name} / {'+'.join(obj['eyes'])} + Thor"
-        if obj["phase"] == "placed":
-            return name + (" / last seen" if obj["stamp"] else " / release pose")
-        return name + (" / FK + last RGB" if obj["stamp"] or obj["corrected"] else " / FK")
+        if obj["state"] == "reobserved":
+            return f"{name} / Print + Thor reobserved"
+        if obj["state"] == "partial":
+            return f"{name} / Partial occlusion"
+        if obj["state"] == "fk":
+            return f"{name} / FK"
+        return f"{name} / Occluded / Last seen" if obj["stamp"] else f"{name} / Release pose"
 
-    def current(self, stamp, tip):
+    def current(self, stamp, tip, *, now=None):
         command = self.command
         if command is None:
             return None
@@ -88,8 +93,56 @@ class PouchTrack:
         if observation is not None and observation[0] is command and observation[1] <= stamp:
             _, observed, pose, eyes = observation
         frame = tip @ pose if phase == "held" else pose
+        state = "fk" if phase == "held" else "occluded"
+        size = self.size
+        visibility = self.visibility
+        evidence_stamp = observed
+        if now is None:
+            now = stamp
+        if observed and now - observed <= FRESH_POUCH_NS:
+            state = "observed"
+        if (visibility is not None and visibility[0] is command
+                and observed < visibility[1] <= stamp):
+            evidence_stamp, partial = visibility[1:]
+            if partial is not None and now - evidence_stamp <= FRESH_POUCH_NS:
+                state, size = "partial", partial
+            else:
+                state = "fk" if phase == "held" else "occluded"
+        reobserved = self.reobserved
+        if (reobserved is not None and reobserved[0] is command
+                and observed < reobserved[1] <= stamp and now - reobserved[1] <= FRESH_POUCH_NS
+                and (visibility is None or visibility[1] <= reobserved[1])):
+            state, evidence_stamp = "reobserved", reobserved[1]
         return dict(phase=phase, frame=frame, offset=pose, since=since, stamp=observed,
-                    eyes=eyes, corrected=corrected)
+                    evidence_stamp=evidence_stamp, eyes=eyes, corrected=corrected,
+                    state=state, size=size)
+
+    def voxel_boundary(self, frame, outputs, size, placed):
+        """Recover a bounded display extent from this E output and its live surface."""
+        probability, geometry = outputs.get("probability"), outputs.get("geometry")
+        if probability is None or geometry is None:
+            return None
+        good = probability[2] >= .60
+        live = good & (geometry[0] > 76)
+        center, axes = frame[:3, 3], frame[:3, :3]
+        limit = self.package_size / 2
+        rear = reference_bounds(self.scene) if placed else None
+
+        def near_box(mask):
+            points = ORIGIN + (np.argwhere(mask) + .5) * VOXEL_M
+            if rear is not None:
+                points = points[~((points >= rear[0] - .006) & (points <= rear[1] + .006)).all(1)]
+            local = (points - center) @ axes
+            return local[(np.abs(local) <= limit + VOXEL_M).all(axis=1)]
+
+        current = near_box(live)
+        if len(current) < 5 or np.ptp(current[:, 1:], axis=0).max() < .025:
+            return None
+        local = near_box(good)
+        if len(local) == 0:
+            return None
+        extent = 2*np.max(np.abs(local), axis=0) + VOXEL_M
+        return np.clip(extent, size, np.maximum(size, self.package_size + VOXEL_M))
 
     def update(self, views, outputs, tip):
         stamp = min(v["stamp_ns"] for v in views)
@@ -97,13 +150,94 @@ class PouchTrack:
         prior = self.current(stamp, tip)
         if prior is None:
             return
+        if (self.visibility is not None and self.visibility[0] is command and stamp <= self.visibility[1]
+                or stamp <= prior["stamp"]):
+            return
         frame = prior["frame"]
-        corners = CORNERS * HELD_SIZE/2 @ frame[:3, :3].T + frame[:3, 3]
+        size = self.size
+        corners = CORNERS * size/2 @ frame[:3, :3].T + frame[:3, 3]
         reacquire = (prior["phase"] == "placed"
                      and stamp-(prior["stamp"] or command[0]) > 650_000_000)
-        margin = 60 if reacquire else 16
-        fits = []
+        placed = prior["phase"] == "placed"
+        fits = self.observations(views, outputs, frame, corners, placed, wide=False)
+        wide = reacquire and not fits
+        if wide:
+            fits = self.observations(views, outputs, frame, corners, placed, wide=True)
+        if self.command is not command:
+            return
+        self.visibility = command, stamp, self.voxel_boundary(frame, outputs, size, placed)
+        if not fits:
+            if placed and prior["stamp"] and self.print_reobserved(views, outputs, frame):
+                self.reobserved = command, stamp
+            return
+        # The oblique wrist image can provide reliable geometric returns
+        # without enough unwarped artwork for a second PnP fit.
+        if len(fits) == 1 and (wide or np.linalg.norm(fits[0][1]-frame[:3, 3]) > .05 or
+                Rotation.from_matrix(frame[:3, :3].T @ fits[0][2]).magnitude() > np.deg2rad(37)):
+            if not (reacquire and len(views) == 2 and self.stereo_confirmation(views, outputs, fits[0], stamp)):
+                return
+        if len(fits) == 2 and (np.linalg.norm(fits[0][1]-fits[1][1]) > .025 or
+                Rotation.from_matrix(fits[0][2].T @ fits[1][2]).magnitude() > np.deg2rad(20)):
+            return
+        weights = np.array([fit[3] for fit in fits])
+        observed = np.eye(4)
+        observed[:3, 3] = np.average([fit[1] for fit in fits], axis=0, weights=weights)
+        observed[:3, :3] = Rotation.from_matrix([fit[2] for fit in fits]).mean(weights=weights).as_matrix()
+        local = np.linalg.solve(tip, observed) if prior["phase"] == "held" else observed
+        if self.command is command:
+            widths = np.max([fit[4] for fit in fits], axis=0)
+            self.size = np.r_[self.package_size[0],
+                              np.clip(widths + 2*VOXEL_M, .90*self.package_size[1:], self.package_size[1:])]
+            self.measurement = command, stamp, local, [fit[0] for fit in fits]
+            self.visibility = command, stamp, None
+            self.reobserved = None
+            self.last_print = {view["camera_id"]: self.print_patch(view, observed)[0] for view in views}
+
+    def print_patch(self, view, frame):
+        y, z = self.package_size[1:] * .40
+        face = np.array([[-HALF_THICKNESS, sy*y, sz*z]
+                         for sy, sz in [(-1, -1), (1, -1), (1, 1), (-1, 1)]])
+        world = face @ frame[:3, :3].T + frame[:3, 3]
+        pixels, depth = project(world, view)
+        image = cv2.imdecode(np.frombuffer(view["jpeg"], "u1"), cv2.IMREAD_GRAYSCALE)
+        if (depth.min() <= .14 or (pixels < 0).any() or
+                (pixels >= image.shape[1::-1]).any()):
+            return None, pixels
+        size = (96, 120)
+        canonical = np.float32([[0, 0], [95, 0], [95, 119], [0, 119]])
+        transform = cv2.getPerspectiveTransform(pixels.astype("f4"), canonical)
+        return cv2.warpPerspective(image, transform, size), pixels
+
+    def print_reobserved(self, views, outputs, frame):
+        """Confirm the last placed pose with fresh artwork and front-face returns."""
+        rear = reference_bounds(self.scene)
         for i, view in enumerate(views):
+            old = self.last_print.get(view["camera_id"])
+            if old is None:
+                continue
+            patch, footprint = self.print_patch(view, frame)
+            if patch is None or cv2.matchTemplate(patch, old, cv2.TM_CCOEFF_NORMED)[0, 0] < .92:
+                continue
+            xyz = outputs["pointmap_base"][i].reshape(-1, 3)
+            local = (xyz - frame[:3, 3]) @ frame[:3, :3]
+            good = ((outputs["point_confidence"][i].ravel() > 1.)
+                    & (abs(local[:, 0]+HALF_THICKNESS) < .020)
+                    & (abs(local[:, 1:]) < self.package_size[1:]*.40).all(1)
+                    & ~((xyz >= rear[0]-.006) & (xyz <= rear[1]+.006)).all(1))
+            pixels = outputs["image_uv"][i].reshape(-1, 2)[good]
+            inside = np.array([cv2.pointPolygonTest(footprint.astype("f4"), tuple(map(float, pt)), False) >= 0
+                               for pt in pixels], dtype=bool)
+            points = local[good][inside]
+            if len(points) >= 8 and (np.ptp(points[:, 1:], axis=0) >= [.040, .045]).all():
+                return True
+        return False
+
+    def observations(self, views, outputs, frame, corners, placed, *, wide):
+        margin = 60 if wide else 16
+        fits = []
+        rear = reference_bounds(self.scene) if placed else None
+        for i, view in enumerate(views):
+            eye_fits = []
             uv, depth = project(corners, view)
             if min(depth) <= .08:
                 continue
@@ -121,14 +255,14 @@ class PouchTrack:
                 try:
                     fit = solve_print(local, pixels, view["K"], view["base_from_optical"],
                                       frame[:3, 3], frame[:3, :3],
-                                      max_shift=.105 if reacquire else .05,
-                                      max_angle=65. if reacquire else 37.)
+                                      max_shift=.105 if wide else .05,
+                                      max_angle=65. if wide else 37.)
                 except cv2.error:
                     continue
                 if fit is None:
                     continue
                 center, axes, matches, rms = fit
-                if prior["phase"] == "placed":
+                if placed:
                     lo, hi = np.asarray(self.scene["visible_bounds_m"])
                     if not (lo <= center[:2]).all() or not (center[:2] <= hi).all() or center[0] >= self.scene["occupied_front_m"]-.003:
                         continue
@@ -139,30 +273,20 @@ class PouchTrack:
                 pix = outputs["image_uv"][i].reshape(-1, 2)
                 support = ((outputs["point_confidence"][i].ravel() > 1.) &
                            (abs(pts[:, 0]+HALF_THICKNESS) < .026) &
-                           (abs(pts[:, 1:]) < HELD_SIZE[1:]/2).all(axis=1) &
+                           (abs(pts[:, 1:]) < self.package_size[1:]/2).all(axis=1) &
                            (pix >= [x, y]).all(axis=1) & (pix < [X, Y]).all(axis=1))
+                if placed:
+                    support &= ~((xyz >= rear[0] - .006) & (xyz <= rear[1] + .006)).all(1)
                 if support.sum() >= 8:
-                    fits.append((view["camera_id"], center, axes, matches/max(rms, .4)))
-        if not fits or self.command is not command:
-            return
-        # The oblique wrist image can provide reliable geometric returns
-        # without enough unwarped artwork for a second PnP fit.
-        if len(fits) == 1 and (np.linalg.norm(fits[0][1]-frame[:3, 3]) > .05 or
-                Rotation.from_matrix(frame[:3, :3].T @ fits[0][2]).magnitude() > np.deg2rad(37)):
-            if not (reacquire and len(views) == 2 and self.stereo_confirmation(views, outputs, fits[0], stamp)):
-                return
-        if len(fits) == 2 and (np.linalg.norm(fits[0][1]-fits[1][1]) > .025 or
-                Rotation.from_matrix(fits[0][2].T @ fits[1][2]).magnitude() > np.deg2rad(20)):
-            return
-        weights = np.array([fit[3] for fit in fits])
-        observed = np.eye(4)
-        observed[:3, 3] = np.average([fit[1] for fit in fits], axis=0, weights=weights)
-        observed[:3, :3] = Rotation.from_matrix([fit[2] for fit in fits]).mean(weights=weights).as_matrix()
-        local = np.linalg.solve(tip, observed) if prior["phase"] == "held" else observed
-        self.measurement = command, stamp, local, [fit[0] for fit in fits]
+                    amount = np.ptp(pts[support, 1:], axis=0)
+                    if (amount >= self.package_size[1:] * [.46, .48]).all():
+                        eye_fits.append((view["camera_id"], center, axes, matches/max(rms, .4), amount))
+            if eye_fits and all(np.linalg.norm(fit[1] - eye_fits[0][1]) <= .020 for fit in eye_fits):
+                fits.append(max(eye_fits, key=lambda fit: fit[3]))
+        return fits
 
     def stereo_confirmation(self, views, outputs, fit, stamp):
-        eye, center, axes, _ = fit
+        eye, center, axes, _, _ = fit
         i = next(i for i, view in enumerate(views) if view["camera_id"] != eye)
         xyz = outputs["pointmap_base"][i].reshape(-1, 3)
         valid = ((outputs["point_confidence"][i].ravel() > 1.)

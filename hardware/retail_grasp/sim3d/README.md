@@ -21,9 +21,11 @@
 
 新版共用流程以胸鏡 RGB 的單尺度印花和實測右爪 FK 估計夾持平面內的偏移，袋上半部有足夠印花時即可更新持袋姿勢。沒有底部相交的工位障礙框時記為未見卡底。張爪仍須有新鮮雙鏡、停穩、有效夾持、人手淨空和已核對的層板支撐區及間隙。
 
+### 舊版開指推袋底試跑
+
 同一 Thor 程序在雙鏡可用時走 `TemporalPair`。腕鏡朝地面時可用相鄰胸鏡 RGB 單獨更新點圖，並以重見的固定層板特徵核對公尺尺度。工作站以 RGB、曝光 FK、Thor 點及包裝尺寸追蹤從持袋到放袋的同一袋，以 `/cod_grasp/tracked_pouch` 顯示距離與姿勢。前測的持袋加深以張爪前的袋心位移評分，門檻為實測向內至少 3 mm 且達命令位移的一半。−3 mm 無手前測在張爪前量到袋心向內 13.92 mm，規劃值為 14.07 mm，手部停送 0 次，退爪後直立支撐。[張爪前的前測量測](../../../results/shelf_restock/20261210-isaac-chest-tracking/README.md)
 
-共用流程在抬袋後與放袋退爪後各評估一次左腕角度，用可見目標評分並驗路，再依已放袋位置與貨架幾何，以右爪開指重新進場推袋底。P3 無手、0 mm 工程試跑（`direct-grasp-5rp2rl24`）的兩次取景預測覆蓋分別由 17/20 增至 20/20、16/20 增至 20/20。物理紀錄顯示右爪在轉腕及開始下探時先接觸袋上緣，推入階段因追蹤誤差中止，完整推入未通過。原始 `app.log`、`physics.jsonl` 及 `episode.json` 位於工作站 `/dev/shm/openarm-formal-iiu1ouqs/pilot-seam-views-g_titzp6/trials/01-clear/`。
+舊版流程在抬袋後與放袋退爪後各評估一次左腕角度，用可見目標評分並驗路，再依已放袋位置與貨架幾何，以右爪開指重新進場推袋底。P3 無手、0 mm 工程試跑（`direct-grasp-5rp2rl24`）的兩次取景預測覆蓋分別由 17/20 增至 20/20、16/20 增至 20/20。物理紀錄顯示右爪在轉腕及開始下探時先接觸袋上緣，推入階段因追蹤誤差中止，完整推入未通過。原始 `app.log`、`physics.jsonl` 及 `episode.json` 位於工作站 `/dev/shm/openarm-formal-iiu1ouqs/pilot-seam-views-g_titzp6/trials/01-clear/`。
 
 P5 發生 Vulkan 顯示記憶體不足，連續黑幀使工作站暫停送出，該回合由操作員中斷並排除。P6 將雙鏡各設為 640 × 360，每秒排程 15 對，關閉 headless viewport，袋體網格只在變形超過閾值時更新。該輪無 GPU 中止。物理紀錄在轉腕、下探階段沒有右爪與袋體的接觸，進入 `seat_lower_seam` 後右臂左指接觸 Band2。底帶 X 由 258.3 增至 311.1 mm，袋體偏擺由 −54.7° 變為 −28.4°。終點精度微調被 `openarm_right_right_finger/reference_pouch` 碰撞檢查攔下，尚未驗到退爪後直立支撐。P6 原始資料位於工作站 `/dev/shm/openarm-formal-iiu1ouqs/pilot-seam-renderer-6pf968uw/trials/01-clear/`。
 

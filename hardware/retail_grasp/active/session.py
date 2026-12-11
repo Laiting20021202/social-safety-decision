@@ -1942,20 +1942,11 @@ class Active:
             released = self.node.tip(self.anchor) @ self.vision.project.bag
         self.move("withdraw_from_shelf", "right", plan["withdraw"][1:])
         if self.grasp_test:
+            # The released pouch is a collision obstacle for the entire return.
             frame, source = observed_pouch_frame(self.node.current_pouch_track(), released, time.time_ns())
-            preview = self.request("open_seam", frame=frame.tolist(), preview=True)
-            if self.placement_camera(frame, preview["paths"]["seat_lower_seam"]):
-                refreshed, evidence = observed_pouch_frame(self.node.current_pouch_track(), frame, time.time_ns())
-                if evidence != "registered_release":
-                    frame, source = refreshed, evidence
-            seam = self.request("open_seam", frame=frame.tolist())
-            report("open_seam_planned", source=source, **seam["geometry"])
-            for phase in OPEN_SEAM_PHASES:
-                self.move(phase, "right", seam["paths"][phase][1:], seam["width_m"], dwell=.30)
-            frame, source = observed_pouch_frame(self.node.current_pouch_track(), frame, time.time_ns())
             plan = self.request("finish_seam", frame=frame.tolist(), rest=self.rest)
             self.vision.released = np.array(plan["placed"])
-            report("open_seam_cleared", source=source)
+            report("placed_pouch_return_checked", source=source)
         else:
             self.request("placed", box=plan["placed"])
         self.move("return_wrist", "right", plan["return_paths"]["right"][1:], .028 if self.grasp_test else None)

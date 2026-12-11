@@ -199,6 +199,37 @@ class PlacementTests(unittest.TestCase):
         self.events = report.start()
         self.addCleanup(report.stop)
 
+    @patch("active.shelf_stop.check_reference")
+    def test_open_gripper_withdraws_and_returns_without_planning_a_second_push(self, _):
+        t = self.t
+        t.grasp_test = t.shelf_stop = True
+        t.node.hand_guard = None
+        t.node.tip = Mock(return_value=np.eye(4))
+        t.node.current_pouch_track = Mock(return_value=None)
+        t.vision.project.bag = np.eye(4)
+        t.vision.project.bag[0, 3] = .35
+        t.pickup = {name: NS(targets=[t.rest]) for name in ("right_approach", "lift")}
+        t.check_closure = t.stage = Mock()
+        t.player.close_at_pickup.return_value = .009
+        t.placement_camera = Mock()
+        t.transfer = Mock(return_value={"carry": []})
+        t.refine_carry = Mock(return_value=[])
+        t.carry_and_seat = Mock(return_value={})
+        t.press = Mock(return_value={"withdraw": [t.rest[7:14], t.rest[7:14]]})
+        path = [t.rest[:7], t.rest[:7]]
+        placed = [[.33, -.08, .11], [.37, .08, .31]]
+        operations = Mock()
+        t.move, t.release, t.request = operations.move, operations.release, operations.request
+        t.request.side_effect = [{"entry": path}, {"placed": placed, "return_paths": {"right": path, "left": path}}]
+        t.pick_and_place(None)
+        self.assertEqual([(call[0], call.args[0] if call[0] != "release" else None)
+                          for call in operations.mock_calls[-5:]], [
+            ("release", None), ("move", "withdraw_from_shelf"), ("request", "finish_seam"),
+            ("move", "return_wrist"), ("move", "natural_rest")])
+        t.request.assert_called_with("finish_seam", frame=t.vision.project.bag.tolist(), rest=t.rest)
+        t.placement_camera.assert_called_once()
+        np.testing.assert_array_equal(t.vision.released, placed)
+
     def test_shelf_contact_selects_higher_crossing_and_keeps_it_after_registration(self):
         t = self.t
         t.grasp_test = t.loaded = True
