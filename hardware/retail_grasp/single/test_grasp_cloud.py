@@ -279,3 +279,84 @@ def test_partial_pouch_boundary_keeps_identity_and_original_measurement(monkeypa
     assert track.displayable(track.current(3_000_000_000, None), 3_000_000_000)
     track.measurement = track.command, 3_000_000_001, pose, ["wrist"]
     assert track.current(3_000_000_002, None)["state"] == "observed"
+
+
+def test_scene_hand_matches_cloud_and_is_removed_on_next_empty_scene():
+    from grasp_cloud import GraspMap
+    from grasp_test import scene_hand_markers
+    from visualization_msgs.msg import Marker
+
+    stamp = 2_000_000_000
+    box = [[.13, -.11, .25], [.395, .16, .44]]
+    scene = GraspMap(stamp, (), [], (), "chest+wrist", dict(stamps=[stamp, stamp+2], boxes_m=[box]))
+    markers, objects = scene_hand_markers(scene, set(), stamp + 380_000_000)
+    assert len(objects) == 1
+    line, text = markers.markers
+    xyz = np.array([(p.x, p.y, p.z) for p in line.points])
+    np.testing.assert_allclose([xyz.min(0), xyz.max(0)], box, atol=1e-9)
+    assert text.text == "Hand / E 3D"
+    assert line.header.stamp.sec == 2 and line.header.stamp.nanosec == 0
+    ids = {(m.ns, m.id) for m in markers.markers}
+    next_scene = scene._replace(stamp=stamp+350_000_000, hand=None)
+    gone, objects = scene_hand_markers(next_scene, ids, stamp+700_000_000)
+    assert not objects and len(gone.markers) == 2
+    assert all(m.action == Marker.DELETE and m.header.stamp.nanosec == 350_000_000 for m in gone.markers)
+    with np.testing.assert_raises(ValueError):
+        scene_hand_markers(scene._replace(stamp=stamp+1), ids, stamp+350_000_000)
+    expired, _ = scene_hand_markers(scene, ids, stamp+2_000_000_000)
+    assert all(m.action == Marker.DELETE for m in expired.markers)
+
+
+def test_compact_scene_preserves_surface_colors_and_places_e_cells_in_extended_grid():
+    from sim3d.hand_voxels import ORIGIN as hand_origin
+    from sim3d.temporal_pair import scene_packet
+
+    geo = np.zeros((19, 3, 3, 3), dtype="u1")
+    geo[0, 1, 2, 0] = 128
+    geo[4:7, 1, 2, 0] = [128, 64, 16]
+    classes = np.zeros((3, 3, 3), dtype="u1")
+    classes[1, 2, 0] = 1
+    arrays = dict(geometry=geo, classes=classes, probability=np.zeros((3, 3, 3, 3)),
+                  K=None, T=None, image_uv=None, pointmap_base=None, point_confidence=None)
+    packed = scene_packet(arrays, np.array([[6, 11, 12]], np.int32))
+    (xyz, rgb), (fixed, _), _ = display_layers(packed)
+    (raw, colors), (original, _), _ = display_layers(arrays)
+    np.testing.assert_array_equal(xyz[:-1], raw)
+    np.testing.assert_array_equal(rgb[:-1], colors)
+    np.testing.assert_array_equal(fixed, original)
+    np.testing.assert_allclose(xyz[-1], hand_origin + np.array([6.5, 11.5, 12.5])*VOXEL_M)
+
+
+def test_display_confirms_clear_on_two_distinct_empty_pairs_after_the_last_hand():
+    from grasp_cloud import GraspMap, interrupted_scene
+
+    previous = GraspMap(10, (), [], (), "chest+wrist", {"boxes_m": [[[0, 0, 0], [1, 1, 1]]]})
+    empty = dict(stamps=[100, 100], boxes_m=[])
+    positive = dict(stamps=[120, 120], camera_pair_valid=True, hands=[[1, 2, 3, 4]], wrist_boxes=[])
+    # A single miss never clears or refreshes the previous box.
+    assert interrupted_scene(previous, empty, [], 0)
+    assert interrupted_scene(previous, empty, [], previous.stamp)
+    assert interrupted_scene(previous, empty, [], 100)
+    assert not interrupted_scene(previous, empty, [], 50)
+    assert interrupted_scene(previous, empty, [positive], 50)
+    for row in (dict(hands=[]), dict(stamps=[99, 99]), dict(stamps=[600000000]*2), dict(camera_pair_valid=False)):
+        assert not interrupted_scene(previous, empty, [{**positive, **row}], 50)
+    assert not interrupted_scene(previous, previous.hand, [], 0)
+    assert not interrupted_scene(None, empty, [], 0)
+    assert previous.stamp == 10
+
+
+def test_entry_dispatch_uses_only_a_fresh_exact_unprocessed_pair():
+    from grasp_cloud import entry_pair, FRESH_NS
+
+    old = dict(stamps=[30, 31], camera_pair_valid=True, hand_epoch=30)
+    positive = dict(stamps=[60, 63], camera_pair_valid=True, hand_epoch=60)
+    empty = dict(stamps=[80, 81], camera_pair_valid=True, hand_epoch=0)
+    pairs = [((30, 31), "first"), ((60, 63), "second"), ((80, 81), "newest")]
+    assert entry_pair(pairs, [old, positive, empty], (10, 10), 10, 90) == "second"
+    assert entry_pair(pairs, [old, empty], (10, 10), 10, 90) == "first"
+    for row in [dict(stamps=[60, 64]), dict(camera_pair_valid=False), dict(hand_epoch=0)]:
+        assert entry_pair(pairs, [{**positive, **row}], (10, 10), 10, 90) is None
+    for after, surface, now in [((10, 63), 10, 90), ((10, 10), 60, 90),
+                                 ((10, 10), 10, 62), ((10, 10), 10, 60 + FRESH_NS // 2)]:
+        assert entry_pair(pairs, [positive], after, surface, now) is None

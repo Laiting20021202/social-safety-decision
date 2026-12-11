@@ -103,7 +103,7 @@ def _view_identity(frame):
 
 def provenance(hand_sha=None):
     return {
-        **({"hand_head_sha256": hand_sha,
+        **({"hand_head_sha256": hand_sha, "attention": "torch_sdpa_eval",
             "hand_readout_sha256": {name: _sha(Path(__file__).with_name(name))
                                     for name in ("hand_voxels.py", "hand_rays.py", "hand_presence.py", "hand_extent.py")}}
            if hand_sha else {}),
@@ -280,12 +280,64 @@ def shared_features(arrays, *, geometry_only=False):
     return features
 
 
+def scene_packet(arrays, occupied):
+    """Only the current surface, hand cells and pouch support are needed by RViz."""
+    geo = arrays["geometry"]
+    surface = geo[0] > 76
+    # Keep all pointmap samples for print registration and all class-2 candidates
+    # used by PouchTrack, including candidates behind the measured surface.
+    return {
+        **{k: arrays[k] for k in ("K", "T", "image_uv", "pointmap_base", "point_confidence")},
+        "surface_ijk": np.argwhere(surface).astype("u1"),
+        "surface_values": np.column_stack((geo[0, surface], geo[4:7, surface].T,
+                                            arrays["classes"][surface])),
+        "target_ijk": np.argwhere(arrays["probability"][2] >= .60).astype("u1"),
+        "hand_ijk": occupied.astype("u1"),
+    }
+
+
+def validate_scene(arrays, frames, hand):
+    from sim3d.hand_voxels import ORIGIN as hand_origin, SHAPE as hand_shape
+
+    if set(arrays) != {"K", "T", "surface_ijk", "surface_values", "target_ijk", "hand_ijk"}:
+        raise TemporalError("Unexpected scene packet fields")
+    validate_cameras(arrays, frames)
+    for name, shape in (("surface_ijk", SHAPE), ("target_ijk", SHAPE), ("hand_ijk", hand_shape)):
+        cells = arrays[name]
+        if (cells.dtype != np.uint8 or cells.ndim != 2 or cells.shape[1] != 3
+                or len(cells) > np.prod(shape) or np.any(cells >= shape)):
+            raise TemporalError("Invalid scene indices: " + name)
+        flat = np.ravel_multi_index(cells.T, shape)
+        if np.any(flat[1:] <= flat[:-1]):
+            raise TemporalError("Scene cells must be unique and ordered")
+    values = arrays["surface_values"]
+    if (values.shape != (len(arrays["surface_ijk"]), 5) or values.dtype != np.uint8
+            or np.any(values[:, 0] <= 76) or np.any(values[:, 4] > 2)):
+        raise TemporalError("Invalid surface evidence")
+    if (not isinstance(hand, dict) or hand.get("voxels") != len(arrays["hand_ijk"])
+            or not isinstance(hand.get("boxes_m"), list)):
+        raise TemporalError("Hand and point cloud disagree")
+    points = hand_origin + (arrays["hand_ijk"] + .5) * VOXEL_M
+    for bound in hand["boxes_m"]:
+        box = np.asarray(bound, dtype=np.float64)
+        if (box.shape != (2, 3) or not np.isfinite(box).all() or np.any(box[1] <= box[0])
+                or not len(arrays["hand_ijk"])):
+            raise TemporalError("Invalid hand extent")
+        # A marker may enclose a subset of cells for a particular hand. All
+        # six faces still have to be supported by that response's voxel grid.
+        inside = points[np.all((box[0] <= points) & (points <= box[1]), axis=1)]
+        if len(inside) < 6 or not np.allclose(
+            box, [inside.min(0) - VOXEL_M / 2, inside.max(0) + VOXEL_M / 2], atol=1e-7, rtol=0
+        ):
+            raise TemporalError("Hand extent not supported by E cells")
+
+
 def _decode_arrays(payload, *, features=False):
     if not isinstance(payload, str) or len(payload) > MAX_OUTPUT:
         raise TemporalError("Oversized Temporal arrays")
     raw = base64.b64decode(payload, validate=True)
     extra = 3 if features in ("rgbd", "hand", "hand_train") else len(FEATURE_ARRAYS) if features is True else 0
-    expected = {"hand_train": 3, "hand": 2, "hand_box": 2}.get(features, 6)
+    expected = {"hand_train": 3, "hand": 2, "hand_box": 2, "scene_hand": 9}.get(features, 6)
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
         members = archive.infolist()
         if (
@@ -575,9 +627,9 @@ class TemporalPair(SemanticPair):
         return np.frombuffer(data, "<f4").reshape(120, 160)
 
     def infer(self, views, q, *, features=False, hand_boxes=None):
-        if features not in (False, True, "rgbd", "hand", "hand_train", "hand_box"):
+        if features not in (False, True, "rgbd", "hand", "hand_train", "hand_box", "scene_hand"):
             raise TemporalError("Invalid Temporal output profile")
-        if features == "hand_box" and hand_boxes is None:
+        if features in ("hand_box", "scene_hand") and hand_boxes is None:
             raise TemporalError("Compact hand output requires hand regions")
         with self._lock:
             try:
@@ -662,11 +714,13 @@ class TemporalPair(SemanticPair):
                     raise TemporalError("Temporal metric scale invalid or fallback")
                 arrays = _decode_arrays(result.pop("arrays_npz"), features=features)
                 feature_arrays = (
-                    shared_features(arrays, geometry_only=features in ("rgbd", "hand", "hand_train"))
+                    shared_features(arrays, geometry_only=features in ("rgbd", "hand", "hand_train", "scene_hand"))
                     if features and features != "hand_box"
                     else {}
                 )
-                if features in ("hand", "hand_train", "hand_box"):
+                if features == "scene_hand":
+                    validate_scene(arrays, frames, result.get("hand_geometry"))
+                elif features in ("hand", "hand_train", "hand_box"):
                     if features == "hand_train":
                         decoder = arrays.pop("decoder", None)
                         if (decoder is None or decoder.shape != (12, *SHAPE)
@@ -755,6 +809,41 @@ def paired_regions(message, request):
     return message["boxes"]
 
 
+def _paired_attention(module, query, *args):
+    """Inference-only SDPA for the pinned CroCo blocks. Keep both RoPE positions."""
+    from torch.nn.functional import scaled_dot_product_attention
+
+    batch, length, width = query.shape
+    heads = module.num_heads
+    if len(args) == 1:
+        qpos = kpos = args[0]
+        q, k, v = module.qkv(query).reshape(batch, length, 3, heads, width//heads).transpose(1, 3).unbind(2)
+    else:
+        key, value, qpos, kpos = args
+        q, k, v = (proj(x).reshape(batch, x.shape[1], heads, width//heads).transpose(1, 2)
+                   for proj, x in zip((module.projq, module.projk, module.projv), (query, key, value)))
+    if module.rope is not None:
+        q = module.rope(q, qpos)
+        k = module.rope(k, kpos)
+    out = scaled_dot_product_attention(q, k, v, scale=module.scale)
+    return module.proj_drop(module.proj(out.transpose(1, 2).reshape(batch, length, width)))
+
+
+def _fuse_attention(backbone):
+    from types import MethodType
+
+    count = 0
+    for block in (*backbone.enc_blocks, *backbone.dec_blocks, *backbone.dec_blocks2):
+        for layer in (block.attn, getattr(block, "cross_attn", None)):
+            if layer is None:
+                continue
+            if layer.training or type(layer).__name__ not in ("Attention", "CrossAttention"):
+                raise TemporalError("Unexpected attention implementation")
+            layer.forward = MethodType(_paired_attention, layer)
+            count += 1
+    return count
+
+
 def _worker():
     with contextlib.redirect_stdout(sys.stderr):
         import live
@@ -805,6 +894,8 @@ def _worker():
     hand_head = hand_rays = completion = None
     if checkpoint.is_file():
         from sim3d.hand_voxels import CHANNELS, make_head
+
+        _fuse_attention(model.backbone)
 
         hand_state = torch.load(checkpoint, map_location="cpu", weights_only=True)
         if (hand_state["scene_head_sha256"] != HEAD_SHA or hand_state["channels"] != CHANNELS
@@ -887,9 +978,9 @@ def _worker():
             hand_boxes = request.get("hand_boxes")
             if hand_boxes is not None and (hand_head is None or not output_profile):
                 raise TemporalError("Hand readout requires its checkpoint and paired geometry")
-            if output_profile not in (False, True, "rgbd", "hand", "hand_train", "hand_box"):
+            if output_profile not in (False, True, "rgbd", "hand", "hand_train", "hand_box", "scene_hand"):
                 raise TemporalError("Invalid Temporal output profile")
-            if output_profile == "hand_box" and hand_boxes is None:
+            if output_profile in ("hand_box", "scene_hand") and hand_boxes is None:
                 raise TemporalError("Compact hand output requires hand regions")
             frames = validate_pair(
                 [
@@ -910,7 +1001,7 @@ def _worker():
             if state.admit(frames) != request["sequence"]:
                 raise TemporalError("Temporal causal sequence mismatch")
             scale_log.clear()
-            with contextlib.redirect_stdout(sys.stderr), torch.no_grad():
+            with contextlib.redirect_stdout(sys.stderr), torch.inference_mode():
                 images, source_uv = [], []
                 for frame in frames:
                     image = np.asarray(
@@ -990,7 +1081,7 @@ def _worker():
                                     [dense[i]["conf"] for i in (1, 2)]
                                 ).astype("f2"),
                             },
-                            geometry_only=output_profile in ("rgbd", "hand", "hand_train", "hand_box"),
+                            geometry_only=output_profile in ("rgbd", "hand", "hand_train", "hand_box", "scene_hand"),
                         )
                     )
                 hand_result = None
@@ -1008,7 +1099,7 @@ def _worker():
                     hand_result, occupied = localize(
                         hand_head, hand_state["threshold"], hand_inputs, frames, hand_boxes,
                     )
-                    if completion is not None:
+                    if completion is not None and output_profile != "scene_hand":
                         hand_result = completion.complete(hand_inputs, frames, hand_boxes, hand_head,
                                                           hand_state["threshold"], hand_result)
                     # Skip this hand update without erasing fixed objects previously seen there.
@@ -1026,7 +1117,9 @@ def _worker():
                         else:
                             model.learned_memory = torch.where(mask_gpu, previous_features, model.learned_memory)
                 buffer = io.BytesIO()
-                if output_profile == "hand_box":
+                if output_profile == "scene_hand":
+                    np.savez(buffer, **scene_packet(arrays, occupied))
+                elif output_profile == "hand_box":
                     np.savez(buffer, K=arrays["K"], T=arrays["T"])
                 elif output_profile in ("hand", "hand_train"):
                     # The full volume was checked above. Keep hand inputs tied to this request.

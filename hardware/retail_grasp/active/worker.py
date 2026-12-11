@@ -294,6 +294,20 @@ def hand_detour(task, q, cmd, bag):
         apply(CollisionObject(id=obj.id, operation=CollisionObject.REMOVE))
 
 
+def empty_wrist_return(task, start, goal):
+    """Recheck the open-gripper aisle exit against today's stock and released pouch."""
+    if task.req.get("grasp_test") and task.req["scene"].get("fixture") == "x9-b3-037":
+        # Joint-space seeds from an accepted store return. The actual withdrawal
+        # and rest poses come from the current request. MoveIt checks every span.
+        path = np.array([start,
+                         [.297781, 1.497844, -1.153936, 1.161994, .318533, .725672, .260692],
+                         [.029807, .981160, -.539362, .668389, .152082, .390548, .051474],
+                         goal])
+        if all(task.valid("right", p, None, .028) for p in dense(path, .003)):
+            return path
+    return planned_connection(task, "right", start, goal)
+
+
 def check_return(task, q, rest, placed):
     """Temporarily add the placed bag. Validate both returns before pickup and again before release."""
     from moveit_msgs.msg import CollisionObject
@@ -313,7 +327,7 @@ def check_return(task, q, rest, placed):
         apply(box("forecast", (lo + hi) / 2, hi - lo + 0.020))
     try:
         task.q[FINGER] = 0.028
-        right = planned_connection(task, "right", q, np.array(rest[7:14]))
+        right = empty_wrist_return(task, q, np.array(rest[7:14]))
         task.q.update(zip(ARM["right"], right[-1]))
         task.update(task.req["scene"], lift_buffer=0.020)
         left = planned_connection(

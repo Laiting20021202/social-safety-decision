@@ -116,7 +116,7 @@ def run(app):
     if viewport is not None:
         # The workstation uses RViz. Only the two sensor render products need RTX.
         viewport.updates_enabled = False
-    # Spatial FXAA smooths oblique printed edges within the current exposure.
+    # Preserve the original TAA setting for the stationary shelf survey.
     carb.settings.get_settings().set_int("/rtx/post/aa/op", 1)
     carb.settings.get_settings().set_bool("/rtx/post/motionblur/enabled", False)
     robot = openarm(world)
@@ -360,6 +360,13 @@ def run(app):
                                               hand_bounds_m=shape)), file=preview_truth)
                     last_frame = now
                     if chest.saved and wrist.saved and not (OUT / "device.ready").exists():
+                        # Keep the normal Kit pipeline so rendering does not block
+                        # actuator feedback. Use spatial AA for moving hand edges.
+                        settings = carb.settings.get_settings()
+                        settings.set_int("/rtx/post/aa/op", 2)
+                        print(json.dumps(dict(event="camera_render", aa=settings.get("/rtx/post/aa/op"),
+                                              wait_idle=settings.get("/app/hydraEngine/waitIdle"),
+                                              render_order=settings.get("/app/updateOrder/checkForHydraRenderComplete"))), flush=True)
                         (OUT / "device.ready").touch()
                 elif now-last_frame > (2. if chest.saved and wrist.saved else 25.):
                     raise RuntimeError("Isaac could not render a valid chest and wrist RGB pair")

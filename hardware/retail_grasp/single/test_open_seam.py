@@ -79,3 +79,20 @@ def test_unloaded_push_accepts_only_open_finger_deflection():
     assert not seating_fingers_are_open("seat_lower_seam", .036, .040, .044)
     assert not seating_fingers_are_open("seat_lower_seam", .047, .040, .044)
     assert not seating_fingers_are_open("release_on_shelf", .044, .040, .044)
+
+
+def test_aisle_return_rechecks_live_endpoints_and_replans_if_blocked():
+    from unittest.mock import Mock
+    from active.worker import empty_wrist_return
+
+    start, goal = np.linspace(.1, .4, 7), np.linspace(-.2, .1, 7)
+    task = SimpleNamespace(req=dict(grasp_test=True, scene=dict(fixture="x9-b3-037")),
+                           valid=Mock(return_value=True))
+    path = empty_wrist_return(task, start, goal)
+    np.testing.assert_allclose(path[[0, -1]], [start, goal])
+    assert len(path) == 4 and task.valid.call_count > 100
+    assert all(c.args[0] == "right" and c.args[2:] == (None, .028) for c in task.valid.call_args_list)
+    task.valid.return_value = False
+    with patch("active.worker.planned_connection") as replan:
+        assert empty_wrist_return(task, start, goal) is replan.return_value
+        replan.assert_called_once_with(task, "right", start, goal)

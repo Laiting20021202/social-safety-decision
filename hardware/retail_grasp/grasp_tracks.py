@@ -10,7 +10,7 @@ from relative_boxes import HELD_SIZE
 from route_view import CORNERS
 from sim3d.dual_world import project
 from sim3d.pouch_rgb import solve_print
-from sim3d.temporal_pair import ORIGIN, VOXEL_M
+from sim3d.temporal_pair import ORIGIN, SHAPE, VOXEL_M
 
 FRESH_POUCH_NS = 650_000_000
 
@@ -120,10 +120,17 @@ class PouchTrack:
     def voxel_boundary(self, frame, outputs, size, placed):
         """Recover a bounded display extent from this E output and its live surface."""
         probability, geometry = outputs.get("probability"), outputs.get("geometry")
-        if probability is None or geometry is None:
+        if "target_ijk" in outputs:
+            good = np.zeros(SHAPE, dtype=bool)
+            good[tuple(outputs["target_ijk"].T)] = True
+            live = np.zeros_like(good)
+            live[tuple(outputs["surface_ijk"].T)] = True
+            live &= good
+        elif probability is not None and geometry is not None:
+            good = probability[2] >= .60
+            live = good & (geometry[0] > 76)
+        else:
             return None
-        good = probability[2] >= .60
-        live = good & (geometry[0] > 76)
         center, axes = frame[:3, 3], frame[:3, :3]
         limit = self.package_size / 2
         rear = reference_bounds(self.scene) if placed else None

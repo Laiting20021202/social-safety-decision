@@ -449,7 +449,10 @@ class Player:
         active = getattr(self, 'active', None)
         registered_landing = (side == 'right' and getattr(active, 'placement_rise', 0.)
                               and active.phase == 'seat_on_shelf')
-        unloaded_retreat = (side == "right" and getattr(active, "phase", None) in ("release_lower_seam", "clear_shelf"))
+        # The post-release return was just planned from the measured withdrawal.
+        # Carrying a previous endpoint offset can steer a fingertip back into stock.
+        unloaded_retreat = (side == "right" and getattr(active, "phase", None) in
+                            ("release_lower_seam", "clear_shelf", "return_wrist"))
         if unloaded_retreat:
             self.trim[axes] = [0.]*7
         remaining = list(targets)

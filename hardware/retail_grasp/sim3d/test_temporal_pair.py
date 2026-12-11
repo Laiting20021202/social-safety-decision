@@ -17,9 +17,13 @@ from sim3d.temporal_pair import (
     TemporalPair,
     _decode_arrays,
     _evidence,
+    _paired_attention,
     joint_packet,
     metric_scale_audit,
     paired_regions,
+    scene_packet,
+    shared_features,
+    validate_scene,
     provenance,
     validate_arrays,
 )
@@ -101,6 +105,124 @@ def next_packets(delta=100_000_000):
 
 
 class TemporalTests(unittest.TestCase):
+    def test_eval_attention_preserves_positions_and_unequal_view_lengths(self):
+        from types import SimpleNamespace
+        try:
+            import torch
+        except ImportError:
+            self.skipTest("SDPA comparison requires torch")
+
+        def heads(x):
+            return x.unflatten(-1, (4, 8)).transpose(1, 2)
+
+        with torch.random.fork_rng(devices=[]), torch.inference_mode():
+            torch.manual_seed(42)
+            module = SimpleNamespace(num_heads=4, scale=8 ** -.5, proj=torch.nn.Linear(32, 32),
+                                     proj_drop=torch.nn.Identity(), qkv=torch.nn.Linear(32, 96),
+                                     projq=torch.nn.Linear(32, 32), projk=torch.nn.Linear(32, 32),
+                                     projv=torch.nn.Linear(32, 32), rope=lambda x, pos: x + pos)
+            left, right = torch.randn(2, 17, 32), torch.randn(2, 9, 32)
+            for cross in (False, True):
+                if cross:
+                    q, k, v = module.projq(left), module.projk(right), module.projv(right)
+                    args = (left, right, right, .21, -.33)
+                else:
+                    q, k, v = module.qkv(left).chunk(3, -1)
+                    args = (left, .21)
+                scores = ((heads(q) + .21) @ (heads(k) + args[-1]).transpose(-2, -1)) * module.scale
+                reference = (scores.softmax(-1) @ heads(v)).transpose(1, 2).flatten(2)
+                torch.testing.assert_close(_paired_attention(module, *args), module.proj(reference))
+
+    def test_scene_hand_round_trip_checks_grid_camera_and_count(self):
+        frames = validate_pair(packets())
+        arrays = arrays_for(frames)
+        arrays.update(image_uv=np.zeros((2, 60, 80, 2), "f4"),
+                      pointmap_base=np.zeros((2, 60, 80, 3), "f4"),
+                      point_confidence=np.zeros((2, 60, 80), "f2"))
+        arrays["geometry"][0, 1, 2, 3] = 90
+        arrays["probability"][2, 4, 5, 6] = .7
+        stream = io.BytesIO()
+        np.savez(stream, **scene_packet(arrays, np.array([[3, 5, 6], [7, 2, 0]])))
+        returned = _decode_arrays(base64.b64encode(stream.getvalue()).decode(), features="scene_hand")
+        shared_features(returned, geometry_only=True)
+        hand = dict(voxels=2, boxes_m=[])
+        validate_scene(returned, frames, hand)
+        np.testing.assert_array_equal(returned["target_ijk"], [[4, 5, 6]])
+        for k, changed in (("hand_ijk", np.array([[1, 1, 1], [1, 1, 1]], "u1")),
+                           ("surface_ijk", np.array([[48, 0, 0]], "u1")),
+                           ("T", returned["T"]+1)):
+            with self.assertRaises(TemporalError):
+                validate_scene({**returned, k: changed}, frames, hand)
+        with self.assertRaises(TemporalError):
+            validate_scene(returned, frames, dict(voxels=1, boxes_m=[]))
+
+    def test_scene_hand_cannot_extend_a_box_past_its_own_positive_cells(self):
+        from sim3d.hand_voxels import ORIGIN, VOXEL_M
+
+        frames = validate_pair(packets())
+        cells = np.argwhere(np.ones((2, 2, 2), bool)) + [10, 20, 30]
+        source = arrays_for(frames)
+        arrays = dict(K=source["K"], T=source["T"], hand_ijk=cells.astype("u1"),
+                      surface_ijk=np.empty((0, 3), "u1"), surface_values=np.empty((0, 5), "u1"),
+                      target_ijk=np.empty((0, 3), "u1"))
+        bounds = ORIGIN + np.array([cells.min(0), cells.max(0) + 1]) * VOXEL_M
+        hand = dict(voxels=len(cells), boxes_m=[bounds.tolist()])
+        validate_scene(arrays, frames, hand)
+        hand["boxes_m"][0][1][2] += VOXEL_M
+        with self.assertRaisesRegex(TemporalError, "not supported by E cells"):
+            validate_scene(arrays, frames, hand)
+
+    def test_foreground_connected_to_sleeve_cannot_expand_the_hand_input(self):
+        from unittest.mock import patch
+        import cv2
+        try:
+            from sim3d.hand_rays import RGBHandRays
+        except ModuleNotFoundError as exc:
+            if exc.name == "torch":
+                self.skipTest("Hand ray inference requires torch")
+            raise
+
+        model = RGBHandRays.__new__(RGBHandRays)
+        model.presence, model.presence_threshold = None, .5
+        image = np.zeros((360, 640, 3), "u1")
+        frame = {"jpeg": cv2.imencode(".jpg", image)[1].tobytes(), "base_from_optical": np.eye(4)}
+        arrays = dict(pointmap_base=np.zeros((2, 1, 1, 3)), point_confidence=np.ones((2, 1, 1)),
+                      image_uv=np.zeros((2, 1, 1, 2)))
+        foreground = ([[100, 120, 200, 80]], [np.ones((360, 640), "u1")])
+        with patch("sim3d.hand_rays.detect", return_value=foreground):
+            evidence, boxes = model.evidence(arrays, [frame, frame], [[[180, 120, 110, 80]], []])
+        self.assertEqual(boxes, [[[180, 120, 110, 80]], []])
+        self.assertFalse(evidence["point_confidence"].any())
+
+    def test_ray_correction_needs_hand_support_and_stays_near_confident_metric_depth(self):
+        from unittest.mock import patch
+        import cv2
+        try:
+            import torch
+            from sim3d.hand_rays import RGBHandRays
+        except ModuleNotFoundError as exc:
+            if exc.name == "torch":
+                self.skipTest("Hand ray inference requires torch")
+            raise
+
+        model = RGBHandRays.__new__(RGBHandRays)
+        model.presence, model.presence_threshold, model.threshold = None, .5, .5
+        model.offset, model.scale = torch.zeros(17), torch.ones(17)
+        model.head = lambda x: torch.tensor([[5., .6], [5., .2], [-5., .4]])
+        image = np.zeros((360, 640, 3), "u1")
+        frame = dict(jpeg=cv2.imencode(".jpg", image)[1].tobytes(), base_from_optical=np.eye(4), K=np.eye(3))
+        points = np.zeros((2, 1, 3, 3))
+        points[..., 2] = .4
+        arrays = dict(pointmap_base=points, point_confidence=np.full((2, 1, 3), 2.),
+                      image_uv=np.full((2, 1, 3, 2), 150.))
+        foreground = ([[100, 120, 200, 80]], [np.ones((360, 640), "u1")])
+        with patch("sim3d.hand_rays.detect", return_value=foreground):
+            evidence, _ = model.evidence(arrays, [frame, frame], [foreground[0], []])
+        np.testing.assert_allclose(evidence["pointmap_base"][0, 0, :, 2], [.43, .37, .4])
+        np.testing.assert_array_equal(evidence["point_confidence"][0, 0] > 1., [True, True, False])
+        self.assertFalse(evidence["point_confidence"][1].any())
+        np.testing.assert_array_equal(points[..., 2], .4)
+
     def test_parallel_regions_match_both_exposures_and_request(self):
         request = dict(request_id="r", sequence={"stamps_ns": [10, 12]})
         match = dict(op="regions", request_id="r", stamps=[10, 12], boxes=[[], []])

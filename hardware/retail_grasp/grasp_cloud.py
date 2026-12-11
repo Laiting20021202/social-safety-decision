@@ -1,6 +1,7 @@
 """Thor Temporal MASt3R RGB reconstruction for the workstation RViz display."""
 
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from itertools import product
 import json
 import subprocess
@@ -34,10 +35,54 @@ class GraspMap(NamedTuple):
     objects: list
     chest: tuple
     source: str
+    hand: dict | None = None
+
+
+def entry_pair(pairs, observations, after, last_surface, now):
+    """Prefer the latest unprocessed hand exposure while acquiring the first E box."""
+    available = dict(pairs)
+    for row in reversed(observations):
+        stamps = tuple(row["stamps"])
+        if (row["camera_pair_valid"] and row["hand_epoch"] and stamps in available
+                and min(stamps) > last_surface and all(t > old for t, old in zip(stamps, after))
+                and max(stamps) <= now < min(stamps) + FRESH_NS // 2):
+            return available[stamps]
+    return None
+
+
+def interrupted_scene(previous, packet, observations, last_empty):
+    """Require two empty E results before replacing an active display with an empty one.
+
+    No interpolation or refresh of the previous scene. The controller processes
+    all camera observations independently, including both empty results.
+    """
+    if not (previous and previous.hand and previous.hand["boxes_m"] and packet and not packet["boxes_m"]):
+        return False
+    stamp = min(packet["stamps"])
+    if not previous.stamp < last_empty < stamp:
+        return True
+    return any(0 < min(row["stamps"]) - stamp < FRESH_NS and row["camera_pair_valid"]
+               and (row["hands"] or row["wrist_boxes"]) for row in observations)
 
 
 def display_layers(result, pouch=None):
     """Decode the RGB head's surface evidence and two semantic classes."""
+    if "surface_ijk" in result:
+        from sim3d.hand_voxels import ORIGIN as hand_origin
+
+        scene = np.asarray(ORIGIN) + (result["surface_ijk"] + .5) * VOXEL_M
+        values = result["surface_values"]
+        rgb = np.rint(255. * values[:, 1:4] / values[:, :1]).clip(0, 255).astype("u1")
+        fixed = scene[values[:, 4] == 1]
+        if pouch is None:
+            pouch = scene[values[:, 4] == 2]
+        # Use the actual positive E cells. The extended hand grid has its own origin.
+        if len(result["hand_ijk"]):
+            palms = hand_origin + (result["hand_ijk"] + .5) * VOXEL_M
+            scene = np.vstack((scene, palms))
+            rgb = np.vstack((rgb, np.tile(np.array([225, 133, 51], "u1"), (len(palms), 1))))
+        return ((scene, rgb), (fixed, None), (pouch, None))
+
     geometry, classes = result["geometry"], result["classes"]
     mask = geometry[0] > 76
     # The model packs RGB multiplied by the surface support in channel zero.
@@ -87,15 +132,24 @@ def pouch_surface(result, mask, bounds=None):
     return points, [(0, 1, (hi + lo) / 2, hi - lo + VOXEL_M)]
 
 
-def shelf_views(views, result, bounds):
-    """Fuse only artwork-supported returns inside the rear pouch's registered volume."""
+def shelf_masks(views, bounds):
+    """Match artwork on the very same JPEGs while Thor decodes the pair."""
     corners = np.array(list(product(*bounds.T)))
-    observed = []
-    for i, view in enumerate(views):
+    masks = []
+    for view in views:
         uv, depth = project(corners, view)
-        if min(depth) <= .05:
+        masks.append(None if min(depth) <= .05 else pouch_image(view["jpeg"], uv)[1])
+    return masks
+
+
+def shelf_views(views, result, bounds, *, masks=None):
+    """Fuse only artwork-supported returns inside the rear pouch's registered volume."""
+    observed = []
+    if masks is None:
+        masks = shelf_masks(views, bounds)
+    for i, mask in enumerate(masks):
+        if mask is None:
             continue
-        _, mask = pouch_image(view["jpeg"], uv)
         per_eye = {k: result[k][i:i+1] for k in ("image_uv", "pointmap_base", "point_confidence")}
         points, _ = pouch_surface(per_eye, mask, bounds)
         if len(points):
@@ -211,7 +265,7 @@ class GraspCloud:
         self.pair = self.latest = self.chest_image = None
         self.new_pair = threading.Event()
         self.hand_checkpoint = checkpoint()
-        self.hand_watch = self.latest_hand = self.last_localized_hand = None
+        self.hand_watch = self.latest_hand = self.requested_pair = None
         self.pairs = deque(maxlen=32)
         self.chest_frames = deque(maxlen=5)
         self.tracker = None
@@ -285,8 +339,9 @@ class GraspCloud:
             survey = FixtureProjection(self.folder, request)
             corners = np.array(list(product(*self.reference.T)))
             seen = pair_seen = (0, 0)
-            last_surface = 0
-            with TemporalPair(hand_checkpoint=self.hand_checkpoint) as model:
+            last_surface = last_empty = 0
+            with (TemporalPair(hand_checkpoint=self.hand_checkpoint) as model,
+                  ThreadPoolExecutor(max_workers=1, thread_name_prefix="pouch-print") as pool):
                 print(f"Thor Temporal MASt3R ready, RGB head {model.model['head_sha256']}", flush=True)
                 print(json.dumps(dict(event="temporal_runtime", **model.model)), flush=True)
                 while not self.stop.wait(.015):
@@ -297,13 +352,25 @@ class GraspCloud:
                     stamps = tuple(ns(rgb) for rgb, _ in list(chest_frames)[-2:])
                     if not 0 < stamps[1] - stamps[0] <= 1_000_000_000:
                         continue
-                    reading = self.hand_watch.result if self.hand_watch is not None else None
-                    parallel = bool(reading and reading.get("hand_epoch") and not display_only())
+                    # Keep temporal state warm even when the wrist looks away from
+                    # the shelf. The hand head still needs that paired RGB exposure.
+                    parallel = self.hand_watch is not None and not display_only()
+                    pair = None
                     if parallel:
-                        # Avoid starting a long decode on the previous queued frame.
-                        self.new_pair.clear()
-                        self.new_pair.wait(.10)
-                    pair, history = self.pair, self.joints.copy()
+                        # The latest camera pair can already be empty after a brief
+                        # edge detection. Send the matching original JPEGs instead
+                        # of discarding a positive that arrived during the GPU pass.
+                        acquiring = not (self.latest and self.latest.hand and self.latest.hand["boxes_m"])
+                        for wait in (False, True):
+                            if wait:
+                                self.new_pair.clear()
+                                self.new_pair.wait(.10)
+                            if acquiring:
+                                pair = entry_pair(self.pairs.copy(), self.hand_watch.voxel_pairs.copy(),
+                                                  pair_seen, last_surface, time.time_ns())
+                                if pair is not None:
+                                    break
+                    pair, history = pair or self.pair, self.joints.copy()
                     if pair and history:
                         hand_row = None
                         if self.hand_watch is not None and not parallel:
@@ -330,7 +397,7 @@ class GraspCloud:
                             q = exposure_pose(views, joints, calibration)
                             uv, z = project(corners, views[1])
                             in_wrist = (z > .05) & np.all((uv >= [0, 0]) & (uv < [640, 360]), axis=1)
-                            if has_hand or np.sum(in_wrist) >= 4:
+                            if parallel or has_hand or np.sum(in_wrist) >= 4:
                                 if pair_seen[0] and min(times)-min(pair_seen) > 1_000_000_000:
                                     model.reset("stereo_resumed")
                                 pair_seen = times
@@ -345,15 +412,19 @@ class GraspCloud:
                                     return [[[value*2 for value in box] for box in eye] for eye in image_boxes]
 
                                 native_boxes = (regions if parallel else regions()) if has_hand else None
-                                profile = ("hand_box" if has_hand and 0 < min(times)-last_surface < 750_000_000
-                                           else "rgbd")
+                                profile = "scene_hand" if parallel else "rgbd"
+                                self.requested_pair = times if parallel else None
+                                pending_masks = pool.submit(shelf_masks, views, self.reference)
                                 submitted_ns = time.time_ns()
                                 result = model.infer(views, q, features=profile, hand_boxes=native_boxes)
+                                self.requested_pair = None
                                 has_hand = image_boxes is not None
                                 if has_hand:
                                     event = "preview_hand_inference" if display_only() else "hand_inference"
                                     print(json.dumps(dict(event=event, stamps=times,
                                                           finished_ns=time.time_ns(), boxes=image_boxes,
+                                                          scene_points=len(result.get("surface_ijk", ())),
+                                                          hand_cells=len(result.get("hand_ijk", ())),
                                                           memory_reused=result["sequence"]["memory_reused"],
                                                           hand_head_sha256=model.model["hand_head_sha256"],
                                                           rgb_head_sha256=model.model["head_sha256"],
@@ -366,27 +437,38 @@ class GraspCloud:
                                                           inference_ms=result.get("inference_ms"),
                                                           elapsed_ms=result["elapsed_ms"])), flush=True)
                                 if result["processed"]:
-                                    if has_hand:
-                                        self.latest_hand = {**result["hand_geometry"], "stamps": times,
-                                                            "image_boxes": image_boxes,
-                                                            "hand_epoch": hand_row["hand_epoch"],
-                                                            "chest_shapes": hand_row["hand_shapes"],
-                                                            "chest_K": views[0]["K"].tolist(),
-                                                            "base_from_chest": views[0]["base_from_optical"].tolist()}
-                                        if self.latest_hand["boxes_m"]:
-                                            self.last_localized_hand = self.latest_hand
-                                            if not display_only():
-                                                self.hand_watch.publish()
-                                    if profile == "hand_box":
+                                    if parallel and hand_row is None:
+                                        # Missing 2D evidence is not a negative observation.
+                                        print(json.dumps(dict(event="unmatched_hand_pair", stamps=times)), flush=True)
                                         continue
-                                    pouch, objects = shelf_views(views, result, self.reference)
+                                    packet = None
+                                    if has_hand:
+                                        packet = {**result["hand_geometry"], "stamps": times,
+                                                  "image_boxes": image_boxes, "hand_epoch": hand_row["hand_epoch"]}
+                                        self.latest_hand = packet
+                                        if packet["boxes_m"] and not display_only():
+                                            self.hand_watch.publish()
+                                    elif parallel:
+                                        packet = {**result["hand_geometry"], "stamps": times,
+                                                  "image_boxes": [[], []], "hand_epoch": 0}
+                                    pouch, objects = shelf_views(views, result, self.reference,
+                                                                 masks=pending_masks.result())
                                     layers = display_layers(result, pouch)
                                     if min(times) > last_surface and len(layers[0][0]) >= 32:
+                                        if parallel and interrupted_scene(
+                                                self.latest, packet, self.hand_watch.voxel_pairs.copy(),
+                                                last_empty):
+                                            last_empty = min(times)
+                                            print(json.dumps(dict(event="superseded_empty_scene", stamps=times)), flush=True)
+                                            self.track(views, result, calibration[0], q)
+                                            continue
                                         last_surface = min(times)
-                                        self.track(views, result, calibration[0], q)
                                         self.chest_image = times[0], views[0]["jpeg"]
-                                        self.latest = GraspMap(last_surface, layers, objects, self.chest_image, "chest+wrist")
+                                        self.latest = GraspMap(last_surface, layers, objects, self.chest_image,
+                                                               "chest+wrist", packet)
                                         self.status = "CHEST + WRIST RGB"
+                                        # Send the scene before the slower held-pouch pose fit.
+                                        self.track(views, result, calibration[0], q)
                                         continue
                     # The fixed camera supplies its own current RGB geometry when
                     # the moving camera looks away or misses an exposure.
@@ -395,7 +477,7 @@ class GraspCloud:
                     reading = self.hand_watch.result if self.hand_watch is not None else None
                     if (reading and reading.get("camera_pair_valid")
                             and (reading["hands"] or reading["wrist_boxes"])
-                            and 0 < stamps[1] - last_surface < 750_000_000):
+                            and 0 <= time.time_ns() - min(reading["stamps"]) < FRESH_NS):
                         # Let the freshly paired hand request use the worker first.
                         continue
                     seen = stamps

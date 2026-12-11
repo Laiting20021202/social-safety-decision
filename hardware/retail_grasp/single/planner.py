@@ -706,9 +706,10 @@ class Planning:
             path = None
             failures = []
             if self.req.get("scene", {}).get("fixture") == "x9-b3-037":
-                # Route the wrist outboard of the shelf lip. This is a seed,
-                # with live endpoints and the same dense MoveIt checks.
-                outboard = [.476565, -.619119, .231050, .798648, .269233, -.363214, -.287012]
+                # Turn the shoulder out before lifting past the rail. The old
+                # seed left under 1 mm beyond the padded shelf in the survey.
+                # Live endpoints and the full MoveIt recheck remain mandatory.
+                outboard = [.556565, -.619119, .231050, .798648, .269233, -.363214, -.287012]
                 candidate = np.array([start, outboard, goal])
                 if all(self.valid("left", q) for q in dense(candidate, spacing=LIFT_SPACING)):
                     path = candidate

@@ -59,19 +59,16 @@ class RGBHandRays:
         points = arrays["pointmap_base"].copy()
         original = arrays["point_confidence"]
         reliability = np.zeros_like(original)
-        effective_boxes = []
         for eye, (view, camera_regions) in enumerate(zip(frames, regions, strict=True)):
             if not camera_regions:
-                effective_boxes.append([])
                 continue
             image = cv2.imdecode(np.frombuffer(view["jpeg"], dtype="u1"), cv2.IMREAD_COLOR)
             proposals, masks = detect(self.presence, self.presence_threshold, cv2.cvtColor(image, cv2.COLOR_BGR2RGB))
             scores = [[overlap(p, box) for p in proposals] for box in camera_regions]
             matches = [int(np.argmax(s)) if s and max(s) >= .25 else None for s in scores]
-            # Keep the 2D detection as the authority. A mask may refine only
-            # the corresponding hand and cannot add a new one.
-            boxes = [proposals[m] if m is not None else box for m, box in zip(matches, camera_regions, strict=True)]
-            effective_boxes.append(boxes)
+            # Keep the proposal's original dimensions for the trained depth
+            # regressor. A connected foreground mask can include a sleeve or
+            # shelf print. Never expand the classifier ROI to that silhouette.
             matched = [m for m in matches if m is not None and matches.count(m) == 1]
             if not matched:
                 continue
@@ -82,8 +79,15 @@ class RGBHandRays:
                 scores = self.head((x - self.offset) / self.scale)
                 probability = scores[:, 0].sigmoid().cpu().numpy()
                 depth = scores[:, 1].cpu().numpy()
-                valid = (probability >= self.threshold) & (depth >= .16) & (depth <= 1.5) & keep[hit]
+                # The regressor can extrapolate when the palm is only partly
+                # visible. Preserve the metric C depth on confident rays and
+                # bound the residual by the validation depth error scale.
+                raw = feats[:, 4]
+                trusted = (original[eye][hit] > 1.) & (raw >= .16) & (raw <= 1.5)
+                learned = (probability >= self.threshold) & (depth >= .16) & (depth <= 1.5)
+                depth = np.where(trusted, raw + np.clip(depth - raw, -.030, .030), depth)
+                valid = learned & keep[hit]
                 rays = np.c_[uv[hit], np.ones(int(hit.sum()))] @ np.linalg.inv(view["K"]).T
                 points[eye][hit] = (rays * depth[:, None]) @ pose[:3, :3].T + pose[:3, 3]
                 reliability[eye][hit] = np.where(valid, 1 + 4 * probability, 0.)
-        return {**arrays, "pointmap_base": points, "point_confidence": reliability}, effective_boxes
+        return {**arrays, "pointmap_base": points, "point_confidence": reliability}, regions
