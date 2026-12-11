@@ -25,6 +25,8 @@ def guarded_arm_rate(stage, loaded=False):
     if stage in ('taught_start','withdraw_from_shelf','clear_shelf','return_wrist',
                  'clear_before_home','return_to_start','natural_rest'):
         return 6.75 if not loaded else TRAVEL_RATE
+    if stage in ('lower_open_fingers', 'seat_lower_seam', 'release_lower_seam'):
+        return SEAT_RATE
     if stage == 'carry_to_shelf':
         return 5.8
     return taught_arm_rate(stage)

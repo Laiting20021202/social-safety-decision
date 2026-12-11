@@ -1,0 +1,5 @@
+<library path="openarm_shoulder_view">
+  <class name="openarm/Shoulder" type="openarm::Shoulder" base_class_type="rviz_common::ViewController">
+    <description>Orbit with a calibrated horizontal field of view for the central 16:9 frame.</description>
+  </class>
+</library>

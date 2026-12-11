@@ -6,7 +6,7 @@
 
 ## grasp-test 固定工位單包夾取
 
-沿用第一包示教取料位及固定底座、貨架和胸鏡。每輪由現場操作員復位至原支撐垂姿後重播。現場操作員手動啟動 NUC `openarm-dev` 的原生雙臂驅動，確認雙臂綠燈、獨立支撐和路線淨空。工作站終端執行下列指令，維持急停可及。左臂先抬起觀察，右臂沿第一包示教路線夾取、抬袋、搬運、上架及退爪，最後雙臂回到垂姿。
+沿用第一包示教取料位及固定底座、貨架和胸鏡。每輪由現場操作員復位至原支撐垂姿後重播。現場操作員手動啟動 NUC `openarm-dev` 的原生雙臂驅動，確認雙臂綠燈、獨立支撐和路線淨空。工作站終端執行下列指令，維持急停可及。左臂先抬起觀察，右臂以第一包參考路點進行自適應夾取及搬運，在夾持時調整放置位置。張爪並退離後，雙臂沿 MoveIt 驗證過的路徑依序回垂姿。**回合結束時，放開的袋子仍直立在目標桌面即為放置成功。** [驗收與舊版物理對照](sim3d/README.md#放手後直立留桌驗收)
 
 ```bash
 ./hardware/retail_grasp/openarm-cod-test grasp-test --start
@@ -36,66 +36,135 @@
 
 工作站的私有 MoveIt 在預檢及抬袋後從實測姿勢重算時，若檢出貨架與持袋模型交會，會搜尋升高的越架路線。沿途保持夾持並重驗碰撞。在架前高位先撤去右臂搬運補償，再拍袋面重算，越架後垂直下降。依示教首末點降低搬運中的袋底峰值時，保留示教次序與袋體方向，逐段重驗。若指令尚未送出且檢出 `reference_pouch/carried_pouch`，縮小右臂補償並從最新實測姿勢重驗接續路徑，期間保持夾持。手部暫停解除後也從最新實測姿勢重驗剩餘路徑。
 
-右臂在架前用已知尺寸的胸鏡袋面印花估計持袋位姿與放置深度，腕鏡協助手部路線檢查。印花幾何足以辨識深度時，袋面法向修正限 ±8 mm，面內平移含高度修正限 12 mm。架前缺少可靠印花時可先維持示教姿勢。張爪前用新影像核對袋底位於已量測的層板支撐區，且模型間隙為 2–6 mm。若可信的持袋位姿使原放袋條件失效，從當下夾持姿勢重算落點、退爪與回程，重新確認後才張爪。
+真機與 Isaac 的 `grasp-test` 用胸鏡 RGB 的單尺度印花配對及右爪 FK 修正夾持平面內的偏移，袋上半部有足夠印花時即可量測。張爪前核對新鮮雙鏡、停穩的實測關節與夾持、人手淨空，以及袋底所在的層板支撐區和 2–6 mm 模型間隙。印花無法重測時使用既有持袋姿勢。底部檢查合併已載入的工位障礙框和當前可用的貨架框，沒有相交框時記為未見卡底。若可信的持袋位姿使原放袋條件失效，從當下夾持姿勢重算落點、退爪與回程，重新確認後才張爪。
+
+抬袋後，工作站依預計可見度選擇左腕取景角度，MoveIt 查核有改善的候選路徑。`press` 在持袋時用近期影像及右爪 FK 修正落點。張爪後按 `withdraw_from_shelf` 退爪。工作站採用有效的已放袋追蹤位姿，缺少合格觀測時用張爪時登錄的袋位。`finish_seam` 在 MoveIt 世界中加入帶方向的袋體碰撞框，回程規劃將該框設為禁觸障礙。從退爪後的實測關節驗證右、左臂回程，記錄 `placed_pouch_return_checked` 與位姿來源，依序執行 `return_wrist` 和 `natural_rest`。兩端共用規劃、手部停續及 ROS 2 控制介面。[取放流程](active/session.py) · [已放袋碰撞框與回程檢查](active/open_seam.py)
 
 實機回合 `direct-grasp-1t81oist` 第一次暫停後已續行，第二次在右臂進場時因工作站的停穩漂移檢查中止。當輪手框與實際手部影像未錄存。離線用該輪兩個實測姿勢及注入手框，沿原示教點重驗 39 與 136 個軌跡取樣。回歸另涵蓋同一次人手暫停遇影像空窗後須取得六對影像的情況。完整實機夾取待現場驗證。證據見本機 `~/.local/state/openarm-guarded-grasp-artifacts/repeated-hand-vtMIkk12/recorded-approach.json`。
 
-工作站用雙鏡快速偵手判定停續。只有候選輪廓內的完整裸露印花能以當下影像核對時才剔除該候選，其他單鏡手候選仍交由停送判斷。[工位印花樣板](../../research/three_bag_imitation/cod_snack_workcell.jpg) 取自上一輪 `direct-grasp-x9x1z4ym/initial.jpg`，將袋正面透視裁切後只用上、下印花核對。另一輪實拍的 85 個探測區有 27 個取得正向印花證據，逐一加入模擬前景遮擋後，這 27 個都保留為手候選。舊錄影缺原始手部關鍵點，這組結果衡量圖塊在遮擋前後的核對行為。SAM3 手與袋框供雙鏡 RGB 顯示。
+工作站在每個相機的全幅影像執行一次快速偵手。只有候選輪廓能以當下影像核對為完整裸露包裝印花或已量測的紙箱紋理時才剔除，其他單鏡手候選仍交由停送判斷。[工位印花樣板](../../research/three_bag_imitation/cod_snack_workcell.jpg) 取自上一輪 `direct-grasp-x9x1z4ym/initial.jpg`，將袋正面透視裁切後只用上、下印花核對。另一輪實拍的 85 個探測區有 27 個取得正向印花證據，逐一加入模擬前景遮擋後，這 27 個都保留為手候選。舊錄影缺原始手部關鍵點，這組結果衡量圖塊在遮擋前後的核對行為。雙鏡 RGB 視窗以不回退的曝光時間戳顯示畫面，疊上同曝光手框、Thor 貨架袋框與依實測 FK 投影的持袋框。
 
 Thor GPU 以兩鏡 JPEG、`CameraInfo` 和時間配對的 `/joint_states` 執行 Temporal MASt3R 的 `rgb` 模式，沿用腕鏡名義安裝與實測正運動學。RViz 的 `/cod_grasp/recognition` 顯示參考袋區間內的 Thor 貨架袋面框，以及工作站以當下雙鏡各 21 個手部關鍵點配對及三角定位的手框。三維手框須有唯一腕鏡配準及唯一雙鏡配對，超時清除。`/cod_grasp/held_pouch` 以已確認夾持的右爪 FK 及袋面定位偏移顯示持袋框。地圖或 RGB 中斷時，保留上次畫面並標示 `LAST MAP`／`LAST RGB` 與時間。工作站由 `/joint_states` 產生雙臂 TF，RViz 在中央 3D 視窗可用左鍵拖曳旋轉。
 
+工作站從 `/cod_grasp/held_pouch` 取得已確認夾持或張爪的袋位，並用當前胸、腕 RGB、曝光對應的 FK、Thor 點與已量包裝尺寸維持同一袋的識別。放袋後以開爪位置作下一次辨識的起點。`/cod_grasp/tracked_pouch` 向 RViz 顯示持袋或已放袋的框與至層板、後袋區的估算距離。`/cod_grasp/detections` 同步提供位姿、來源鏡頭及距離欄位。只有不超過 450 ms 的立體手部資料才附袋與手距離。手的停續仍由獨立 `/cod_grasp/hand_stop` Bool 表示。持袋 `press` 取用一秒內的有效追蹤修正。退爪後選擇已放袋回程障礙框時，追蹤量測的時限為兩秒。
+
+雙鏡能看到工位時沿用 `TemporalPair`。腕鏡朝向地面或有效雙鏡配對缺失時，同一 Thor GPU 工作程序用相鄰的固定胸鏡 RGB 曝光推得相對點圖，工作站以重見的固定層板特徵設定公尺尺度並複核。兩種輸入均使用即時 RGB 和相機標定。既有工位測量提供尺度先驗，Isaac 的物理力、袋位與接觸只進離線紀錄。
+
+前測的持袋加深以張爪前袋心位移評分，門檻為實測向內至少 3 mm 且達命令位移的一半。−3 mm 無手試跑在張爪前量到袋心向內 13.92 mm，規劃值為 14.07 mm。開爪退爪後袋仍直立並接觸層板。放手後開指推袋底的實驗屬較早版本。[Isaac 工程試跑](sim3d/README.md#舊版開指推袋底試跑) · [胸鏡備援與推入前測](../../results/shelf_restock/20261210-isaac-chest-tracking/README.md)
+
+### Isaac 裝置重跑
+
+在有桌面及本機 NVIDIA GPU 的工作站上，從同一 checkout 啟動 Isaac Sim 4.5 和共用的 RViz。
+
+```bash
+./hardware/retail_grasp/openarm-cod-test grasp-test --isaac --preview
+./hardware/retail_grasp/openarm-cod-test grasp-test --isaac --start
+./hardware/retail_grasp/openarm-cod-test grasp-test --isaac --start --hand
+```
+
+`--hand inside`／`--hand outside` 可選 LibHand 的伸手位置。`--hand` 省略值時為 `inside`。供料參數 `--feed-offset-mm` 與驗證範圍見[共用取放試驗](sim3d/README.md#固定工位共用取放測試)。腕部素材使用站點的 `hardware/isaac_curl` 和 `SIM_HAND_RIG`，預設為工作站已產生的 `~/.local/state/openarm-readiness/hand-study-20261206/hand/rig.npz`。
+
+測試結束後，模擬裝置繼續供應 RViz 的關節回授與雙鏡影像。關閉 RViz 會結束裝置，再啟動一輪會重建支撐垂姿。
+
+`--preview` 取像、核對起姿並執行 MoveIt 預檢。`--start` 在操作員終端執行相同的自適應取放流程。兩個模式均使用隔離的 localhost ROS 2 domain 198，需要本機 ROS 2 Humble、`topic_based_ros2_control`、RViz、Docker，以及既有 `social-safety-decision-isaac:4.5.0`、`laiting-openarm-test:humble` 和 `laiting-isaac-verified-control:humble` 映像。使用同一工位的 `active-data`（含 `request.json`、`native.urdf`、`data.npz`、`initial.jpg`）、相機校正快取與既有 Thor RGB 權重。資產在另一工作樹時，以 `OPENARM_SIM_SITE` 指向含單一 V10 雙臂 USD、`src/openarm_sim` 及薄袋模型的根目錄。
+
+Isaac 以工位掃描建置場景，實時渲染固定胸鏡及隨左腕移動的 RGB，和相同曝光的 `CameraInfo` 一起發布。Humble 的雙臂 JTC 和夾爪控制器使用已核對的 V10 YAML。PhysX 的關節位置與臂軸速度經控制器回到 `/joint_states`。比照實機，夾爪回授包含實測位置，速度與力矩欄位固定為 0。工作站共用 `PositionGrip`，PhysX 夾爪力留在裝置的物理紀錄。工作站沿用手部停續、私有 MoveIt、Thor RGB 點雲和 RViz。NUC 驅動與相機串流只在實機模式接入。
+
+模擬以被動支架代替現場給料者托袋，袋身、夾爪與貨架使用 PhysX 接觸。袋面寬高取自工位校準值。照上列指令可重做原程式的手部停續、夾持與落點驗證。
+
+實測於 Isaac 夾起袋子，搬運遇可見手時發布 `/cod_grasp/hand_stop=true`，清空後發布 `false` 並從量測關節繼續。該輪袋底到達貨架，但胸鏡未確認印花，工作站持續夾持。之後另見腕鏡將靜止紙箱辨為手。這些情形和 RViz 綠框的資料來源記在[驗證紀錄](../../results/shelf_restock/20261210-isaac-parity/observations.json)。
+
+#### 實機與 Isaac 資料流對比
+
+兩邊使用同一個自適應軌跡流程。示教提供參考位置，影像與關節回授決定後續微調，MoveIt 驗證調整後的路徑。
+
+![Hardware and Isaac comparison](sim3d/grasp-parity.svg)
+
 ```mermaid
 flowchart LR
-    subgraph NUC["NUC / openarm-dev"]
-        Cameras["Chest and left-wrist cameras / domain 4"]
+    subgraph REAL["Physical device / NUC openarm-dev / default domain 4"]
+        RealArm["OpenArm V10 hardware"]
+        RealControl["Humble JTC and gripper controllers"]
+        RealCams["Chest and left-wrist RGB cameras / domain 4"]
         Echo["Stock ROS 2 camera echo"]
-        Driver["Manually started V10 controllers"]
-        Cameras -->|"/camera/{camera1,fixed_left}/color/image_raw/compressed"| Echo
+        RealControl -->|"CAN-FD commands"| RealArm
+        RealArm -->|"CAN-FD encoder feedback"| RealControl
+        RealCams -->|"/camera/{camera1,fixed_left}/color/image_raw/compressed"| Echo
     end
-    subgraph THOR["Jetson Thor / GPU"]
-        Temporal["Dual-view Temporal MASt3R / rgb / mast3r_joint_rgb.pt"]
+
+    subgraph SIM["Simulated device / workstation localhost domain 198"]
+        subgraph ISAAC["Isaac Sim 4.5 container / NVIDIA GPU"]
+            PhysX["PhysX V10 and deformable pouch"]
+            SimCams["RTX chest and moving left-wrist cameras"]
+        end
+        SimControl["Humble JTC, grippers, and TopicBasedSystem"]
+        SimControl -->|"/robot_joint_commands"| PhysX
+        PhysX -->|"/robot_joint_states · measured finger position, zero finger velocity and effort"| SimControl
+        PhysX -->|"Simulated left-wrist pose and current scene"| SimCams
     end
-    subgraph Station["Workstation"]
-        Test["grasp_test.py / taught motion and hand guard"]
-        Hands["HandWatch / fast landmarks and exposed print check"]
+
+    subgraph APP["Shared workstation application / select one device"]
+        Reader["Camera input / JPEG relay and CameraInfo"]
+        Hands["HandWatch / full-frame landmarks and wrist registration"]
+        Test["grasp_test.py / adaptive trajectory and hand guard"]
         Planner["Private MoveIt / loopback domains 189 and 191"]
-        Test -->|"Measured joints, held pouch, and carry trim"| Planner
-        Planner -->|"Checked carry height, compensated rejoin, and placement"| Test
-        Wrist["Wrist registration / carton, deck holes, deck edge, mount bounds"]
-        SAM["SAM3 on chest and wrist RGB / display only"]
-        Pair["grasp_cloud.py / exposure pairing and shelf print mask"]
-        Stereo["Local stereo / current 21-point hand landmarks"]
-        Display["cod_grasp_rviz / RViz publisher"]
-        RViz["RViz"]
-        Display -->|"Current chest and wrist RGB"| Hands
-        Display -->|"Chest and wrist RGB"| SAM
-        SAM -->|"Exposure-matched hand and bag overlays"| Display
-        Hands -->|"Wrist exposure and encoder pose"| Wrist
-        Wrist -->|"Registered wrist camera pose"| Hands
-        Display -->|"/cod_grasp/input/{camera1,fixed_left}"| Pair
-        Test -->|"/cod_grasp/hand_stop · std_msgs/msg/Bool"| Display
-        Test -->|"hand-stop.jsonl and JPG ROIs / matching exposure and landmarks"| Log["Run record"]
-        Hands -->|"/cod_grasp/detections · boxes, landmarks and wrist pose"| Test
-        Hands -->|"Current landmarks and unique wrist registration"| Stereo
+        Pair["grasp_cloud.py / stereo or chest RGB with shelf scale check"]
+        ObjectTrack["Pouch track / RGB, exposure FK, Thor points, and SKU size"]
+        Display["cod_grasp_rviz / projected boxes, TF, and markers"]
+        HeldPrint["Chest RGB + jaw FK / jaw-plane correction"]
+        Release["Release gate / support geometry, bottom boxes, and hand clearance"]
+        Stereo["Local stereo / current hand landmarks"]
+        Reader -->|"Current chest and wrist RGB and CameraInfo"| Hands
+        Reader -->|"/cod_grasp/input/{camera1,fixed_left} and CameraInfo"| Pair
+        Reader -->|"Monotonic RGB for projected boxes"| Display
+        Reader -->|"Current chest RGB"| HeldPrint
+        HeldPrint -->|"Jaw-plane offset if supported"| Test
+        Test -->|"/cod_grasp/held_pouch · grip and release seed"| ObjectTrack
+        Pair -->|"One or two RGB views, exposure FK, and points"| ObjectTrack
+        ObjectTrack -->|"Pouch pose and distances"| Hands
+        Test -->|"Measured joint pose and checked placement"| Release
+        Release -->|"Verified release criteria"| Test
+        Hands -->|"/cod_grasp/detections · boxes, landmarks, wrist pose"| Test
+        Hands -->|"Landmarks and unique wrist registration"| Stereo
         Stereo -->|"Fresh stereo hand markers"| Display
-        Display -->|"/cod_grasp/status · transient-local MarkerArray"| RViz
-        Display -->|"/cod_grasp/tf and /cod_grasp/tf_static"| RViz
-        Display -->|"/cod_grasp/rgb/{camera1,fixed_left} · SAM3 overlays"| RViz
-        Display -->|"/cod_grasp/cloud, /cod_grasp/fixture_cloud, /cod_grasp/pouch_cloud"| RViz
-        Display -->|"/cod_grasp/recognition · shelf pouch and stereo hands"| RViz
-        Test -->|"/cod_grasp/held_pouch · right-tool FK and measured offset"| RViz
+        Test -->|"Measured joints, held pouch, and carry trim"| Planner
+        Planner -->|"Checked carry, closed-grip press, withdrawal and both return paths"| Test
+        View["Wrist viewpoint search / pouch, shelf, and corridor visibility"]
+        Return["Return check / released pouch as a collision obstacle"]
+        Test -->|"After lift"| View
+        View -->|"Visibility-ranked left motion"| Planner
+        ObjectTrack -->|"Recent tracked pose when available"| Return
+        Test -->|"Measured joints after withdrawal and registered release pose"| Return
+        Return -->|"finish_seam / oriented pouch and right-then-left return"| Planner
+        Test -->|"/cod_grasp/hand_stop · std_msgs/msg/Bool"| Display
+        Test -->|"hand-stop.jsonl and exposure-matched JPG ROIs"| Log["Run record"]
+        Display -->|"Timestamped /joint_states"| Pair
+        Pair -->|"Thor scene layers and shelf pouch"| Display
     end
-    Cameras -->|"/camera/{camera1,fixed_left}/color/camera_info"| Pair
-    Cameras -->|"/camera/{camera1,fixed_left}/color/camera_info"| Hands
-    Echo -->|"Read-only RGB stream / SSH stdout"| Display
-    Driver -->|"/joint_states / DDS"| Test
-    Driver -->|"/joint_states / DDS"| Display
-    Display -->|"Exposure-matched joint states"| Pair
-    Pair -->|"JPEG pair, intrinsics, camera poses and joints / SSH"| Temporal
-    Temporal -->|"Current surface and image-aligned points / SSH stdout"| Pair
-    Pair -->|"Last scene and shelf pouch surface clipped to reference bounds"| Display
-    Test -->|"/{left,right}_joint_trajectory_controller/joint_trajectory / DDS"| Driver
-    Test -->|"/right_gripper_controller/commands / DDS"| Driver
+
+    subgraph THOR["Jetson Thor / shared GPU inference"]
+        Temporal["Thor RGB / TemporalPair or consecutive chest frames"]
+    end
+
+    subgraph GUI["Workstation / shared RViz configuration"]
+        RViz["RViz"]
+    end
+
+    Echo -->|"Read-only JPEG stream / SSH"| Reader
+    RealCams -->|"/camera/{camera1,fixed_left}/color/camera_info"| Reader
+    SimCams -->|"/camera/{camera1,fixed_left}/color/image_raw/compressed"| Reader
+    SimCams -->|"/camera/{camera1,fixed_left}/color/camera_info"| Reader
+    Test -->|"/{left,right}_joint_trajectory_controller/joint_trajectory and /right_gripper_controller/commands"| RealControl
+    Test -->|"/{left,right}_joint_trajectory_controller/joint_trajectory and /right_gripper_controller/commands"| SimControl
+    RealControl -->|"/joint_states / DDS"| Test
+    SimControl -->|"/joint_states / local DDS"| Test
+    RealControl -->|"/joint_states / DDS"| Display
+    SimControl -->|"/joint_states / local DDS"| Display
+    Pair -->|"Chest+wrist with FK, or consecutive fixed-chest JPEGs / SSH"| Temporal
+    Temporal -->|"Stereo points or relative chest pointmap / SSH"| Pair
+    Display -->|"/cod_grasp/status, /cod_grasp/tf, /cod_grasp/tf_static and /cod_grasp/rgb/{camera1,fixed_left}"| RViz
+    Display -->|"/cod_grasp/cloud, /cod_grasp/fixture_cloud, /cod_grasp/pouch_cloud and /cod_grasp/recognition"| RViz
+    ObjectTrack -->|"/cod_grasp/tracked_pouch · MarkerArray"| RViz
 ```
 
 本批以實測姿勢離線回放，保留 22／22 個搬運示教點，袋底相對層板的峰值由 165.19 降至 59.00 mm。重現尚未送出的 `reference_pouch/carried_pouch` 碰撞後，以 25% 搬運補償通過 489 個重接取樣。搬運、落座、張爪、退爪及雙臂回垂姿共通過 5,835 個軌跡 Profile 取樣，模擬袋面註冊偏移為零，落點模型間隙約 4 mm。同一個未送出路段以 75% 補償重驗通過 151 個取樣。重播另一次預測碰層板的起姿時，系統選用多抬 5 mm 的路線。證據在本機 `~/.local/state/openarm-guarded-grasp-artifacts/adaptive-carry-EdUZmHIg/` 的 `after.log`、`full-final.log`、`full.json`、印花驗證 `print_probes.log` 與手部裁圖對照 `hand-events.jpg`。以隔離 ROS 2 domain 187 的原生 RViz 回放兩組實測姿勢，持袋框中心移動 290.04 mm，依參考區間發布的架上袋框維持固定（`rviz.json`）。本輪未操作雙臂驅動，完整實機取放待驗。

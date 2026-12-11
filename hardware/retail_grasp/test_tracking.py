@@ -122,6 +122,25 @@ class NativeTrackingTests(unittest.TestCase):
             self.assertEqual(player.settled(tuple(target), dwell=.25), tuple(actual))
         player.follow.assert_not_called()
 
+    def test_newly_planned_unloaded_return_uses_feedback_without_carry_trim(self):
+        start = np.r_[np.zeros(14), .028]
+        plant = Plant(start, np.zeros(15))
+        player = Player(plant, tuple(start))
+        player.active = NS(grasp_test=True, phase="return_wrist")
+        player.trim[7:14] = [.015] * 7
+        observed = []
+
+        def follow(targets):
+            observed.append(player.trimmed(targets[0]))
+
+        goals = [start.copy(), start.copy()]
+        goals[0][7], goals[1][7] = .08, .16
+        with patch.object(player, "follow", side_effect=follow), patch.object(
+                player, "monitor", return_value=(tuple(start), tuple(np.zeros(15)))):
+            player.follow_grasp_waypoints(goals, "right")
+        np.testing.assert_allclose(observed, goals)
+        np.testing.assert_allclose(player.trim[7:14], 0.)
+
     def test_grasp_waypoints_use_encoder_start_and_carry_trim_to_next_command(self):
         start = np.r_[np.zeros(14), .012]
         lag = np.zeros(15)
@@ -471,3 +490,23 @@ class NativeTrackingTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+def test_measured_dwell_resolves_small_latched_velocity_and_rejects_real_motion():
+    from types import SimpleNamespace
+    from motion import Player
+
+    moving = [0.] * 15
+    moving[12] = .076
+    pose = [0.] * 14
+    player = Player.__new__(Player)
+    player.active = SimpleNamespace(grasp_test=True)
+    player.last_stamp = 400_000_000
+    player.arm_samples = [(i*50_000_000, pose.copy()) for i in range(9)]
+    assert player.arm_stationary(moving, .045)
+    moving[12] = .31
+    assert player.arm_stationary(moving, .045)
+    player.arm_samples[4][1][12] = .002
+    assert not player.arm_stationary(moving, .045)
+    player.arm_samples = player.arm_samples[-3:]
+    assert not player.arm_stationary(moving, .045)

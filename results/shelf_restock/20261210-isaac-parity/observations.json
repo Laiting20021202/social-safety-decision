@@ -1,0 +1,126 @@
+{
+  "scope": "Workstation grasp-test with an Isaac device, real Thor inference and the shared RViz configuration.",
+  "hardware_display": {
+    "hardware_run": "direct-grasp-vvez8gny",
+    "ended_local": "2026-12-09 20:12 Asia/Taipei",
+    "held_display_added": "49b07df (2026-12-09 20:53 Asia/Taipei)",
+    "prior_rviz_displays": [
+      "Pouch surface",
+      "Pouch recognition"
+    ],
+    "current_green_topic": "/cod_grasp/held_pouch",
+    "initial_source": "Confirmed grip plus measured right-hand FK and reference offset",
+    "rgb_correction": "Multi-exposure chest print registration updates the grip offset",
+    "recorded_hardware_joint_replay": {
+      "frames": 2,
+      "center_displacement_mm": 290.035,
+      "motion_topics_published": []
+    },
+    "new_physical_trial": false,
+    "simulated_SIGINT_check": {
+      "ros_domain": 198,
+      "topic": "/cod_grasp/held_pouch",
+      "actions": [
+        [
+          3
+        ],
+        [
+          3
+        ]
+      ],
+      "last_action": "DELETEALL",
+      "exit": "operator interrupted the test"
+    }
+  },
+  "isaac_carry": {
+    "workstation_run": "direct-grasp-6ayt79if",
+    "device_run": "isaac-grasp-ym71__6d",
+    "command": "grasp-test --isaac --start --hand",
+    "fixture": "Passive feed support and seven-band lab film before surveyed artwork sizing.",
+    "moveit_preflight_states": 9522,
+    "grip_contact_width_m": 0.010220259428024292,
+    "commanded_hold_m": 0.0066555622971990365,
+    "settled_feed_center_z_m": 0.09250999242067337,
+    "peak_carried_center_z_m": 0.2580672800540924,
+    "visible_visitor_pause": {
+      "phase": "bag1/carry_to_shelf",
+      "stop_true_unix_s": 1796876163.6233547,
+      "stop_false_unix_s": 1796876171.2430649,
+      "right_arm_before": {
+        "samples": 19,
+        "max_joint_range_rad": 0.0916378
+      },
+      "right_arm_while_held": {
+        "samples": 126,
+        "max_joint_range_rad": 0.0001463
+      },
+      "right_arm_after": {
+        "samples": 39,
+        "max_joint_range_rad": 0.1369036
+      }
+    },
+    "last_stage": "confirm_placement",
+    "pouch_bottom_z_m": 0.1123984712561957,
+    "shelf_surface_z_m": 0.11242585112427417,
+    "release_verified": false,
+    "return_verified": false,
+    "unresolved": "The chest held-print registration rejected the stationary view. The test was interrupted after repeated measurements. Additional hand candidates occurred after the simulated visitor left."
+  },
+  "rgb_and_thor": {
+    "workstation_run": "direct-grasp-48uen3km",
+    "device_run": "isaac-grasp-go3aah6_",
+    "ros_domain": 198,
+    "mode": "Thor Temporal MASt3R RGB",
+    "cloud_stamp_ns": 1796876673678112844,
+    "same_exposure_point_counts": {
+      "cloud": 2362,
+      "fixture_cloud": 326,
+      "pouch_cloud": 1011
+    },
+    "rviz_subscriptions": [
+      "cloud",
+      "held_pouch",
+      "status",
+      "rgb/fixed_left"
+    ],
+    "calibrated_print_size_m": [
+      0.1651951950311552,
+      0.19731674808141983
+    ],
+    "controller_yaml_sha256": "be72b4744050693d8a2750a2a34c1495f6974cab44b358f53f54470baae9b230",
+    "wrist_false_detection": "Before visitor entry, the wrist detector marked artwork on a stationary carton during left_observe."
+  },
+  "surveyed_fixture_trial": {
+    "workstation_run": "direct-grasp-zar4fst2",
+    "device_run": "isaac-grasp-aze4a6te",
+    "moveit_preflight_states": 9101,
+    "visitor_entered": false,
+    "stage_at_first_hold": "bag1/left_observe",
+    "chest_boxes": [],
+    "wrist_boxes": [
+      [
+        33,
+        115,
+        15,
+        24
+      ]
+    ],
+    "rviz_subscribed_to_held_marker": true,
+    "observed_stop_topic": [
+      false,
+      true
+    ],
+    "pickup_reached": false,
+    "release_verified": false,
+    "outcome": "The wrist detector marked carton print before the simulated hand entered. The operator-side test was interrupted during the resulting hold."
+  },
+  "offline_tests": {
+    "retail_grasp_tests_passed": 726,
+    "rgb_marker_regression": "A failed print registration keeps the existing label. A subsequent measured offset updates it."
+  },
+  "preview": {
+    "workstation_run": "direct-grasp-l2j6qgdu",
+    "moveit_preflight_states": 10430,
+    "explicit_moveit_check": true
+  }
+}

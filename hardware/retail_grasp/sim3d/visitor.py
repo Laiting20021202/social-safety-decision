@@ -4,7 +4,6 @@ from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
-from libhand_scene import make_hand
 from pxr import Gf, UsdGeom, UsdPhysics, Vt
 
 PARK = np.array([0.31, 0.59, 0.355])
@@ -26,6 +25,7 @@ def reach_pose(t, scenario):
     arc = 4 * amount * (1 - amount)
     target = {
         "deep-reach": np.array([0.237, -0.069, 0.283]),
+        "outside-reach": np.array([0.345, 0.215, 0.285]),
         "shelf-reach": np.array([0.295, -0.069, 0.285]),
     }.get(scenario, REACHES[0])
     wrist = PARK + amount * (target - PARK)
@@ -37,6 +37,8 @@ def reach_pose(t, scenario):
 
 class Visitor:
     def __init__(self, trial, hz, output):
+        from libhand_scene import make_hand
+
         self.start = None
         self.tick = 0
         self.part = -1

@@ -47,6 +47,22 @@ class RegistrationTests(unittest.TestCase):
         xyz = self.K @ xyz[:3]
         return (xyz[:2] / xyz[2]).T
 
+    def test_held_label_changes_only_after_a_new_print_measurement(self):
+        show = Mock()
+        vision = NS(project=NS(nominal=np.eye(4)), held_pouch=Mock(side_effect=[None, self.target, None]))
+        task = NS(stage=Mock(), phase="inspect_pouch", grasp_test=True, vision=vision,
+                  node=NS(mock=False, show_grip=show), pouch_adjustment=None, metric=None,
+                  auto_shelf=None, player=NS(scene_resumes=0, grip=NS(hold=.006, lost=None),
+                                            monitor=lambda: (np.zeros(15), np.zeros(15))))
+        with patch("active.session.report"):
+            Active.register_pouch(task)
+            show.assert_not_called()
+            Active.register_pouch(task)
+            self.assertTrue(show.call_args.kwargs["rgb_corrected"])
+            np.testing.assert_allclose(show.call_args.args[0], corrected_grasp(np.eye(4), self.target, jaw_plane=True))
+            Active.register_pouch(task)
+            show.assert_called_once()
+
     def test_reject_partial_print_and_ignore_outliers(self):
         yz = np.mgrid[-0.05:0.05:7j, -0.08:0.08:7j].reshape(2, -1).T
         pixels = self.pixels(yz, self.target)
@@ -183,6 +199,37 @@ class PlacementTests(unittest.TestCase):
         self.events = report.start()
         self.addCleanup(report.stop)
 
+    @patch("active.shelf_stop.check_reference")
+    def test_open_gripper_withdraws_and_returns_without_planning_a_second_push(self, _):
+        t = self.t
+        t.grasp_test = t.shelf_stop = True
+        t.node.hand_guard = None
+        t.node.tip = Mock(return_value=np.eye(4))
+        t.node.current_pouch_track = Mock(return_value=None)
+        t.vision.project.bag = np.eye(4)
+        t.vision.project.bag[0, 3] = .35
+        t.pickup = {name: NS(targets=[t.rest]) for name in ("right_approach", "lift")}
+        t.check_closure = t.stage = Mock()
+        t.player.close_at_pickup.return_value = .009
+        t.placement_camera = Mock()
+        t.transfer = Mock(return_value={"carry": []})
+        t.refine_carry = Mock(return_value=[])
+        t.carry_and_seat = Mock(return_value={})
+        t.press = Mock(return_value={"withdraw": [t.rest[7:14], t.rest[7:14]]})
+        path = [t.rest[:7], t.rest[:7]]
+        placed = [[.33, -.08, .11], [.37, .08, .31]]
+        operations = Mock()
+        t.move, t.release, t.request = operations.move, operations.release, operations.request
+        t.request.side_effect = [{"entry": path}, {"placed": placed, "return_paths": {"right": path, "left": path}}]
+        t.pick_and_place(None)
+        self.assertEqual([(call[0], call.args[0] if call[0] != "release" else None)
+                          for call in operations.mock_calls[-5:]], [
+            ("release", None), ("move", "withdraw_from_shelf"), ("request", "finish_seam"),
+            ("move", "return_wrist"), ("move", "natural_rest")])
+        t.request.assert_called_with("finish_seam", frame=t.vision.project.bag.tolist(), rest=t.rest)
+        t.placement_camera.assert_called_once()
+        np.testing.assert_array_equal(t.vision.released, placed)
+
     def test_shelf_contact_selects_higher_crossing_and_keeps_it_after_registration(self):
         t = self.t
         t.grasp_test = t.loaded = True
@@ -210,7 +257,7 @@ class PlacementTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invalid joint compensation"):
             t.transfer()
 
-    def test_standoff_uses_measured_pose_and_zero_carry_bias_to_register_landing(self):
+    def test_standoff_resets_carry_bias_for_reference_landing(self):
         t = self.t
         t.grasp_test = t.loaded = True
         t.placement_rise = .03
@@ -219,16 +266,15 @@ class PlacementTests(unittest.TestCase):
                     raised_crossing={"rise_m": .03}, final_descent={"waypoints": [[.04]*7, [.03]*7]})
         t.move = Mock()
 
-        def registered():
+        def reference_landing(reference):
             self.assertEqual(t.player.trim[7:14], [0.]*7)
-            t.registered_epoch = t.player.scene_resumes
-            return plan
+            return reference
 
-        t.measured_placement = registered
+        t.reference_landing = reference_landing
         self.assertIs(t.carry_and_seat(plan), plan)
         self.assertEqual(t.move.call_args.args[2], plan["approach"] + [[.03]*7])
 
-    def test_profile_collision_replans_gripped_and_reacquires_pouch_before_descent(self):
+    def test_profile_collision_replans_gripped_and_seats_without_a_visual_wait(self):
         t = self.t
         t.grasp_test = t.loaded = True
         t.registered_epoch = 0
@@ -246,10 +292,11 @@ class PlacementTests(unittest.TestCase):
 
         t.move = move
         t.transfer = Mock(return_value=new)
-        t.measured_placement = Mock(return_value=new)
+        t.reference_landing = Mock(side_effect=lambda reference: reference)
+        t.measured_placement = Mock()
         self.assertIs(t.carry_and_seat(old), new)
         t.transfer.assert_called_once_with(higher=True)
-        t.measured_placement.assert_called_once()
+        t.measured_placement.assert_not_called()
         self.assertEqual(seen[-1], ("seat_on_shelf", new["approach"] + [[.03]*7], 0.))
         self.assertEqual(t.player.grip.hold, .005)
 

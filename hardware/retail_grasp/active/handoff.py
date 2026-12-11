@@ -20,6 +20,10 @@ class FixtureProjection:
         from geometry import decode, project
         from scene import printed_face
 
+        if req["scene"].get("fixture") == "x9-b3-037":
+            from sim3d.x9_survey import landmarks
+            landmarks(self, folder, req)
+            return
         path = folder / "data.npz"
         if hashlib.sha256(path.read_bytes()).hexdigest() != "c9cdea5f55d71502e170f514d460393fd15a25121e7593a17d6e87c18261262a":
             raise ValueError("Changed surveyed shelf geometry")
@@ -36,6 +40,13 @@ class FixtureProjection:
         _, cy, _ = scene["occupied_center_m"]
         board = ((abs(xyz[:, :, 0]-scene["board_x_m"]) < .014) & (abs(xyz[:, :, 1]-cy) < .32)
                  & (xyz[:, :, 2] > deck+.04) & (xyz[:, :, 2] < deck+.27) & (abs(z-depth) < .006))
+        # Preserve the measured visible texture, including the opaque edge of the
+        # stationary reference print. Feature matching below uses board-only pixels.
+        measured = project(base, rays*depth[:, :, None])
+        surface = (np.isfinite(depth) & (depth > 0) & (abs(measured[..., 0]-scene["board_x_m"]) < .014)
+                   & (abs(measured[..., 1]-cy) < .32) & (measured[..., 2] > deck+.04)
+                   & (measured[..., 2] < deck+.27))
+        self.measured_board = image, depth, k, base, surface, scene["board_x_m"]
         face, _ = printed_face(image, folder / "reference.jpg")
         film = np.zeros(z.shape, "u1")
         cv2.fillConvexPoly(film, np.int32(face), 1)
@@ -86,12 +97,10 @@ class FixtureProjection:
         matched = (inner < 95) & (outer-inner > 24)
         return matched.sum() / len(inside)
 
-    def locate(self, image, k, distortion):
-        if len(self.holes) != 2:
-            return None
+    def board_matches(self, image):
         pts, desc = self.sift.detectAndCompute(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY), None)
         if desc is None or len(desc) < 2:
-            return None
+            return np.empty((0, 3)), np.empty((0, 2))
         xy = np.float32([p.pt for p in pts])
         matcher = cv2.BFMatcher()
         forward = {a.queryIdx: a.trainIdx for a, b in matcher.knnMatch(self.desc, desc, k=2)
@@ -103,9 +112,15 @@ class FixtureProjection:
                 if cell not in unique or a.distance < unique[cell].distance:
                     unique[cell] = a
         if len(unique) < 10:
+            return np.empty((0, 3)), np.empty((0, 2))
+        return self.xyz[[m.trainIdx for m in unique.values()]], xy[[m.queryIdx for m in unique.values()]]
+
+    def locate(self, image, k, distortion):
+        if len(self.holes) != 2:
             return None
-        xyz = self.xyz[[m.trainIdx for m in unique.values()]]
-        uv = xy[[m.queryIdx for m in unique.values()]]
+        xyz, uv = self.board_matches(image)
+        if len(xyz) < 10:
+            return None
         _, mask = cv2.findHomography(xyz[:, 1:], uv, cv2.RANSAC, 3.)
         if mask is None or mask.sum() < 10:
             return None

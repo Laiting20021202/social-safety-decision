@@ -10,6 +10,7 @@
 
 - 修改程式、設定或技能前後使用 `git-safe-sync`。工作樹、衝突或歷史調查搭配 `git-advanced-workflows`。調整與安裝技能分別使用系統 `skill-creator`、`skill-installer`。切換工作類型時重新選用，已讀且未變的技能可沿用。
 - 找論文用 `paper-search`（腳本以 `uv run` 執行），設計基線、消融與評估用 `research-bible`。論文圖用 `codex-paper-figure-skill`，統計圖或 draw.io 用 `drawio-paper`，跨對話交接用 `session-handoff`。
+- OpenArm 實機流程改用 Isaac 測試時，一律套用 `openarm-sim-parity`。共用原工作站、Thor、RViz 與任務程式，只切換感測及致動端。
 - RGB-D 與合成資料依問題選 `isaac-camera`、`isaac-sim-sensor`、`spatial-reasoning`、`data-collection-sim`。ROS 2 模擬橋接用 `isaac-sim-ros2-bridge`。模型、關節與物理用 `urdf-mjcf-to-usd-conversion`、`usd-articulation`、`physics-simulation`。抓取與避障用 `manipulation-ik`、`motion-generation`。無視窗執行、渲染、排障、驗證各用對應的 `isaac-sim-*` 技能。
 - 研究入口見 [研究索引](research/README.md)。方法與重跑入口放在 `research/`，可核對的精選結果放在 `results/`，原始錄影、權重、建置產物留在既有忽略目錄。維持資料與重播程式的相對路徑。圖內的節點、群組、連線與圖例使用英文。
 

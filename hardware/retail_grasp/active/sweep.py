@@ -102,8 +102,9 @@ class RouteSweep:
         chunks = []
         parts = [self.optical_parts(q) for q in poses]
         self.parts = tuple(np.stack(values) for values in zip(*parts))
+        self.part_bounds = np.array([self.limits(*part) for part in parts])
         for i in range(0, len(poses), 24):
-            block = np.array([self.limits(*pair) for pair in parts[i : i + 25]])
+            block = self.part_bounds[i : i + 25]
             chunks.append(np.stack((block[:, 0].min(axis=0), block[:, 1].max(axis=0))))
         self.bounds = np.concatenate(chunks, axis=1)
         if not np.isfinite(self.bounds).all():
@@ -274,7 +275,7 @@ class RouteSweep:
             return "unknown wrist"
         for pose in poses:
             transform = np.linalg.inv(self.optical @ rigid(pose))
-            if feeding:
+            if feeding and view.get("source") != "surveyed_wrist_mount":
                 # An apparent separation with the jaws outside the wrist image cannot clear a visible hand.
                 centers, _ = self.optical_parts(q)
                 fingers = [i for i, n in enumerate(self.names) if n.startswith("openarm_right_") and "finger" in n]
@@ -462,11 +463,15 @@ class RouteSweep:
                 return True
         return False
 
-    def metric_hit(self, boxes, q):
+    def metric_hit(self, boxes, q, *, remaining=False):
         """3-D separating-axis test in the same frame as the checked profile."""
         from active.metric import bounds
 
-        lo, hi = np.concatenate((self.bounds, self.at(q)), axis=1)
+        planned = self.bounds
+        if remaining:
+            count = len(self.remaining_parts(q)[0])
+            planned = self.part_bounds[-count:].transpose(1, 0, 2, 3).reshape(2, -1, len(AXES))
+        lo, hi = np.concatenate((planned, self.at(q)), axis=1)
         if not np.isfinite([lo, hi]).all():
             raise ValueError("invalid measured sweep")
         axes = AXES @ self.optical[:3, :3]
@@ -480,7 +485,7 @@ class RouteSweep:
                 return {
                     "component": self.components[k % len(self.names)],
                     "box": index,
-                    "measured": k >= self.bounds.shape[1],
+                    "measured": k >= planned.shape[1],
                 }
         return None
 
