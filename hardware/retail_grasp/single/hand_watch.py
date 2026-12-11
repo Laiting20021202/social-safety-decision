@@ -17,13 +17,17 @@ from hand_tracks import Tracks, components
 from hand_stream import ImageTracks, SemanticSlot, wrist_evidence
 
 
-def crop_hands(lite, rgb, *, crops=True):
+def crop_hands(lite, rgb, *, crops=True, metric=None):
     """Return full-image pixel coordinates, including hands cut off by a crop."""
     h, w = rgb.shape[:2]
     windows = [(0, w)] + ([(w - h, w), (0, h)] if crops and w > h else [])
     for x0, x1 in windows:
         result = lite.process(np.ascontiguousarray(rgb[:, x0:x1]))
-        for hand in result.multi_hand_landmarks or ():
+        for index, hand in enumerate(result.multi_hand_landmarks or ()):
+            if metric is not None:
+                world = getattr(result, "multi_hand_world_landmarks", None)
+                metric.append([(p.x, p.y, p.z) for p in world[index].landmark]
+                              if world and index < len(world) else None)
             yield [(x0 + p.x * (x1 - x0), p.y * h) for p in hand.landmark]
 
 

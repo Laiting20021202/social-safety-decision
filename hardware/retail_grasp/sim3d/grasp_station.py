@@ -70,12 +70,12 @@ def device(out, *, hand, feed_offset_mm):
     if os.environ.get("OPENARM_X9_ASSETS"):
         assets = Path(os.environ["OPENARM_X9_ASSETS"]).resolve()
         tidy = Path.home() / "Downloads/tidybot_isaac_local_2"
-        for path in (assets / "main_with_colliders.usd", assets / "Sheila_anim.usd",
+        for path in (assets / "main_with_colliders.usd", assets / "Sheila_anim.usd", assets / "aisle_shoppers.usdc",
                      tidy / "payloads/instances.usda", assets / "products.usdc"):
             if not path.is_file():
                 raise FileNotFoundError(path)
         mounts.extend([(assets, "/x9"), (tidy, "/tidy")])
-    if hand:
+    if hand and not os.environ.get("OPENARM_X9_ASSETS"):
         rig = Path(os.environ.get("SIM_HAND_RIG", Path.home() / ".local/state/openarm-readiness/hand-study-20261206/hand/rig.npz"))
         if not rig.is_file() or not (site / "hardware/isaac_curl/libhand_scene.py").is_file():
             raise RuntimeError("The Isaac visitor requires libhand_scene.py and SIM_HAND_RIG (see sim3d/prepare-hand.sh)")

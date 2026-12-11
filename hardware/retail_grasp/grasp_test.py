@@ -117,6 +117,7 @@ class HandWatch:
         self.result = None
         self.temporal = temporal
         self.voxel_pairs = deque(maxlen=24)
+        self.preview_frames = {}
         self.hand_epoch = 0
         if self.temporal is not None:
             self.temporal.hand_watch = self
@@ -138,14 +139,15 @@ class HandWatch:
             self.chest_info = info
 
     @staticmethod
-    def hands(detector, image, printed=None):
+    def hands(detector, image, printed=None, *, landmarks=None):
         from hand_watch import crop_hands
         from grasp_images import same_hand_in_crop
 
         rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
         boxes, shapes = [], []
         scale = np.array([320, 180]) / image.shape[1::-1]
-        for points in crop_hands(detector, rgb, crops=False):
+        metric = [] if landmarks is not None else None
+        for points in crop_hands(detector, rgb, crops=False, metric=metric):
             xy = np.asarray(points) * scale
             lo = np.clip(np.floor(xy.min(0)), 0, [319, 179]).astype(int)
             hi = np.clip(np.ceil(xy.max(0)), 1, [320, 180]).astype(int)
@@ -155,6 +157,8 @@ class HandWatch:
                 if (printed is None or not printed.covers(image, shape)) and same_hand_in_crop(detector, rgb, box):
                     boxes.append(box)
                     shapes.append(shape)
+                    if landmarks is not None:
+                        landmarks[id(shape)] = metric[-1]
         return boxes, shapes
 
     def run(self):
@@ -194,8 +198,15 @@ class HandWatch:
                 ct = max(frames[CHEST], default=0) if pair is None else pair[0]
                 if ct > last[0] and 0 <= now - ct < FRESH_NS:
                     image = frames[CHEST][ct]
-                    boxes, shapes = self.hands(chest, image, self.printed)
+                    landmarks = {} if self.temporal is not None else None
+                    boxes, shapes = self.hands(chest, image, self.printed, landmarks=landmarks)
                     chest_sample = (ct, *remove_carton(image, boxes, shapes, self.chest_info, chest_pose))
+                    if landmarks is not None:
+                        accepted = chest_sample[2]
+                        metric = landmarks.get(id(accepted[0])) if len(accepted) == 1 else None
+                        self.preview_frames[ct] = metric, image
+                        if len(self.preview_frames) > 6:
+                            self.preview_frames.pop(next(iter(self.preview_frames)))
                     self.views[CHEST] = (*chest_sample, image)
                 image = frames[WRIST][wt]
                 if image[::8, ::8].std() < 8:
@@ -405,6 +416,11 @@ def view():
         hand_preview = display_only()
         watch = HandWatch(images, detections, temporal.joints, robot.model,
                           temporal if temporal.hand_checkpoint else None)
+        from active.hand_preview import HandPreview, ShelfEdge
+        preview_track = HandPreview(req["scene"] if X9_REFERENCE else None)
+        edge_detector = (ShelfEdge(cv2.imread(str(REFERENCE / "initial.jpg")), req["scene"])
+                         if hand_preview and X9_REFERENCE else None)
+        edge_stamp, edge, foreground = 0, None, None
         hands = VisibleHands()
         hand_geometry = 0, []
         previous_hands = set()
@@ -443,7 +459,7 @@ def view():
         last_status = None
         light = Marker(id=2, type=Marker.SPHERE)
         light.header.frame_id = "openarm_body_link0"
-        light.pose.position.x, light.pose.position.z = .42, .93
+        light.pose.position.x, light.pose.position.z = .24, .735
         light.pose.orientation.w = 1.
         light.scale.x = light.scale.y = light.scale.z = .047
         light.color.a = 1.
@@ -459,7 +475,7 @@ def view():
                 marker = labels(status if source == "live joints" else f"{status}\n{source}", [])
                 badge = marker.markers[0]
                 badge.ns = "hand_status"
-                badge.pose.position.x, badge.pose.position.z = .42, .97
+                badge.pose.position.x, badge.pose.position.z = .24, .793
                 badge.scale.z = .03
                 if current is True:
                     badge.color.g = badge.color.b = .25
@@ -534,6 +550,12 @@ def view():
                                 m.text += f" | hand {hand_gap*1000:.0f} mm"
                             if obj["state"] != "observed" and obj["stamp"]:
                                 m.text += f" | seen {(now-obj['stamp'])*1e-9:.1f} s ago"
+                            if X9_REFERENCE:
+                                m.text = state_label.split(" / ")[0]
+                                if obj["state"] == "occluded":
+                                    m.text += " / last seen"
+                                m.scale.z = .020
+                                m.pose.position.z -= .14
                         if obj["state"] in ("partial", "occluded"):
                             m.color.r, m.color.g, m.color.b = .53, .65, .68
                     tracked.publish(marker)
@@ -553,6 +575,7 @@ def view():
             row = watch.result
             if row is not None and (temporal.hand_checkpoint or tuple(row["stamps"]) != hands.last):
                 hand_age, hand_deadline, observed_slot, followed = FRESH_NS, None, 0, False
+                hand_label = None
                 info = watch.chest_info
                 chest = req["chest"]
                 calibrated = (info is not None and not any(info.d)
@@ -574,6 +597,24 @@ def view():
                         for i, box in enumerate(packet["boxes_m"], 1):
                             extent = np.array(box)
                             objects.append((1, i, extent.mean(0), np.ptp(extent, axis=0)))
+                    if hand_preview:
+                        metric, image = watch.preview_frames.get(row["stamps"][0], (None, None))
+                        if edge_stamp != row["stamps"][0]:
+                            edge_stamp, edge, foreground = row["stamps"][0], None, None
+                            if edge_detector and calibrated and image is not None and row.get("camera_pair_valid"):
+                                foreground = edge_detector.foreground(image, row)
+                                if not row["hands"]:
+                                    edge = edge_detector.observe(image, chest)
+                        instant = preview_track.update(row, chest if calibrated else None,
+                                                       metric, packet, now, edge=edge, foreground=foreground)
+                        if instant is not None:
+                            hand_stamp, bounds, hand_label = instant
+                            objects = [(1, 1, bounds.mean(0), np.ptp(bounds, axis=0))]
+                            # Match the existing viewer's display budget. An invalid
+                            # or stale pair still actively removes the preview.
+                            hand_age = DISPLAY_OBSERVATION_NS
+                            hand_deadline = hand_stamp + hand_age
+                            observed_slot, followed = hand_stamp, False
                     hands.last = tuple(row["stamps"])
                     fresh = row.get("camera_pair_valid") and 0 <= now-min(row["stamps"]) <= FRESH_NS
                     notice = ""
@@ -593,11 +634,16 @@ def view():
                 else:
                     hand_stamp = min(row["stamps"])
                     objects = hands.update(row, chest if calibrated else None, now)
-                drawn = (hand_stamp, len(objects), now - hand_stamp > FRESH_NS, observed_slot, followed) if objects else None
+                drawn = (hand_stamp, len(objects), now - hand_stamp > FRESH_NS, observed_slot, followed, hand_label) if objects else None
                 if drawn != hand_draw:
                     hand_geometry = hand_stamp, objects
                     observed = recognition_markers(objects, hand_stamp, previous_hands, now=now,
                                                    hand_age=hand_age, hand_deadline=hand_deadline, followed=followed)
+                    if hand_label:
+                        for marker in observed.markers:
+                            if marker.text:
+                                marker.text = hand_label if hand_label == "Edge estimate" else "Hand / " + hand_label
+                                marker.scale.z = .023
                     previous_hands = {(m.ns, m.id) for m in observed.markers if m.action == Marker.ADD}
                     updates.markers.extend(observed.markers)
                     hand_draw = drawn
@@ -606,6 +652,13 @@ def view():
             frames, _, _, _, _ = images.snapshot()
             for name in (CHEST, WRIST):
                 reading = watch.views.get(name)
+                if name == CHEST and edge_detector and row is not None:
+                    # The chest detector can run one exposure ahead of the wrist.
+                    # Show the matched pair that produced the 3D display update.
+                    ct = row["stamps"][0]
+                    _, matched = watch.preview_frames.get(ct, (None, None))
+                    if matched is not None and row.get("camera_pair_valid"):
+                        reading = ct, row["hands"], row["hand_shapes"], matched
                 if name not in frames:
                     continue
                 stamp, frame = frames[name]
@@ -627,6 +680,14 @@ def view():
                     continue
                 info = watch.chest_info if name == CHEST else watch.wrist_info
                 frame = semantic.draw(name, stamp, frame, info, shapes if not expired else [], now=now)
+                if (name == CHEST and stamp == edge_stamp and 0 <= now-stamp < FRESH_NS
+                        and (edge is not None or (foreground is not None and preview_track.bounds is not None))):
+                    tracked_rgb = preview_track.source == "RGB track" and foreground is not None
+                    lo, hi = foreground if tracked_rgb or edge is None else edge[1:]
+                    cv2.rectangle(frame, tuple(lo), tuple(hi), (40, 65, 245), 2)
+                    title = "Hand / RGB track" if tracked_rgb else "Edge estimate" if edge is not None else "Last RGB"
+                    cv2.putText(frame, title, (max(2, int(lo[0])), max(48, int(lo[1])-4)),
+                                cv2.FONT_HERSHEY_SIMPLEX, .5, (40, 65, 245), 2)
                 message = image_msg(frame, label)
                 message.header.frame_id = name + "_color_optical_frame"
                 message.header.stamp = rclpy.time.Time(nanoseconds=stamp).to_msg()
@@ -639,7 +700,7 @@ def open_view(node):
     running = subprocess.run(["systemctl", "--user", "is-active", "--quiet", unit]).returncode == 0
     sources = ("grasp_test.py", "grasp_images.py", "grasp_background.py", "grasp_cloud.py",
                "single/hand_watch.py", "single/scene.py", "active/handoff.py", "sim3d/temporal_pair.py",
-               "grasp_tracks.py", "active/hand_voxel_gate.py", "sim3d/hand_voxels.py",
+               "grasp_tracks.py", "active/hand_voxel_gate.py", "active/hand_preview.py", "sim3d/hand_voxels.py",
                "sim3d/hand_rays.py", "sim3d/hand_presence.py", "sim3d/hand_extent.py", "grasp-test.rviz")
     revision = hashlib.sha256("".join(station.digest(HERE / f) for f in sources).encode()).hexdigest()
     from active.hand_voxel_gate import checkpoint, display_only

@@ -170,22 +170,24 @@ class Planning:
         if scene.get("fixture") == "x9-b3-037":
             cy = scene["occupied_center_m"][1]
             obstacles = [obj for obj in obstacles if obj.id not in ("shelf", "backboard")]
+            # Keep all fixed obstacles in the same frame as the registered shelf.
+            offset = x0 - .225
             obstacles.extend([
-                box("shelf", [.350, cy-.14, h-.025], [.250, .900, .050]),
-                box("price_rail", [.216, cy-.14, h+.003], [.021, .900, .036]),
-                box("hooks", [.349, cy-.14, h+.468], [.256, .900, .056]),
+                box("shelf", [.350+offset, cy-.14, h-.025], [.250, .900, .050]),
+                box("price_rail", [.216+offset, cy-.14, h+.003], [.021, .900, .036]),
+                box("hooks", [.349+offset, cy-.14, h+.468], [.256, .900, .056]),
                 # The observer's wrist can reach the lower hooks in bay 043.
-                box("adjacent_hooks", [.352, cy+.750, .471], [.266, .840, .066]),
-                box("rack_rear", [.479, cy-.14, h+.220], [.027, .900, .440]),
-                box("left_stock", [.377, cy+.232, h+.074], [.16, .182, .148]),
-                box("right_stock", [.366, cy-.46, h+.074], [.193, .260, .148]),
-                box("inner_can", [.395, cy-.291, h+.074], [.156, .156, .150]),
-                box("end_post", [.178, cy-.627, .18], [.035, .070, 1.30]),
+                box("adjacent_hooks", [.352+offset, cy+.750, .471], [.266, .840, .066]),
+                box("rack_rear", [.479+offset, cy-.14, h+.220], [.027, .900, .440]),
+                box("left_stock", [.377+offset, cy+.232, h+.074], [.16, .182, .148]),
+                box("right_stock", [.366+offset, cy-.46, h+.074], [.193, .260, .148]),
+                box("inner_can", [.395+offset, cy-.291, h+.074], [.156, .156, .150]),
+                box("end_post", [.178+offset, cy-.627, .18], [.035, .070, 1.30]),
             ])
         # Extra clearance around uncertain shelf geometry applies to the observation motion.
         # Restore the measured scene for the right arm's pre-contact forecast.
         for obj in obstacles:
-            if obj.id in ("shelf", "backboard", "reference_pouch"):
+            if obj.id in ("shelf", "backboard", "reference_pouch", "adjacent_hooks"):
                 obj.primitives[0].dimensions = [
                     d + 2 * lift_buffer for d in obj.primitives[0].dimensions
                 ]
@@ -1028,6 +1030,10 @@ class Planning:
                           (.12, -.26), (.17, -.22), (.21, -.18), (.12, -.18))
             else:
                 angles = ((.21, -.18), (.12, -.18), (.21, -.10), (.12, -.10), (.24, -.10))
+            # Prefer an upright release farther behind the rail. Retain the
+            # yaw needed for a checked descent and straight gripper withdrawal.
+            angles = ((-.015, -.09), (0., -.09), (0., -.07), (-.020, -.13),
+                      (.025, -.11), (.055, -.235), (.04, -.235)) + angles
             grip_yaw = None
         candidates = deque((slot, tilt, yaw, 4, None) for slot in self.req["slots"] for tilt, yaw in angles)
         cells = {tuple(pair) for pair in self.req.get("deck_cells", [])}

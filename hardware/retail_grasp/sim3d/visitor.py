@@ -4,7 +4,6 @@ from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
-from libhand_scene import make_hand
 from pxr import Gf, UsdGeom, UsdPhysics, Vt
 
 PARK = np.array([0.31, 0.59, 0.355])
@@ -38,6 +37,8 @@ def reach_pose(t, scenario):
 
 class Visitor:
     def __init__(self, trial, hz, output):
+        from libhand_scene import make_hand
+
         self.start = None
         self.tick = 0
         self.part = -1

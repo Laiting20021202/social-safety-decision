@@ -4,6 +4,8 @@ import cv2
 import numpy as np
 from pxr import Gf, Usd, UsdGeom, UsdPhysics
 
+from sim3d.x9_survey import RACK_FRONT
+
 
 def install(stage):
     root = "/World/Store"
@@ -19,7 +21,7 @@ def install(stage):
     # +X goes into the rack. TidyBot's top is the V10 mounting plane (z=0).
     floor = -.4698
     y = -.056
-    store.AddTranslateOp().Set(Gf.Vec3d(.225 - bounds.GetMin()[0], y - bounds.GetMidpoint()[1] - .140, floor))
+    store.AddTranslateOp().Set(Gf.Vec3d(RACK_FRONT - bounds.GetMin()[0], y - bounds.GetMidpoint()[1] - .140, floor))
     deck = bounds.GetMax()[2] + floor
     stage.DefinePrim(root + "/Stock").GetReferences().AddReference("/x9/products.usdc")
     floor_prim = UsdGeom.Cube.Get(stage, root + "/Environment/Floor")
@@ -42,6 +44,9 @@ def install(stage):
             wheel.CreateHeightAttr(.061)
             wheel.AddTranslateOp().Set((x, side, floor+.081))
             wheel.CreateDisplayColorAttr([(.03, .035, .04)])
+    people = UsdGeom.Xform.Define(stage, "/World/AisleShoppers")
+    people.GetPrim().GetReferences().AddReference("/x9/aisle_shoppers.usdc")
+    people.AddTranslateOp().Set((0., 0., floor))
     return y, deck
 
 
@@ -60,20 +65,26 @@ def stock(stage, y, deck):
 class Overview:
     """Third-person recorder. The station has access only to the two onboard cameras."""
 
-    def __init__(self, out):
+    def __init__(self, out, *, shoulder=False):
         from isaacsim.sensors.camera import Camera
         from scipy.spatial.transform import Rotation
-        self.folder = out / "overview"
+        self.folder = out / ("shoulder" if shoulder else "overview")
         self.folder.mkdir()
-        self.camera = Camera("/World/Overview", resolution=(960, 540))
+        path = "/World/ShoulderView" if shoulder else "/World/Overview"
+        self.camera = Camera(path, resolution=(960, 540))
         self.camera.initialize()
         lens = UsdGeom.Camera(self.camera.prim)
         lens.CreateFocalLengthAttr(20.)
         lens.CreateHorizontalApertureAttr(36.)
         lens.CreateVerticalApertureAttr(20.25)
         lens.CreateClippingRangeAttr((.03, 22.))
-        eye = np.array([-.46, -1.46, .78])
-        target = np.array([.055, .055, .11])
+        eye = np.array([-.55, -1.49, .78])
+        target = np.array([.005, .16, .21])
+        if shoulder:
+            # Separate recording camera. Never publish this view as a sensor.
+            eye = np.array([.069, .155, .758])
+            target = np.array([.302, -.038, .300])
+            lens.CreateFocalLengthAttr(17.)
         rotation = Gf.Matrix4d().SetLookAt(Gf.Vec3d(*eye), Gf.Vec3d(*target), Gf.Vec3d(0, 0, 1)).GetInverse()
         q = Rotation.from_matrix(np.array(rotation)[:3, :3].T).as_quat()
         self.camera.set_world_pose(position=eye, orientation=q[[3, 0, 1, 2]], camera_axes="usd")

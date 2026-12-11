@@ -187,6 +187,7 @@ def run(app):
     if Path("/x9").is_dir():
         from sim3d.x9_store import Overview
         overview = Overview(OUT)
+        shoulder = Overview(OUT, shoulder=True)
     next_render = next_status = tick_due = start = time.monotonic()
     renders = steps = 0
     last_frame, rendered_packet = time.monotonic(), None
@@ -229,6 +230,9 @@ def run(app):
     next_measurement = 0.
 
     def hand_bounds():
+        if hasattr(visitor, "hand_vertices"):
+            vertices = visitor.hand_vertices
+            return vertices.min(0).tolist(), vertices.max(0).tolist()
         transform = np.asarray(UsdGeom.Xformable(visitor.mesh).ComputeLocalToWorldTransform(Usd.TimeCode.Default()))
         vertices = np.asarray(visitor.mesh.GetPointsAttr().Get()) @ transform[:3, :3] + transform[3, :3]
         return vertices.min(0).tolist(), vertices.max(0).tolist()
@@ -344,6 +348,7 @@ def run(app):
                 if all(captured):
                     if overview and renders >= 32 and not (OUT / "trial-state.json").exists():
                         overview.capture(stamp)
+                        shoulder.capture(stamp)
                     if preview_truth is not None and not (OUT / "trial-state.json").exists():
                         shape = hand_bounds() if preview_visible or visitor.start is not None else None
                         print(json.dumps(dict(stamp_ns=stamp.sec * 10**9 + stamp.nanosec,

@@ -7,6 +7,9 @@ import shutil
 import cv2
 import numpy as np
 
+# Surveyed parking distance from the OpenArm base to the native B3 deck.
+RACK_FRONT = .238
+
 
 def measure(image, depth, k, pose, artwork):
     from scene import printed_face, support
@@ -37,12 +40,12 @@ def measure(image, depth, k, pose, artwork):
     cells, counts = np.unique(np.floor(deck[:, :2]/.01).astype(int), axis=0, return_counts=True)
     # The B3 price rail, overhead hooks, adjacent cans and rear limit form a
     # static keep-out envelope. The observed cells alone authorize support.
-    scene = dict(fixture="x9-b3-037", deck_z_m=level, board_x_m=.466,
-                 visible_bounds_m=[[.225, cy-.59], [.475, cy+.31]],
+    scene = dict(fixture="x9-b3-037", deck_z_m=level, board_x_m=RACK_FRONT + .241,
+                 visible_bounds_m=[[RACK_FRONT, cy-.59], [RACK_FRONT + .250, cy+.31]],
                  occupied_center_m=[front+.017, cy, level+.10], occupied_front_m=front,
                  points=dict(print=len(print_points), deck=len(deck), inliers=inliers),
                  obstacles=[])
-    slots = [[front-dx, cy, level+.100] for dx in (.072, .062, .077)]
+    slots = [[front-dx, cy, level+.100] for dx in (.055, .060, .062, .064, .066, .067, .052)]
     slots = [s for s in slots if support(deck, s)]
     if not slots:
         raise ValueError("No B3 slot with measured support")
