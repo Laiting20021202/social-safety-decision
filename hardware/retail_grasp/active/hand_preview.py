@@ -58,6 +58,7 @@ class ShelfEdge:
         self.plane = scene["visible_bounds_m"][0][0]
         self.background = self.chroma(reference)
         self.region = None
+        self.followed = 0
 
     @staticmethod
     def chroma(image):
@@ -66,15 +67,24 @@ class ShelfEdge:
 
     def foreground(self, frame, row):
         """Reacquire the same palm by appearance through a short landmark miss."""
-        from active.hand_voxel_gate import DISPLAY_OBSERVATION_NS
+        from active.hand_voxel_gate import DISPLAY_NS, DISPLAY_OBSERVATION_NS
 
         stamp = row["stamps"][0]
+        if not row.get("camera_pair_valid", True):
+            self.region = None
+            return None
         if len(row["hands"]) == 1:
+            self.followed = 0
             x, y, w, h = row["hands"][0]
             roi = self.chroma(frame)[y+h//4:y+h-h//4, x+w//4:x+w-w//4]
             self.region = (stamp, (x, y, w, h), np.median(roi, axis=(0, 1))) if roi.size else None
             return None
-        if row["hands"] or not self.region or not 0 < stamp-self.region[0] < DISPLAY_OBSERVATION_NS:
+        # A consecutive sequence of matched silhouettes can bridge a longer
+        # landmark miss. A single gap, stale frame or failed match ends it.
+        continuous = 0 < stamp-self.followed <= 220_000_000
+        limit = DISPLAY_NS if continuous else DISPLAY_OBSERVATION_NS
+        self.followed = 0
+        if row["hands"] or not self.region or not 0 < stamp-self.region[0] < limit:
             self.region = None
             return None
         x, y, w, h = self.region[1]
@@ -91,6 +101,7 @@ class ShelfEdge:
         if not parts:
             return None
         _, u, v, a, b = max(parts)
+        self.followed = stamp
         scale = np.array(frame.shape[1::-1]) / [320., 180.]
         return np.int32(np.array([[u, v], [u+a, v+b]]) * scale)
 

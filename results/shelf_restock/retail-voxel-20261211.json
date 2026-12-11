@@ -1,0 +1,366 @@
+{
+  "run": "take8",
+  "scope": "Single isolated Isaac Sim run. Independent observer. No hardware motion or safety certification.",
+  "domain": 198,
+  "controller": {
+    "time": 1796980301.931,
+    "event": "hand_guard_enabled",
+    "mode": "voxel_sweep",
+    "head_sha256": "d90a218cabf525dab8f2e1efc09fed42b06d79af3a4a74e2887d866e42076ff9",
+    "fresh_ms": 450,
+    "preview": false
+  },
+  "application_sha256": "d9f858f323c88943fd22b1176f39be7e6ce8a9005c82d19891e21ae8118f02a5",
+  "temporal": {
+    "rgb_model": [
+      "5cd7d82fd3ae0bc7058c99d88e7f47119803eee22cf3b75305e87ad1f01f5670"
+    ],
+    "hand_model": [
+      "d90a218cabf525dab8f2e1efc09fed42b06d79af3a4a74e2887d866e42076ff9"
+    ],
+    "runtime_module": "7fa93dc859ee47753ccb74b15d4c6fdcf9146df9e2904499f3f18487ea79ecb1",
+    "pairs": 12,
+    "boxed_pairs": 12,
+    "parallel": 12,
+    "memory_reuse": 10,
+    "metric_scale_no_fallback": 12,
+    "latency_ms_from_exposure_to_workstation": [
+      523.4,
+      417.3,
+      491.9,
+      506.0,
+      415.4,
+      398.1,
+      482.2,
+      436.3,
+      531.8,
+      536.1,
+      518.8,
+      545.2
+    ]
+  },
+  "hand": {
+    "distinct_exposures_with_3d_overlap": 11,
+    "fresh_overlaps": 4,
+    "fresh_overlap_at_guard_ms": [
+      420.1,
+      421.1,
+      408.0,
+      445.9
+    ],
+    "fresh_overlap_matches_observed_ros": 4,
+    "delayed_veto_only": 7,
+    "matched_to_thor_by_both_exposures": 11,
+    "hit_components": {
+      "wrist_camera": 10,
+      "openarm_left_left_finger": 1
+    },
+    "first_stop_s": 1796980448.705,
+    "first_overlap_s": 1796980452.824,
+    "first_release_s": 1796980464.364,
+    "stop_feedback": {
+      "positive_exposure_to_stop": 132.1,
+      "stop_to_four_samples_below_003_rad_s": 837.2,
+      "clear_rgb_to_resume": 2471.3,
+      "bool_hold": 15659.2,
+      "internal_releases": 0,
+      "clear_to_bool_release": 2103.3,
+      "delete_to_arm_resume": 1852.2
+    },
+    "outside_reach_stop_count": 1,
+    "display_sources": {
+      "Edge estimate": 10,
+      "Hand / RGB estimate": 40,
+      "Hand / RGB track": 9,
+      "Hand / Thor + RGB": 73,
+      "Hand / Thor 3D": 4,
+      "Hand / Thor 3D / tracked": 1,
+      "Hand / Last RGB": 1
+    },
+    "rviz_visible": 144,
+    "rviz_total": 144,
+    "rviz_missing": [],
+    "latest_capture": {
+      "samples": 138,
+      "median_center_error_mm": 42.35,
+      "max_center_error_mm": 248.4,
+      "max_undercoverage_mm": 183.04
+    }
+  },
+  "motion": {
+    "resume_events": [
+      {
+        "time": 1796980464.253,
+        "event": "active_plan",
+        "op": "refine",
+        "phase": "carry_to_shelf",
+        "checks": 38,
+        "elapsed_ms": 40.5,
+        "strategy": "DIRECT",
+        "carry_reference": null,
+        "carry_height": null,
+        "repaired_spans": [],
+        "slot": null
+      },
+      {
+        "time": 1796980464.253,
+        "event": "active_resume",
+        "phase": "carry_to_shelf",
+        "strategy": "REJOIN",
+        "unissued": 1,
+        "remaining": 1
+      },
+      {
+        "time": 1796980464.355,
+        "event": "active_plan",
+        "op": "validate",
+        "phase": "carry_to_shelf",
+        "checks": 87,
+        "elapsed_ms": 85.1,
+        "strategy": null,
+        "carry_reference": null,
+        "carry_height": null,
+        "repaired_spans": null,
+        "slot": null
+      }
+    ],
+    "checks_before_release": 87,
+    "visitor_contact_samples": 0,
+    "robot_store_contacts": [],
+    "waypoint_count": 22,
+    "requested_transfers": [
+      {
+        "phase": "left_shelf_view",
+        "target_m": [
+          0.29794873775947495,
+          -0.05446646423683291,
+          0.3140459213726562
+        ],
+        "checks": 4518
+      },
+      {
+        "phase": "carry_to_shelf",
+        "target_m": [
+          0.29294873775947494,
+          -0.05446646423683291,
+          0.3140459213726562
+        ],
+        "checks": 7554
+      }
+    ],
+    "returned_to_rest": true,
+    "support": {
+      "samples": 242,
+      "bottom_supported": 242,
+      "max_tilt_deg": 19.69,
+      "pouch_center_span_mm": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "finger_contacts": 0
+    },
+    "final_tilt_deg": 19.69,
+    "tracked_pouch_internal_empty": 0,
+    "estimated_center_error_mm": 8.2,
+    "recheck": [
+      {
+        "time": 1796980464.2,
+        "event": "hand_route_recheck",
+        "phase": "carry_to_shelf",
+        "clear_seconds": 1.806,
+        "pairs": 24,
+        "masks": 0,
+        "hand_outside_route": false,
+        "detour": false,
+        "epoch": 1
+      }
+    ],
+    "release_angle_samples": [
+      {
+        "name": "descent",
+        "stamp_ns": 1796980495240768667,
+        "center_mm": [
+          242.5,
+          -38.5,
+          373.8
+        ],
+        "seam_mm": [
+          240.7,
+          -29.8,
+          275.6
+        ],
+        "tilt_deg": 4.92,
+        "bottom_support": false
+      },
+      {
+        "name": "ready_to_open",
+        "stamp_ns": 1796980520565067911,
+        "center_mm": [
+          291.6,
+          -52.7,
+          320.8
+        ],
+        "seam_mm": [
+          286.4,
+          -52.4,
+          222.2
+        ],
+        "tilt_deg": 2.24,
+        "bottom_support": false
+      },
+      {
+        "name": "open",
+        "stamp_ns": 1796980529552815903,
+        "center_mm": [
+          307.6,
+          -62.0,
+          306.8
+        ],
+        "seam_mm": [
+          276.9,
+          -50.8,
+          213.7
+        ],
+        "tilt_deg": 18.9,
+        "bottom_support": true
+      },
+      {
+        "name": "withdrawn",
+        "stamp_ns": 1796980544825051151,
+        "center_mm": [
+          307.5,
+          -61.9,
+          306.2
+        ],
+        "seam_mm": [
+          275.4,
+          -50.2,
+          213.7
+        ],
+        "tilt_deg": 19.69,
+        "bottom_support": true
+      }
+    ],
+    "initial_scene_checks": 7558,
+    "registration_matches": 131,
+    "actual_joint_commands": 5552,
+    "cloud_observations": {
+      "chest": 2113,
+      "chest+wrist": 1389
+    },
+    "hand_transitions": [
+      {
+        "stage": "startup",
+        "time": 1796980301.935,
+        "stopped": false,
+        "chest": false,
+        "wrist": false
+      },
+      {
+        "stage": "bag1/carry_to_shelf",
+        "time": 1796980448.705,
+        "stopped": true,
+        "chest": true,
+        "wrist": false
+      },
+      {
+        "stage": "bag1/carry_to_shelf",
+        "time": 1796980464.364,
+        "stopped": false,
+        "chest": false,
+        "wrist": false
+      },
+      {
+        "stage": "bag1/carry_to_shelf",
+        "time": 1796980481.251,
+        "stopped": true,
+        "chest": false,
+        "wrist": true
+      },
+      {
+        "stage": "bag1/carry_to_shelf",
+        "time": 1796980484.01,
+        "stopped": false,
+        "chest": false,
+        "wrist": false
+      }
+    ],
+    "other_stops": [
+      {
+        "begin": 1796980481251040480,
+        "end": 1796980484010550488,
+        "duration_ms": 2759.5,
+        "during_reach": false
+      }
+    ],
+    "observer_waypoint": "outboard"
+  },
+  "limitations": [
+    "The first stop may precede a 3D hit. RGB estimates only affect the display.",
+    "Late associated boxes can only veto. They never authorize movement.",
+    "RViz visibility is not a measure of localization accuracy or complete hand coverage.",
+    "Physical hardware requires separate calibration, supervised testing and functioning drives."
+  ],
+  "checks": {
+    "controller_on": true,
+    "head_identity": true,
+    "pair_join": true,
+    "time_order": true,
+    "pause_and_recheck": true,
+    "no_visitor_contact": true,
+    "continuous_red_outline": true,
+    "support": true,
+    "complete": true
+  },
+  "asset_source_sha256": {
+    "AAA_anim.usd": "13b97f281ac47889ffd9877d4c5d093fca11567c85a027c7fb4ea0a42f8dd5d9",
+    "Kun_anim.usd": "91f69b88a3a4961a3c6837d3ebf9b77de7ba86eee6c6e5417e5ce7ffdba2bf24",
+    "Sheila_anim.usd": "e974eb64ea4947bce0c848f7de5b4341f979897baf39f6be9610c8a909b1db4d"
+  },
+  "platform": {
+    "simulation": "Isaac Sim 4.5.0",
+    "ros": "ROS 2 Humble",
+    "hardware": "No actuation. Both buses ERROR-PASSIVE. No controller manager discovered on domain 4."
+  },
+  "tests": "312 passed, 2 warnings in 8.29s",
+  "run_date": "2026-12-11",
+  "prior_attempts": {
+    "take1": "USD reader rejected one original walking asset. Converted the actual skinned stride for 4.5.",
+    "take2": "Visitor forearm contacted the gripper. 3D results arrived late.",
+    "take3": "Seven RViz frames lacked a hand outline during the reach. A second alert occurred outside the reach.",
+    "take4": "Online placement search timed out before release.",
+    "take5": "Controller held on an invalid camera pair at startup.",
+    "take6": "Placement validation rejected the final press. The pouch was not released.",
+    "take7": "Observer validation rejected a possible wrist camera collision during lift."
+  },
+  "video": {
+    "OpenArm-Restocking.mp4": {
+      "sha256": "d1234b6dc5141c45d92ae594cf141037249ae8bd7528ed0d77c9dc37c443477e",
+      "codec_name": "h264",
+      "width": 1920,
+      "height": 1080,
+      "r_frame_rate": "20/1",
+      "duration": "99.050000",
+      "nb_frames": "1981"
+    },
+    "Hand-Stop.mp4": {
+      "sha256": "5dec01bdcceb47c2048e901b7eb6ae94122e35aad2d5784424ba85b6967ec07f",
+      "codec_name": "h264",
+      "width": 1920,
+      "height": 1080,
+      "r_frame_rate": "20/1",
+      "duration": "34.700000",
+      "nb_frames": "694"
+    },
+    "RViz.mp4": {
+      "sha256": "76e77699d18260cb20183d423bb14842655f4dc8b460f22e608f10e7d5dd8745",
+      "codec_name": "h264",
+      "width": 1850,
+      "height": 1016,
+      "r_frame_rate": "10/1",
+      "duration": "276.900000",
+      "nb_frames": "2769"
+    }
+  }
+}

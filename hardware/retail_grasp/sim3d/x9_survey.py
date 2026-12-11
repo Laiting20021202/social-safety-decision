@@ -45,7 +45,10 @@ def measure(image, depth, k, pose, artwork):
                  occupied_center_m=[front+.017, cy, level+.10], occupied_front_m=front,
                  points=dict(print=len(print_points), deck=len(deck), inliers=inliers),
                  obstacles=[])
-    slots = [[front-dx, cy, level+.100] for dx in (.055, .060, .062, .064, .066, .067, .052)]
+    # Shorten the unsupported lean toward the existing row. Keep the
+    # original lane as a fallback when the rear seam lacks survey coverage.
+    offsets = (.050, .055, .060, .062, .064, .066, .067, .052)
+    slots = [[front-dx, cy, level+.100] for dx in offsets]
     slots = [s for s in slots if support(deck, s)]
     if not slots:
         raise ValueError("No B3 slot with measured support")

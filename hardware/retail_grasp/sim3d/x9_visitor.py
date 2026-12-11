@@ -71,7 +71,7 @@ class Shopper:
         colors[head | (hand > .36) | (influence(names.index("L_Hand")) > .36)] = [.50, .242, .147]
         colors[head & (xyz[:, 2] > joints[names.index("Head"), 2]+.055)] = [.039, .018, .009]
         colors[xyz[:, 2] < xyz[:, 2].min()+.08] = [.16, .15, .14]
-        surface(self.mesh, skin, colors, Path("/x9/rp_sheila_rigged_005_dif.jpg"))
+
         # Express the authored phalanges in the palm frame. Every vertex retains
         # its original joint weights. Only the desired reach and finger curl change.
         local = {name: p+shift-self.wrist for name, p in zip(names, joints)}
@@ -82,13 +82,26 @@ class Shopper:
         self.palm = (self.vertices[self.mask] - self.wrist) @ basis
         self.blend = hand[self.mask, None]
         self.digits = []
-        for digit, spread in (("Thumb", .86), ("Index", .23), ("Mid", .03), ("Ring", -.14), ("Pinky", -.30)):
+        for digit, spread in (("Thumb", .76), ("Index", .155), ("Mid", .018), ("Ring", -.09), ("Pinky", -.20)):
             bones = ["R_" + digit + str(i) for i in (1, 2, 3)]
             pivots = np.array([local[b] @ basis for b in bones])
             # The last segment continues from the fingertip joint to the mesh tip.
             pivots = np.vstack([pivots, pivots[-1]+.018*unit(pivots[-1]-pivots[-2])])
             weight = np.array([(values * (indices == names.index(b))).sum(1)[self.mask] for b in bones])
             self.digits.append((digit, spread, pivots, weight))
+        # The animation archive references an external texture that may be
+        # absent. Shade the actual hand vertices across the palm and joints.
+        palm = self.palm
+        rim = np.clip((palm[:, 1] - .002)/.012, 0., 1.)[:, None]
+        skin_tone = np.tile([.56, .294, .183], (len(palm), 1))
+        for _, _, pivots, _ in self.digits:
+            distance = np.linalg.norm(palm[:, None] - pivots[None, :3], axis=2).min(axis=1)
+            skin_tone += np.exp(-(distance[:, None]/.015)**2) * [.065, -.008, -.004]
+            tip = pivots[2]*.42 + pivots[3]*.58
+            nail = np.exp(-np.sum(((palm - tip - [0, 0, .006])/[.005, .008, .004])**2, axis=1))
+            skin_tone += nail[:, None] * [.23, .22, .185]
+        colors[self.mask] = skin_tone * (1.-rim) + [.019, .066, .083]*rim
+        surface(self.mesh, skin, colors, Path("/x9/rp_sheila_rigged_005_dif.jpg"))
         self.guides = []
         for i, radius in enumerate([.043, .033, .031] + [.010, .009, .008]*5):
             link = UsdGeom.Capsule.Define(stage, f"/World/ShopperLink{i:02d}")
@@ -112,8 +125,10 @@ class Shopper:
         for digit, spread, pivots, weight in self.digits:
             start = pivots[0]
             for i, (base, end) in enumerate(zip(pivots, pivots[1:])):
-                tilt = (.33 if digit == "Thumb" else .12) + i*.14 + flex*(.25+.48*i)
-                heading = spread if digit != "Thumb" else (.86, .48, .35)[i]
+                # Index leads, with a progressively softer curl toward the little finger.
+                curl = {"Thumb": .68, "Index": .54, "Mid": .74, "Ring": .92, "Pinky": 1.03}[digit]
+                tilt = (.36 if digit == "Thumb" else .09) + i*.14 + flex*curl*(.25+.48*i)
+                heading = spread if digit != "Thumb" else (.76, .49, .33)[i]
                 target = np.array([np.sin(heading), -np.cos(heading), -np.tan(tilt)])
                 rotation = align(end-base, target)
                 moved = (self.palm-base) @ rotation.T + start
@@ -125,23 +140,26 @@ class Shopper:
 
     def reach(self, t, scenario):
         position, angles, flex = reach_pose(t, scenario)
+        inspect = np.sin(np.pi*np.clip((t-1.02)/1.39, 0., 1.))**2
+        angles += inspect * np.array([-3.5, 5., -4.])
+        flex += .045 * inspect
         end_y = -.069 if scenario == "shelf-reach" else .215
         rest = np.clip((position[1]-end_y)/(.59-end_y), 0., 1.)
         # Reach below the observer wrist, then come up in front of the lane.
         position[0] = .252 - .225*rest**2
         position[1] += .120*rest + .039*(1-rest)
-        position[2] = .355 - .335*rest**1.6
+        position[2] = .351 - .331*rest**1.6
         angles[0] += 66. * rest**2
         # Lean toward the shelf as the palm reaches the same target. This keeps
         # the bent forearm under the stationary observer gripper at full reach.
-        lean = np.array([.032-.052*rest, .242*rest, -.050*(1-rest)])
+        lean = np.array([.063-.083*rest, .242*rest, -.050*(1-rest)])
         shoulder = self.shoulder + lean
         orientation = Rotation.from_euler("xyz", angles, degrees=True).as_matrix()
         wrist = position + orientation @ [0., .095, -.002]
         direction = wrist - shoulder
         d = np.linalg.norm(direction)
         direction /= d
-        bend = np.array([-.48, 0., -1.])
+        bend = np.array([-.32, 0., -1.])
         bend -= direction * (bend @ direction)
         bend /= np.linalg.norm(bend)
         u = np.linalg.norm(self.elbow - self.shoulder)
@@ -216,7 +234,7 @@ class Shopper:
             return
         elapsed = (tick-self.start) / self.hz
         # A shopper inspects the pack for an extra second, then retracts.
-        t = elapsed - np.clip(elapsed-1.65, 0., 1.)
+        t = elapsed - np.clip((elapsed-1.06)/2.3, 0., 1.)
         if t < 3.55:
             self.reach(t, scenario)
         elif self.stand_back(t-3.55):

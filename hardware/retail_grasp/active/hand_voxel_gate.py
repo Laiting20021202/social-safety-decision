@@ -51,14 +51,18 @@ def preview_age(sample, row):
     return DISPLAY_NS
 
 
-def current_geometry(sample, row, now, *, preview=False):
+# A delayed, still associated observation may veto motion. It can never authorize it.
+VETO_NS = 1_000_000_000
+
+
+def current_geometry(sample, row, now, *, preview=False, veto=False):
     """A packet cannot survive an empty pair, a new hand, or a camera outage."""
     if not sample or not row.get("camera_pair_valid"):
         return None
     stamps = row["stamps"]
     anchor = sample["stamps"]
     if (not 0 <= now - min(stamps) < (DISPLAY_OBSERVATION_NS if preview else FRESH_NS)
-            or not 0 <= now - min(anchor) < (preview_age(sample, row) if preview else FRESH_NS)
+            or not 0 <= now - min(anchor) < (preview_age(sample, row) if preview else VETO_NS if veto else FRESH_NS)
             or any(a > b for a, b in zip(anchor, stamps, strict=True))
             or min(anchor) < row["hand_epoch"]
             or sample["hand_epoch"] != row["hand_epoch"]):
@@ -76,7 +80,9 @@ def current_geometry(sample, row, now, *, preview=False):
                    for a in new for b in old)
         return sample if same else None
     for new, old in zip(current, origin, strict=True):
-        if len(new) != len(old) or any(sum(overlap(a, b) >= .65 for b in old) != 1 for a in new):
+        if (len(new) != len(old)
+                or any(sum(overlap(a, b) >= .65 for b in old) != 1 for a in new)
+                or any(sum(overlap(a, b) >= .65 for a in new) != 1 for b in old)):
             return None
     return sample
 
@@ -130,14 +136,15 @@ def follow_preview(sample, row, now):
     return {**sample, "boxes_m":predicted, "display_followed":True}
 
 
-def metric_boxes(packet, now, stamps):
+def metric_boxes(packet, now, stamps, *, veto=False):
     if not isinstance(packet, dict) or packet.get("preview_only"):
         return None
     anchor = packet.get("stamps")
     if (not isinstance(anchor, (list, tuple)) or len(anchor) != 2
             or any(type(t) is not int or t <= 0 for t in anchor)
             or any(a > b for a, b in zip(anchor, stamps, strict=True))
-            or not 0 <= now - min(anchor) <= FRESH_NS
+            or max(anchor) - min(anchor) > 45_000_000
+            or not 0 <= now - min(anchor) <= (VETO_NS if veto else FRESH_NS)
             or packet.get("unresolved") != [[], []]):
         return None
     boxes = packet.get("boxes_m")
@@ -155,4 +162,7 @@ def metric_boxes(packet, now, stamps):
             return None
         mm.append([math.floor((value - .020) * 1000) for value in lower]
                   + [math.ceil((value + .020) * 1000) for value in upper])
+    # Rounding and safety margins must fit the sweep's validated input range.
+    if any(any(b-a >= 300 for a,b in zip(v[:3],v[3:])) for v in mm):
+        return None
     return mm

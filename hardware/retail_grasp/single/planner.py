@@ -705,7 +705,15 @@ class Planning:
         if blocked:
             path = None
             failures = []
-            for _ in range(3):
+            if self.req.get("scene", {}).get("fixture") == "x9-b3-037":
+                # Route the wrist outboard of the shelf lip. This is a seed,
+                # with live endpoints and the same dense MoveIt checks.
+                outboard = [.476565, -.619119, .231050, .798648, .269233, -.363214, -.287012]
+                candidate = np.array([start, outboard, goal])
+                if all(self.valid("left", q) for q in dense(candidate, spacing=LIFT_SPACING)):
+                    path = candidate
+                    meta["observer_waypoint"] = "outboard"
+            for _ in range(3 if path is None else 0):
                 try:
                     candidate = self.plan("left", start, goal)
                     if not all(self.valid("left", q) for q in dense(candidate, spacing=LIFT_SPACING)):
@@ -1035,7 +1043,14 @@ class Planning:
             angles = ((-.015, -.09), (0., -.09), (0., -.07), (-.020, -.13),
                       (.025, -.11), (.055, -.235), (.04, -.235)) + angles
             grip_yaw = None
-        candidates = deque((slot, tilt, yaw, 4, None) for slot in self.req["slots"] for tilt, yaw in angles)
+        slots = self.req["slots"]
+        if self.req["scene"].get("fixture") == "x9-b3-037":
+            # Allow the measured grip to settle before the final press.
+            # Stay near a checked, upright approach rather than spending
+            # the online planning budget at the deepest edge of the lane.
+            target_x = self.req["scene"]["occupied_front_m"] - (.055 if initial_lift else .060)
+            slots = sorted(slots, key=lambda s: abs(s[0] - target_x))
+        candidates = deque((slot, tilt, yaw, 4, None) for slot in slots for tilt, yaw in angles)
         cells = {tuple(pair) for pair in self.req.get("deck_cells", [])}
         while candidates:
             slot, tilt, yaw, divisions, repair = candidates.popleft()

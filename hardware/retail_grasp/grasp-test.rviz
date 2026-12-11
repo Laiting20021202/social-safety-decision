@@ -4,7 +4,7 @@ Panels:
 Visualization Manager:
   Global Options:
     Fixed Frame: openarm_body_link0
-    Background Color: 38; 42; 48
+    Background Color: 228; 235; 239
   Displays:
     - Class: rviz_default_plugins/Grid
       Name: Ground

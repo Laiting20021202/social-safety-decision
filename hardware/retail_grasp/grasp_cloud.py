@@ -209,6 +209,7 @@ class GraspCloud:
         from active.hand_voxel_gate import checkpoint
 
         self.pair = self.latest = self.chest_image = None
+        self.new_pair = threading.Event()
         self.hand_checkpoint = checkpoint()
         self.hand_watch = self.latest_hand = self.last_localized_hand = None
         self.pairs = deque(maxlen=32)
@@ -247,6 +248,18 @@ class GraspCloud:
             self.pair = ((chest, chest_info), (wrist, wrist_info))
             if self.hand_checkpoint:
                 self.pairs.append((tuple(map(ns, (chest, wrist))), self.pair))
+                self.new_pair.set()
+
+    def hand_regions(self, stamps):
+        """Wait only for the exact RGB detections, never borrow another pair."""
+        deadline = time.monotonic() + .28
+        while not self.stop.is_set():
+            for row in reversed(self.hand_watch.voxel_pairs.copy()):
+                if tuple(row["stamps"]) == stamps:
+                    return row
+            if time.monotonic() >= deadline:
+                return None
+            self.stop.wait(.003)
 
     def feedback(self, stamp, values):
         self.joints.append((stamp, [values[n] for n in (*JOINTS, LEFT_FINGER)]))
@@ -275,6 +288,7 @@ class GraspCloud:
             last_surface = 0
             with TemporalPair(hand_checkpoint=self.hand_checkpoint) as model:
                 print(f"Thor Temporal MASt3R ready, RGB head {model.model['head_sha256']}", flush=True)
+                print(json.dumps(dict(event="temporal_runtime", **model.model)), flush=True)
                 while not self.stop.wait(.015):
                     chest_frames = self.chest_frames.copy()
                     if len(chest_frames) < 2 or time.time_ns() - ns(chest_frames[-1][0]) > 650_000_000:
@@ -283,10 +297,16 @@ class GraspCloud:
                     stamps = tuple(ns(rgb) for rgb, _ in list(chest_frames)[-2:])
                     if not 0 < stamps[1] - stamps[0] <= 1_000_000_000:
                         continue
+                    reading = self.hand_watch.result if self.hand_watch is not None else None
+                    parallel = bool(reading and reading.get("hand_epoch") and not display_only())
+                    if parallel:
+                        # Avoid starting a long decode on the previous queued frame.
+                        self.new_pair.clear()
+                        self.new_pair.wait(.10)
                     pair, history = self.pair, self.joints.copy()
                     if pair and history:
                         hand_row = None
-                        if self.hand_watch is not None:
+                        if self.hand_watch is not None and not parallel:
                             matched = dict(self.pairs.copy())
                             for row in reversed(self.hand_watch.voxel_pairs.copy()):
                                 key = tuple(row["stamps"])
@@ -299,7 +319,7 @@ class GraspCloud:
                     if pair and history:
                         times = tuple(ns(rgb) for rgb, _ in pair)
                         joints = [min(history, key=lambda row: abs(row[0]-t)) for t in times]
-                        has_hand = hand_row is not None and bool(hand_row["hands"] or hand_row["wrist_boxes"])
+                        has_hand = parallel or bool(hand_row and (hand_row["hands"] or hand_row["wrist_boxes"]))
                         usable = ((min(times) > last_surface or has_hand)
                                   and time.time_ns()-min(times) < 350_000_000
                                   and all(t > old for t, old in zip(times, pair_seen))
@@ -314,15 +334,30 @@ class GraspCloud:
                                 if pair_seen[0] and min(times)-min(pair_seen) > 1_000_000_000:
                                     model.reset("stereo_resumed")
                                 pair_seen = times
-                                image_boxes = [hand_row[k] for k in ("hands", "wrist_boxes")] if has_hand else None
-                                native_boxes = [[[value * 2 for value in box] for box in eye] for eye in image_boxes] if image_boxes else None
+                                image_boxes = None
+                                def regions():
+                                    nonlocal image_boxes, hand_row
+                                    if parallel:
+                                        hand_row = self.hand_regions(times)
+                                    if not hand_row or not hand_row["hand_epoch"]:
+                                        return [[], []]
+                                    image_boxes = [hand_row[k] for k in ("hands", "wrist_boxes")]
+                                    return [[[value*2 for value in box] for box in eye] for eye in image_boxes]
+
+                                native_boxes = (regions if parallel else regions()) if has_hand else None
                                 profile = ("hand_box" if has_hand and 0 < min(times)-last_surface < 750_000_000
                                            else "rgbd")
                                 submitted_ns = time.time_ns()
                                 result = model.infer(views, q, features=profile, hand_boxes=native_boxes)
-                                if has_hand and display_only():
-                                    print(json.dumps(dict(event="preview_hand_inference", stamps=times,
+                                has_hand = image_boxes is not None
+                                if has_hand:
+                                    event = "preview_hand_inference" if display_only() else "hand_inference"
+                                    print(json.dumps(dict(event=event, stamps=times,
                                                           finished_ns=time.time_ns(), boxes=image_boxes,
+                                                          memory_reused=result["sequence"]["memory_reused"],
+                                                          hand_head_sha256=model.model["hand_head_sha256"],
+                                                          rgb_head_sha256=model.model["head_sha256"],
+                                                          parallel=parallel,
                                                           **result.get("hand_geometry", {}),
                                                           failure=result.get("failure"),
                                                           metric_scale=result.get("metric_scale"),
@@ -340,6 +375,8 @@ class GraspCloud:
                                                             "base_from_chest": views[0]["base_from_optical"].tolist()}
                                         if self.latest_hand["boxes_m"]:
                                             self.last_localized_hand = self.latest_hand
+                                            if not display_only():
+                                                self.hand_watch.publish()
                                     if profile == "hand_box":
                                         continue
                                     pouch, objects = shelf_views(views, result, self.reference)

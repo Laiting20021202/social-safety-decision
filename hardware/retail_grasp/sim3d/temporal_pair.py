@@ -496,12 +496,22 @@ class TemporalPair(SemanticPair):
             if self._lease:
                 self._lease.close()
 
-    def _request(self, payload):
+    def _send(self, payload):
         wire = json.dumps(payload, allow_nan=False).encode() + b"\n"
         if len(wire) > MAX_LINE:
             raise TemporalError("Temporal request exceeds transport limit")
         self._process.stdin.write(wire)
         self._process.stdin.flush()
+
+    def _request(self, payload):
+        regions = payload.get("hand_boxes")
+        if callable(regions):
+            # Start the backbone while MediaPipe analyses this same pair.
+            self._send({**payload, "hand_boxes": "pending"})
+            self._send(dict(op="regions", request_id=payload["request_id"],
+                            stamps=payload["sequence"]["stamps_ns"], boxes=regions()))
+        else:
+            self._send(payload)
         result = self._receive(self.timeout)
         if result.get("request_id") != payload["request_id"]:
             raise TemporalError("Temporal response request mismatch")
@@ -738,6 +748,13 @@ def capture_dpt(model, *, descriptors=True):
         model.backbone._downstream_head = original
 
 
+def paired_regions(message, request):
+    if (message.get("op") != "regions" or message.get("request_id") != request["request_id"]
+            or message.get("stamps") != request["sequence"]["stamps_ns"]):
+        raise TemporalError("Hand regions do not belong to this exposure pair")
+    return message["boxes"]
+
+
 def _worker():
     with contextlib.redirect_stdout(sys.stderr):
         import live
@@ -864,6 +881,7 @@ def _worker():
             "model": metadata,
             "clearance_claim": False,
         }
+        pending_regions = request.get("hand_boxes") == "pending"
         try:
             output_profile = request.get("features", False)
             hand_boxes = request.get("hand_boxes")
@@ -979,6 +997,10 @@ def _worker():
                 if hand_boxes is not None:
                     from sim3d.hand_voxels import SCENE_START, localize, validate_boxes
 
+                    if pending_regions:
+                        line = sys.stdin.buffer.readline(MAX_LINE + 1)
+                        pending_regions = False
+                        hand_boxes = paired_regions(json.loads(line), request)
                     hand_boxes = validate_boxes(hand_boxes)
                     hand_inputs = {**arrays, "decoder": decoder[0]}
                     if hand_rays is not None:
@@ -1030,6 +1052,9 @@ def _worker():
             _emit(result)
             state.success()
         except Exception as exc:  # noqa: BLE001 - worker boundary resets both recurrent states
+            if pending_regions:
+                # An earlier decode failure must consume its own region message.
+                paired_regions(json.loads(sys.stdin.buffer.readline(MAX_LINE + 1)), request)
             model.reset()
             if state is not None:
                 state.fail("inference_failure")

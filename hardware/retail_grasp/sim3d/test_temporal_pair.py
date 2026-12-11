@@ -19,6 +19,7 @@ from sim3d.temporal_pair import (
     _evidence,
     joint_packet,
     metric_scale_audit,
+    paired_regions,
     provenance,
     validate_arrays,
 )
@@ -100,6 +101,31 @@ def next_packets(delta=100_000_000):
 
 
 class TemporalTests(unittest.TestCase):
+    def test_parallel_regions_match_both_exposures_and_request(self):
+        request = dict(request_id="r", sequence={"stamps_ns": [10, 12]})
+        match = dict(op="regions", request_id="r", stamps=[10, 12], boxes=[[], []])
+        self.assertEqual(paired_regions(match, request), [[], []])
+        for change in (dict(op="other"), dict(request_id="s"), dict(stamps=[10, 14]),
+                       dict(stamps=[11, 12]), dict(stamps=[12, 10])):
+            with self.assertRaises(TemporalError):
+                paired_regions({**match, **change}, request)
+
+    def test_backbone_starts_before_regions_are_read(self):
+        from unittest.mock import Mock
+        client = Mock(timeout=2)
+        client._receive.return_value = dict(request_id="r")
+        def regions():
+            self.assertEqual(client._send.call_count, 1)
+            self.assertEqual(client._send.call_args.args[0]["hand_boxes"], "pending")
+            return [[[1, 2, 3, 4]], []]
+        request = dict(request_id="r", sequence={"stamps_ns": [10, 12]}, hand_boxes=regions)
+        TemporalPair._request(client, request)
+        self.assertEqual(client._send.call_count, 2)
+        self.assertEqual(paired_regions(client._send.call_args.args[0], request),
+                         [[[1, 2, 3, 4]], []])
+        client._receive.assert_called_once_with(2)
+
+
     def test_hand_only_round_trip_still_rejects_stale_pose(self):
         with TemporalPair(worker_command=worker_command()) as model:
             g = model.infer(packets(), np.zeros(16), features="hand")

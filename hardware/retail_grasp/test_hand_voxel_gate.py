@@ -94,3 +94,90 @@ def test_preview_follows_fixed_eye_translation_without_granting_motion_clearance
                                [[-.042, -.05, .45], [.082, .05, .55]], atol=1.e-6)
     assert metric_boxes(tracked, 150, stamps) is None
     assert follow_preview(sample, row, 1_800_000_100) is None
+
+
+def test_delayed_voxels_are_only_a_veto_and_never_clear_a_hold():
+    from active.hand_voxel_gate import VETO_NS
+    guard = Guard("workstation", read_pair=lambda: None)
+    guard.grasp_test = guard.auto_resume = guard.stop_only = guard.voxel_gate = True
+    guard.route, guard.pose = Sweep(), (0.,) * 15
+    events = []
+    guard.voxel_report = lambda event, **r: events.append((event, r))
+    now = 2_000_000_000
+    image = [[9, 8, 45, 79]]
+    origin = now - FRESH_NS - 1
+    packet = dict(stamps=[origin]*2, unresolved=[[], []], image_boxes=[image, []],
+                  hand_epoch=origin, boxes_m=[[[.12, .1, .1], [.2, .2, .2]]])
+    row = dict(camera_pair_valid=True, stamps=[now]*2, hand_epoch=origin,
+               hands=image, wrist_boxes=[])
+    assert current_geometry(packet, row, now) is None
+    assert current_geometry(packet, row, now, veto=True) is packet
+    assert current_geometry(packet, dict(row, hand_epoch=now), now, veto=True) is None
+    assert metric_boxes(dict(packet, preview_only=True), now, row["stamps"], veto=True) is None
+    assert metric_boxes(packet, origin+VETO_NS+1, row["stamps"], veto=True) is None
+    for x in (.12, .42):
+        row["hand_veto"] = dict(packet, boxes_m=[[[x, .1, .1], [x+.08, .2, .2]]])
+        guard.assess_voxel_hands(row, image, [], row["stamps"], now)
+        assert guard.paused and guard.conflict and not guard.hand_metric
+        assert guard.voxel_hit and guard.blocks_candidate(guard.route, guard.pose)
+        assert not guard.visible_clear(guard.route)
+    assert [ev["hit"] for _, ev in events] == ["pouch", None]
+    assert all(ev["blocked"] and not ev["fresh"] for _, ev in events)
+
+
+def test_real_sweep_rejects_oversize_rounding_before_collision_lookup():
+    stamps = [1, 1]
+    packet = dict(stamps=stamps, unresolved=[[], []], boxes_m=[[[.1001, .1, .1], [.36, .2, .2]]])
+    assert metric_boxes(packet, 2, stamps) is None
+
+
+def test_voxel_hold_filters_empty_pair_and_repeated_exposures():
+    from active.hand_pause import Clearance
+    g = Guard("workstation", read_pair=lambda: None)
+    g.voxel_gate = g.paused = g.voxel_hit = True
+    g.pose = (0.,)*15
+    w = Clearance(0, 0)
+    def check(ms, present=False):
+        stamp = ms*1_000_000
+        g.last = [stamp]*2
+        g.present = present
+        return w.hand_clear_at_rest(g, True, stamp, present)
+    assert not check(100, True) and not check(210)
+    assert not check(230, True) and not check(385)
+    assert not check(385) and w.pairs == 1
+    assert not check(510) and not check(650)
+    assert not check(695) and w.pairs == 4
+    assert all(not check(t) for t in range(800, 2001, 100))
+    assert check(2050)
+
+
+def test_unique_match_in_both_directions():
+    from active.hand_voxel_gate import current_geometry
+    a = [10, 10, 30, 30]
+    b = [100, 100, 20, 20]
+    origin = dict(stamps=[10, 10], hand_epoch=10, image_boxes=[[a, b], []])
+    row = dict(stamps=[11, 11], hand_epoch=10, camera_pair_valid=True,
+               hands=[a, a], wrist_boxes=[])
+    assert current_geometry(origin, row, 12) is None
+    assert current_geometry(origin, row, 12, veto=True) is None
+    assert current_geometry(origin, dict(row, hands=[b, a]), 12) is origin
+
+
+def test_3d_separation_cannot_hide_projected_hand_without_landmarks():
+    from unittest.mock import Mock, patch
+    from active.hand_stop import SERIALS
+    now = 8_000_000_000
+    stamps = [now-5, now-1]
+    row = dict(run="workstation", serials=SERIALS, veto=False, independent=True,
+               stamps=stamps, hands=[[50, 50, 12, 20]], wrist_shapes=[], wrist_boxes=[],
+               wrist_view=None, camera_pair_valid=True,
+               hand_voxels=dict(stamps=stamps, unresolved=[[], []],
+                                boxes_m=[[[.4, .10, .20], [.49, .19, .27]]]))
+    guard = Guard("workstation", read_pair=lambda: row)
+    guard.grasp_test = guard.stop_only = guard.auto_resume = guard.voxel_gate = True
+    guard.route, guard.pose = Sweep(), (0.,)*15
+    guard.route.hand_intersection = Mock(return_value=("planned", "finger"))
+    with patch("time.time_ns", return_value=now):
+        guard.check()
+    guard.route.hand_intersection.assert_called_once()
+    assert guard.hand_metric and guard.conflict and guard.paused

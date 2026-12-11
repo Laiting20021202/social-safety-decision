@@ -184,8 +184,11 @@ def run(app):
         mount[:3, :3] = mount[:3, :3] @ Rotation.from_euler("x", 12., degrees=True).as_matrix()
     chest.pose(mount)
     overview = None
+    walkers = []
     if Path("/x9").is_dir():
         from sim3d.x9_store import Overview
+        from sim3d.aisle_motion import shoppers
+        walkers = shoppers(world.stage, Path("/x9"))
         overview = Overview(OUT)
         shoulder = Overview(OUT, shoulder=True)
     next_render = next_status = tick_due = start = time.monotonic()
@@ -342,6 +345,8 @@ def run(app):
                         or np.max(abs(axes-rendered_packet[1])) >= .002):
                     packet.asset.update_visual(points, axes)
                     rendered_packet = points.copy(), axes.copy()
+                for walker in walkers:
+                    walker.update(steps / 120.)
                 world.render()
                 stamp = feedback.header.stamp
                 captured = [cam.expose(stamp, renders >= 32) for cam in (chest, wrist)]

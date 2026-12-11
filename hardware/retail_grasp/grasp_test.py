@@ -117,6 +117,7 @@ class HandWatch:
         self.result = None
         self.temporal = temporal
         self.voxel_pairs = deque(maxlen=24)
+        self.publish_lock = threading.Lock()
         self.preview_frames = {}
         self.hand_epoch = 0
         if self.temporal is not None:
@@ -255,8 +256,6 @@ class HandWatch:
                                    tracked_pouch=getattr(self, "tracked_pouch", None),
                                    pouch_display=getattr(self, "pouch_display", None))
                 if self.temporal is not None:
-                    from active.hand_voxel_gate import current_geometry
-
                     chest_image = frames[CHEST].get(chest_t)
                     valid = (pair is not None and list(pair) == row["stamps"]
                              and chest_image is not None and chest_image[::8, ::8].std() >= 8
@@ -269,10 +268,27 @@ class HandWatch:
                     row["hand_epoch"] = self.hand_epoch
                     if valid:
                         self.voxel_pairs.append(row.copy())
-                    if self.hand_epoch:
-                        row["hand_voxels"] = current_geometry(self.temporal.latest_hand, row, now)
-                self.result = row
-                self.detections.publish(String(data=json.dumps(row, allow_nan=False)))
+                self.publish(row)
+
+    def publish(self, row=None):
+        """Refresh a just-localized hand without advancing either RGB timestamp."""
+        from active.hand_voxel_gate import current_geometry
+
+        with self.publish_lock:
+            refresh = row is None
+            if refresh:
+                if not self.result or not self.result.get("hand_epoch"):
+                    return
+                row = self.result.copy()
+            if row.get("hand_epoch"):
+                sample = self.temporal.latest_hand
+                sent = time.time_ns()
+                row["hand_voxels"] = current_geometry(sample, row, sent)
+                row["hand_veto"] = None if row["hand_voxels"] else current_geometry(sample, row, sent, veto=True)
+                if refresh and not (row["hand_voxels"] or row["hand_veto"]):
+                    return
+            self.result = row
+            self.detections.publish(String(data=json.dumps(row, allow_nan=False)))
 
     def read(self):
         if not self.thread.is_alive() or self.result is None:
@@ -413,7 +429,9 @@ def view():
         shelf_objects, shelf_stamp, shelf_stale = [], 0, False
         detections = node.create_publisher(String, "/cod_grasp/detections", qos_profile_sensor_data)
         from active.hand_voxel_gate import DISPLAY_OBSERVATION_NS, current_geometry, display_only, follow_preview, preview_age
-        hand_preview = display_only()
+        # Keep observation and control independent. Pending RGB outlines
+        # never replace the actual Thor geometry in the control messages.
+        hand_preview = bool(temporal.hand_checkpoint)
         watch = HandWatch(images, detections, temporal.joints, robot.model,
                           temporal if temporal.hand_checkpoint else None)
         from active.hand_preview import HandPreview, ShelfEdge
@@ -477,8 +495,8 @@ def view():
                 badge.ns = "hand_status"
                 badge.pose.position.x, badge.pose.position.z = .24, .793
                 badge.scale.z = .03
-                if current is True:
-                    badge.color.g = badge.color.b = .25
+                badge.color.r, badge.color.g, badge.color.b = (
+                    (.78, .035, .045) if current is True else (.025, .24, .20))
                 light.color.r, light.color.g, light.color.b = {
                     None: (.55, .55, .55), True: (1., .10, .06), False: (.12, .85, .28)
                 }[current]
@@ -597,6 +615,8 @@ def view():
                         for i, box in enumerate(packet["boxes_m"], 1):
                             extent = np.array(box)
                             objects.append((1, i, extent.mean(0), np.ptp(extent, axis=0)))
+                    if not display_only() and objects:
+                        hand_label = "Thor 3D" if now - hand_stamp < FRESH_NS else "Thor 3D / tracked"
                     if hand_preview:
                         metric, image = watch.preview_frames.get(row["stamps"][0], (None, None))
                         if edge_stamp != row["stamps"][0]:
@@ -607,7 +627,7 @@ def view():
                                     edge = edge_detector.observe(image, chest)
                         instant = preview_track.update(row, chest if calibrated else None,
                                                        metric, packet, now, edge=edge, foreground=foreground)
-                        if instant is not None:
+                        if instant is not None and (display_only() or not objects or now-hand_stamp >= FRESH_NS):
                             hand_stamp, bounds, hand_label = instant
                             objects = [(1, 1, bounds.mean(0), np.ptp(bounds, axis=0))]
                             # Match the existing viewer's display budget. An invalid
@@ -625,6 +645,7 @@ def view():
                     if notice != last_hand_notice:
                         marker = labels(notice, []).markers[0]
                         marker.ns = "hand_localization"
+                        marker.color.r, marker.color.g, marker.color.b = .6, .22, .015
                         marker.pose.position.x, marker.pose.position.z = .42, .87
                         marker.scale.z = .026
                         if not notice:
@@ -762,6 +783,8 @@ def observe(node, reader, watch, after_ns):
                 continue
             if not after_ns < frames[CHEST][0] <= ns(node.last[1]):
                 continue
+            if watch.result.get("camera_pair_valid") is False:
+                continue
             ts = watch.result["stamps"]
             if max(ts) - min(ts) > 45_000_000 or time.time_ns() - min(ts) > FRESH_NS:
                 continue
@@ -890,6 +913,10 @@ def run(preview):
         from active.hand_voxel_gate import checkpoint, display_only
 
         guard.voxel_gate = bool(checkpoint()) and not display_only()
+        if guard.voxel_gate:
+            guard.voxel_report = report
+            report("hand_guard_enabled", mode="voxel_sweep", head_sha256=station.digest(Path(checkpoint())),
+                   fresh_ms=FRESH_NS // 1_000_000, preview=False)
         publisher = node.create_publisher(Bool, STOP_TOPIC, LATCHED)
         held = node.create_publisher(MarkerArray, HELD_TOPIC, LATCHED)
 

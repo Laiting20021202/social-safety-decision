@@ -175,3 +175,57 @@ def test_metric_projection_is_calibrated_and_rejects_degenerate_landmarks():
     assert (lo < camera).all() and (camera < hi).all()
     assert rgb_extent(pixels, np.zeros_like(points), chest) is None
     assert rgb_extent(pixels, None, chest) is None
+
+
+def test_continuous_silhouette_bridge_requires_fresh_pixels_on_every_frame():
+    from active.hand_voxel_gate import DISPLAY_NS
+    ref = np.full((360, 640, 3), 150, "u1")
+    detector = ShelfEdge(ref, dict(visible_bounds_m=[[.25, -.3]]))
+    frame = ref.copy()
+    frame[64:180, 65:150] = [45, 55, 124]
+    t = 10**9
+    assert detector.foreground(frame, preview_row(t)) is None
+    for ms in range(100, 1700, 100):
+        assert detector.foreground(frame, preview_row(t+ms*10**6, 0)) is not None
+    assert detector.foreground(ref, preview_row(t+1650*10**6, 0)) is None
+    assert detector.foreground(frame, preview_row(t+1700*10**6, 0)) is None
+    assert detector.foreground(frame, preview_row(t+DISPLAY_NS, 0)) is None
+
+
+def test_aisle_view_uses_measured_endpoints_and_rejects_a_blocked_waypoint():
+    from unittest.mock import Mock
+    from single.planner import ARM, Planning, pose
+    start = np.array([.01, -.03, 0., 0., 0., 0., 0.])
+    goal = np.array([.44, -1.10, .40, 1.34, .25, -.69, -1.16])
+    task = Mock(q=dict(zip(ARM["left"], start)), req={"scene": {"fixture": "x9-b3-037"}},
+                failure="shelf/wrist_camera")
+    task.fk.side_effect = lambda side, q, link: pose(np.eye(3), [0, 0, q[3]*.15])
+    task.valid.side_effect = lambda side, q: not (.23 < q[0] < .26 and q[1] < -.5)
+    result = Planning.lift(task, goal)
+    assert result["observer_waypoint"] == "outboard"
+    np.testing.assert_equal(np.array(result["path"])[[0, -1]], [start, goal])
+    assert result["validated_samples"] > 100
+    task.plan.assert_not_called()
+    task.valid.side_effect = lambda side, q: not (.23 < q[0] < .26)
+    task.plan.side_effect = ValueError("no safe path")
+    result = Planning.lift(task, goal)
+    assert result["strategy"] == "HOLD" and "path" not in result
+
+
+@pytest.mark.parametrize(("initial", "distance"), [(True, .055), (False, .060)])
+def test_measured_press_leaves_room_for_grip_correction(initial, distance):
+    from unittest.mock import Mock
+    from single.planner import Planning
+    front = .353
+    slots = [[front-d, -.054, .314] for d in (.050, .055, .060, .062)]
+    task = Mock(req=dict(scene=dict(fixture="x9-b3-037", occupied_front_m=front), slots=slots))
+    task.record.return_value = dict(segments=[dict(name=s, q=[[0.]*7]) for s in ("lift", "seat")])
+    task.valid.return_value = True
+    # Refuse every proposal at the measured deck check. No IK or commands.
+    task.supported_pose.return_value = False
+    result = Planning.transfer(task, start=None if initial else np.zeros(7), tip_from_bag=np.eye(4))
+    assert "hold" in result
+    first = task.supported_pose.call_args_list[0].args[0]
+    assert first[0, 3] == pytest.approx(front-distance)
+    assert slots[0][0] == pytest.approx(front-.050)
+    task.ik.assert_not_called()

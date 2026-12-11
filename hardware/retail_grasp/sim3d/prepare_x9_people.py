@@ -57,6 +57,10 @@ def prepare(source, output):
     shopper(stage, source, "Kun", "Scene_02", 0, [-.64, 1.73], -32., [.043, .105, .12])
     shopper(stage, source, "AAA", "Scene_04", 140, [-.025, 2.60], -4., [.235, .061, .052])
     stage.GetRootLayer().Save()
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from sim3d.aisle_motion import bake
+    for name in ("Kun", "AAA"):
+        bake(source, name, output.parent)
 
 
 if __name__ == "__main__":
