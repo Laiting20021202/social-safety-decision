@@ -4,6 +4,7 @@ import cv2
 import numpy as np
 from pxr import Gf, Usd, UsdGeom, UsdPhysics
 
+from shoulder import APERTURE_MM, EYE, FOCAL_MM, TARGET
 from sim3d.x9_survey import RACK_FRONT
 
 
@@ -82,9 +83,9 @@ class Overview:
         target = np.array([.005, .16, .21])
         if shoulder:
             # Separate recording camera. Never publish this view as a sensor.
-            eye = np.array([.069, .155, .758])
-            target = np.array([.302, -.038, .300])
-            lens.CreateFocalLengthAttr(17.)
+            eye, target = EYE, TARGET
+            lens.CreateHorizontalApertureAttr(APERTURE_MM)
+            lens.CreateFocalLengthAttr(FOCAL_MM)
         rotation = Gf.Matrix4d().SetLookAt(Gf.Vec3d(*eye), Gf.Vec3d(*target), Gf.Vec3d(0, 0, 1)).GetInverse()
         q = Rotation.from_matrix(np.array(rotation)[:3, :3].T).as_quat()
         self.camera.set_world_pose(position=eye, orientation=q[[3, 0, 1, 2]], camera_axes="usd")

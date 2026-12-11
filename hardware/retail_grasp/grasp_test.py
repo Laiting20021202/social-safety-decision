@@ -463,7 +463,14 @@ def view():
         env = os.environ.copy()
         env.pop("QT_QPA_PLATFORM_PLUGIN_PATH", None)
         env.pop("QT_QPA_FONTDIR", None)
-        window = subprocess.Popen(["rviz2", "-d", str(HERE / "grasp-test.rviz"), *tf_remap], env=env)
+        config = HERE / "grasp-test.rviz"
+        if prefix := env.get("OPENARM_SHOULDER_VIEW"):
+            from shoulder import place_marker, shoulder_config
+
+            folder = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="openarm-rviz-")))
+            config = shoulder_config(config, folder / config.name)
+            env["AMENT_PREFIX_PATH"] = prefix + os.pathsep + env.get("AMENT_PREFIX_PATH", "")
+        window = subprocess.Popen(["rviz2", "-d", str(config), *tf_remap], env=env)
         stack.callback(lambda: window.terminate() if window.poll() is None else None)
         executor = SingleThreadedExecutor(context=node.context)
         executor.add_node(node)
@@ -481,6 +488,8 @@ def view():
         light.pose.orientation.w = 1.
         light.scale.x = light.scale.y = light.scale.z = .047
         light.color.a = 1.
+        if prefix:
+            place_marker(light, 43, 40, 30)
         while rclpy.ok() and window.poll() is None:
             time.sleep(.025)
             current = state["stopped"] if node.count_publishers(STOP_TOPIC) else None
@@ -495,6 +504,11 @@ def view():
                 badge.ns = "hand_status"
                 badge.pose.position.x, badge.pose.position.z = .24, .793
                 badge.scale.z = .03
+                if prefix:
+                    badge.text = {None: "WAIT", False: "CLEAR", True: "STOP"}[current]
+                    if source != "live joints":
+                        badge.text += "\n" + source.replace(" ", "-")
+                    place_marker(badge, 124, 40, 25)
                 badge.color.r, badge.color.g, badge.color.b = (
                     (.78, .035, .045) if current is True else (.025, .24, .20))
                 light.color.r, light.color.g, light.color.b = {
@@ -572,6 +586,8 @@ def view():
                                 m.text = state_label.split(" / ")[0]
                                 if obj["state"] == "occluded":
                                     m.text += " / last seen"
+                                if prefix:
+                                    m.text = "Last-seen" if obj["state"] == "occluded" else m.text.split()[0]
                                 m.scale.z = .020
                                 m.pose.position.z -= .14
                         if obj["state"] in ("partial", "occluded"):
@@ -588,6 +604,8 @@ def view():
                         m.color.r, m.color.g, m.color.b = .53, .63, .68
                         if m.text:
                             m.text = "Last pouch pose / waiting for joint feedback"
+                            if prefix:
+                                m.text = "Last-seen"
                     tracked.publish(marker)
                 last_track_draw = now
             row = watch.result
@@ -669,6 +687,11 @@ def view():
                     updates.markers.extend(observed.markers)
                     hand_draw = drawn
             if updates.markers:
+                if prefix:
+                    # OGRE expands spaces in these world-space labels. Keep provenance visible.
+                    for mark in updates.markers:
+                        if mark.text:
+                            mark.text = mark.text.replace(" / ", "-").replace(" + ", "+").replace(" ", "-")
                 recognition.publish(updates)
             frames, _, _, _, _ = images.snapshot()
             for name in (CHEST, WRIST):
@@ -722,12 +745,14 @@ def open_view(node):
     sources = ("grasp_test.py", "grasp_images.py", "grasp_background.py", "grasp_cloud.py",
                "single/hand_watch.py", "single/scene.py", "active/handoff.py", "sim3d/temporal_pair.py",
                "grasp_tracks.py", "active/hand_voxel_gate.py", "active/hand_preview.py", "sim3d/hand_voxels.py",
-               "sim3d/hand_rays.py", "sim3d/hand_presence.py", "sim3d/hand_extent.py", "grasp-test.rviz")
+               "sim3d/hand_rays.py", "sim3d/hand_presence.py", "sim3d/hand_extent.py", "grasp-test.rviz", "shoulder.py")
     revision = hashlib.sha256("".join(station.digest(HERE / f) for f in sources).encode()).hexdigest()
     from active.hand_voxel_gate import checkpoint, display_only
 
     hand_head = checkpoint()
     version = "OPENARM_GRASP_VIEW_VERSION=" + revision + (station.digest(Path(hand_head)) if hand_head else "")
+    if prefix := os.environ.get("OPENARM_SHOULDER_VIEW"):
+        version += "-" + station.digest(Path(prefix) / "lib/libopenarm_shoulder_view.so")
     if X9_REFERENCE:
         version += "-" + os.environ["OPENARM_X9_DIGEST"]
     if hand_head and display_only():
@@ -753,7 +778,7 @@ def open_view(node):
             args.append("--property=UnsetEnvironment=FASTDDS_DEFAULT_PROFILES_FILE ROS_DISCOVERY_SERVER")
         for name in ("DISPLAY", "XAUTHORITY", "ROS_DOMAIN_ID", "ROS_LOCALHOST_ONLY",
                      "RMW_IMPLEMENTATION", "PYTHONPATH", "OPENARM_GRASP_IO", "FASTRTPS_DEFAULT_PROFILES_FILE",
-                     "OPENARM_X9_REFERENCE", "OPENARM_X9_DIGEST",
+                     "OPENARM_X9_REFERENCE", "OPENARM_X9_DIGEST", "OPENARM_SHOULDER_VIEW",
                      "OPENARM_HAND_VOXEL_CHECKPOINT", "OPENARM_HAND_VOXEL_DISPLAY_ONLY"):
             if name in os.environ:
                 args.append(f"--setenv={name}={os.environ[name]}")

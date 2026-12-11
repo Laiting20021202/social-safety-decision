@@ -10,7 +10,7 @@ OpenArm ROS 2 workspace for the thesis **Active Visual Perception and Dynamic Ri
 |---|---|
 | Preview the route without sending motion commands | Run `./hardware/retail_grasp/openarm-cod-test grasp-test --preview` from the workstation with live cameras, joint feedback, and the taught reference data. [Test handbook](hardware/retail_grasp/README.md#grasp-test-固定工位單包夾取) |
 | Run the same test against Isaac | `./hardware/retail_grasp/openarm-cod-test grasp-test --isaac --start` uses live PhysX feedback and two RTX cameras on localhost domain 198, with the same Thor and RViz setup as hardware. Use `--hand inside` or `--hand outside` to select a visitor path and `--feed-offset-mm` to shift the initial pouch. [Hardware and Isaac architecture](hardware/retail_grasp/sim3d/grasp-parity.svg) · [Simulation commands and trial conditions](hardware/retail_grasp/sim3d/README.md#固定工位共用取放測試) · [Parity skill](.agents/skills/openarm-sim-parity/SKILL.md) |
-| Run the convenience-store demo | `./hardware/retail_grasp/voxel-grasp-test --isaac --start --hand inside` selects the calibrated hand model and the store assets. [Setup, data flow and English camera views](hardware/retail_grasp/sim3d/X9.md) · [Recorded measurements](results/shelf_restock/retail-voxel-20261211.json) |
+| Run the convenience-store demo | `./hardware/retail_grasp/voxel-grasp-test --isaac --start --hand inside` loads the store and calibrated hand model, then opens RViz from the left-shoulder viewpoint. [Setup, recording and views](hardware/retail_grasp/sim3d/X9.md) · [Shoulder run measurements](results/shelf_restock/retail-shoulder-20261211.json) |
 | Prepare an attended hardware test | [Startup and support requirements](hardware/retail_grasp/NOTES.md) · [Test procedure and ROS 2 interfaces](hardware/retail_grasp/README.md#grasp-test-固定工位單包夾取) |
 | Review the frozen 15-trial Isaac validation | [Measured outcomes, per-trial recordings, and workstation parity](results/shelf_restock/20261210-isaac-shared-grasp-validation/README.md) |
 | Review the Isaac chest-only mapping and placement pilots | [Point clouds, closed-grip press, and open-finger seating](results/shelf_restock/20261210-isaac-chest-tracking/README.md) |
@@ -96,7 +96,8 @@ flowchart LR
         Pair -->|"Timestamped 3D hand estimates"| Hands
         Hands -->|"Current landmarks and unique wrist registration"| Stereo
         Stereo -->|"Fresh stereo hand markers"| Display
-        Display -->|"/cod_grasp/status · transient-local MarkerArray"| RViz
+        Hands -->|"Latest wrist RGB timestamp"| Display
+        Display -->|"/cod_grasp/status · transient-local MarkerArray · sphere and text badge"| RViz
         Display -->|"/cod_grasp/tf and /cod_grasp/tf_static"| RViz
         Display -->|"/cod_grasp/rgb/{camera1,fixed_left} · projected boxes"| RViz
         Display -->|"/cod_grasp/cloud, /cod_grasp/fixture_cloud, /cod_grasp/pouch_cloud"| RViz
@@ -127,6 +128,12 @@ The green held-pouch marker follows the right gripper after confirmed closure. I
 HandWatch publishes hand evidence, fresh `tracked_pouch` measurements, and separate `pouch_display` status in `/cod_grasp/detections`. RViz displays the last confirmed placed-pouch box during occlusion or a stream gap. The marker retains the original measurement time, and a confirmed held pouch follows right-gripper FK. Same-exposure pouch probabilities can support local display bounds during partial occlusion. Reacquisition uses the print, position, and current Thor point support. The recent print-confirmed measurement and the independent `/cod_grasp/hand_stop` signal continue to govern control.
 
 The [store demo](hardware/retail_grasp/sim3d/X9.md) uses the same `grasp-test` application with a pinned hand model. When a hand appears, the workstation holds motion while localization is unresolved. It tests metric hand boxes against the measured pose and remaining swept volume of the robot and pouch. Delayed observations can only veto motion. After a hand hold, fresh empty observations must persist for 1.8 seconds at rest before the remaining route can be checked again. The RViz edge and RGB estimates serve only the display.
+
+The Isaac store launcher builds and caches the [Humble RViz view plugin](hardware/retail_grasp/shoulder_view/build.sh). The Isaac recording camera and the RViz 3D view share a [pose and lens ratio](hardware/retail_grasp/shoulder.py). RViz renders its ROS point cloud, robot and markers independently. The shoulder image goes only to the recording. The original [Orbit view](hardware/retail_grasp/grasp-test.rviz), chest and wrist sensors and motion controller are unchanged.
+
+The shoulder view shows a native RViz sphere and badge from `/cod_grasp/status`. The viewer combines the controller’s `/cod_grasp/hand_stop` signal with the freshness of the latest wrist RGB observation. Gray **WAIT**, green **CLEAR** and red **STOP** describe guard status. A camera interruption can also trigger a protective hold. Use the detection log to count hands and the joint feedback to establish standstill.
+
+In the [December 11 shoulder recording](hardware/retail_grasp/sim3d/X9.md#shoulder-view-checks), the hand outline stayed visible for all 135 audited RViz frames. The maximum box center error was 347.98 mm. The pouch stayed supported after withdrawal and finished 33.55° from vertical.
 
 The hardware option uses the surveyed physical fixture and live domain 4 interfaces. The December 11 passive check found both CAN buses in `ERROR-PASSIVE`. The NUC did not expose `/joint_states` or the controller manager service during the check. Physical pick, stopping distance, restart and placement still need attended validation.
 
