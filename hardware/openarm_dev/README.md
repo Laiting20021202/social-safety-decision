@@ -61,10 +61,30 @@ physical checks intentionally outside this delivery. At this revision:
 [CAN status-query evidence](evidence/new-can-status-query.json) records the
 authorized recovery and bounded request/reply test separately from passive checks.
 The restored image ID begins `sha256:df229efe6a30`; its full identity is in the
-Docker evidence. The resident container has `network=none`, no device mappings,
-no privileged access and only a `sleep infinity` entrypoint. The original new-host
-`openarm-dev` (`ba14f9e65f1d`) remains stopped. Delivery is tracked in
+Docker evidence. These JSON records retain the original acceptance instance,
+`openarm-dev-lab-20261213` / `bf19e7c84275`, rather than the current resident ID.
+The environment delivery was merged in
 [PR #35](https://github.com/Laiting20021202/social-safety-decision/pull/35).
+
+### Current stable deployment names
+
+The current container is **`openarm-dev-lab`** (`69de799fa977`), and its image tag
+is **`laiting-openarm-dev:lab`**. Neither local deployment name contains a date.
+Recreating the resident container refreshed Docker's displayed Image reference
+while reusing the exact same `sha256:df229efe6a30...` image ID. Added `/tmp` files
+were copied back with matching SHA-256 values, and the ROS/native-library smoke
+check passed again. The dated acceptance container and dated local image tag
+were removed; the original different `openarm-dev` (`ba14f9e65f1d`) remains stopped.
+
+The resident still has `network=none`, no device mappings, no privileged access
+and only a `sleep infinity` entrypoint. The dated GitHub release tag, asset
+checksums and historical acceptance JSON remain unchanged by this local naming
+change.
+
+The sole migration workspace on the new NUC is `~/laiting/openarm-dev-lab`.
+Private raw test outputs have moved to `~/.local/state/openarm-dev-lab`; the
+verified duplicate dated cache was removed (2,096,023,675 bytes). Restore examples
+use the separate `~/.cache/openarm-dev-lab` download cache.
 
 ## What the snapshot preserves
 
@@ -126,15 +146,15 @@ the restore command intentionally rejects an existing container name.
 
 ```bash
 python3 hardware/openarm_dev/restore.py \
-  --cache "$HOME/laiting/openarm-dev-20261213/artifacts" \
-  --container openarm-dev-lab-20261213
-docker cp hardware/openarm_dev/verify_files.py openarm-dev-lab-20261213:/tmp/verify-lab-files.py
-docker cp "$HOME/laiting/openarm-dev-20261213/artifacts/snapshot-files.json.gz" \
-  openarm-dev-lab-20261213:/tmp/snapshot-files.json.gz
-docker exec openarm-dev-lab-20261213 \
+  --cache "$HOME/.cache/openarm-dev-lab" \
+  --container openarm-dev-lab
+docker cp hardware/openarm_dev/verify_files.py openarm-dev-lab:/tmp/verify-lab-files.py
+docker cp "$HOME/.cache/openarm-dev-lab/snapshot-files.json.gz" \
+  openarm-dev-lab:/tmp/snapshot-files.json.gz
+docker exec openarm-dev-lab \
   python3 /tmp/verify-lab-files.py /tmp/snapshot-files.json.gz
-docker cp hardware/openarm_dev/smoke.sh openarm-dev-lab-20261213:/tmp/lab-smoke.sh
-docker exec openarm-dev-lab-20261213 bash /tmp/lab-smoke.sh
+docker cp hardware/openarm_dev/smoke.sh openarm-dev-lab:/tmp/lab-smoke.sh
+docker exec openarm-dev-lab bash /tmp/lab-smoke.sh
 ```
 
 The new container runs only `sleep infinity`, with no network or physical devices.
@@ -150,7 +170,7 @@ symlink targets with the captured index. Docker supplies `/etc/hosts`,
 are explicitly excluded from file parity. [smoke.sh](smoke.sh) imports ROS and
 NumPy, locates the OpenArm/RealSense ROS packages and loads the native libraries.
 It does not open a camera or a motor connection. After these checks, an interactive
-shell is available with `docker exec -it openarm-dev-lab-20261213 bash`.
+shell is available with `docker exec -it openarm-dev-lab bash`.
 
 This migration has not changed the default host/container of existing experiment
 launchers or connected their ROS control paths to the new resident container.
@@ -278,8 +298,10 @@ flowchart LR
     Capture -->|"rootfs.tar.gz / workspace.tar.gz / snapshot-files.json.gz"| Release
     Capture -->|"hashes and provenance"| Git
     subgraph New["New NUC / tidybot_openarm_new"]
+        Workspace["~/laiting/openarm-dev-lab / sole migration workspace"]
+        Cache["~/.cache/openarm-dev-lab / verified release downloads"]
         Restore["restore.py / checksum verification / offline Docker build"]
-        Isolated["openarm-dev-lab-20261213 / network none / no devices / sleep only"]
+        Isolated["openarm-dev-lab / laiting-openarm-dev:lab / network none / no devices / sleep only"]
         Verify["verify_files.py and smoke.sh / file parity and native libraries passed"]
         PCAN["PCAN can1 and can2 / CAN-FD 1M and 5M"]
         Passive["Host passive check / empty receiver tables / kernel logs unavailable"]
@@ -287,6 +309,8 @@ flowchart LR
         USB["Chest D435 / SDK 243522070379 and arm D415 / SDK 327322062928"]
         Camera["Separate camera_probe.cpp / selected USB / sequential RGB-D passed"]
         Color["Chest / auto exposure and white balance / five-second warmup tested"]
+        Workspace -->|"restore.py and snapshot.lock.json"| Restore
+        Cache -->|"SHA-256 checked archives"| Restore
         Restore -->|"isolated sleep-only container"| Isolated
         Isolated -->|"docker exec / no hardware access"| Verify
         PCAN -->|"SocketCAN state and passive counters"| Passive
@@ -296,8 +320,8 @@ flowchart LR
         USB -.->|"librealsense2 / separate explicit USB access"| Camera
         Camera -->|"RGB8 and active option readback"| Color
     end
-    Git -->|"restore code and snapshot.lock.json"| Restore
-    Release -->|"HTTPS / immutable archive hashes"| Restore
+    Git -->|"restore code and snapshot.lock.json"| Workspace
+    Release -->|"HTTPS / immutable archive hashes"| Cache
 ```
 
 ## Verification and recovery
@@ -320,7 +344,7 @@ PYTHONPATH=hardware/retail_grasp:.agents/skills/openarm-can-diagnostics/scripts 
 
 The capture does not pause, restart, reconfigure or launch controllers in the
 source container. The destination uses the distinct image tag
-`laiting-openarm-dev:lab-20261213` and container name `openarm-dev-lab-20261213`.
+`laiting-openarm-dev:lab` and container name `openarm-dev-lab`.
 Keep the lock and matching repository revision so the same release archives can
 be downloaded and checked again. The live capture is not a backup of process
 memory, omitted data or the destination's pre-existing environment.

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "host_alias": "tidybot_openarm_new",
-  "image_tag": "laiting-openarm-dev:lab-20261213",
+  "image_tag": "laiting-openarm-dev:lab",
   "warmup_seconds": 5,
   "width": 640,
   "height": 480,
