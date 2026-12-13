@@ -9,11 +9,14 @@ NUC's stopped container differ: 563 common Debian package versions and 24 compar
 source/configuration files changed. The lab-provided environment is archived once,
 with attribution, pinned checksums and an offline restore entry point. The live
 capture is [published](https://github.com/Laiting20021202/social-safety-decision/releases/tag/openarm-dev-lab-20261213)
-and restored on the new NUC in the isolated `openarm-dev-lab` container, using
+and restored on the new NUC in the `openarm-dev-lab` container, using
 image tag `laiting-openarm-dev:lab`. The original acceptance matched all 146,584
 file hashes and 15,137 symlink targets. The stable-name replacement retains the
 same image ID and passed the ROS/native-library smoke check again. The sole
-migration workspace is `~/laiting/openarm-dev-lab`. The operator-selected D435 chest and D415 arm cameras each
+migration workspace is `~/laiting/openarm-dev-lab`. This lab's resident now uses
+host networking to expose SocketCAN, with `NET_RAW` and a sleep-only entrypoint;
+ROS stays on domain `92` with localhost-only discovery. The generic archive
+restore still defaults to `network=none`. The operator-selected D435 chest and D415 arm cameras each
 passed ten RGB-D frame pairs, and the requested auto-exposure/white-balance test
 completed with five-second warmup reducing the chest tint. After motor power was
 restored, an authorized status query received all 16 disabled-drive replies with

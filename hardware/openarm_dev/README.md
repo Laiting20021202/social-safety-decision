@@ -68,23 +68,40 @@ The environment delivery was merged in
 
 ### Current stable deployment names
 
-The current container is **`openarm-dev-lab`** (`69de799fa977`), and its image tag
+The current container is **`openarm-dev-lab`** (`7a3845b1b2c4`), and its image tag
 is **`laiting-openarm-dev:lab`**. Neither local deployment name contains a date.
-Recreating the resident container refreshed Docker's displayed Image reference
-while reusing the exact same `sha256:df229efe6a30...` image ID. Added `/tmp` files
-were copied back with matching SHA-256 values, and the ROS/native-library smoke
-check passed again. The dated acceptance container and dated local image tag
-were removed; the original different `openarm-dev` (`ba14f9e65f1d`) remains stopped.
+This lab-specific recreation uses **host networking** and `NET_RAW`, with no
+`NET_ADMIN`, privileged access, device mappings or bind mounts. It still runs
+only `sleep infinity`, with `ROS_DOMAIN_ID=92` and `ROS_LOCALHOST_ONLY=1`. CAN
+interface configuration stays on the host; it need not be run inside this
+container, where `NET_ADMIN` is absent. The image ID remains `sha256:df229efe6a30...`; seven `/tmp`
+entries and `.bash_history` were preserved with matching hashes, ownership and
+permissions, and the ROS/native-library smoke check passed again.
 
-The resident still has `network=none`, no device mappings, no privileged access
-and only a `sleep infinity` entrypoint. The dated GitHub release tag, asset
-checksums and historical acceptance JSON remain unchanged by this local naming
-change.
+Container and host views of `can1`/`can2` matched at CAN-FD 1M/5M, with identical
+errors and RX/TX counters before/after the switch. No CAN configuration or frames
+were sent during this change. All 37 other containers retained their IDs, states
+and start times; the original different `openarm-dev` (`ba14f9e65f1d`) remains
+stopped. The dated release tag, asset checksums and historical acceptance JSON
+are unchanged. Unlike the old host's privileged host-network container, this
+resident does not use privileged mode. Post-switch passive checks passed for
+observable metadata; kernel `dmesg` remains permission-denied.
 
 The sole migration workspace on the new NUC is `~/laiting/openarm-dev-lab`.
 Private raw test outputs have moved to `~/.local/state/openarm-dev-lab`; the
 verified duplicate dated cache was removed (2,096,023,675 bytes). Restore examples
 use the separate `~/.cache/openarm-dev-lab` download cache.
+
+Enter the existing lab container, then read the exposed interface metadata:
+
+```bash
+docker exec -it openarm-dev-lab bash
+ip -d link show can1
+ip -d link show can2
+```
+
+These are passive link reads. Physical left/right wiring and motion remain
+unverified; host-network visibility is not hardware activation.
 
 ## What the snapshot preserves
 
@@ -157,7 +174,9 @@ docker cp hardware/openarm_dev/smoke.sh openarm-dev-lab:/tmp/lab-smoke.sh
 docker exec openarm-dev-lab bash /tmp/lab-smoke.sh
 ```
 
-The new container runs only `sleep infinity`, with no network or physical devices.
+The generic `restore.py --container` path runs only `sleep infinity`, with
+`network=none` and no physical devices. It does not select this lab's current
+host-network configuration as a general default.
 It does not launch ROS nodes, claim CAN, start cameras or replace `openarm-dev`.
 An existing container name is rejected. A different image under the chosen tag is
 also rejected. Omit `--container` to build the image only. `--download-only` verifies
@@ -240,7 +259,8 @@ with ten advancing color/depth frame pairs and valid depth samples each. RGB8
 stride was 1,920 bytes on both; auto exposure and auto white balance were enabled.
 They were tested sequentially in a separate camera environment using the archived
 SDK. This confirms acquisition, not concurrent dual-camera synchronization, new extrinsics
-or robot control. The resident restore container remains isolated from USB and CAN.
+or robot control. Those camera tests used separate explicit USB access; the
+current host-network resident has SocketCAN visibility but no USB device mounts.
 
 [camera_probe.cpp](camera_probe.cpp) now warms each selected stream for five
 seconds, skips framesets that repeat either constituent frame, then seeks ten
@@ -301,18 +321,22 @@ flowchart LR
         Workspace["~/laiting/openarm-dev-lab / sole migration workspace"]
         Cache["~/.cache/openarm-dev-lab / verified release downloads"]
         Restore["restore.py / checksum verification / offline Docker build"]
-        Isolated["openarm-dev-lab / laiting-openarm-dev:lab / network none / no devices / sleep only"]
-        Verify["verify_files.py and smoke.sh / file parity and native libraries passed"]
+        Default["Generic restore default / network none / no devices / sleep only"]
+        Resident["openarm-dev-lab / host network / NET_RAW / no NET_ADMIN<br/>domain 92 / localhost only / sleep only"]
+        Verify["Original file parity and repeated ROS/native smoke / passed"]
         PCAN["PCAN can1 and can2 / CAN-FD 1M and 5M"]
         Passive["Host passive check / empty receiver tables / kernel logs unavailable"]
-        Query["Authorized host status-only query / eight refreshes per bus"]
+        Query["Prior authorized host status-only query / eight refreshes per bus"]
         USB["Chest D435 / SDK 243522070379 and arm D415 / SDK 327322062928"]
         Camera["Separate camera_probe.cpp / selected USB / sequential RGB-D passed"]
         Color["Chest / auto exposure and white balance / five-second warmup tested"]
         Workspace -->|"restore.py and snapshot.lock.json"| Restore
         Cache -->|"SHA-256 checked archives"| Restore
-        Restore -->|"isolated sleep-only container"| Isolated
-        Isolated -->|"docker exec / no hardware access"| Verify
+        Restore -->|"generic isolated container"| Default
+        Default -.->|"lab-specific recreation / same image ID / tmp and history preserved"| Resident
+        Default -->|"original file and software checks"| Verify
+        Resident -->|"repeated native smoke / no CAN traffic"| Verify
+        PCAN -->|"shared host network namespace / passive ip link reads"| Resident
         PCAN -->|"SocketCAN state and passive counters"| Passive
         Query -->|"0x7FF and 0xCC / CAN-FD 1M and 5M"| PCAN
         PCAN -->|"0x11 through 0x18 / 16 matching replies / disabled state 0"| Query
@@ -349,7 +373,7 @@ Keep the lock and matching repository revision so the same release archives can
 be downloaded and checked again. The live capture is not a backup of process
 memory, omitted data or the destination's pre-existing environment.
 
-To retire this isolated deployment, stop/remove only its named container and
+To retire this lab deployment, stop/remove only its named container and
 remove only the migration image after checking that it is unused. Do not remove
 or stop the new host's pre-existing containers as part of rollback. Working-tree
 recovery is recorded separately in the repository-root [HANDOFF.md](../../HANDOFF.md).
