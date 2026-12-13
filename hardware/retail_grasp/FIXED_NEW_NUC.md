@@ -14,7 +14,9 @@ Use the validation ZIP from the [take13 Isaac run](../../results/shelf_restock/r
 
 The attended live command without `--check` performs the passive CAN preflight and checks the existing controller preload and hold, controller claims and live URDF on the New NUC. It uses the live model for limits and isolated MoveIt validation. At a supported, stationary start, it can make a checked inward correction for a small measured overrun, with every commanded target inside its joint limits. It then runs HOME, the recorded start and approach, grasp, lift, placement and return automatically. This mode uses live joints and gripper feedback without camera input. Align the physical pouch and shelf with the archived geometry and confirm clearance along the full route before starting.
 
-`/cod_grasp/obstacle_stop` is a separate transient-local `std_msgs/msg/Bool` input. Replay starts clear when no publisher is present. A `true` stops refreshing the finite trajectory windows, allowing the buffered brake to settle and the controllers to hold. An explicit `false` allows replay to continue after measured standstill and revalidation from live joints. When enabled separately, the profile-based perception process sends this topic when it confirms a hand inside the work area and clears it after a valid clear result. The profile-based `together` mode uses the hand-clear lease described below.
+If a recorded arm waypoint finishes outside the 0.015 rad measured tolerance, replay can use up to three endpoint corrections for the moving arm. Each attempt starts from fresh, stationary joint feedback. The correction stays within the live URDF position limits and existing encoder-relative command lead. MoveIt checks each corrective span before motion, and another correction requires a measured joint response. Replay verifies the original waypoint tolerance and checks the remaining path from the resulting measured pose. This uses the existing controller gains and CAN configuration.
+
+`/cod_grasp/obstacle_stop` is a separate transient-local `std_msgs/msg/Bool` input. Replay starts clear when no publisher is present. A `true` stops refreshing the finite trajectory windows, allowing the buffered brake to settle and the controllers to hold. An explicit `false` allows replay to continue after measured standstill. It discards stale commands and revalidates the correction or remaining path from live joints. When enabled separately, the profile-based perception process sends this topic when it confirms a hand inside the work area and clears it after a valid clear result. The profile-based `together` mode uses the hand-clear lease described below.
 
 ## Profile for the physical workcell
 
@@ -73,7 +75,10 @@ flowchart LR
         Motion["fixed_motion.py / checked paths and measured hold"]
         Archive["Take13 validation ZIP / joint references, static fixture and pouch fits"]
         Replay["fixed_isaac_motion.py / HOME, grasp, place and return"]
+        Correction["EndpointCorrection / fresh stationary feedback and up to three attempts"]
         Archive -->|"Recorded controller references"| Replay
+        Replay -->|"Measured waypoint error exceeds 0.015 rad"| Correction
+        Correction -->|"Moving arm only / live limits, lead and measured response"| Replay
         Terminal -->|"HOME checks right park, then left home, then final hold"| Motion
         Pair -->|"Fresh RGB hand evidence"| Viewer
         Viewer -->|"/cod_grasp/hand_stop and /cod_grasp/fixed_guard"| Motion
@@ -102,7 +107,7 @@ flowchart LR
     Model -->|"SSH / scene_hand cells, 3D boxes and synchronized scene points"| Viewer
     Motion -->|"stdin / fixed_validate with measured joints, path samples and the HOME hold"| Worker
     Worker -->|"stdout / validation result"| Motion
-    Replay -->|"stdin / recorded_validate with measured joints and archived geometry"| Worker
+    Replay -->|"stdin / recorded_validate / correction and remaining path from measured joints"| Worker
     Worker -->|"stdout / validation result"| Replay
     Motion -->|"DDS /openarm_dev_lab/{left,right}_joint_trajectory_controller/joint_trajectory and /openarm_dev_lab/right_gripper_controller/commands"| Driver
     Replay -->|"DDS /openarm_dev_lab/{left,right}_joint_trajectory_controller/joint_trajectory and /openarm_dev_lab/right_gripper_controller/commands"| Driver
@@ -116,9 +121,15 @@ The Bool at `/cod_grasp/hand_stop` can veto motion when true. Permission require
 
 ## Verification and remaining work
 
-### December 13 take13 motion replay
+### December 13 take13 HOME tracking
 
-The offline check validated 72,485 controller reference axis values and retained the path within one encoder count. Isolated MoveIt validated 13,927 state samples through the complete replay using a live New NUC URDF snapshot, the archived SRDF and the archived fixture. The 335 local tests included isolated ROS 2 Humble DDS coverage of a clear start without a publisher, a pause, and resumption with a fresh command after revalidation. The isolated path check created no hardware publishers. The New NUC bringup was stopped at the live inspection. Physical replay remains untested. [Replay evidence](../../results/shelf_restock/new-nuc-fixed-20261213.json)
+At 16:24:56 local time, the physical replay stopped at `home_right` before grasp. The controller reference for `openarm_right_joint2` reached +0.03746885 rad. Measured motion plateaued at +0.01430533 rad, leaving a 0.02316 rad error against the 0.015 rad endpoint tolerance. The source tracking SHA-256 is in `take13_home_tracking.hardware_attempt`. A passive read at 16:29:31 found the New NUC bringup stopped. The kernel log was unavailable. [Hardware trace summary](../../results/shelf_restock/new-nuc-fixed-20261213.json)
+
+The isolated rerun started the correction from that measured waypoint. MoveIt accepted a proposed command of +0.056462936 rad and checked the complete remaining route, with 13,938 state samples in total. The virtual actuator settled at +0.03329942 rad, 0.00417 rad from the nominal waypoint. The isolated rerun sent zero hardware commands, and 338 local tests passed. The physical response to the correction and the placement result remain unverified. [Correction test evidence](../../results/shelf_restock/new-nuc-fixed-20261213.json)
+
+### December 13 take13 motion replay baseline
+
+The offline check validated 72,485 controller reference axis values and retained the path within one encoder count. Isolated MoveIt validated 13,927 state samples through the complete replay using a live New NUC URDF snapshot, the archived SRDF and the archived fixture. The 335 local tests included isolated ROS 2 Humble DDS coverage of a clear start without a publisher, a pause, and resumption with a fresh command after revalidation. The isolated path check created no hardware publishers. This baseline preceded the physical HOME attempt. [Replay evidence](../../results/shelf_restock/new-nuc-fixed-20261213.json)
 
 ### December 13 HOME preflight, 15:42:39 local time
 

@@ -280,5 +280,37 @@
       "kernel_log_observed": false,
       "receipt_sha256": "5c525a870a61ff3b08c2969c9627c34876a00ad86d75496d39f569ea395ad0cd"
     }
+  },
+  "take13_home_tracking": {
+    "hardware_attempt": {
+      "first_right_home_feedback_utc": "2026-12-13T08:24:48.299928+00:00",
+      "last_right_home_feedback_utc": "2026-12-13T08:24:56.079923+00:00",
+      "tracking_sha256": "016a3fe9d28c21befdd14caa0cc9bcd98ac2a11d5227638f8cfaded02aabe614",
+      "first_failed_phase": "home_right",
+      "joint": "openarm_right_joint2",
+      "initial_measured_rad": -0.007820248722056888,
+      "last_reference_rad": 0.03746885133661243,
+      "last_measured_rad": 0.014305333028152845,
+      "residual_rad": 0.023163518308459585,
+      "endpoint_tolerance_rad": 0.015,
+      "assessment": "Controller reached the reference and encoder moved, then plateaued outside the measured endpoint tolerance before grasp"
+    },
+    "isolated_replay": {
+      "measurement_source": "The failed hardware waypoint, with a virtual response to the newly checked correction",
+      "candidate_command_rad": 0.056462936349549284,
+      "virtual_measured_rad": 0.0332994180410897,
+      "virtual_residual_rad": 0.0041694332955227315,
+      "moveit_checks": 13938,
+      "completed_full_path": true,
+      "publisher_commands_to_hardware": 0,
+      "tests_passed": 338
+    },
+    "latest_passive_check": {
+      "timestamp_utc": "2026-12-13T08:29:31.240555+00:00",
+      "bringup_observed_running": false,
+      "assessment": "incomplete_evidence",
+      "kernel_log_observed": false
+    },
+    "hardware_correction_verified": false
   }
 }

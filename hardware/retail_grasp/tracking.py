@@ -74,11 +74,11 @@ class EndpointCorrection:
     def __init__(self):
         self.last = {}
 
-    def step(self, target, actual, prior, limits, precision=False):
+    def step(self, target, actual, prior, limits, precision=False, *, tolerance=None):
         after = list(prior)
         for i, (want, measured, (lower, upper)) in enumerate(zip(target[:-1], actual, limits)):
             err = want - measured
-            threshold = .004 if precision and i >= 7 else .016
+            threshold = tolerance if tolerance is not None else (.004 if precision and i >= 7 else .016)
             if abs(err) <= threshold:
                 continue
             direction = copysign(1., err)

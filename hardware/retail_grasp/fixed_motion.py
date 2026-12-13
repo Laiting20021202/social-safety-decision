@@ -124,6 +124,10 @@ class Interlock:
             raise HandStop("Waiting for the single New NUC perception heartbeat")
         self.stop.check()
 
+class FixedWaypointLag(TrackingLag):
+    """The controller finished its span but the measured endpoint did not settle."""
+
+
 def stationary(q, v, target):
     return errors(q, target)[0] <= PARK_TOL and max(map(abs, v[:-1])) <= SPEED_TOL
 
@@ -180,7 +184,15 @@ class Drive:
             else:
                 first = None
             self.node.pump(.022)
-        raise TrackingLag("Fixed waypoint was not reached and held in measured feedback")
+        q, v = self.poll()
+        if epoch != self.player.scene_resumes:
+            raise LiftHold("Recheck the endpoint from the measured hold")
+        axis = max(range(14), key=lambda i: abs(q[i] - target[i]))
+        detail = (f"{JOINTS[axis]} measured {q[axis]:.5f} rad, target {target[axis]:.5f} rad, "
+                  f"error {target[axis] - q[axis]:+.5f} rad, max speed {max(map(abs, v[:-1])):.3f} rad/s")
+        if finger:
+            detail += f", gripper {q[-1]:.5f} m vs {target[-1]:.5f} m"
+        raise FixedWaypointLag("Fixed waypoint was not reached and held in measured feedback. " + detail)
 
     def arm(self, side, targets, phase, *, loaded=False):
         self.node.stage = phase
@@ -194,7 +206,7 @@ class Drive:
         for start, goal in zip(points[:-1], targets, strict=True):
             self.span(side, start, goal)
 
-    def span(self, side, start, goal):
+    def span(self, side, start, goal, *, settle_at=None):
         # Keep the brake tail within a single checked straight joint span.
         path = Trajectory(start, [goal], stop_at_knots=True)
         epoch = self.player.scene_resumes
@@ -221,7 +233,7 @@ class Drive:
             if elapsed >= path.duration:
                 break
         self.player.command = goal
-        self.endpoint(goal)
+        self.endpoint(goal if settle_at is None else settle_at)
 
     def opening(self, opening, phase, *, checked=False):
         self.node.stage = phase

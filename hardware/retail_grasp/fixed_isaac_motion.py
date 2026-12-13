@@ -17,12 +17,13 @@ from std_msgs.msg import Bool
 from active.hand_stop import LiftHold
 from active.pouch import corrected_grasp
 from active.worker import grasp_transform
-from fixed_motion import Drive, FINGER_TOL, SPEED_TOL, dense, live_session, stationary
+from fixed_motion import Drive, FINGER_TOL, PARK_TOL, SPEED_TOL, FixedWaypointLag, live_session, stationary
 from fixed_profile import CONTROL_NAMESPACE, OBSTACLE_TOPIC
 from geometry import rigid
 from native import report
-from route import ARM, ENCODER_TICK, JOINTS, LEFT_FINGER, PINCH, SHELF, active_rest_target, joint_limits
-from single.planner import Planning
+from route import ARM, ENCODER_TICK, JOINTS, LEFT_FINGER, PINCH, REST_ENCODER_BAND, SHELF, active_rest_target, joint_limits
+from single.planner import Planning, dense
+from tracking import EndpointCorrection
 from trajectory_profile import BRAKE, HORIZON
 
 PHASES = (
@@ -194,6 +195,56 @@ class RecordedDrive(Drive):
             raise
         report("fixed_route_checked", phase=phase, samples=checked["checked"])
 
+    def validate_arm_path(self, points, phase):
+        # The recorded pickup models the carried pouch after it clears the feed fixture.
+        self.validate(dense(np.asarray(points), .005), phase,
+                      loaded=self.player.grip is not None and phase != "lift",
+                      placed=self.placed and phase != "withdraw_from_shelf")
+
+    def span(self, side, start, goal):
+        try:
+            super().span(side, start, goal)
+            return False
+        except FixedWaypointLag as exc:
+            if self.node.stage == "supported_home":
+                raise
+            lag = exc
+
+        active = range(7) if side == "left" else range(7, 14)
+        offsets = [0.] * 14
+        correction = EndpointCorrection()
+        for _ in range(3):
+            pose, speed = self.poll()
+            if max(map(abs, speed[:-1])) > SPEED_TOL:
+                raise lag
+            nominal = tuple(want if i in active else pose[i] for i, want in enumerate(goal))
+            if any(abs(a - b) > PARK_TOL for i, (a, b) in enumerate(zip(pose[:-1], goal[:-1])) if i not in active):
+                raise lag
+            updated = correction.step(nominal, pose, offsets, self.config.limits, tolerance=PARK_TOL)
+            axes = [i for i in active if updated[i] != offsets[i]]
+            if not axes:
+                raise lag
+            command = (*[nominal[i] + updated[i] for i in range(14)], pose[-1])
+            revision = self.interlock.revision
+            self.validate_arm_path([pose, command], self.node.stage)
+            current, velocity = self.poll()
+            if revision != self.interlock.revision:
+                raise LiftHold("Recheck the tracking correction after the obstacle hold")
+            if (max(abs(a - b) for a, b in zip(current[:-1], pose[:-1])) > REST_ENCODER_BAND
+                    or abs(current[-1] - pose[-1]) > FINGER_TOL or max(map(abs, velocity[:-1])) > SPEED_TOL):
+                raise lag
+            report("recorded_endpoint_trim", phase=self.node.stage,
+                   joints={JOINTS[i]: {"target_rad": goal[i], "measured_rad": pose[i], "command_rad": command[i]}
+                           for i in axes})
+            self.player.command = pose
+            try:
+                super().span(side, pose, command, settle_at=goal)
+                return True
+            except FixedWaypointLag as exc:
+                lag = exc
+                offsets = updated
+        raise lag
+
     def move(self, side, targets, phase):
         self.node.stage = phase
         part = slice(0, 7) if side == "left" else slice(7, 14)
@@ -203,10 +254,7 @@ class RecordedDrive(Drive):
             revision = self.interlock.revision
             remaining = [(*p, *q[7:]) if side == "left" else (*q[:7], *p, q[-1]) for p in targets[index:]]
             points = [q, *remaining]
-            # The recorded pickup models the carried pouch after it clears the feed fixture.
-            self.validate(dense(np.asarray(points), .005), phase,
-                          loaded=self.player.grip is not None and phase != "lift",
-                          placed=self.placed and phase != "withdraw_from_shelf")
+            self.validate_arm_path(points, phase)
             current, velocity = self.poll()
             if revision != self.interlock.revision:
                 continue
@@ -214,12 +262,15 @@ class RecordedDrive(Drive):
                 raise RuntimeError("Joint feedback shifted while checking the recorded path")
             self.player.command = q
             for start, goal in zip(points[:-1], remaining, strict=True):
+                corrected = False
                 try:
                     if max(abs(a-b) for a,b in zip(start[part], goal[part])) >= ENCODER_TICK:
-                        self.span(side, start, goal)
+                        corrected = self.span(side, start, goal)
                 except LiftHold:
                     break
                 index += 1
+                if corrected:
+                    break
 
     def opening(self, opening, phase, *, checked=False):
         while True:

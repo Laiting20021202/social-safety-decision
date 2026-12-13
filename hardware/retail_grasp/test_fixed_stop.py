@@ -330,3 +330,59 @@ def test_recorded_motion_obstacle_bool_over_isolated_humble_dds():
         source.destroy_node()
         motion.destroy_node()
         rclpy.shutdown()
+
+
+@pytest.mark.parametrize("outcome", ["settled", "stalled", "obstacle"])
+def test_recorded_waypoint_compensates_a_small_measured_lag(monkeypatch, outcome):
+    from types import SimpleNamespace
+
+    from active.hand_stop import LiftHold
+    from fixed_isaac_motion import RecordedDrive
+    from fixed_motion import Drive, FixedWaypointLag, PARK_TOL
+
+    start = (0.,) * 8 + (-.007820249,) + (0.,) * 5 + (.0225,)
+    target = (0.,) * 8 + (.037468851,) + (0.,) * 5 + (.0225,)
+    failed = (0.,) * 8 + (.014305333,) + (0.,) * 5 + (.0225,)
+    drive = RecordedDrive.__new__(RecordedDrive)
+    drive.node = SimpleNamespace(stage="home_right")
+    drive.config = SimpleNamespace(limits=[(-3., 3.)]*14 + [(0., .044)])
+    drive.interlock = SimpleNamespace(revision=0)
+    drive.player = SimpleNamespace(grip=None, command=start)
+    drive.placed = False
+    pose = start
+    validations, commands = [], []
+
+    def attempt(self, side, begin, command, *, settle_at=None):
+        nonlocal pose
+        commands.append((side, begin, command, settle_at))
+        if settle_at is None or outcome == "stalled":
+            pose = failed
+            raise FixedWaypointLag("measured tracking lag")
+        pose = tuple(value - (target[i] - failed[i]) for i, value in enumerate(command))
+        assert abs(pose[8] - target[8]) <= PARK_TOL
+
+    def validate(path, phase, **_):
+        points = list(path)
+        assert phase == "home_right"
+        validations.append((tuple(points[0]), tuple(points[-1])))
+        if outcome == "obstacle":
+            drive.interlock.revision += 1
+
+    monkeypatch.setattr(Drive, "span", attempt)
+    drive.validate = validate
+    drive.poll = lambda: (pose, (0.,) * 15)
+    if outcome == "settled":
+        assert drive.span("right", start, target)
+    else:
+        with pytest.raises(LiftHold if outcome == "obstacle" else FixedWaypointLag):
+            drive.span("right", start, target)
+
+    assert len(validations) == 1
+    measured, candidate = validations[0]
+    assert measured == failed
+    assert candidate[8] == pytest.approx(.05646293576)
+    assert candidate[:8] == target[:8] and candidate[9:] == target[9:]
+    if outcome == "obstacle":
+        assert commands == [("right", start, target, None)]
+    else:
+        assert commands == [("right", start, target, None), ("right", failed, candidate, target)]
