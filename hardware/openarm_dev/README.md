@@ -92,16 +92,41 @@ Private raw test outputs have moved to `~/.local/state/openarm-dev-lab`; the
 verified duplicate dated cache was removed (2,096,023,675 bytes). Restore examples
 use the separate `~/.cache/openarm-dev-lab` download cache.
 
-Enter the existing lab container, then read the exposed interface metadata:
+### Open the container and start both arms
+
+On `tidybot_openarm_new`, open a shell in the personal lab container:
 
 ```bash
 docker exec -it openarm-dev-lab bash
-ip -d link show can1
-ip -d link show can2
 ```
 
-These are passive link reads. Physical left/right wiring and motion remain
-unverified; host-network visibility is not hardware activation.
+Inside the container, check that `can1` and `can2` are up:
+
+```bash
+ip -br link show type can
+```
+
+Both arm interfaces are already configured for CAN-FD at 1 Mbit/s arbitration
+and 5 Mbit/s data. The chassis uses `can0`.
+
+**The real launch enables the motors and commands a return to zero.** Before
+starting, physically verify `can1` is wired to the robot's right arm and `can2` to
+its left. Make sure both arms are supported, the workspace is clear, the
+emergency stop is reachable, and no other controller is using the arms.
+
+In the same container shell, run:
+
+```bash
+source /opt/ros/humble/setup.bash &&
+source /root/openarm/ros2_ws/install/local_setup.bash &&
+ros2 launch --launch-prefix /bin/true --launch-prefix-filter '^rviz2$' \
+  openarm_bringup openarm.bimanual.launch.py \
+  arm_type:=v10 use_fake_hardware:=false \
+  right_can_interface:=can1 left_can_interface:=can2 \
+  arm_prefix:=openarm_dev_lab
+```
+
+This starts both arms under `/openarm_dev_lab` and skips RViz on the NUC.
 
 ## What the snapshot preserves
 
