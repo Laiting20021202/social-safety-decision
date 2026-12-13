@@ -1,8 +1,21 @@
-# Handoff — 雙鏡三維控制與三包閉環驗收
+# Handoff — OpenArm 環境遷移與控制驗收
 
 提交與差異以 `git log`、`git show`、`git diff` 為準。
 
 ## Active Work
+
+### December 13 — archive the old lab environment and migrate to the new NUC
+
+- [x] ~~Publish the old lab `openarm-dev` once and restore it separately on `tidybot_openarm_new`.~~ [Release](https://github.com/Laiting20021202/social-safety-decision/releases/tag/openarm-dev-lab-20261213) asset digests match the [lock](hardware/openarm_dev/snapshot.lock.json). [Validation](hardware/openarm_dev/evidence/validation.json) records 146,584 file hashes and 15,137 symlink targets with zero mismatches, plus the isolated ROS/native-driver/RealSense smoke pass. The running `openarm-dev-lab-20261213` has no network/devices/privileged access and only sleeps; the original new-host `openarm-dev` remains stopped. Image/container identities are in [Docker evidence](hardware/openarm_dev/evidence/new-docker.json).
+- [x] ~~Verify the selected two cameras and the requested automatic exposure/white-balance behavior.~~ The operator confirmed **chest = D435 SDK `243522070379`**, **arm = D415 SDK `327322062928`**; [roles](hardware/openarm_dev/camera-roles.json) and [final acquisition](hardware/openarm_dev/evidence/new-cameras.json) bind the views to devices. The final probe compiled in the restored environment; both explicit serials passed five-second warmup and ten advancing RGB-D pairs, RGB8/stride 1,920 with auto exposure/WB enabled. Sequential acquisition does not qualify synchronization or new calibration. USB descriptor/firmware-update IDs differ from SDK serials and are not ROS serial filters.
+- The chest [warmup repeat](hardware/openarm_dev/evidence/new-chest-settled.json) visibly reduced the tint without an option setter. The user chose the auto-control test, which is complete; absolute color calibration was intentionally not performed. Images stay private. Keep explicit repeated `--serial` SDK IDs when extra cameras return; `--output DIR` is optional. [CLI checks](hardware/openarm_dev/evidence/validation.json) passed: missing/bare serial exits 2 before SDK context, help exits 0, and an absent requested serial exits 1 without opening another stream.
+- [x] ~~Complete the authorized PCAN status-only exchange.~~ [CAN evidence](hardware/openarm_dev/evidence/new-can-status-query.json) records an initial 0/16 response attempt when the operator later confirmed power was off. After restored power and confirmed support/clearance, the operator authorized one down/up per `can1`/`can2` preserving FD 1M/5M and eight status refreshes per bus. All 16 IDs `0x11`–`0x18` replied in disabled state `0`; each bus recorded TX +8 / RX +8, zero bus errors and `ERROR-ACTIVE`. `can0` was untouched; no enable/disable, motion, control or parameter-write commands were sent.
+- Final passive receiver tables are visible/empty, and idle disabled-drive silence is expected. Kernel logs remain permission-denied. Motor health, motion readiness and physical left/right PCAN wiring are unverified; do not infer them from successful status replies. Any future active test needs current authorization and on-site conditions.
+- The delivery branch is `codex/build-openarm-dev-migration` in `/home/david/.local/state/openarm-dev-migration-20261213`. The existing [PR #35](https://github.com/Laiting20021202/social-safety-decision/pull/35) carries this work; check its current head and CI before integration. Nine archive/restore tests and the bounded refresh helper test passed; [rerun commands](hardware/openarm_dev/README.md#verification-and-recovery) are recorded. The restore-verified checkpoint is `/home/david/.local/state/openarm-recovery/20261213-openarm-dev-migration/delivery-checkpoint` (883 files, index and HEAD); the workstation checkpoint preserves the mixed source tree and records its nested-repository exclusions.
+- Preserve both original environments: their comparison found 563 differing common package versions and 24 changed common source/config files. Capture v4 did not pause/restart the source; the database/workspace stability checks passed. Private attempts stay under the old NUC's `/home/hrclab/laiting/environment-backups/`; interrupted attempts must not be published. Keep credential exclusions and exact SHA exceptions for two Ubuntu public test-key fixtures. The [environment handbook](hardware/openarm_dev/README.md) owns archive scope and recovery details.
+- Integration status is authoritative in [PR #35](https://github.com/Laiting20021202/social-safety-decision/pull/35). If it is open, the primary agent reviews the current diff, runs staged delivery checks and verifies current-head CI/merge conditions before integration. If it is merged, this environment delivery requires no further hardware work. Existing launcher host/container defaults, new-robot calibration, CAN side mapping and arm actuation are intentionally outside this delivery.
+
+### December 9 — fixed-workcell research delivery
 
 12 月 9 日的固定工位單包取放已整理為軟體測試交付。先看[單包系統手冊與實機紀錄](hardware/retail_grasp/README.md#grasp-test-固定工位單包夾取)和 [PR #27](https://github.com/Laiting20021202/social-safety-decision/pull/27)。本次的驗收證據為離線回放、關節與影像紀錄、RViz 顯示及 ROS 2 隔離測試。新版完整取放、暫停後續走與停距待實機驗收。
 
@@ -13,7 +26,7 @@
 - [ ] 物件融合配對驗證 — 依[研究紀錄](research/object_scene_fusion/README.md)比較 Temporal 原版、單張 mask、影片 ID 及外來人手 veto。驗收需同曝光／時戳、遮擋反例與獨立標註，再考慮接入控制。
 - [x] ~~固定真人影像比較與裁切搜尋回歸~~ — [三個 profile](results/object_scene_fusion/real-hand-search-probe.json)共 63 次離線推論，任一手為 7／12、10／12、10／12，新增完整搜尋找回 813 的右下接觸手框，406 兩接觸手保留。10 項 sim3d 測試通過，340／380 仍漏、兩張胸鏡盲區無偵測，未驗完整手部召回或控制。
 
-### Next session — 三包障礙閉環
+### Research follow-up — 三包障礙閉環
 
 以最新 `origin/main` 建立隔離 checkout，依[雙鏡模擬手冊](hardware/retail_grasp/sim3d/README.md)的固定版本取得站點資料。先用相同曝光重播 run10 的持袋碰撞，驗證包絡涵蓋袋體及量測不確定度，再測試障礙暫停、可行改道及撤出後續走。驗收包含三包各自的物理計分、零非預期接觸，以及三種場景的感知時效。原工作樹及暫存區仍有使用者工作。
 
@@ -65,5 +78,7 @@ Remaining research includes the deformed pouch envelope, ghost occupancy, route 
 已補真人介入正例，無像素真值或控制驗證。[雙目探測](results/object_scene_fusion/stereo-probe.json)在兩個 Isaac 曝光中，用已知基線把已放袋面的誤差中位數從 33.62 降至 20.51 mm，全圖尾端誤差仍大，沒有部署到控制。
 
 ## Intentionally not done
+
+The December 13 environment delivery does not retarget experiment launchers, map PCAN channels to physical arms, validate new-robot calibration, enable/move motors or perform absolute color calibration. Its status-only exchange is not motion acceptance.
 
 尚未整合自動語意、物件關係或完整三維速度，沒有共同 backbone 或聯合訓練。本批沒有實體動作或 sim2real 驗收。原始資料與模型維持私有，舊備份遷移收據留在 `~/.local/state/openarm-recovery/`，不把清理或搬動資料當成下一步預設動作。

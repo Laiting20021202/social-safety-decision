@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "snapshot_id": "783715376e345b3a2a4b3765e5128b37a346623b483802c64311b8a303e4aa31",
+  "tag": "laiting-openarm-dev:lab-20261213",
+  "release_tag": "openarm-dev-lab-20261213",
+  "platform": "linux/amd64",
+  "source": {
+    "container": "4e12ec35817446b93f286dfabb5968a30f4f59d944e401da22d499b2dce03b66",
+    "image": "sha256:791bc885fabe07f8f4cce709f96d4cb0b43ffc295eeaf0c2e518ea9e188fc74b",
+    "repository": "https://github.com/hrc-pme/openarm_dev",
+    "base_commit": "3eaa3361d84866394ff5fa9865514aed80af4833"
+  },
+  "assets": [
+    {
+      "name": "rootfs.tar.gz",
+      "bytes": 1788131187,
+      "sha256": "4419789197a94752276716287f27676a27c262b45e945969cf49b46e178575df",
+      "url": "https://github.com/Laiting20021202/social-safety-decision/releases/download/openarm-dev-lab-20261213/rootfs.tar.gz"
+    },
+    {
+      "name": "workspace.tar.gz",
+      "bytes": 301249082,
+      "sha256": "d7cfe860a404109d1d221174f54d403ce287df1b59be7703d2498807963f125f",
+      "url": "https://github.com/Laiting20021202/social-safety-decision/releases/download/openarm-dev-lab-20261213/workspace.tar.gz"
+    },
+    {
+      "name": "snapshot-files.json.gz",
+      "bytes": 6642608,
+      "sha256": "6deaa9fd73f9e5060235623bec355e31c91fcfc68ed6a55a428ebcc941504f0f",
+      "url": "https://github.com/Laiting20021202/social-safety-decision/releases/download/openarm-dev-lab-20261213/snapshot-files.json.gz"
+    }
+  ],
+  "archives": {
+    "rootfs.tar.gz": {
+      "sha256": "4419789197a94752276716287f27676a27c262b45e945969cf49b46e178575df",
+      "parts": [
+        "rootfs.tar.gz"
+      ]
+    },
+    "workspace.tar.gz": {
+      "sha256": "d7cfe860a404109d1d221174f54d403ce287df1b59be7703d2498807963f125f",
+      "parts": [
+        "workspace.tar.gz"
+      ]
+    }
+  }
+}

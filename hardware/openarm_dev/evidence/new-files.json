@@ -1,0 +1,11 @@
+{
+  "files_checked": 146584,
+  "symlinks_checked": 15137,
+  "docker_runtime_files_excluded": [
+    "etc/hostname",
+    "etc/hosts",
+    "etc/resolv.conf"
+  ],
+  "mismatches": [],
+  "software_files_verified": true
+}

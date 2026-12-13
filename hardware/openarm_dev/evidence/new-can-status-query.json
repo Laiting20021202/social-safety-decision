@@ -1,0 +1,676 @@
+{
+  "host": "hrc631-NUC",
+  "checked_at_utc": "2026-12-13T06:21:40.014311+00:00",
+  "authorization": "Operator confirmed motor power, support and clearance; explicitly authorized one down/up per can1/can2 preserving FD 1M/5M and one eight-refresh batch per bus.",
+  "prior_failure": {
+    "replies": 0,
+    "requests_per_bus": 8,
+    "after_state": "ERROR-PASSIVE",
+    "after_bus_error_counters": {
+      "tx": 128,
+      "rx": 0
+    },
+    "operator_later_confirmed_motor_power_was_off": true
+  },
+  "reset": {
+    "commands": [
+      [
+        "ip",
+        "link",
+        "set",
+        "dev",
+        "can1",
+        "down"
+      ],
+      [
+        "ip",
+        "link",
+        "set",
+        "dev",
+        "can1",
+        "up"
+      ],
+      [
+        "ip",
+        "link",
+        "set",
+        "dev",
+        "can2",
+        "down"
+      ],
+      [
+        "ip",
+        "link",
+        "set",
+        "dev",
+        "can2",
+        "up"
+      ]
+    ],
+    "bitrate_and_fd_preserved": true,
+    "can0_touched": false,
+    "before": {
+      "can1": {
+        "state": "ERROR-WARNING",
+        "bitrate": 1000000,
+        "data_bitrate": 5000000,
+        "fd": true,
+        "bus_error_counters": {
+          "tx": 120,
+          "rx": 0
+        },
+        "stats": {
+          "rx": {
+            "bytes": 0,
+            "packets": 0,
+            "errors": 0,
+            "dropped": 0,
+            "over_errors": 0,
+            "multicast": 0
+          },
+          "tx": {
+            "bytes": 64,
+            "packets": 8,
+            "errors": 0,
+            "dropped": 0,
+            "carrier_errors": 0,
+            "collisions": 0
+          }
+        }
+      },
+      "can2": {
+        "state": "ERROR-WARNING",
+        "bitrate": 1000000,
+        "data_bitrate": 5000000,
+        "fd": true,
+        "bus_error_counters": {
+          "tx": 120,
+          "rx": 0
+        },
+        "stats": {
+          "rx": {
+            "bytes": 0,
+            "packets": 0,
+            "errors": 0,
+            "dropped": 0,
+            "over_errors": 0,
+            "multicast": 0
+          },
+          "tx": {
+            "bytes": 64,
+            "packets": 8,
+            "errors": 0,
+            "dropped": 0,
+            "carrier_errors": 0,
+            "collisions": 0
+          }
+        }
+      }
+    },
+    "after": {
+      "can1": {
+        "state": "ERROR-ACTIVE",
+        "bitrate": 1000000,
+        "data_bitrate": 5000000,
+        "fd": true,
+        "bus_error_counters": {
+          "tx": 0,
+          "rx": 0
+        },
+        "stats": {
+          "rx": {
+            "bytes": 0,
+            "packets": 0,
+            "errors": 0,
+            "dropped": 0,
+            "over_errors": 0,
+            "multicast": 0
+          },
+          "tx": {
+            "bytes": 64,
+            "packets": 8,
+            "errors": 0,
+            "dropped": 0,
+            "carrier_errors": 0,
+            "collisions": 0
+          }
+        }
+      },
+      "can2": {
+        "state": "ERROR-ACTIVE",
+        "bitrate": 1000000,
+        "data_bitrate": 5000000,
+        "fd": true,
+        "bus_error_counters": {
+          "tx": 0,
+          "rx": 0
+        },
+        "stats": {
+          "rx": {
+            "bytes": 0,
+            "packets": 0,
+            "errors": 0,
+            "dropped": 0,
+            "over_errors": 0,
+            "multicast": 0
+          },
+          "tx": {
+            "bytes": 64,
+            "packets": 8,
+            "errors": 0,
+            "dropped": 0,
+            "carrier_errors": 0,
+            "collisions": 0
+          }
+        }
+      }
+    }
+  },
+  "query_plan": {
+    "interfaces": [
+      "can1",
+      "can2"
+    ],
+    "can_id": "0x7FF",
+    "fd_brs": true,
+    "requests_per_bus": 8,
+    "payloads": [
+      "0100cc0000000000",
+      "0200cc0000000000",
+      "0300cc0000000000",
+      "0400cc0000000000",
+      "0500cc0000000000",
+      "0600cc0000000000",
+      "0700cc0000000000",
+      "0800cc0000000000"
+    ],
+    "motor_enable_disable_or_control_commands": 0,
+    "parameter_writes": 0,
+    "interface_changes": 0
+  },
+  "before_query": {
+    "can1": {
+      "state": "ERROR-ACTIVE",
+      "bitrate": 1000000,
+      "data_bitrate": 5000000,
+      "fd": true,
+      "bus_error_counters": {
+        "tx": 0,
+        "rx": 0
+      },
+      "stats": {
+        "rx": {
+          "bytes": 0,
+          "packets": 0,
+          "errors": 0,
+          "dropped": 0,
+          "over_errors": 0,
+          "multicast": 0
+        },
+        "tx": {
+          "bytes": 64,
+          "packets": 8,
+          "errors": 0,
+          "dropped": 0,
+          "carrier_errors": 0,
+          "collisions": 0
+        }
+      }
+    },
+    "can2": {
+      "state": "ERROR-ACTIVE",
+      "bitrate": 1000000,
+      "data_bitrate": 5000000,
+      "fd": true,
+      "bus_error_counters": {
+        "tx": 0,
+        "rx": 0
+      },
+      "stats": {
+        "rx": {
+          "bytes": 0,
+          "packets": 0,
+          "errors": 0,
+          "dropped": 0,
+          "over_errors": 0,
+          "multicast": 0
+        },
+        "tx": {
+          "bytes": 64,
+          "packets": 8,
+          "errors": 0,
+          "dropped": 0,
+          "carrier_errors": 0,
+          "collisions": 0
+        }
+      }
+    }
+  },
+  "after_query": {
+    "can1": {
+      "state": "ERROR-ACTIVE",
+      "bitrate": 1000000,
+      "data_bitrate": 5000000,
+      "fd": true,
+      "bus_error_counters": {
+        "tx": 0,
+        "rx": 0
+      },
+      "stats": {
+        "rx": {
+          "bytes": 64,
+          "packets": 8,
+          "errors": 0,
+          "dropped": 0,
+          "over_errors": 0,
+          "multicast": 0
+        },
+        "tx": {
+          "bytes": 128,
+          "packets": 16,
+          "errors": 0,
+          "dropped": 0,
+          "carrier_errors": 0,
+          "collisions": 0
+        }
+      }
+    },
+    "can2": {
+      "state": "ERROR-ACTIVE",
+      "bitrate": 1000000,
+      "data_bitrate": 5000000,
+      "fd": true,
+      "bus_error_counters": {
+        "tx": 0,
+        "rx": 0
+      },
+      "stats": {
+        "rx": {
+          "bytes": 64,
+          "packets": 8,
+          "errors": 0,
+          "dropped": 0,
+          "over_errors": 0,
+          "multicast": 0
+        },
+        "tx": {
+          "bytes": 128,
+          "packets": 16,
+          "errors": 0,
+          "dropped": 0,
+          "carrier_errors": 0,
+          "collisions": 0
+        }
+      }
+    }
+  },
+  "stats_delta": {
+    "can1": {
+      "rx": {
+        "packets": 8,
+        "bytes": 64,
+        "errors": 0,
+        "dropped": 0
+      },
+      "tx": {
+        "packets": 8,
+        "bytes": 64,
+        "errors": 0,
+        "dropped": 0
+      }
+    },
+    "can2": {
+      "rx": {
+        "packets": 8,
+        "bytes": 64,
+        "errors": 0,
+        "dropped": 0
+      },
+      "tx": {
+        "packets": 8,
+        "bytes": 64,
+        "errors": 0,
+        "dropped": 0
+      }
+    }
+  },
+  "samples": {
+    "can1/0x11": {
+      "received_unix": 1797142879.376051,
+      "drive_state_code": 0
+    },
+    "can2/0x11": {
+      "received_unix": 1797142879.3760574,
+      "drive_state_code": 0
+    },
+    "can1/0x12": {
+      "received_unix": 1797142879.3760824,
+      "drive_state_code": 0
+    },
+    "can2/0x12": {
+      "received_unix": 1797142879.376085,
+      "drive_state_code": 0
+    },
+    "can1/0x13": {
+      "received_unix": 1797142879.3762856,
+      "drive_state_code": 0
+    },
+    "can2/0x13": {
+      "received_unix": 1797142879.3762906,
+      "drive_state_code": 0
+    },
+    "can1/0x14": {
+      "received_unix": 1797142879.3762982,
+      "drive_state_code": 0
+    },
+    "can2/0x14": {
+      "received_unix": 1797142879.3763,
+      "drive_state_code": 0
+    },
+    "can1/0x15": {
+      "received_unix": 1797142879.3764894,
+      "drive_state_code": 0
+    },
+    "can2/0x15": {
+      "received_unix": 1797142879.3764944,
+      "drive_state_code": 0
+    },
+    "can1/0x16": {
+      "received_unix": 1797142879.3765018,
+      "drive_state_code": 0
+    },
+    "can2/0x16": {
+      "received_unix": 1797142879.3765037,
+      "drive_state_code": 0
+    },
+    "can1/0x17": {
+      "received_unix": 1797142879.3766549,
+      "drive_state_code": 0
+    },
+    "can2/0x17": {
+      "received_unix": 1797142879.3766599,
+      "drive_state_code": 0
+    },
+    "can1/0x18": {
+      "received_unix": 1797142879.3766668,
+      "drive_state_code": 0
+    },
+    "can2/0x18": {
+      "received_unix": 1797142879.3768432,
+      "drive_state_code": 0
+    }
+  },
+  "missing": [],
+  "unexpected_states": {},
+  "observed_frames": [
+    {
+      "interface": "can1",
+      "socket_frame_bytes": 72,
+      "can_id": "0x7ff",
+      "length": 8,
+      "flags": 5,
+      "data_hex": "0100cc0000000000"
+    },
+    {
+      "interface": "can2",
+      "socket_frame_bytes": 72,
+      "can_id": "0x7ff",
+      "length": 8,
+      "flags": 5,
+      "data_hex": "0100cc0000000000"
+    },
+    {
+      "interface": "can1",
+      "socket_frame_bytes": 72,
+      "can_id": "0x7ff",
+      "length": 8,
+      "flags": 5,
+      "data_hex": "0200cc0000000000"
+    },
+    {
+      "interface": "can2",
+      "socket_frame_bytes": 72,
+      "can_id": "0x7ff",
+      "length": 8,
+      "flags": 5,
+      "data_hex": "0200cc0000000000"
+    },
+    {
+      "interface": "can1",
+      "socket_frame_bytes": 72,
+      "can_id": "0x7ff",
+      "length": 8,
+      "flags": 5,
+      "data_hex": "0300cc0000000000"
+    },
+    {
+      "interface": "can2",
+      "socket_frame_bytes": 72,
+      "can_id": "0x7ff",
+      "length": 8,
+      "flags": 5,
+      "data_hex": "0300cc0000000000"
+    },
+    {
+      "interface": "can1",
+      "socket_frame_bytes": 72,
+      "can_id": "0x7ff",
+      "length": 8,
+      "flags": 5,
+      "data_hex": "0400cc0000000000"
+    },
+    {
+      "interface": "can2",
+      "socket_frame_bytes": 72,
+      "can_id": "0x11",
+      "length": 8,
+      "flags": 5,
+      "data_hex": "0180237ff7ff1d1a"
+    },
+    {
+      "interface": "can1",
+      "socket_frame_bytes": 72,
+      "can_id": "0x7ff",
+      "length": 8,
+      "flags": 5,
+      "data_hex": "0500cc0000000000"
+    },
+    {
+      "interface": "can2",
+      "socket_frame_bytes": 72,
+      "can_id": "0x7ff",
+      "length": 8,
+      "flags": 5,
+      "data_hex": "0400cc0000000000"
+    },
+    {
+      "interface": "can1",
+      "socket_frame_bytes": 72,
+      "can_id": "0x11",
+      "length": 8,
+      "flags": 5,
+      "data_hex": "0180257ff8001b1a"
+    },
+    {
+      "interface": "can2",
+      "socket_frame_bytes": 72,
+      "can_id": "0x7ff",
+      "length": 8,
+      "flags": 5,
+      "data_hex": "0500cc0000000000"
+    },
+    {
+      "interface": "can1",
+      "socket_frame_bytes": 72,
+      "can_id": "0x7ff",
+      "length": 8,
+      "flags": 5,
+      "data_hex": "0600cc0000000000"
+    },
+    {
+      "interface": "can2",
+      "socket_frame_bytes": 72,
+      "can_id": "0x7ff",
+      "length": 8,
+      "flags": 5,
+      "data_hex": "0600cc0000000000"
+    },
+    {
+      "interface": "can1",
+      "socket_frame_bytes": 72,
+      "can_id": "0x7ff",
+      "length": 8,
+      "flags": 5,
+      "data_hex": "0700cc0000000000"
+    },
+    {
+      "interface": "can2",
+      "socket_frame_bytes": 72,
+      "can_id": "0x12",
+      "length": 8,
+      "flags": 5,
+      "data_hex": "027fe27ff7ff1e1a"
+    },
+    {
+      "interface": "can1",
+      "socket_frame_bytes": 72,
+      "can_id": "0x7ff",
+      "length": 8,
+      "flags": 5,
+      "data_hex": "0800cc0000000000"
+    },
+    {
+      "interface": "can2",
+      "socket_frame_bytes": 72,
+      "can_id": "0x7ff",
+      "length": 8,
+      "flags": 5,
+      "data_hex": "0700cc0000000000"
+    },
+    {
+      "interface": "can1",
+      "socket_frame_bytes": 72,
+      "can_id": "0x12",
+      "length": 8,
+      "flags": 5,
+      "data_hex": "027ff87ff8011e1b"
+    },
+    {
+      "interface": "can2",
+      "socket_frame_bytes": 72,
+      "can_id": "0x7ff",
+      "length": 8,
+      "flags": 5,
+      "data_hex": "0800cc0000000000"
+    },
+    {
+      "interface": "can1",
+      "socket_frame_bytes": 72,
+      "can_id": "0x13",
+      "length": 8,
+      "flags": 5,
+      "data_hex": "0380127ff7fa1e1b"
+    },
+    {
+      "interface": "can2",
+      "socket_frame_bytes": 72,
+      "can_id": "0x13",
+      "length": 8,
+      "flags": 5,
+      "data_hex": "0380157ff8001e1a"
+    },
+    {
+      "interface": "can1",
+      "socket_frame_bytes": 72,
+      "can_id": "0x14",
+      "length": 8,
+      "flags": 5,
+      "data_hex": "0480377ff7fd1d1b"
+    },
+    {
+      "interface": "can2",
+      "socket_frame_bytes": 72,
+      "can_id": "0x14",
+      "length": 8,
+      "flags": 5,
+      "data_hex": "047fe97ff8041d1a"
+    },
+    {
+      "interface": "can1",
+      "socket_frame_bytes": 72,
+      "can_id": "0x15",
+      "length": 8,
+      "flags": 5,
+      "data_hex": "0580547ff7fe1e1c"
+    },
+    {
+      "interface": "can2",
+      "socket_frame_bytes": 72,
+      "can_id": "0x15",
+      "length": 8,
+      "flags": 5,
+      "data_hex": "0570b87ff7f81e1b"
+    },
+    {
+      "interface": "can1",
+      "socket_frame_bytes": 72,
+      "can_id": "0x16",
+      "length": 8,
+      "flags": 5,
+      "data_hex": "0680b37ff8001e1b"
+    },
+    {
+      "interface": "can2",
+      "socket_frame_bytes": 72,
+      "can_id": "0x16",
+      "length": 8,
+      "flags": 5,
+      "data_hex": "0681127ff8031e1b"
+    },
+    {
+      "interface": "can1",
+      "socket_frame_bytes": 72,
+      "can_id": "0x17",
+      "length": 8,
+      "flags": 5,
+      "data_hex": "077fb97ff7fe1e1b"
+    },
+    {
+      "interface": "can2",
+      "socket_frame_bytes": 72,
+      "can_id": "0x17",
+      "length": 8,
+      "flags": 5,
+      "data_hex": "0780567ff7ff1d1b"
+    },
+    {
+      "interface": "can1",
+      "socket_frame_bytes": 72,
+      "can_id": "0x18",
+      "length": 8,
+      "flags": 5,
+      "data_hex": "0880037ff7ff1d1a"
+    },
+    {
+      "interface": "can2",
+      "socket_frame_bytes": 72,
+      "can_id": "0x18",
+      "length": 8,
+      "flags": 5,
+      "data_hex": "087ffe7ff7fd1c1b"
+    }
+  ],
+  "all_16_state_replies_verified": true,
+  "final_passive_check": {
+    "subscriptions_observable": true,
+    "receiver_entries": 0,
+    "kernel_log_observable": false,
+    "collector_assessment": "incomplete_evidence",
+    "collector_limit": "No interval traffic after the bounded query is expected for idle, disabled motors; active reply verification is recorded separately."
+  },
+  "motor_enable_disable_or_motion_commands": 0,
+  "motor_parameter_writes": 0,
+  "motor_health_verified": false,
+  "motion_authorized": false,
+  "physical_channel_to_arm_mapping_verified": false
+}

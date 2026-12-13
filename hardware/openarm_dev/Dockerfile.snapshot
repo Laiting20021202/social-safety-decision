@@ -1,0 +1,20 @@
+# Captured lab software; the archives are pinned in snapshot.lock.json.
+FROM scratch
+ADD rootfs.tar.gz /
+ADD workspace.tar.gz /root/openarm/
+ENV QT_X11_NO_MITSHM="1"
+ENV TZ="Asia/Taipei"
+ENV DISPLAY=":0"
+ENV PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+ENV LANG="en_US.UTF-8"
+ENV LC_ALL="en_US.UTF-8"
+ENV ROS_DISTRO="humble"
+ENV DEBIAN_FRONTEND="noninteractive"
+ENV LIBREALSENSE_VERSION="2.56.1"
+RUN mkdir -p /tmp /run /var/log /var/cache && chmod 1777 /tmp
+WORKDIR /root/openarm
+USER root
+ENTRYPOINT ["/ros_entrypoint.sh"]
+CMD ["/bin/bash"]
+LABEL org.openarm.lab.snapshot="783715376e345b3a2a4b3765e5128b37a346623b483802c64311b8a303e4aa31"
+LABEL org.opencontainers.image.source="https://github.com/hrc-pme/openarm_dev"
