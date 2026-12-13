@@ -190,3 +190,143 @@ def test_home_checks_both_paths_and_preserves_the_selected_observation_pose():
     with pytest.raises(RuntimeError, match="Clear the workcell"):
         drive.home()
     assert not history
+
+
+def test_recorded_obstacle_topic_discards_a_command_prepared_before_resume():
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from active.hand_stop import LiftHold
+    from fixed_isaac_motion import ObstacleTopic
+    from fixed_motion import CheckedPublisher
+    from fixed_profile import OBSTACLE_TOPIC
+
+    class Feedback:
+        stage = "right_approach"
+
+        def __init__(self):
+            self.release_at = None
+            self.ready = Mock()
+
+        def create_subscription(self, message, topic, callback, qos):
+            assert topic == OBSTACLE_TOPIC
+            self.receive = callback
+
+        def pump(self, _):
+            if self.release_at is not None and time.monotonic() >= self.release_at:
+                self.receive(SimpleNamespace(data=False))
+                self.release_at = None
+
+        def state(self):
+            return 0, (0.,) * 15, (0.,) * 15
+
+    node = Feedback()
+    stop = ObstacleTopic(node)
+    stop.player = SimpleNamespace(scene_resumes=0)
+    output = Mock()
+    command = CheckedPublisher(output, stop)
+    command.publish("while clear by default")
+    node.receive(SimpleNamespace(data=True))
+    node.release_at = time.monotonic() + .05
+    with pytest.raises(LiftHold):
+        command.publish("prepared before stop")
+    command.publish("newly checked")
+    assert [item.args[0] for item in output.publish.call_args_list] == ["while clear by default", "newly checked"]
+    assert stop.player.scene_resumes == 1
+
+
+def test_recorded_move_rechecks_the_unfinished_path_from_measured_stop():
+    from types import SimpleNamespace
+
+    from active.hand_stop import LiftHold
+    from fixed_isaac_motion import RecordedDrive
+
+    drive = RecordedDrive.__new__(RecordedDrive)
+    drive.node = SimpleNamespace(stage="startup")
+    drive.interlock = SimpleNamespace(revision=0)
+    drive.player = SimpleNamespace(grip=None, command=None)
+    drive.placed = False
+    pose = (0.,) * 14 + (.02,)
+    starts, commands = [], []
+
+    def validate(points, phase, **kwargs):
+        rows = list(points)
+        starts.append(tuple(rows[0]))
+        assert phase == "right_approach" and rows[-1][7] == .10
+
+    def attempt(side, start, goal):
+        nonlocal pose
+        assert side == "right"
+        commands.append(goal[7])
+        if len(commands) == 1:
+            pose = (*pose[:7], .02, *pose[8:])
+            drive.interlock.revision += 1
+            raise LiftHold("test interruption")
+        pose = goal
+
+    drive.validate = validate
+    drive.poll = lambda: (pose, (0.,) * 15)
+    drive.span = attempt
+    drive.move("right", [(.05,) + (0.,) * 6, (.10,) + (0.,) * 6], "right_approach")
+    assert [p[7] for p in starts] == [0., .02]
+    assert commands == [.05, .05, .10]
+
+
+def test_recorded_motion_obstacle_bool_over_isolated_humble_dds():
+    from threading import Timer
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    import rclpy
+    from rclpy.qos import DurabilityPolicy, QoSProfile
+    from std_msgs.msg import Bool
+
+    from active.hand_stop import LiftHold
+    from fixed_isaac_motion import ObstacleTopic
+    from fixed_motion import CheckedPublisher
+    from fixed_profile import OBSTACLE_TOPIC
+
+    rclpy.init(domain_id=219)
+    motion = rclpy.create_node("recorded_motion_test")
+    source = rclpy.create_node("recorded_motion_obstacle_test")
+
+    def pump(seconds):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            rclpy.spin_once(motion, timeout_sec=.005)
+
+    motion.pump = pump
+    motion.state = lambda: (0, (0.,) * 15, (0.,) * 15)
+    motion.ready = Mock()
+    motion.stage = "right_approach"
+    timer = None
+    try:
+        obstacle = ObstacleTopic(motion)
+        obstacle.player = SimpleNamespace(scene_resumes=0)
+        output = Mock()
+        command = CheckedPublisher(output, obstacle)
+        command.publish("no perception")
+        publisher = source.create_publisher(
+            Bool, OBSTACLE_TOPIC, QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+        limit = time.monotonic() + 3.
+        while not publisher.get_subscription_count() and time.monotonic() < limit:
+            pump(.04)
+        assert publisher.get_subscription_count() == 1
+        publisher.publish(Bool(data=True))
+        while not obstacle.pending and time.monotonic() < limit:
+            pump(.03)
+        assert obstacle.pending
+        timer = Timer(.1, lambda: publisher.publish(Bool(data=False)))
+        timer.start()
+        with pytest.raises(LiftHold):
+            command.publish("stale segment")
+        assert obstacle.player.scene_resumes == 1
+        command.publish("revalidated segment")
+        assert [call.args[0] for call in output.publish.call_args_list] == ["no perception", "revalidated segment"]
+    finally:
+        if timer is not None:
+            timer.cancel()
+            timer.join()
+        source.destroy_node()
+        motion.destroy_node()
+        rclpy.shutdown()

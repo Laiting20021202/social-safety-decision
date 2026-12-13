@@ -1,7 +1,7 @@
 """JTC playback of fixed hardware waypoints with an independent hand-stop lease."""
 
 import argparse
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import json
 import os
 from pathlib import Path
@@ -20,7 +20,7 @@ from rclpy.signals import SignalHandlerOptions
 from std_msgs.msg import Bool, Float64MultiArray, String
 
 from active.client import planning
-from active.hand_stop import HandStop
+from active.hand_stop import HandStop, LiftHold
 from fixed_controller_readback import readback
 from fixed_profile import HEARTBEAT_TOPIC, HOSTNAME, NUC, STOP_TOPIC, Profile
 from fixed_stop import StopLease
@@ -74,7 +74,10 @@ class CheckedPublisher:
         self.publisher, self.interlock = publisher, interlock
 
     def publish(self, message):
+        revision = getattr(self.interlock, "revision", 0)
         self.interlock.check()
+        if revision != getattr(self.interlock, "revision", 0):
+            raise LiftHold("Rebuild the command from the measured hold")
         self.publisher.publish(message)
 
 
@@ -163,8 +166,11 @@ class Drive:
     def endpoint(self, target, *, finger=False):
         stop_at = time.monotonic() + 3.
         first = None
+        epoch = self.player.scene_resumes
         while time.monotonic() < stop_at:
             q, v = self.poll()
+            if epoch != self.player.scene_resumes:
+                raise LiftHold("Recheck the endpoint from the measured hold")
             if stationary(q, v, target) and (not finger or abs(q[-1]-target[-1]) <= FINGER_TOL):
                 stamp = self.player.feedback_stamp
                 if first is None:
@@ -191,12 +197,15 @@ class Drive:
     def span(self, side, start, goal):
         # Keep the brake tail within a single checked straight joint span.
         path = Trajectory(start, [goal], stop_at_knots=True)
+        epoch = self.player.scene_resumes
         origin = self.node.get_clock().now().nanoseconds
         next_send = 0.
         covered = None
         while True:
             self.node.pump(.015)
             actual, _ = self.poll()
+            if epoch != self.player.scene_resumes:
+                raise LiftHold("Continue the fixed span from the measured hold")
             elapsed = (self.node.get_clock().now().nanoseconds - origin) * 1e-9
             desired = path.sample(elapsed)[0]
             if errors(actual, desired)[0] > MAX_LEAD:
@@ -221,10 +230,13 @@ class Drive:
         if not checked:
             self.validate(np.linspace(q, target, 45), phase, placed=self.placed)
         width = self.player.command[-1]
+        epoch = self.player.scene_resumes
         tick = time.monotonic()
         while width != opening:
             self.node.pump(.025)
             self.poll()
+            if epoch != self.player.scene_resumes:
+                raise LiftHold("Continue opening from the measured hold")
             now = time.monotonic()
             step = FINGER_SPEED * min(now-tick, .05)
             tick = now
@@ -358,15 +370,8 @@ def commands(drive):
             drive.interlock.stop.active = False
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--profile", required=True)
-    parser.add_argument("--check", action="store_true", help="Validate the local fixed route and profile")
-    args = parser.parse_args()
-    config = Profile(args.profile)
-    if args.check:
-        print(f"Fixed route inputs valid. Checked {sum(map(len, config.right.values()))} right waypoints.")
-        return
+@contextmanager
+def live_session(config, interlock_factory):
     if not sys.stdin.isatty():
         raise RuntimeError("The physical session requires an attended terminal")
     if os.getenv("OPENARM_GRASP_IO") == "isaac" or os.getenv("ROS_LOCALHOST_ONLY") == "1":
@@ -380,7 +385,7 @@ def main():
         with ExitStack() as stack:
             node = Native(False, ros_only=True, control_namespace=config.control_namespace)
             stack.callback(node.destroy_node)
-            stop = Interlock(node, config.guard_digest)
+            stop = interlock_factory(node)
             node.wait_direct_ready()
             controller = readback(NUC, config.container, config.control_domain, config.control_namespace)
             xml = verify_controllers(node, controller)
@@ -390,16 +395,29 @@ def main():
             node.existing_hold(q, buses=config.buses)
             node.limits = config.limits
             node.record_tracking(stack.enter_context((folder / "tracking.jsonl").open("x", buffering=1)))
-            # Bind MoveIt state to the same measured robot and surveyed shelf.
             left_finger = dict(zip(node.last[1].name, node.last[1].position))[LEFT_FINGER]
             request = {**config.request, "active": True, "joints": dict(zip(JOINTS, q)) | {LEFT_FINGER: left_finger}}
             (folder / "request.json").write_text(json.dumps(request, allow_nan=False))
             (folder / "native.urdf").write_text(node.xml)
-            (folder / "robot.srdf").write_bytes((config.workcell / "robot.srdf").read_bytes())
+            (folder / "robot.srdf").write_bytes(config.srdf)
             planner = stack.enter_context(planning(folder, lambda: node.pump(.015), container=True))
-            commands(Drive(node, config, planner, stop, q))
+            yield node, planner, stop, q
     finally:
         rclpy.try_shutdown()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--profile", required=True)
+    parser.add_argument("--check", action="store_true", help="Validate the local fixed route and profile")
+    args = parser.parse_args()
+    config = Profile(args.profile)
+    if args.check:
+        print(f"Fixed route inputs valid. Checked {sum(map(len, config.right.values()))} right waypoints.")
+        return
+    config.srdf = (config.workcell / "robot.srdf").read_bytes()
+    with live_session(config, lambda node: Interlock(node, config.guard_digest)) as (node, planner, stop, q):
+        commands(Drive(node, config, planner, stop, q))
 
 
 if __name__ == "__main__":

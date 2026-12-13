@@ -494,23 +494,30 @@ def view(*, fixed=None):
             node.create_subscription(Bool, STOP_TOPIC, read_bool, LATCHED)
         else:
             from uuid import uuid4
-            from fixed_profile import HEARTBEAT_TOPIC
+            from fixed_profile import HEARTBEAT_TOPIC, OBSTACLE_TOPIC
             from fixed_stop import WorkspaceStop
 
             ws = WorkspaceStop(fixed.workspace)
             stop = node.create_publisher(Bool, STOP_TOPIC, LATCHED)
+            obstacle = node.create_publisher(Bool, OBSTACLE_TOPIC, LATCHED)
+            obstacle_present = False
             heartbeat = node.create_publisher(String, HEARTBEAT_TOPIC, 8)
             session = uuid4().hex
             last_reason = object()
 
             def send_stop():
-                nonlocal last_reason
+                nonlocal last_reason, obstacle_present
                 joints = joint_frame[0]
                 now = time.time_ns()
                 reason = images.failure or ws.reason(
                     watch.result, temporal.latest_hand, temporal.paired_stamp,
                     joints[1] if joints is not None else 0, now)
                 stopped = reason is not None
+                if reason == "Hand inside the work area":
+                    obstacle_present = True
+                elif reason is None:
+                    obstacle_present = False
+                obstacle.publish(Bool(data=obstacle_present))
                 stop.publish(Bool(data=stopped))
                 heartbeat.publish(String(data=json.dumps(dict(session=session, stamp_ns=now, stop=stopped,
                                                                profile_sha256=fixed.guard_digest))))

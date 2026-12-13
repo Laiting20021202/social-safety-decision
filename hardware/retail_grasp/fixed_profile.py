@@ -16,6 +16,7 @@ CAMERAS = {"camera1": "243522070379", "fixed_left": "327322062928"}
 GRASP_STAGES = ("approach", "lift", "transfer", "seat", "withdraw")
 HAND_HEAD = "d90a218cabf525dab8f2e1efc09fed42b06d79af3a4a74e2887d866e42076ff9"
 STOP_TOPIC = "/cod_grasp/hand_stop"
+OBSTACLE_TOPIC = "/cod_grasp/obstacle_stop"
 HEARTBEAT_TOPIC = "/cod_grasp/fixed_guard"
 
 

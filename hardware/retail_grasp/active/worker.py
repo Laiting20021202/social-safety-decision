@@ -595,12 +595,82 @@ def route(task, cmd):
         task.command_trim = None
 
 
+def check_recorded_rest(task, points):
+    """Query actual collision geometry through the same bounded inward rest sweep."""
+    from planner import NAMES
+    from route import ACTIVE_MAX_OFFSET, active_rest_target
+
+    if points.ndim != 2 or points.shape[1] != 15 or not 2 <= len(points) <= 40 or not np.isfinite(points).all():
+        raise ValueError("invalid recorded support sweep")
+    limits = np.array([task.limits[NAMES.index(name)] for name in JOINTS])
+    lower, upper = limits.T
+    start, end = points[0], points[-1]
+    target = np.asarray(active_rest_target(start[:-1], limits[:-1]))
+    changed = np.flatnonzero(end != start)
+    if (len(changed) == 0 or any(i == 14 for i in changed)
+            or not (max(changed) < 7 or min(changed) >= 7)
+            or not np.allclose(end[changed], target[changed], atol=1e-10, rtol=0.)
+            or np.any(points < np.minimum(start, end) - 1e-10)
+            or np.any(points > np.maximum(start, end) + 1e-10)
+            or np.any(points[:, :-1] < lower[:-1] - ACTIVE_MAX_OFFSET)
+            or np.any(points[:, :-1] > upper[:-1] + ACTIVE_MAX_OFFSET)):
+        raise ValueError("invalid inward correction for recorded start")
+    saved = task.q.copy()
+    try:
+        task.q.update(zip(JOINTS, np.clip(start, lower, upper)))
+        state = task.state("right", [task.q[name] for name in ARM["right"]])
+        for measured in points:
+            geometry = task.q | dict(zip(JOINTS, measured))
+            state.joint_state.position = [float(geometry[name]) for name in NAMES]
+            if not task.check_state(state):
+                raise ValueError("Recorded support sweep collision: " + task.failure)
+    finally:
+        task.q = saved
+    return {"checked": len(points)}
+
+
 def solve(task, cmd):
     q = np.array(cmd["q"], dtype=float)
     if q.shape != (15,) or not np.isfinite(q).all():
         raise ValueError("bad measured joint state")
     task.q.update(zip(JOINTS, q))
     op = cmd["op"]
+    if op == "recorded_validate":
+        if task.req.get("recorded_isaac_motion") is not True:
+            raise ValueError("Recorded playback requires the selected Isaac workcell")
+        from geometry import rigid
+
+        points = np.asarray(cmd["points"], dtype=float)
+        bag = rigid(cmd["pouch_in_tool"]) if cmd.get("pouch_in_tool") is not None else None
+        placed = cmd.get("placed_pouch")
+        if getattr(task, "recorded_placement", None) != placed:
+            from moveit_msgs.msg import CollisionObject
+            from moveit_msgs.srv import ApplyPlanningScene
+            from planner import box
+
+            change = ApplyPlanningScene.Request()
+            change.scene.is_diff = change.scene.robot_state.is_diff = True
+            if placed is None:
+                obj = CollisionObject(id="recorded_placed_pouch", operation=CollisionObject.REMOVE)
+            else:
+                lo, hi = np.asarray(placed)
+                obj = box("recorded_placed_pouch", (lo + hi) / 2., hi - lo)
+            change.scene.world.collision_objects = [obj]
+            if not task.call(ApplyPlanningScene, change).success:
+                raise ValueError("MoveIt refused the recorded placed pouch")
+            task.recorded_placement = placed
+        if cmd["phase"] == "supported_home":
+            return check_recorded_rest(task, points)
+        if cmd["phase"] == "withdraw_from_shelf":
+            # The archive uses the original release corridor, where the open
+            # jaws are adjacent to the pouch. Keep the retreat outward.
+            first = task.fk("right", points[0, 7:14], TIP)
+            axis = first[:3, 2]
+            progress = np.array([-(task.fk("right", q[7:14], TIP)[:3, 3] - first[:3, 3]) @ axis
+                                 for q in points])
+            if np.any(progress < -.005):
+                raise ValueError("Recorded withdrawal enters the release region again")
+        return validate(task, points, cmd["phase"], bag)
     if op == "fixed_validate":
         if "fixed_obstacles" not in task.req:
             raise ValueError("Fixed validation requires the measured physical workcell")

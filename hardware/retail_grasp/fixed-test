@@ -4,17 +4,24 @@ app="$(cd -- "$(dirname -- "$0")" && pwd)"
 top="$(cd "$app/../.." && pwd)"
 usage() {
     echo "Usage: fixed-test {motion|perception|together} --profile /path/to/new-nuc.json [--check]" >&2
+    echo "       fixed-test motion --isaac-recording /path/to/validation.zip [--check]" >&2
     exit 2
 }
 mode=${1:-}
 case "$mode" in motion|perception|together) shift ;; *) usage ;; esac
-[[ $# -ge 2 && $1 == --profile ]] || usage
+[[ $# -ge 2 ]] || usage
+[[ $1 == --profile || ( $mode == motion && $1 == --isaac-recording ) ]] || usage
 source /opt/ros/humble/setup.bash
 export PYTHONPATH="$app:$app/single:$top/hardware/hand_guided:$top/.agents/skills/openarm-can-diagnostics/scripts:${PYTHONPATH:-}"
 export RMW_IMPLEMENTATION=rmw_fastrtps_cpp ROS_LOCALHOST_ONLY=0
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
 case "$mode" in
-    motion) exec python3 "$app/fixed_motion.py" "$@" ;;
+    motion)
+        if [[ $1 == --isaac-recording ]]; then
+            exec python3 "$app/fixed_isaac_motion.py" "$@"
+        fi
+        exec python3 "$app/fixed_motion.py" "$@"
+        ;;
     perception) exec python3 "$app/fixed_perception.py" "$@" ;;
     together)
         [[ $# == 2 || ( $# == 3 && $3 == --check ) ]] || usage

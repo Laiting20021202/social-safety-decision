@@ -172,5 +172,113 @@
     },
     "local_tests_passed": 332,
     "physical_home_and_placement": "Pending fresh in-bounds feedback, surveyed workcell, paired camera guard and attended acceptance"
+  },
+  "take13_motion_replay": {
+    "offline_check_started_utc": "2026-12-13T08:11:29.988000+00:00",
+    "archive_sha256": "1895ae88078ad293d320aec8dfcb17b4ad708ea02deff627272ab1f064e3df14",
+    "archive_member": "take13/direct-grasp-oxz79evf/tracking.jsonl",
+    "joint_axis_reference_values": 72485,
+    "preserved_path_chord_error_rad": 0.00038147554741741054,
+    "source_poses": "Take13 recorded controller references and held and release pouch fits",
+    "obstacle_topic": "/cod_grasp/obstacle_stop",
+    "obstacle_logic": "Defaults clear without a publisher. True pauses, false resumes from measured standstill after revalidation.",
+    "moveit": {
+      "model": "Live New NUC URDF snapshot, take13 SRDF and archived fixture",
+      "phase_checks": [
+        {
+          "phase": "supported_home",
+          "samples": 8
+        },
+        {
+          "phase": "home_right",
+          "samples": 19
+        },
+        {
+          "phase": "home_left",
+          "samples": 16
+        },
+        {
+          "phase": "left_observe",
+          "samples": 1148
+        },
+        {
+          "phase": "taught_start",
+          "samples": 580
+        },
+        {
+          "phase": "open_for_pickup",
+          "samples": 24
+        },
+        {
+          "phase": "right_approach",
+          "samples": 2621
+        },
+        {
+          "phase": "grasp",
+          "samples": 24
+        },
+        {
+          "phase": "lift",
+          "samples": 716
+        },
+        {
+          "phase": "left_shelf_view",
+          "samples": 47
+        },
+        {
+          "phase": "carry_to_shelf",
+          "samples": 2215
+        },
+        {
+          "phase": "seat_on_shelf",
+          "samples": 319
+        },
+        {
+          "phase": "press",
+          "samples": 87
+        },
+        {
+          "phase": "withdraw_from_shelf",
+          "samples": 293
+        },
+        {
+          "phase": "return_after_release",
+          "samples": 2746
+        },
+        {
+          "phase": "release",
+          "samples": 24
+        },
+        {
+          "phase": "withdraw_from_shelf",
+          "samples": 293
+        },
+        {
+          "phase": "return_wrist",
+          "samples": 1454
+        },
+        {
+          "phase": "natural_rest",
+          "samples": 1293
+        }
+      ],
+      "completed_isolated_path": true,
+      "hardware_publishers_created": false
+    },
+    "tests_passed": 335,
+    "ros2_humble_isolated_dds": "Default clear with no perception publisher. True paused, false enabled a newly checked command, and the stale command was discarded.",
+    "physical_actuation_verified": false,
+    "live_preflight": {
+      "timestamp_utc": "2026-12-13T08:13:18.189881+00:00",
+      "host": "hrc631-NUC",
+      "can_state": {
+        "can1": "ERROR-ACTIVE",
+        "can2": "ERROR-ACTIVE"
+      },
+      "assessment": "incomplete_evidence",
+      "bringup_observed_running": false,
+      "kernel_log_observed": false,
+      "receipt_sha256": "5c525a870a61ff3b08c2969c9627c34876a00ad86d75496d39f569ea395ad0cd"
+    }
   }
 }

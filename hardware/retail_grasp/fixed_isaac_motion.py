@@ -1,0 +1,364 @@
+"""Replay the tested Isaac take13 joint path on the attended New NUC."""
+
+import argparse
+from collections import defaultdict
+import json
+import math
+from pathlib import Path
+import subprocess
+import time
+from xml.etree import ElementTree
+from zipfile import BadZipFile, ZipFile
+
+import numpy as np
+from rclpy.qos import DurabilityPolicy, QoSProfile
+from std_msgs.msg import Bool
+
+from active.hand_stop import LiftHold
+from active.pouch import corrected_grasp
+from active.worker import grasp_transform
+from fixed_motion import Drive, FINGER_TOL, SPEED_TOL, dense, live_session, stationary
+from fixed_profile import CONTROL_NAMESPACE, OBSTACLE_TOPIC
+from geometry import rigid
+from native import report
+from route import ARM, ENCODER_TICK, JOINTS, LEFT_FINGER, PINCH, SHELF, active_rest_target, joint_limits
+from single.planner import Planning
+from trajectory_profile import BRAKE, HORIZON
+
+PHASES = (
+    ("left_observe", "left"), ("taught_start", "right"), ("right_approach", "right"),
+    ("lift", "right"), ("left_shelf_view", "left"), ("carry_to_shelf", "right"),
+    ("seat_on_shelf", "right"), ("press", "right"), ("withdraw_from_shelf", "right"),
+    ("return_wrist", "right"), ("natural_rest", "left"),
+)
+
+
+def recorded_knots(positions):
+    """Retain recorded samples whenever their chord differs by one encoder count."""
+    values = np.asarray(positions, dtype=float)
+    keep = {0, len(values) - 1}
+    pending = [(0, len(values) - 1)]
+    while pending:
+        a, b = pending.pop()
+        if b - a < 2:
+            continue
+        samples = values[a + 1:b] - values[a]
+        chord = values[b] - values[a]
+        norm = chord @ chord
+        fraction = np.zeros(len(samples)) if norm == 0 else np.clip(samples @ chord / norm, 0., 1.)
+        error = np.max(np.abs(samples - fraction[:, None] * chord), axis=1)
+        i = int(np.argmax(error))
+        if error[i] > ENCODER_TICK:
+            k = a + i + 1
+            keep.add(k)
+            pending.extend(((a, k), (k, b)))
+    return tuple(tuple(values[i]) for i in sorted(keep))
+
+
+class Recording:
+    control_domain = 4
+    control_namespace = CONTROL_NAMESPACE
+    container = "openarm-dev-lab"
+    buses = {"right": "can1", "left": "can2"}
+    default_left = home_left = "isaac_start"
+
+    def __init__(self, archive):
+        self.reference_count = 0
+        self.phases = {}
+        readings = defaultdict(list)
+        openings = defaultdict(list)
+        with ZipFile(archive) as recording:
+            member, = (name for name in recording.namelist()
+                       if name.startswith("take13/direct-grasp-") and name.endswith("/request.json"))
+            root = member.removesuffix("request.json")
+            self.request = json.loads(recording.read(member))
+            if self.request["scene"].get("fixture") != "x9-b3-037":
+                raise ValueError("Expected the selected take13 grocery shelf")
+            self.request["recorded_isaac_motion"] = True
+            self.srdf = recording.read(root + "robot.srdf")
+            self.recorded_urdf = recording.read(root + "native.urdf").decode()
+            self.placed_pouch = None
+            events = {}
+            for raw in recording.read("take13/app.log").splitlines():
+                if not raw.startswith(b"{"):
+                    continue
+                row = json.loads(raw)
+                if row.get("event") in ("held_pouch_pose", "shelf_press"):
+                    events[row["event"]] = row
+            self.pouch_in_tool = rigid(events["held_pouch_pose"]["tip_from_pouch"]).tolist()
+            nominal = grasp_transform(Planning.record())
+            self.release_pouch = corrected_grasp(nominal, events["shelf_press"]["applied"], jaw_plane=True).tolist()
+            with recording.open(root + "tracking.jsonl") as stream:
+                for line in stream:
+                    row = json.loads(line)
+                    side, phase = row["side"], row["stage"].rsplit("/", 1)[-1]
+                    by_name = dict(zip(row["names"], row["q_ref"], strict=True))
+                    q = tuple(by_name[name] for name in ARM[side])
+                    if not all(map(math.isfinite, q)):
+                        raise ValueError("Nonfinite recorded joint position")
+                    readings[phase, side].append(q)
+                    self.reference_count += len(q)
+                    if side == "right" and row.get("right_finger"):
+                        openings[phase].append(row["right_finger"][1])
+        joints = self.request["joints"]
+        self.left = {self.home_left: tuple(joints[n] for n in ARM["left"])}
+        self.right_park = tuple(joints[n] for n in ARM["right"])
+        self.open_m = round(float(np.median(openings["right_approach"][-5:])), 4)
+        self.release_m = round(float(np.median(openings["release_on_shelf"][-5:])), 4)
+        for phase, side in PHASES:
+            positions = readings[phase, side]
+            if len(positions) < 2:
+                raise ValueError("Missing recorded arm path for " + phase)
+            self.phases[phase] = side, recorded_knots(positions)
+        self.readings = readings
+
+    def verify_robot(self, xml, *, physical=True):
+        self.limits = joint_limits(xml)
+        tree = ElementTree.fromstring(xml)
+        for side, bus in self.buses.items():
+            if physical:
+                hardware = tree.find(f"./ros2_control[@name='openarm_{side}_hardware_interface']/hardware")
+                if (hardware is None or hardware.findtext("plugin") != "openarm_hardware/OpenArm_v10HW"
+                        or hardware.findtext("param[@name='can_interface']") != bus):
+                    raise ValueError(f"Unexpected live hardware for {side} on {bus}")
+            offset = 0 if side == "left" else 7
+            lower, upper = np.asarray(self.limits[offset:offset + 7]).T
+            initial = self.left[self.home_left] if side == "left" else self.right_park
+            recorded = [q for (_, side_name), path in self.readings.items() if side_name == side for q in path]
+            positions = np.asarray([initial, *recorded])
+            if np.any(positions < lower - 1e-6) or np.any(positions > upper + 1e-6):
+                raise ValueError(f"Recorded {side} path exceeds the selected robot's command limits")
+            for phase, (moving_side, sample) in self.phases.items():
+                if moving_side == side:
+                    self.phases[phase] = side, tuple(map(tuple, np.clip(sample, lower, upper)))
+        if not all(self.limits[-1][0] <= v <= self.limits[-1][1] for v in (self.open_m, self.release_m, PINCH)):
+            raise ValueError("Recorded gripper openings exceed the selected robot's command limits")
+
+
+class ObstacleTopic:
+    """Default clear. A true message remains effective until an explicit false."""
+
+    def __init__(self, node):
+        self.node = node
+        self.stopped = self.pending = False
+        self.revision = 0
+        node.create_subscription(Bool, OBSTACLE_TOPIC, self.receive,
+                                 QoSProfile(depth=20, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+
+    def receive(self, message):
+        self.stopped = message.data
+        self.pending |= message.data
+
+    def check(self):
+        self.node.pump(.001)
+        if not self.pending:
+            return
+        report("fixed_obstacle_pause", stage=self.node.stage)
+        brake_until = time.monotonic() + HORIZON + BRAKE
+        while True:
+            self.node.pump(.025)
+            _, _, velocity = self.node.state()
+            if (not self.stopped and time.monotonic() >= brake_until
+                    and max(map(abs, velocity[:-1])) <= SPEED_TOL):
+                break
+        self.node.ready()
+        self.pending = False
+        self.revision += 1
+        self.player.scene_resumes = self.revision
+        report("fixed_obstacle_resume", stage=self.node.stage)
+
+
+class RecordedDrive(Drive):
+    def validate(self, points, phase, *, loaded=False, placed=False):
+        samples = np.asarray(list(points), dtype=float)
+        lower = self.config.limits[-1][0]
+        near_close = (samples[:, -1] >= lower - FINGER_TOL) & (samples[:, -1] < lower)
+        samples[near_close, -1] = lower
+        path = samples.tolist()
+
+        def poll():
+            revision = self.interlock.revision
+            self.poll()
+            return revision != self.interlock.revision
+
+        pouch = self.config.release_pouch if phase in ("seat_on_shelf", "press", "release") else self.config.pouch_in_tool
+        revision = self.interlock.revision
+        try:
+            checked = self.planner.request(
+                dict(op="recorded_validate", q=path[0], phase=phase, points=path,
+                     pouch_in_tool=pouch if loaded else None,
+                     placed_pouch=self.config.placed_pouch if placed else None), poll)
+        except ValueError:
+            if revision != self.interlock.revision:
+                return
+            raise
+        report("fixed_route_checked", phase=phase, samples=checked["checked"])
+
+    def move(self, side, targets, phase):
+        self.node.stage = phase
+        part = slice(0, 7) if side == "left" else slice(7, 14)
+        index = 0
+        while index < len(targets):
+            q, _ = self.poll()
+            revision = self.interlock.revision
+            remaining = [(*p, *q[7:]) if side == "left" else (*q[:7], *p, q[-1]) for p in targets[index:]]
+            points = [q, *remaining]
+            # The recorded pickup models the carried pouch after it clears the feed fixture.
+            self.validate(dense(np.asarray(points), .005), phase,
+                          loaded=self.player.grip is not None and phase != "lift",
+                          placed=self.placed and phase != "withdraw_from_shelf")
+            current, velocity = self.poll()
+            if revision != self.interlock.revision:
+                continue
+            if not stationary(current, velocity, q) or abs(current[-1] - q[-1]) > FINGER_TOL:
+                raise RuntimeError("Joint feedback shifted while checking the recorded path")
+            self.player.command = q
+            for start, goal in zip(points[:-1], remaining, strict=True):
+                try:
+                    if max(abs(a-b) for a,b in zip(start[part], goal[part])) >= ENCODER_TICK:
+                        self.span(side, start, goal)
+                except LiftHold:
+                    break
+                index += 1
+
+    def opening(self, opening, phase, *, checked=False):
+        while True:
+            revision = self.interlock.revision
+            q, _ = self.poll()
+            self.player.command = (*q[:-1], max(q[-1], self.config.limits[-1][0]))
+            self.validate(np.linspace(q, (*q[:-1], opening), 24), phase,
+                          loaded=phase == "release", placed=self.placed)
+            current, speed = self.poll()
+            if revision != self.interlock.revision:
+                continue
+            if not stationary(current, speed, q) or abs(current[-1] - q[-1]) > FINGER_TOL:
+                raise RuntimeError("Measured pose changed during gripper validation")
+            if phase == "release":
+                self.player.grip = None
+            try:
+                super().opening(opening, phase, checked=True)
+                return
+            except LiftHold:
+                continue
+
+    def correct_start(self):
+        limits = self.config.limits[:-1]
+        lower, upper = np.asarray(limits).T
+        while True:
+            first, velocity = self.poll()
+            self.node.pump(.05)
+            raw, speed = self.poll()
+            if max(map(abs, (*velocity[:-1], *speed[:-1]))) > SPEED_TOL:
+                raise RuntimeError("Both arms must be stationary at the attended start")
+            changed = [i for i, v in enumerate(raw[:-1]) if not lower[i] <= v <= upper[i]]
+            if not changed:
+                return
+            target = active_rest_target(raw[:-1], limits, previous=first[:-1])
+            index = changed[0]
+            side = "left" if index < 7 else "right"
+            arm = slice(0, 7) if side == "left" else slice(7, 14)
+            goal = list(raw)
+            goal[arm] = target[arm]
+            self.node.stage = "supported_home"
+            revision = self.interlock.revision
+            # Query the geometry with the actual small overrun. JTC waypoints are legal.
+            self.validate(dense(np.asarray([raw, goal]), .002), self.node.stage)
+            live, v = self.poll()
+            if revision != self.interlock.revision:
+                continue
+            if (max(abs(a-b) for a,b in zip(raw[:-1], live[:-1])) > ENCODER_TICK
+                    or max(map(abs, v[:-1])) > SPEED_TOL):
+                raise RuntimeError("Supported pose changed during the inward sweep check")
+            command = (*np.clip(raw[:-1], lower, upper), raw[-1])
+            command_goal = (*np.clip(goal[:-1], lower, upper), raw[-1])
+            self.player.command = command
+            try:
+                self.span(side, command, command_goal)
+            except LiftHold:
+                continue
+            deadline = time.monotonic() + 3.
+            while time.monotonic() < deadline:
+                measured, _ = self.poll()
+                if all(lower[i] <= measured[i] <= upper[i] for i in changed if i in range(*arm.indices(14))):
+                    break
+                self.node.pump(.025)
+            else:
+                raise RuntimeError("The supported correction did not bring the measured joint in range")
+
+    def release(self, withdrawal):
+        while True:
+            q, _ = self.poll()
+            revision = self.interlock.revision
+            frames = self.model.frames(dict(zip(JOINTS, q)) | {LEFT_FINGER: self.left_finger})
+            tool = np.linalg.solve(frames["openarm_body_link0"], frames[SHELF["tip_link"]])
+            pouch = tool @ self.config.release_pouch
+            center = pouch[:3, 3]
+            half = np.abs(pouch[:3, :3]) @ [.020, .075, .100] + .010
+            self.config.placed_pouch = [(center - half).tolist(), (center + half).tolist()]
+            opening = (*q[:-1], self.config.release_m)
+            retreat = [opening, *((*q[:7], *right, opening[-1]) for right in withdrawal)]
+            self.validate(dense(np.asarray(retreat), .005), "withdraw_from_shelf")
+
+            right_return = self.config.phases["return_wrist"][1]
+            left_return = self.config.phases["natural_rest"][1]
+            back = [retreat[-1], *((*q[:7], *right, opening[-1]) for right in right_return),
+                    *((*left, *right_return[-1], opening[-1]) for left in left_return)]
+            self.validate(dense(np.asarray(back), .005), "return_after_release", placed=True)
+            if revision == self.interlock.revision:
+                break
+        self.opening(self.config.release_m, "release")
+        self.placed = True
+        self.mark_grip(self.poll()[0])
+
+    def execute(self):
+        self.correct_start()
+        self.move("right", [self.config.right_park], "home_right")
+        self.move("left", [self.config.left[self.config.home_left]], "home_left")
+        report("fixed_home_ready", left_pose=self.config.home_left)
+        for phase, (side, path) in self.config.phases.items():
+            if phase == "right_approach":
+                self.opening(self.config.open_m, "open_for_pickup")
+            if phase == "lift":
+                self.node.stage = "grasp"
+                while True:
+                    q, _ = self.poll()
+                    revision = self.interlock.revision
+                    self.validate(np.linspace(q, (*q[:-1], PINCH), 24), "grasp")
+                    current, speed = self.poll()
+                    if revision == self.interlock.revision:
+                        if not stationary(current, speed, q) or abs(current[-1] - q[-1]) > FINGER_TOL:
+                            raise RuntimeError("Pickup pose changed during gripper validation")
+                        break
+                self.player.packet = 1
+                self.player.close_at_pickup("package")
+                self.mark_grip()
+            if phase == "withdraw_from_shelf":
+                self.release(path)
+            self.move(side, path, phase)
+        report("fixed_place_complete")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--isaac-recording", required=True, type=Path)
+    parser.add_argument("--check", action="store_true", help="Check the recorded inputs without publishing commands")
+    args = parser.parse_args()
+    config = Recording(args.isaac_recording)
+    config.verify_robot(config.recorded_urdf, physical=False)
+    if args.check:
+        print(f"Take13 limits checked for {config.reference_count:,} recorded joint samples.")
+        print("Recorded arm waypoints:", {phase: len(path) for phase, (_, path) in config.phases.items()})
+        return
+    with live_session(config, ObstacleTopic) as (node, planner, stop, q):
+        drive = RecordedDrive(node, config, planner, stop, q)
+        stop.player = drive.player
+        report("recorded_motion_enabled", topic=OBSTACLE_TOPIC, default="continue")
+        drive.execute()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (KeyboardInterrupt, RuntimeError, ValueError, OSError, KeyError, BadZipFile, subprocess.SubprocessError) as exc:
+        report("fixed_motion_stopped", reason=str(exc) or "operator interrupted")
+        raise SystemExit(1) from None
