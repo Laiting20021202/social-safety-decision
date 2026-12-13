@@ -125,10 +125,11 @@ def held_markers(offset, *, rgb_corrected=False, released=False, size=None):
 class HandWatch:
     """Use each new pair of camera images without extrapolating hand motion."""
 
-    def __init__(self, images, detections, joints, model, temporal=None, *, fixed=None):
+    def __init__(self, images, detections, joints, model, temporal=None, *, fixed=None, preview_wrist_fixture=None):
         from grasp_images import PrintedSurface
 
         self.fixed = fixed
+        self.preview_wrist_fixture = preview_wrist_fixture
         ref = REFERENCE if fixed is None else fixed.workcell
         self.printed = PrintedSurface(ref / "reference.jpg",
                                       station.ROOT / "research/three_bag_imitation/cod_snack_workcell.jpg")
@@ -140,6 +141,7 @@ class HandWatch:
         self.voxel_pairs = deque(maxlen=24)
         self.publish_lock = threading.Lock()
         self.hand_epoch = 0
+        self.latest_visible_hand = {CHEST: 0, WRIST: 0}
         if self.temporal is not None:
             self.temporal.hand_watch = self
         self.views = {}
@@ -223,28 +225,53 @@ class HandWatch:
                     requested = {eye: [stamp] for eye, stamp in zip((CHEST, WRIST), wanted)}
                     pair = matched_exposures(requested, now, after=last) or pair
                 wt = max(frames[WRIST], default=0) if pair is None else pair[1]
-                if wt <= last[1] or not 0 <= now - wt < FRESH_NS:
+                wrist_fresh = wt > last[1] and 0 <= now - wt < FRESH_NS
+                if not wrist_fresh and self.fixed is None:
                     self.stop.wait(.01)
                     continue
                 ct = max(frames[CHEST], default=0) if pair is None else pair[0]
-                if ct > last[0] and 0 <= now - ct < FRESH_NS:
+                if (ct > last[0] and 0 <= now - ct < FRESH_NS
+                        and (chest_sample is None or ct != chest_sample[0])):
                     image = frames[CHEST][ct]
                     boxes, shapes = self.hands(chest, image, self.printed)
                     chest_sample = (ct, *remove_carton(image, boxes, shapes, self.chest_info, chest_pose))
                     self.views[CHEST] = (*chest_sample, image)
+                    if chest_sample[1]:
+                        self.latest_visible_hand[CHEST] = max(ct, self.latest_visible_hand[CHEST])
+                if not wrist_fresh:
+                    self.stop.wait(.01)
+                    continue
                 image = frames[WRIST][wt]
                 if image[::8, ::8].std() < 8:
                     # A covered wrist cannot renew the handoff observation.
-                    last = (last[0], wt)
+                    if self.fixed is None:
+                        last = (last[0], wt)
+                    else:
+                        self.stop.wait(.01)
                     continue
-                boxes, shapes = self.hands(wrist, image, self.printed)
-                if boxes:
-                    q = exposure_joints(self.joints.copy(), wt)
-                    if q is not None:
-                        links = self.model.frames(dict(zip((*JOINTS, LEFT_FINGER), q)))
-                        hand = np.linalg.solve(links["openarm_body_link0"], links["openarm_left_hand"])
-                        boxes, shapes = remove_carton(image, boxes, shapes, self.wrist_info, hand @ wrist_mount)
-                self.views[WRIST] = wt, boxes, shapes, image
+                cached = self.views.get(WRIST) if self.fixed is not None else None
+                if cached is not None and cached[0] == wt:
+                    _, boxes, shapes, _ = cached
+                else:
+                    boxes, shapes = self.hands(wrist, image, self.printed)
+                    if known_fixture := self.preview_wrist_fixture:
+                        retained = [(box, shape) for box, shape in zip(boxes, shapes, strict=True)
+                                    if not known_fixture(image, box)]
+                        boxes = [box for box, _ in retained]
+                        shapes = [shape for _, shape in retained]
+                    if boxes and carton is not None:
+                        q = exposure_joints(self.joints.copy(), wt)
+                        if q is not None:
+                            links = self.model.frames(dict(zip((*JOINTS, LEFT_FINGER), q)))
+                            hand = np.linalg.solve(links["openarm_body_link0"], links["openarm_left_hand"])
+                            boxes, shapes = remove_carton(image, boxes, shapes, self.wrist_info, hand @ wrist_mount)
+                    self.views[WRIST] = wt, boxes, shapes, image
+                    if boxes:
+                        self.latest_visible_hand[WRIST] = max(wt, self.latest_visible_hand[WRIST])
+                if self.fixed is not None and pair is None:
+                    # Detect on either exposure, leaving it eligible for a later match.
+                    self.stop.wait(.01)
+                    continue
                 view = None
                 info = self.wrist_info
                 if (boxes and info is not None and (info.height, info.width) == image.shape[:2]
@@ -283,6 +310,9 @@ class HandWatch:
                     valid = (pair is not None and list(pair) == row["stamps"]
                              and chest_image is not None and chest_image[::8, ::8].std() >= 8
                              and self.chest_info is not None and self.wrist_info is not None)
+                    if valid and self.fixed is not None:
+                        valid = (chest_image.shape[:2] == (self.chest_info.height, self.chest_info.width)
+                                 and image.shape[:2] == (self.wrist_info.height, self.wrist_info.width))
                     row["camera_pair_valid"] = bool(valid)
                     if not valid or not (chest_boxes or boxes):
                         self.hand_epoch = 0
@@ -421,7 +451,10 @@ def camera_echo(stack, name, receive):
     stack.callback(close)
 
 
-def view(*, fixed=None):
+def view(*, fixed=None, read_only=False):
+    if read_only and (fixed is None or os.getenv("ROS_LOCALHOST_ONLY") != "1"
+                      or os.getenv("ROS_DOMAIN_ID") != str(fixed.control_domain)):
+        raise ValueError("The New NUC diagnostic view requires its own loopback ROS graph")
     with ExitStack() as stack:
         images = camera_reader(stack, relay=True, fixed=fixed)
         from grasp_cloud import GraspCloud, VisibleHands
@@ -463,12 +496,21 @@ def view(*, fixed=None):
         }
         clouds = [node.create_publisher(PointCloud2, topic, qos_profile_sensor_data)
                   for topic in ("/cod_grasp/cloud", "/cod_grasp/fixture_cloud", "/cod_grasp/pouch_cloud")]
+        surveyed_cloud = getattr(fixed, "survey_cloud", None) if read_only else None
+        if surveyed_cloud is not None:
+            survey_pub = node.create_publisher(PointCloud2, "/cod_grasp/survey_cloud", LATCHED)
+            points, color, stamp = surveyed_cloud
+            message = cloud(points, color)
+            message.header.stamp = rclpy.time.Time(nanoseconds=stamp).to_msg()
+            survey_pub.publish(message)
+            report("fixed_diagnostic_survey_cloud", points=len(points), source_ns=stamp)
         last_map = 0
         previous_objects = set()
         shelf_objects, shelf_stamp, shelf_stale = [], 0, False
         detections = node.create_publisher(String, "/cod_grasp/detections", qos_profile_sensor_data)
         watch = HandWatch(images, detections, temporal.joints, robot.model,
-                          temporal if temporal.hand_checkpoint else None, fixed=fixed)
+                          temporal if temporal.hand_checkpoint else None, fixed=fixed,
+                          preview_wrist_fixture=getattr(fixed, "preview_wrist_fixture", None) if read_only else None)
         hands = VisibleHands()
         hand_geometry = 0, []
         previous_hands = set()
@@ -490,14 +532,24 @@ def view(*, fixed=None):
         def read_bool(msg):
             state["stopped"] = msg.data
 
-        if fixed is None:
-            node.create_subscription(Bool, STOP_TOPIC, read_bool, LATCHED)
-        else:
-            from uuid import uuid4
-            from fixed_profile import HEARTBEAT_TOPIC, OBSTACLE_TOPIC
-            from fixed_stop import WorkspaceStop
+        if fixed is not None:
+            from fixed_stop import CONFIRM_CLEAR, HAND_INSIDE, HAND_UNRESOLVED, WorkspaceStop
 
             ws = WorkspaceStop(fixed.workspace)
+
+            def workspace_reason(now):
+                joints = joint_frame[0]
+                return images.failure or ws.reason(
+                    watch.result, temporal.latest_hand, temporal.paired_stamp,
+                    joints[1] if joints is not None else 0, now,
+                    hand_stamps=tuple(watch.latest_visible_hand[eye] for eye in (CHEST, WRIST)))
+
+        if fixed is None:
+            node.create_subscription(Bool, STOP_TOPIC, read_bool, LATCHED)
+        elif not read_only:
+            from uuid import uuid4
+            from fixed_profile import HEARTBEAT_TOPIC, OBSTACLE_TOPIC
+
             stop = node.create_publisher(Bool, STOP_TOPIC, LATCHED)
             obstacle = node.create_publisher(Bool, OBSTACLE_TOPIC, LATCHED)
             obstacle_present = False
@@ -507,19 +559,26 @@ def view(*, fixed=None):
 
             def send_stop():
                 nonlocal last_reason, obstacle_present
-                joints = joint_frame[0]
                 now = time.time_ns()
-                reason = images.failure or ws.reason(
-                    watch.result, temporal.latest_hand, temporal.paired_stamp,
-                    joints[1] if joints is not None else 0, now)
+                reason = workspace_reason(now)
                 stopped = reason is not None
-                if reason == "Hand inside the work area":
+                if reason == HAND_INSIDE:
                     obstacle_present = True
                 elif reason is None:
                     obstacle_present = False
+                if not stopped:
+                    condition = "clear"
+                elif reason in (HAND_INSIDE, HAND_UNRESOLVED):
+                    condition = "hand"
+                elif reason == CONFIRM_CLEAR:
+                    condition = "confirming"
+                else:
+                    condition = "fault"
                 obstacle.publish(Bool(data=obstacle_present))
                 stop.publish(Bool(data=stopped))
                 heartbeat.publish(String(data=json.dumps(dict(session=session, stamp_ns=now, stop=stopped,
+                                                               condition=condition,
+                                                               clear_pair_ns=None if stopped else ws.last_clear,
                                                                profile_sha256=fixed.guard_digest))))
                 state["stopped"] = stopped
                 if last_reason != reason:
@@ -532,12 +591,35 @@ def view(*, fixed=None):
         env.pop("QT_QPA_PLATFORM_PLUGIN_PATH", None)
         env.pop("QT_QPA_FONTDIR", None)
         config = HERE / "grasp-test.rviz"
-        if prefix := env.get("OPENARM_SHOULDER_VIEW"):
-            from shoulder import place_marker, shoulder_config
-
+        prefix = env.get("OPENARM_SHOULDER_VIEW")
+        if prefix or surveyed_cloud is not None:
             folder = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="openarm-rviz-")))
-            config = shoulder_config(config, folder / config.name)
+            destination = folder / ("OpenArm New NUC live.rviz" if read_only else config.name)
+            if prefix:
+                from shoulder import place_marker, shoulder_config
+
+                config = shoulder_config(config, destination)
+            else:
+                destination.write_bytes(config.read_bytes())
+                config = destination
+        if prefix:
             env["AMENT_PREFIX_PATH"] = prefix + os.pathsep + env.get("AMENT_PREFIX_PATH", "")
+        if surveyed_cloud is not None:
+            import yaml
+
+            layout = yaml.safe_load(config.read_text())
+            orbit = getattr(fixed, "preview_orbit", None)
+            if orbit is not None:
+                layout["Visualization Manager"]["Views"]["Current"].update(
+                    {key: orbit[key] for key in ("Distance", "Focal Point", "Pitch", "Yaw")})
+            displays = layout["Visualization Manager"]["Displays"]
+            surface = next(item for item in displays if item["Name"] == "Thor chest and wrist surface")
+            setup_cloud = dict(surface, Name="RealSense depth survey", Enabled=False, Value=False,
+                               Alpha=.42, **{"Size (m)": .006})
+            setup_cloud["Topic"] = {"Value": "/cod_grasp/survey_cloud", "Reliability Policy": "Reliable",
+                                    "Durability Policy": "Transient Local", "Depth": 1}
+            displays.insert(displays.index(surface), setup_cloud)
+            config.write_text(yaml.safe_dump(layout, sort_keys=False))
         window = subprocess.Popen(["rviz2", "-d", str(config), *tf_remap], env=env)
         stack.callback(lambda: window.terminate() if window.poll() is None else None)
         executor = SingleThreadedExecutor(context=node.context)
@@ -548,6 +630,8 @@ def view(*, fixed=None):
         stack.callback(executor.shutdown)
         last = {}
         last_track_draw = last_shelf_draw = 0
+        cloud_visible = False
+        live_pouch_markers = set()
         last_tracked_pose = None
         last_status = None
         light = Marker(id=2, type=Marker.SPHERE)
@@ -558,6 +642,22 @@ def view(*, fixed=None):
         light.color.a = 1.
         if prefix:
             place_marker(light, 43, 40, 30)
+        if read_only:
+            area = Marker(ns="approximate_work_area", id=3, type=Marker.CUBE)
+            area.header.frame_id = light.header.frame_id
+            area.pose.position.x, area.pose.position.y, area.pose.position.z = ws.workspace.mean(axis=0).tolist()
+            area.pose.orientation.w = 1.
+            area.scale.x, area.scale.y, area.scale.z = np.ptp(ws.workspace, axis=0).tolist()
+            area.color.r, area.color.g, area.color.b, area.color.a = .90, .54, .05, .12
+            survey_markers = []
+            if (survey := getattr(fixed, "measured_pouch", None)) and not getattr(fixed, "pouch_overlay", None):
+                bounds = np.asarray(survey)
+                survey_markers = recognition_markers(
+                    [(0, 1, bounds.mean(axis=0), np.ptp(bounds, axis=0))], time.time_ns()).markers
+                for marker in survey_markers:
+                    marker.ns = "rgbd_survey_" + marker.ns
+                    if marker.text:
+                        marker.text = "Pouch / depth survey"
         while rclpy.ok() and window.poll() is None:
             time.sleep(.025)
             current = state["stopped"] if node.count_publishers(STOP_TOPIC) else None
@@ -565,6 +665,18 @@ def view(*, fixed=None):
             if current is False and (watch.result is None or time.time_ns() - watch.result["stamps"][1] > FRESH_NS):
                 status = "WAITING FOR HAND RGB"
                 current = None
+            if read_only:
+                reason = workspace_reason(time.time_ns())
+                if reason is None:
+                    current = False
+                    reading = watch.result
+                    status = "HAND OUTSIDE WORK AREA" if reading and (reading["hands"] or reading["wrist_boxes"]) else "CLEAR"
+                elif reason in (HAND_INSIDE, HAND_UNRESOLVED):
+                    current = True
+                    status = "HAND IN WORK AREA" if reason == HAND_INSIDE else "HAND / WAITING FOR 3D"
+                else:
+                    current = None
+                    status = "WAIT / " + reason.upper()
             source = robot.update(joint_frame[0], node.get_clock().now().to_msg())
             if (status, source) != last_status:
                 marker = labels(status if source == "live joints" else f"{status}\n{source}", [])
@@ -577,6 +689,16 @@ def view(*, fixed=None):
                     if source != "live joints":
                         badge.text += "\n" + source.replace(" ", "-")
                     place_marker(badge, 124, 40, 25)
+                if read_only:
+                    badge.text = {None: "WAIT", False: "CLEAR", True: "STOP"}[current]
+                    caption = labels("NEW NUC / VIEW ONLY", []).markers[0]
+                    caption.ns = "workspace_diagnostic_caption"
+                    caption.color.r, caption.color.g, caption.color.b = .025, .24, .20
+                    if prefix:
+                        place_marker(caption, 143, 67, 15)
+                    marker.markers.extend((area, caption))
+                    marker.markers.extend(survey_markers)
+                    report("fixed_diagnostic_workspace", status=status, joints=source)
                 badge.color.r, badge.color.g, badge.color.b = (
                     (.78, .035, .045) if current is True else (.025, .24, .20))
                 light.color.r, light.color.g, light.color.b = {
@@ -591,6 +713,7 @@ def view(*, fixed=None):
             pending_clouds = []
             if result is not None and result.stamp > last_map:
                 last_map = result.stamp
+                cloud_visible = True
                 watch.shelf_boxes = (last_map, [
                     [(c-s/2).tolist(), (c+s/2).tolist()] for cls, _, c, s in result.objects if cls == 0
                 ])
@@ -607,9 +730,29 @@ def view(*, fixed=None):
                     hand_geometry = last_map, objects
                     previous_hands = {(m.ns, m.id) for m in observed.markers if m.action == Marker.ADD}
                     updates.markers.extend(observed.markers)
-                if result.objects:
+                if read_only and getattr(fixed, "preview_pouch_mask", None):
+                    pouch_markers = recognition_markers(result.objects, last_map)
+                    for m in pouch_markers.markers:
+                        m.ns = "preview_pouch_" + m.ns
+                        m.lifetime.sec, m.lifetime.nanosec = divmod(
+                            max(1, MAP_AGE_NS - (now - last_map)), 1_000_000_000)
+                        if m.text:
+                            m.text = "Pouch / live cloud"
+                    marker_ids = {(m.ns, m.id) for m in pouch_markers.markers}
+                    updates.markers.extend(pouch_markers.markers)
+                    updates.markers.extend(Marker(ns=ns, id=i, action=Marker.DELETE)
+                                           for ns, i in live_pouch_markers - marker_ids)
+                    live_pouch_markers = marker_ids
+                if result.objects and not (read_only and getattr(fixed, "measured_pouch", None)):
                     shelf_objects = semantic.shelf_observation(result.objects, last_map)
                     shelf_stamp, last_shelf_draw = semantic.shelf[0], 0
+            if read_only and cloud_visible and now - last_map > MAP_AGE_NS:
+                empty_rgb = np.empty((0, 3), dtype="u1")
+                for publisher, color in zip(clouds, (empty_rgb, None, None), strict=True):
+                    message = cloud(np.empty((0, 3)), color)
+                    message.header.stamp = node.get_clock().now().to_msg()
+                    pending_clouds.append((publisher, message))
+                cloud_visible = False
             if shelf_objects and now-last_shelf_draw >= 500_000_000:
                 shelf_stale = now-shelf_stamp > MAP_AGE_NS
                 observed = recognition_markers(shelf_objects, shelf_stamp, previous_objects, last_shelf=shelf_stale)
@@ -722,12 +865,14 @@ def view(*, fixed=None):
                     map_label = f"LAST MAP {(now - last_map) / 1e9:.0f}s"
                 label = source_label
                 if name == CHEST:
-                    label += f" | THOR: {map_label}"
+                    label += f" | {'THOR APPROX' if read_only else 'THOR'}: {map_label}"
                 key = stamp, label
                 if key == last.get(name):
                     continue
                 info = watch.chest_info if name == CHEST else watch.wrist_info
                 frame = semantic.draw(name, stamp, frame, info, shapes if not expired else [], now=now)
+                if read_only and not expired and (overlay := getattr(fixed, "pouch_overlay", None)):
+                    frame = overlay(name, frame)
                 message = image_msg(frame, label)
                 message.header.frame_id = name + "_color_optical_frame"
                 message.header.stamp = rclpy.time.Time(nanoseconds=stamp).to_msg()

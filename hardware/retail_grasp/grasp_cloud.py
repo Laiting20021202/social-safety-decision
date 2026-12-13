@@ -14,6 +14,7 @@ import message_filters
 import numpy as np
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import CameraInfo, CompressedImage
+from scipy.spatial import cKDTree
 
 from active.hand_stop import FRESH_NS
 from active.vision import CHEST, WRIST
@@ -160,6 +161,25 @@ def shelf_views(views, result, bounds, *, masks=None):
     _, ix = np.unique(np.floor(points / VOXEL_M).astype(int), axis=0, return_index=True)
     lo, hi = np.percentile(points, [1, 99], axis=0)
     return points[ix], [(0, 1, (hi + lo)/2, hi - lo + VOXEL_M)]
+
+
+def displayed_pouch(scene, view, result, mask):
+    """Build a box from rendered cells supported by the matched print."""
+    empty = scene[:0], []
+    if mask is None or not len(scene):
+        return empty
+    measured, _ = pouch_surface(result, mask)
+    if not len(measured):
+        return empty
+    uv, depth = project(scene, view)
+    visible = (depth > .05) & mask_at(mask, uv)
+    cells = scene[visible]
+    near, _ = cKDTree(measured).query(cells, distance_upper_bound=1.5 * VOXEL_M)
+    cells = cells[np.isfinite(near)]
+    if len(cells) < 8:
+        return empty
+    lo, hi = np.percentile(cells, [1, 99], axis=0)
+    return cells, [(0, 1, (hi + lo) / 2, hi - lo + VOXEL_M)]
 
 
 def chest_surface(raw, image, k, base, survey):
@@ -343,10 +363,12 @@ class GraspCloud:
                 survey = FixtureProjection(self.folder, request)
             else:
                 calibration = self.fixed.calibration
-                survey = None
+                survey = getattr(self.fixed, "preview_survey", None)
             corners = np.array(list(product(*self.reference.T)))
             seen = pair_seen = (0, 0)
             last_surface = last_empty = 0
+            wrist_registration = getattr(self.fixed, "preview_wrist_registration", None)
+            used_registration = False
             with (TemporalPair(hand_checkpoint=self.hand_checkpoint) as model,
                   ThreadPoolExecutor(max_workers=1, thread_name_prefix="pouch-print") as pool):
                 print(f"Thor Temporal MASt3R ready, RGB head {model.model['head_sha256']}", flush=True)
@@ -408,7 +430,13 @@ class GraspCloud:
                                     self.paired_stamp = 0
                                     self.status = "CAMERA CALIBRATION CHANGED"
                                     continue
-                            q = exposure_pose(views, joints, calibration)
+                            use_registration = (wrist_registration is not None and
+                                                np.max(abs(joints[1][1][:7] - wrist_registration[0])) <= .035)
+                            if use_registration != used_registration:
+                                model.reset("preview_wrist_registration_changed")
+                                used_registration = use_registration
+                            pair_calibration = (*calibration[:2], wrist_registration[1]) if use_registration else calibration
+                            q = exposure_pose(views, joints, pair_calibration)
                             uv, z = project(corners, views[1])
                             in_wrist = (z > .05) & np.all((uv >= [0, 0]) & (uv < [640, 360]), axis=1)
                             if parallel or has_hand or np.sum(in_wrist) >= 4:
@@ -428,11 +456,17 @@ class GraspCloud:
                                 native_boxes = (regions if parallel else regions()) if has_hand else None
                                 profile = "scene_hand" if parallel else "rgbd"
                                 self.requested_pair = times if parallel else None
-                                pending_masks = pool.submit(shelf_masks, views, self.reference)
+                                preview_mask = getattr(self.fixed, "preview_pouch_mask", None)
+                                if preview_mask is None:
+                                    pending_masks = pool.submit(shelf_masks, views, self.reference)
+                                else:
+                                    pending_masks = pool.submit(preview_mask, views[0]["jpeg"])
                                 submitted_ns = time.time_ns()
                                 result = model.infer(views, q, features=profile, hand_boxes=native_boxes)
                                 self.requested_pair = None
                                 has_hand = image_boxes is not None
+                                if not result["processed"] and result.get("failure"):
+                                    self.status = f"RGB PAIR: {result['failure']}"
                                 if has_hand:
                                     event = "preview_hand_inference" if display_only() else "hand_inference"
                                     print(json.dumps(dict(event=event, stamps=times,
@@ -467,10 +501,17 @@ class GraspCloud:
                                     elif parallel:
                                         packet = {**result["hand_geometry"], "stamps": times,
                                                   "image_boxes": [[], []], "hand_epoch": 0}
-                                    pouch, objects = shelf_views(views, result, self.reference,
-                                                                 masks=pending_masks.result())
-                                    layers = display_layers(result, pouch)
-                                    if min(times) > last_surface and len(layers[0][0]) >= 32:
+                                    if preview_mask is None:
+                                        pouch, objects = shelf_views(views, result, self.reference,
+                                                                     masks=pending_masks.result())
+                                        layers = display_layers(result, pouch)
+                                    else:
+                                        layers = display_layers(result)
+                                        pouch, objects = displayed_pouch(layers[0][0], views[0], result,
+                                                                         pending_masks.result())
+                                        layers = (*layers[:2], (pouch, None))
+                                    hand_supported = bool(packet and packet["boxes_m"])
+                                    if min(times) > last_surface and (len(layers[0][0]) >= 32 or hand_supported):
                                         if parallel and interrupted_scene(
                                                 self.latest, packet, self.hand_watch.voxel_pairs.copy(),
                                                 last_empty):
@@ -483,6 +524,8 @@ class GraspCloud:
                                         self.latest = GraspMap(last_surface, layers, objects, self.chest_image,
                                                                "chest+wrist", packet)
                                         self.status = "CHEST + WRIST RGB"
+                                        if use_registration:
+                                            self.status += " / VIEW ALIGNED"
                                         # Send the scene before the slower held-pouch pose fit.
                                         self.track(views, result, calibration[0], q)
                                         continue
@@ -497,9 +540,17 @@ class GraspCloud:
                         # Let the freshly paired hand request use the worker first.
                         continue
                     seen = stamps
-                    frames = [canonical(view(CHEST, rgb, info), "chest") for rgb, info in list(chest_frames)[-2:]]
+                    chest_pair = list(chest_frames)[-2:]
+                    if self.fixed is None:
+                        frames = [canonical(view(CHEST, rgb, info), "chest") for rgb, info in chest_pair]
+                    else:
+                        if not all(self.fixed.matches_info(CHEST, info) for _, info in chest_pair):
+                            self.status = "CHEST CALIBRATION CHANGED"
+                            continue
+                        frames = [canonical(view(CHEST, rgb, info, serials=self.fixed.serials), "chest")
+                                  for rgb, info in chest_pair]
                     current = frames[-1]
-                    if not np.allclose(current["K"], request["chest"]["K"], rtol=0, atol=.1):
+                    if self.fixed is None and not np.allclose(current["K"], request["chest"]["K"], rtol=0, atol=.1):
                         self.status = "CHEST CALIBRATION CHANGED"
                         continue
                     raw = model.chest_depth(*frames)
@@ -513,14 +564,20 @@ class GraspCloud:
                     _, mask = pouch_image(current["jpeg"], pixels)
                     result = dict(image_uv=uv[None], pointmap_base=xyz[None],
                                   point_confidence=np.full((1, len(xyz)), 2.))
-                    pouch, objects = pouch_surface(result, mask, self.reference)
+                    fallback_view = {**current, "base_from_optical": calibration[1]}
+                    preview_mask = getattr(self.fixed, "preview_pouch_mask", None)
+                    if preview_mask is None:
+                        pouch, objects = pouch_surface(result, mask, self.reference)
+                    else:
+                        pouch, objects = displayed_pouch(xyz, fallback_view, result, preview_mask(current["jpeg"]))
                     from grasp_background import exposure_joints
-                    self.track([{**current, "base_from_optical": calibration[1]}], result,
+                    self.track([fallback_view], result,
                                calibration[0], exposure_joints(history, stamps[1]))
                     self.chest_image = stamps[1], picture
                     self.latest = GraspMap(stamps[1], ((xyz, colors), (xyz[:0], None), (pouch, None)),
                                            objects, self.chest_image, "chest")
-                    self.status = f"CHEST RGB / {anchors} SHELF LANDMARKS"
+                    anchor_name = "SHELF" if self.fixed is None else "SURVEY"
+                    self.status = f"CHEST RGB / {anchors} {anchor_name} LANDMARKS"
                     last_surface = stamps[1]
         except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError) as exc:
             self.paired_stamp = 0

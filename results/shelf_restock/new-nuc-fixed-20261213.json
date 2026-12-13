@@ -312,5 +312,490 @@
       "kernel_log_observed": false
     },
     "hardware_correction_verified": false
+  },
+  "take13_left_observe_followup": {
+    "hardware_attempt": {
+      "stop_utc": "2026-12-13T08:35:45.970000+00:00",
+      "first_failed_phase": "left_observe",
+      "tracking_sha256": "54ca979ba2b53e0d5ab94654b30e5b8da3bb43ef452a2ff6c4173733a75ecf49",
+      "live_urdf_sha256": "e20aad16f1dcbe4d9c4280f0376738919f126c840099be2371453db358ce87e7",
+      "prior_arm_bus_state": "ERROR-ACTIVE on can1 and can2, both advancing RX and TX before the replay",
+      "trim_attempts_at_left_observe": 3,
+      "endpoint_tolerance_rad": 0.015,
+      "joint": "openarm_left_joint2",
+      "measured_rad": -0.5846112764171814,
+      "jtc_reference_rad": -0.6728263523308153,
+      "jtc_reference_velocity_rad_s": 0.0,
+      "encoder_velocity_rad_s": -0.010989010989007397,
+      "static_tracking_error_rad": -0.08821507591363398,
+      "intended_waypoint_rad": -0.619119,
+      "waypoint_error_rad": -0.03450772358281862,
+      "gravity_compensation_scale_in_live_urdf": 0.0,
+      "torque_measurement_available_in_trace": false
+    },
+    "after_stop_passive": {
+      "capture_utc": "2026-12-13T08:40:23.414082+00:00",
+      "receipt_sha256": "f6ab8e5dd96f12137952da6182aa4bd08705930c1fe2c3b794097f22a849f577",
+      "left_and_right_error_counters": {
+        "can1": {
+          "tx": 0,
+          "rx": 0
+        },
+        "can2": {
+          "tx": 0,
+          "rx": 0
+        }
+      },
+      "target_controller_observed": false,
+      "kernel_log_observed": false
+    },
+    "offline_retime": {
+      "take13_archive_sha256": "1895ae88078ad293d320aec8dfcb17b4ad708ea02deff627272ab1f064e3df14",
+      "interval": "left_observe only; excludes physical dwell and trim retries",
+      "nominal_profile_s": 63.25787265411255,
+      "five_times_profile_s": 12.651574530822511,
+      "speed_cap_lower_bound_s": 38.062960333306755,
+      "nominal_limits_rad_rad_per_second_powers_1_to_3": [
+        0.035,
+        0.014,
+        0.025
+      ],
+      "five_times_peak_rad_per_second_powers_1_to_3": [
+        0.1750000000000007,
+        0.35000000000000187,
+        3.125000000000001
+      ],
+      "hardware_speed_changed": false
+    },
+    "rviz": "Opened the measured stop pose on a localhost-only ROS domain, labelled recorded; no live robot or hand stream",
+    "together": {
+      "validation_scope": "isolated DDS and injected joint/camera inputs; no physical hand stop or motion",
+      "automatic_resume_scope": "empty right-arm approach after the left observer is ready",
+      "grip_after_resumed_approach": "held for pouch alignment review before a close command",
+      "physical_profile_available": false,
+      "new_hardware_commands": 0,
+      "targeted_humble_tests_passed": 160,
+      "offline_recorded_joint_references_verified": 72485,
+      "complete_profile_check": "accepted the isolated schema fixture; the fixture is not a physical workcell",
+      "measured_physical_stop_latency_available": false,
+      "no_hand_clearance": "Fresh calibrated no-hand pairs do not need Thor; bounded reuse of a valid pair neither refreshes its stamps nor counts another pair. A newer positive exposure vetoes previous clearance."
+    }
+  },
+  "physical_demo_preview": {
+    "status": "Seven smaller cycles and at least three larger forward-and-right empty-scene cycles completed by 19:17 CST; controlled hand-entry response remains untested",
+    "source_video_sha256": "5a6305b8fab625a4af8d59d768fd57a0029deb6133bbb3610d49479cf7977cdd",
+    "rviz_class": "openarm/Shoulder",
+    "control_namespace": "/openarm_dev_lab",
+    "control_domain": 4,
+    "camera_sidecar_loopback_domain": 143,
+    "rviz_loopback_domain": 217,
+    "read_only_view_did_not_publish_motor_or_guard_commands": true,
+    "camera_streams": {
+      "camera1": {
+        "model": "D435",
+        "serial": "243522070379"
+      },
+      "fixed_left": {
+        "model": "D415",
+        "serial": "327322062928"
+      },
+      "rgb_width_height_fps": [
+        640,
+        480,
+        15
+      ]
+    },
+    "can_running_driver": {
+      "report_sha256": "b2d9930abcc2783ca47bbdb29a71f227d04e9d49757d4dd9ae1c8daaa2350c48",
+      "delta_packets_per_observation": {
+        "can1": {
+          "rx": 1600,
+          "tx": 1600
+        },
+        "can2": {
+          "rx": 1600,
+          "tx": 1600
+        }
+      },
+      "both_error_active": true,
+      "both_error_counters_zero": true,
+      "active_controllers": 5,
+      "joints_received": 16
+    },
+    "observed_hand_decisions": {
+      "hand_in_work_area_local": "2026-12-13T17:23:43.145+08:00",
+      "clear_local": "2026-12-13T17:23:44.329+08:00",
+      "decision_interval_s": 1.184,
+      "scope": "Actual user hand input, provisional workspace; this is not actuator stop latency",
+      "outside_hand_verified": false
+    },
+    "metric_hand_packets_after_lift": {
+      "with_boxes": 3,
+      "sample_last": {
+        "stamps": [
+          1797155186589684459,
+          1797155186602962779
+        ],
+        "boxes_m": [
+          [
+            [
+              0.42500000000000004,
+              -0.12749999999999997,
+              0.1425
+            ],
+            [
+              0.5125,
+              0.09750000000000006,
+              0.255
+            ]
+          ]
+        ],
+        "hand_cells": 307,
+        "scene_points": 2970,
+        "unresolved": [
+          [
+            1
+          ],
+          []
+        ]
+      },
+      "limit": "Some pairs returned fewer than 32 metric support points"
+    },
+    "rviz_point_clouds": {
+      "observed_first_live_points": 352,
+      "live_rgb_sample_points": 2927,
+      "static_depth_survey_points": 23316,
+      "live_chest_only_rgb_verified": false,
+      "clock_alignment": "Measured New NUC clock offset translated RGB, CameraInfo and verified joints together on the diagnostic loopback graph"
+    },
+    "single_chest_rgbd_survey": {
+      "stamp_ns": 1797153930329252686,
+      "depth_sha256": "268d5486322939c40843a8a2651dbc2f1364af85f36e11120b9622b3cea56ce7",
+      "synced_exposures": 8,
+      "valid_depth_pixels": 295630,
+      "shelf_axes_assumption": "Pegboard aligned with base X and shelf aligned with base Z",
+      "measured_plane_angle_deg": 88.80061865461884,
+      "orientation_correction_deg": 9.84759825357913,
+      "backboard": {
+        "samples": 10837,
+        "rms_mm": 1.3540065345189938
+      },
+      "support": {
+        "samples": 7019,
+        "rms_mm": 1.165200569980348
+      },
+      "pouch_visible_center_m": [
+        0.4454174501157217,
+        -0.029863431726310345,
+        0.38371382121053527
+      ],
+      "pouch_bounds_m": [
+        [
+          0.3973787954893334,
+          -0.13892057557557766,
+          0.24176353275409798
+        ],
+        [
+          0.5082524569033062,
+          0.06639884894315995,
+          0.5166443025558395
+        ]
+      ],
+      "absolute_camera_to_base_translation_verified": false
+    },
+    "runtime_depth_disabled_on_both_cameras": true,
+    "live_pouch_from_rgb_after_survey": {
+      "fit_inliers": 64,
+      "bounds_m": [
+        [
+          0.4453310427732882,
+          -0.15958120773412826,
+          0.163001768355875
+        ],
+        [
+          0.5799635476976821,
+          0.04772703204085557,
+          0.44681220325595655
+        ]
+      ],
+      "method": "Matched current pouch artwork to the real survey and fit 3D-to-2D correspondences"
+    },
+    "left_only_calibration_lift": {
+      "start_local": "2026-12-13T17:34:23.681+08:00",
+      "hold_local": "2026-12-13T17:34:42.782+08:00",
+      "moveit_checked_samples": 869,
+      "speed_cap_rad_s": 0.035,
+      "measured_right_arm_max_change_rad": 0.0,
+      "left_j7_reference_rad": -0.5611129612843696,
+      "left_j7_measured_rad": -0.44651712825207923,
+      "left_j7_final_reference_minus_measured_rad": -0.11459583303229037,
+      "left_j2_final_reference_minus_measured_rad": -0.051550681810329846,
+      "max_measured_hold_speed_rad_s": 0.010989010989007397,
+      "tracking_sha256": "7361dbbcabf4f31ca70860bbd682b62f84957c77b649702177121d2dcd3e24e0",
+      "reached_observer_target": false,
+      "speed_or_gains_increased": false
+    },
+    "limitations": [
+      "Measured shelf orientation assumes shelf axes match the base. Camera translation and wrist extrinsic still need an independent reference.",
+      "Profile-based together and physical stop/resume with a moving arm were not accepted by this exercise."
+    ],
+    "joint_feedback_loss_history": {
+      "observed_local": "2026-12-13T17:49+08:00",
+      "viewer_status": "WAIT / JOINT FEEDBACK UNAVAILABLE",
+      "own_container_launch_observed": false,
+      "cause_established": false,
+      "operator_subsequently_restored_bringup": true
+    },
+    "observer_recovery_followup": {
+      "control_domain": 4,
+      "right_can": "can1",
+      "left_can": "can2",
+      "tracking_sha256": "99a6246d21753f94702136140d14cf63e30f747630f5a9116dcf03baec6894e1",
+      "passive_receipt_sha256": "dec0f06778bb34bbb337c1c741504972085c98b9a731657f22ff06f7d6bc9480",
+      "nominal_goal_left_rad": [
+        1.187181333791376,
+        -0.649999999951844,
+        -0.04918063837999085,
+        1.8358091851591207,
+        -1.2386660117631239,
+        -0.7853979999999993,
+        -0.17806515602270492
+      ],
+      "first_corrected_measured_left_rad": [
+        1.1831464103151,
+        -0.6486991683833079,
+        -0.05092698558022413,
+        1.8057145037003117,
+        -1.2243457694361783,
+        -0.7341496910048075,
+        -0.1619363698786902
+      ],
+      "first_max_nominal_error_rad": 0.05124830899519173,
+      "first_max_nominal_error_joint": "openarm_left_joint6",
+      "first_max_compensated_reference_error_rad": 0.0666342412451364,
+      "first_max_compensated_reference_error_joint": "openarm_left_joint4",
+      "first_right_final_change_from_measured_start_rad": 0.0003814755474174092,
+      "later_image_receipt_sha256": "c9917c6bbac4634c3578313c1d3a95078117a94446e38b0e17763f18d8ad5b4a",
+      "later_image_max_nominal_error_rad": 0.07985897505149742,
+      "later_image_scope": "Measured pose rebounded/shifted after the first correction; view acquisition is not proof that the prior endpoint residual remained held.",
+      "retry": {
+        "log_sha256": "5e9faa958069f892d4041def4059a4105dccb215a08d352e27726f26d2b5f283",
+        "endpoint_corrections": 2,
+        "max_nominal_left_error_rad": 0.051629784542609136,
+        "right_change_from_this_retry_start_rad": 0.0,
+        "settled_event": "calibration_left_settled",
+        "settled_event_stamp_ns": 1797157250145527838,
+        "receipt_scope": "Historical settled event in the hashed retry log; the separately named settled JSON was later overwritten and is not this retry receipt."
+      },
+      "view_acquisition_reported_successful": true,
+      "right_pickup_performed": false,
+      "operator_returned_pouch_to_take13_route": true,
+      "equal_camera_height_confirmed": false
+    },
+    "upright_wrist_attempt": {
+      "status": "Historical upright attempt stopped on dynamic following lag after a 1x fallback; not a full take13 run",
+      "tracking_sha256": "c1a86d9954b0751950de34c92ae61664f39a69da470be0a24ae4f515c57247aa",
+      "passive_receipt_sha256": "2b021f1bbff0ff865fbe9afe700f815aaf3f0430436a6a3c8886fd2c9ffa3ca8",
+      "motion_log_sha256": "a3ae416dbebc291b232d021c9a5c0ea760d1a6299791a0693adda38af0f47557",
+      "plan_receipt_sha256": "8de628d5dc641afb4ae7815505e6f42b9050ece0fa949440ac28c8052ee49839",
+      "moveit_plan_samples": 612,
+      "runtime_moveit_samples": [
+        613,
+        416
+      ],
+      "selected_velocity_cap_rad_s": 0.175,
+      "planned_peak_velocity_rad_s": 0.093294947256742,
+      "planned_duration_1x_s": 33.749999363106966,
+      "planned_duration_requested_5x_cap_s": 21.102428546167832,
+      "largest_observed_j7_reference_lag_rad": 0.11309052455196938,
+      "last_j7_reference_minus_measured_rad": -0.11106644804817051,
+      "buffered_brake_before_revalidation": true,
+      "fallback_rate": 1,
+      "right_final_change_from_measured_start_rad": 0.0,
+      "observer_target_reached_by_this_attempt": false,
+      "physical_5x_acceptance": false,
+      "right_pickup_performed": false,
+      "later_observer_scope": "The left arm was subsequently positioned for observation and is held for the right-reach test; equal camera height is not established."
+    },
+    "recorded_replay_arm_rate_interface": {
+      "option": "--arm-rate",
+      "range": [
+        1,
+        5
+      ],
+      "default": 1,
+      "base_velocity_cap_rad_s": 0.035,
+      "maximum_transit_velocity_cap_rad_s": 0.175,
+      "nominal_acceleration_bound_rad_s2": 0.014,
+      "nominal_jerk_bound_rad_s3": 0.025,
+      "scope": "Selected recorded-replay transits only; contact and gripper rates stay unchanged. A velocity-cap multiplier is not a fivefold duration guarantee.",
+      "dynamic_fault_recovery": "Wait for buffered braking and a measured hold, revalidate remaining path from current joints, reduce to 1x; further following error still stops.",
+      "left_observe_endpoint_exception": {
+        "regular_tolerance_rad": 0.015,
+        "maximum_nominal_residual_rad": 0.06,
+        "requires_checked_compensation": true,
+        "requires_measured_error_improvement": true,
+        "requires_fresh_held_pose_and_moveit_check": true,
+        "scope": "Recorded left_observe only"
+      },
+      "offline_check_requested_rate": 5,
+      "offline_archive_reference_values_checked": 72485,
+      "whole_physical_route_accepted": false
+    },
+    "restored_live_preview": {
+      "observation_seconds": 5,
+      "joint_updates": 321,
+      "maximum_joint_gap_s": 0.039,
+      "colored_cloud_frames": 15,
+      "points_per_cloud_min": 2762,
+      "points_per_cloud_max": 2884,
+      "cloud_fields": [
+        "x",
+        "y",
+        "z",
+        "rgb"
+      ],
+      "receipt_sha256": "e12c0935df3651fb666151dd9f4e95b38a1e480852390d04a5f678253d5789b8",
+      "clock_receipt_sha256": "11ffffadabe45314b4e8b3c3da94c18aed8d30e8f4302d4f713e16bc790a0024",
+      "estimated_nuc_minus_workstation_ns": -18449105,
+      "left_observer_held": true,
+      "same_camera_height_confirmed": false,
+      "runtime_depth_disabled_on_both_cameras": true
+    }
+  },
+  "record_scope": "The top-level timestamp, assessment and hardware_actuated describe the initial snapshot. Later authorized physical attempts and current followups are recorded separately below.",
+  "right_reach_empty_scene": {
+    "status": "Seven smaller cycles and at least three larger forward-and-right empty-scene cycles completed by 19:17 CST; controlled hand-entry response remains untested",
+    "mode": "fixed-test reach --workcell",
+    "purpose": "Attended empty right-arm out-and-back cycles, independent of the profile-based together and full take13 placement paths",
+    "source_bundle_id": "new-nuc-right-reach-IueCIuge",
+    "direct_camera_check_sha256": "f4b734a63e89f5f1e317da2275928479ccf4579e8919a26705f46ce430154ef9",
+    "clock_receipt_sha256": "11ffffadabe45314b4e8b3c3da94c18aed8d30e8f4302d4f713e16bc790a0024",
+    "control_domain": 4,
+    "control_namespace": "/openarm_dev_lab",
+    "camera_domain": 143,
+    "camera_container": "openarm-dev-lab-camera-preview",
+    "camera_serials": {
+      "camera1": "243522070379",
+      "fixed_left": "327322062928"
+    },
+    "direct_rgb_gate": "Serial/publisher/frame/CameraInfo-verified raw dual RGB; full-frame hand detection is independent of RViz, Thor and external guard topics.",
+    "left_arm_commands_issued": false,
+    "gripper_commands_issued": false,
+    "left_observer_held": true,
+    "right_gripper_empty": true,
+    "stop_method": "Ctrl+C ends this test publishing; finite buffered trajectory brakes and the existing controller holds. This does not disable motors or stop the controller.",
+    "default_cycle_limit": null,
+    "finite_cycle_option": "--cycles N",
+    "continuation": "Measured brake/hold, three new fresh independently advancing clear pairs, same controller owner, unchanged left/fingers and fresh MoveIt remaining-path check.",
+    "empty_scene_results_pending": false,
+    "controlled_real_hand_trial_verified": false,
+    "physical_stop_distance_measured": false,
+    "full_pick_and_place_verified": false,
+    "initial_route_receipt_sha256": "b73ed39643f60663ecb7c33782b064e11826c300914a3dfe7024e4b9a5d4b143",
+    "initial_small_route": {
+      "source_log": "right-reach.log",
+      "source_log_sha256": "97c1e49c87306e2271de44d067022346de2a91e25c9c5a308a05a57cafbba8cc",
+      "completed_cycles": 7,
+      "measured_forward_displacement_m_min": 0.08607722178672404,
+      "measured_forward_displacement_m_max": 0.08648233727724748,
+      "measured_return_position_error_m": 0.002931605193573123,
+      "scope": "Historical smaller route; not the current larger forward-and-right target. Detector pauses do not establish controlled human-hand entry."
+    },
+    "current_larger_route": {
+      "source_log": "wide-reach.log",
+      "direction": "Forward and right",
+      "nominal_right_joint_delta_rad": {
+        "J1": 0.27,
+        "J2": 0.4,
+        "J4": 0.05
+      },
+      "reference": "Surveyed right-arm park",
+      "completed_cycle_measurements_pending": false,
+      "completed_cycles_observed_at_least": 3,
+      "observation_cutoff_local": "2026-12-13T19:17:00+08:00",
+      "run_was_still_active_at_cutoff": true,
+      "measurement_method": "Live encoder feedback and robot-model forward kinematics; no independent external position measurement",
+      "coordinate_convention": "Base-frame +X forward, -Y right, +Z up",
+      "selected_two_cycles": {
+        "measurement_receipt": "right-reach-demo-measurements.json",
+        "measurement_receipt_sha256": "9e1a8044eff6273c054ba08428741333bc57ea50e9768cadc44738f9b3e85b89",
+        "extended": [
+          {
+            "time": 1797160544.954,
+            "event": "right_reach_extended",
+            "cycle": 1,
+            "delta_xyz_m": [
+              0.13071583919478066,
+              -0.18064037748993927,
+              0.047500934975876735
+            ],
+            "stroke_m": 0.22797788361963095
+          },
+          {
+            "time": 1797160570.112,
+            "event": "right_reach_extended",
+            "cycle": 2,
+            "delta_xyz_m": [
+              0.13044574186633898,
+              -0.1806414047401555,
+              0.04742985096830113
+            ],
+            "stroke_m": 0.2278091294053675
+          }
+        ],
+        "returns": [
+          {
+            "time": 1797160556.917,
+            "event": "right_reach_cycle",
+            "cycle": 1,
+            "forward_m": 0.13071583919478066,
+            "stroke_m": 0.22797788361963095,
+            "return_error_m": 0.009781265402568903
+          },
+          {
+            "time": 1797160582.082,
+            "event": "right_reach_cycle",
+            "cycle": 2,
+            "forward_m": 0.13044574186633898,
+            "stroke_m": 0.2278091294053675,
+            "return_error_m": 0.009781265402568903
+          }
+        ],
+        "second_cycle_return_interval_s": 25.164999961853027,
+        "video_filename": "right-reach-demo.mp4",
+        "video_sha256": "cde81fbdea1534626717e43d8e44f7eda4228fb49a99020b99d8b8f98f0a4f60",
+        "selected_window_duration_s": 51.533000230789185,
+        "video_width": 1484,
+        "video_height": 938,
+        "video_frames_per_second": 24,
+        "playback_speed": 1,
+        "video_stream_duration_s": 51.5,
+        "container_duration_s": 51.542,
+        "video_frame_count": 1236,
+        "camera_labels": [
+          "Chest",
+          "Left wrist"
+        ],
+        "visual_verification": "Parent inspected sampled frames: physical-feedback-driven RViz right arm moves from retracted to extended while both live camera views remain present."
+      }
+    },
+    "stop_on_hand": "A hand detected in either physical full-frame RGB exposure blocks trajectory refresh; three new clear pairs are required before continuation.",
+    "controlled_real_hand_trial_status": "Not performed; on-site entry/exit trial was not practical. Empty-scene detector events are not ground-truthed human intrusions.",
+    "recording_view": "Fixed recording RViz viewpoint using the same physical robot graph, cameras and TF; operator RViz need not be replaced.",
+    "software_validation": {
+      "scope": "Saved local focused software run; separate from physical real-hand entry/exit acceptance",
+      "passed": 187,
+      "warnings": 2,
+      "receipt": "software-tests.log",
+      "receipt_sha256": "cb22dd92b1c3b8f16715126b7a7a370409bec92307810a9437971f90c3e21e5c",
+      "followup": {
+        "receipt": "software-regression.log",
+        "receipt_sha256": "6dbd9df1ad5218b1438e15323441cd2b82fdf095c5dd6ad3a4d294af6a538d8d",
+        "passed": 156,
+        "warnings": 2,
+        "scope": "Final stationary-reference recovery and right-arm regression tests on isolated DDS"
+      }
+    }
   }
 }

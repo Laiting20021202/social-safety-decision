@@ -24,19 +24,22 @@ def prepare(profile):
     if not np.allclose(profile.calibration[1], profile.request["chest"]["base_from_chest"], atol=1e-6, rtol=0):
         raise ValueError("Shelf survey and chest mount calibration differ")
 
+    def matches_info(name, info):
+        expected = camera_info[name]
+        return ([info.width, info.height] == expected["size"]
+                and info.distortion_model == expected["distortion_model"]
+                and len(info.d) == len(expected["D"]) and len(expected["K"]) == 9
+                and np.allclose(info.d, expected["D"], rtol=0, atol=1e-5)
+                and np.allclose(info.k, expected["K"], rtol=0, atol=.05))
+
     def views(pair):
+        if not all(matches_info(name, info) for name, (_, info) in zip(CAMERAS, pair, strict=True)):
+            return None
         entries = [camera_view(name, rgb, info, serials=CAMERAS)
                    for name, (rgb, info) in zip(CAMERAS, pair, strict=True)]
-        for item in entries:
-            expected = camera_info[item["topic_camera"]]
-            if (item["size"] != expected["size"] or item["distortion_model"] != expected["distortion_model"]
-                    or np.shape(item["D"]) != np.shape(expected["D"])
-                    or len(expected["K"]) != 9
-                    or not np.allclose(item["D"], expected["D"], rtol=0, atol=1e-5)
-                    or not np.allclose(item["K"], expected["K"], rtol=0, atol=.05)):
-                return None
         return [canonical(item, eye) for item, eye in zip(entries, ("chest", "wrist"), strict=True)]
 
+    profile.matches_info = matches_info
     profile.views = views
     if not (profile.workcell / "reference.jpg").is_file():
         raise ValueError("Workcell needs the pouch print reference photograph")

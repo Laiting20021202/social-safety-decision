@@ -2,19 +2,27 @@
 
 The attended workflow places one pouch on the surveyed physical shelf. The left arm holds a named observation pose and the right arm follows recorded joint waypoints. The workstation reads live joint feedback, checks the route with private MoveIt and sends commands to the New NUC's existing ROS 2 Humble controllers. The workstation and Thor also run the paired-camera hand and point-cloud pipeline used for the [December 11 Isaac demo](sim3d/X9.md). The pouch overlay combines print evidence and gripper forward kinematics for inspection. It does not steer this fixed route.
 
+The user restored the New NUC bringup after the earlier feedback outage. **OpenArm New NUC live** again receives physical camera and joint input; the left arm stays in its existing observation pose for the independent empty right-arm reach test below. The profile-based `together` motion workflow remains draft. Absolute chest translation, wrist extrinsics and equal camera height are not qualified, and an empty-scene cycle does not establish real-hand protection or full pick-and-place acceptance.
+
 ## Replay the recorded Isaac route
 
 Run on the workstation with ROS 2 Humble and the project Python environment.
 
 ```text
-./hardware/retail_grasp/fixed-test motion --isaac-recording /path/to/validation.zip [--check]
+./hardware/retail_grasp/fixed-test motion --isaac-recording /path/to/validation.zip [--arm-rate 1..5] [--check]
 ```
 
 Use the validation ZIP from the [take13 Isaac run](../../results/shelf_restock/retail-voxel-sync-20261211.json). With `--check`, the launcher reads the archive, validates the controller references and gripper openings against the archived URDF and exits before contacting ROS or the New NUC. The source is the live controller reference stream in `take13/direct-grasp-oxz79evf/tracking.jsonl`. It retains enough waypoints to stay within one encoder count of the recorded joint path. The archive supplies the static fixture and SRDF, the held-pouch pose and the recorded correction used to reconstruct the release pose.
 
 The attended live command without `--check` performs the passive CAN preflight and checks the existing controller preload and hold, controller claims and live URDF on the New NUC. It uses the live model for limits and isolated MoveIt validation. At a supported, stationary start, it can make a checked inward correction for a small measured overrun, with every commanded target inside its joint limits. It then runs HOME, the recorded start and approach, grasp, lift, placement and return automatically. This mode uses live joints and gripper feedback without camera input. Align the physical pouch and shelf with the archived geometry and confirm clearance along the full route before starting.
 
-If a recorded arm waypoint finishes outside the 0.015 rad measured tolerance, replay can use up to three endpoint corrections for the moving arm. Each attempt starts from fresh, stationary joint feedback. The correction stays within the live URDF position limits and existing encoder-relative command lead. MoveIt checks each corrective span before motion, and another correction requires a measured joint response. Replay verifies the original waypoint tolerance and checks the remaining path from the resulting measured pose. This uses the existing controller gains and CAN configuration.
+If a recorded arm waypoint finishes outside the 0.015 rad measured tolerance, replay can use up to three checked corrections from fresh stationary feedback, within live limits and the existing command lead. The narrow recorded `left_observe` exception permits a held nominal residual up to 0.060 rad only after a correction improves measured error and MoveIt accepts the fresh measured pose. Other endpoints retain their original tolerance. The remaining route is checked from that actual pose; later rebound requires a new check.
+
+Recorded replay's optional `--arm-rate` ranges from 1 to 5 and defaults to 1. It changes selected transit velocity caps up to 0.175 rad/s while retaining nominal acceleration/jerk bounds and contact/gripper rates. A dynamic following fault first lets the finite buffered trajectory brake, then rechecks the remaining route from measured joints and falls back to 1×; continued divergence stops. This is not a guarantee of fivefold physical speed. The actual archive passed the offline check below for all 72,485 controller-reference axis values:
+
+```bash
+./hardware/retail_grasp/fixed-test motion --isaac-recording /path/to/validation.zip --check --arm-rate 5
+```
 
 `/cod_grasp/obstacle_stop` is a separate transient-local `std_msgs/msg/Bool` input. Replay starts clear when no publisher is present. A `true` stops refreshing the finite trajectory windows, allowing the buffered brake to settle and the controllers to hold. An explicit `false` allows replay to continue after measured standstill. It discards stale commands and revalidates the correction or remaining path from live joints. When enabled separately, the profile-based perception process sends this topic when it confirms a hand inside the work area and clears it after a valid clear result. The profile-based `together` mode uses the hand-clear lease described below.
 
@@ -25,12 +33,33 @@ Copy [the profile template](fixed-new.example.json) and fill it with measurement
 | Input | Fields and source |
 |---|---|
 | Site profile | The template records control domain `4`, `control_namespace` `/openarm_dev_lab` and `ros_container` `openarm-dev-lab`. The live URDF maps the right arm to `can1` and the left to `can2`. The base uses `can0`. Fill in the observed `camera_domain`. In `camera_topics`, assign each camera its full ROS `node`, topic `prefix` and actual optical `frame`. Supply measured `workspace_bounds_m` as min and max XYZ corners in `openarm_body_link0` in metres. Include the arm, gripper and carried pouch along the taught route when surveying the protected area. Set the `workcell`, `mount`, `hand_checkpoint` and `route` paths. The checkpoint must match the stage E SHA-256 in [the profile reader](fixed_profile.py). |
+| Camera deployment | Optional `camera_container` selects the container hosting the two ROS camera nodes; it defaults to `ros_container` for existing profiles. The current preview uses `openarm-dev-lab-camera-preview`, ROS 2 Humble localhost domain `143`, independently of the arm-control container. |
 | `workcell` directory | Save `native.urdf` from the live `/openarm_dev_lab/robot_description`, the matching MoveIt `robot.srdf` and a physical pouch print `reference.jpg`. The URDF must match the live bytes and the verified hardware interface for each arm. |
 | `workcell/request.json` | Use the surveyed physical `scene`. The reference pouch and shelf view use `occupied_front_m`, `board_x_m`, `occupied_center_m` and `deck_z_m`. Include `scene.visible_bounds_m` as the surveyed XY min and max for pouch tracking. Use `chest.size` as decoded RGB `[height, width]`, `chest.base_from_chest` as the same matrix saved in the mount, and `chest.print_scale_m` as the width and height of the reference print in metres. Include the joint snapshot under `joints` for viewer initialization. Motion replaces it with current feedback in the MoveIt request. Supply `fixed_obstacles` with measured `support` and `shelf` AABBs and any other obstacles in the motion volume. Each object has min and max XYZ in the base frame in metres. `placed_fixed_pouch` is reserved for the withdrawal check. |
 | `mount.json` | Set `cameras` to the serial map, `robot_sha256` to the URDF hash, and `base_from_chest` and `hand_from_wrist` to the measured rigid 4 × 4 optical transforms in metres. The chest is `camera1` (serial `243522070379`) and the left wrist is `fixed_left` (serial `327322062928`). Save `errors_mm` and `errors_deg` as paired residual arrays with at least six entries. The profile limits each residual to 15 mm and 2°. Under `camera_info.camera1` and `camera_info.fixed_left`, save `size` as `[width, height]`, nine row-major `K` values, distortion vector `D` and `distortion_model` from live ROS CameraInfo. |
 | Route file | Set `robot_sha256` and `workcell_sha256` from the exact URDF and request file bytes. Record `left_poses` as named seven-joint vectors in radians, a `default_left` observation pose, and `right_park`. The optional `home_left` names an entry in `left_poses` for `HOME`. It defaults to `default_left`. In `right_stages`, give seven-joint waypoints for `approach`, `lift`, `transfer`, `seat` and `withdraw`. The last withdrawal waypoint is `right_park`. Also record `open_m` for the gripper opening within the measured limits and the 18–44 mm software range, `pouch_in_tool` as a rigid tool-from-pouch transform in metres, and `placed_pouch_bounds_m` as the surveyed min and max XYZ corners in the base frame. |
 
 Profile validation checks format, hashes, bounds and joint limits. The surveyed workspace and route still need on-site review for coverage, clearance and the actual pouch fit.
+
+The private view-only harness can diagnose live inputs with the user-approved provisional geometry. This does not relax the measured-input requirements of `fixed-test perception --profile` or the physical motion profile. There is no tracked preview CLI for that private harness.
+
+## Physical preview and demo A-F alignment
+
+The preview uses physical RGB and encoders; its read-only viewer publishes neither motion commands nor guard/stop permissions. The camera sidecar supplies chest D435 `243522070379` and wrist D415 `327322062928` RGB at 640×480/15 Hz, with no CAN role. Camera data uses the SSH relay independently of controller readback in `openarm-dev-lab`. The user restored the domain-4 bringup after the historical outage; `can1` is the right arm and `can2` the left.
+
+A one-time aligned physical chest RGB-D survey now anchors the static visual landmarks and print/ROI preview. Depth was then disabled again on both cameras; subsequent overlay updates use RGB and the depth-anchored real print fit. Independent absolute extrinsic calibration still needs a known reference in the robot base frame. This setup survey does not provide the demo's online chest-only fallback or establish a qualified motion profile.
+
+| Demo stage | Current physical preview and limits |
+|---|---|
+| A · Inputs | Concurrent physical RGB, SDK CameraInfo and joint feedback were verified again after the user restored bringup. The isolated preview applies a common measured New NUC clock offset to RGB, CameraInfo and joints. Camera and controller containers remain independent. |
+| B–C · Geometry | Two-view Thor output was recovered after clock alignment, with a later five-second sample containing 15 colored clouds. Depth-plane orientation refinement assumes base-axis alignment; absolute chest translation and wrist extrinsics remain provisional. A colored cloud alone does not establish fresh hand geometry. |
+| D · Memory | The demo-pinned worker processed ordered real pairs with geometry/feature memory, without simulated images or ground-truth hand boxes. A retained scene is not evidence of a fresh inference. |
+| E · Hand and scene | Valid 17:46 packets contained `Hand / E` boxes with 40–307 positive cells, including sparse scenes. Some pairs failed the separate metric-scale support check below 32 support points. Earlier inside→clear decisions do not establish current live hand geometry or geometric accuracy. |
+| F · Control | This preview has no command or guard publishers. Fixed mode uses work-area bounds and a MoveIt precheck, without the demo's full remaining swept-volume parity. A same-RGB chest-only scene fallback is hooked for read-only diagnosis when anchor checks pass, but no fresh successful live chest-only result has been measured; it cannot establish hand clearance. |
+
+RViz uses [grasp-test.rviz](grasp-test.rviz) and take13's `openarm/Shoulder` plugin, built/cached by [shoulder_view/build.sh](shoulder_view/build.sh) and exposed through `AMENT_PREFIX_PATH`. **OpenArm New NUC live** runs on localhost domain `217`. Its separate latched `/cod_grasp/survey_cloud` contains 23,316 static RealSense fixture points. The blue 3D pouch is an RGB refit anchored by that survey, verified after relative scene/view change. Red E hand boxes and orange Thor raw scene points represent live output only while fresh. Static survey/retained pouch displays do not prove live hand clearance or measured base-frame accuracy; both depth streams remain disabled.
+
+The private workstation launcher and adjustable preview JSON are maintained outside Git. The observed procedure starts the scoped SDK/ROS camera sidecar, relays the real camera pair and joint feedback, starts the demo-pinned Thor worker, and runs `grasp_test.view(..., read_only=True)`. The normal guarded `fixed-test perception --profile` path remains separate and requires calibrated inputs.
 
 ## Launch and operation
 
@@ -48,43 +77,91 @@ After the physical preflight, on-site support, clearance and authorization are i
 |---|---|
 | `HOME` | With the workcell clear and the gripper empty, check and return the right arm to `right_park` first, then check and move the left arm to `home_left`. Verify the measured hold of both arms and the current gripper position. The left observation pose selected for the next `RUN` is preserved. |
 | `LEFT <name>` | Move at the fixed arm rate to a taught left observation pose with the right arm stationary at its taught park. |
-| `RUN` | Check the selected left pose and take one pouch through the taught approach, lift, transfer, seat and withdrawal. Check the grip from measured feedback. MoveIt validates dense samples from current joints using the surveyed obstacles and the carried or placed pouch geometry as applicable. The right arm ends at `right_park` and the left stays at the observation pose. |
+| `RUN` | Reach and verify the selected left observation pose before the right-arm approach. Then follow the taught approach, lift, transfer, seat and withdrawal, checking grip and dense MoveIt samples from measured joints. Only an empty approach in `together` supports the bounded hand pause below. If that approach resumes, hold at its endpoint without closing the gripper and require a pouch-alignment review. An uninterrupted run ends with the right arm at `right_park` and the left at its observation pose. |
 | `QUIT` | End an idle terminal session. Use Ctrl+C to interrupt an active command. |
 
 For `HOME`, MoveIt checks each required span from the joints measured immediately before it and then checks the final held state. Each move requires the same hand-clear lease as `LEFT` and `RUN`. The gripper receives no new command. If the session is holding a pouch or has completed placement, clear the workcell before starting a new session for `HOME`.
 
+## Empty right-arm reach cycle
+
+This is a separate attended physical test with an empty right gripper. It keeps the already positioned left arm in place and sends **no left-arm or gripper commands**. Use the current survey directory containing `native.urdf`, `robot.srdf`, `request.json` with padded measured shelf/support obstacles, and `camera-info.json`. The test verifies the existing controller/URDF ownership and plans the bounded reach from fresh measured joints. Its current forward-and-right target adds 0.27 rad to right J1, 0.40 rad to J2 and 0.05 rad to J4 relative to the surveyed park. These are nominal joint targets, not measured travel:
+
+```bash
+./hardware/retail_grasp/fixed-test reach --workcell /path/to/survey --cycles 1
+```
+
+`--cycles N` exits after N measured out-and-back returns. Omitting it repeats until **Ctrl+C**. Ctrl+C ends this test's publishing; the finite trajectory buffer brakes and the existing controller retains the hold. It is not a motor disable or a controller shutdown. The left arm and both finger positions are monitored without commanding them.
+
+The reach gate reads both physical RGB streams directly through the serial-verified camera relay, checks their exact CameraInfo, and evaluates each full-frame exposure independently of RViz, Thor, `/cod_grasp/fixed_guard` or `/cod_grasp/obstacle_stop`. A hand detected in either image, stale/interrupted RGB or invalid image data prevents further trajectory refresh. Continuing requires a measured brake/hold, three new fresh clear pairs with independently advancing camera timestamps, the same control owner and a fresh MoveIt check of the remaining right-arm path. Left/finger drift ends the test. Dynamic following error can reduce the right-arm velocity cap to the base rate after braking and revalidation; unresolved error still stops.
+
+The earlier smaller route completed **seven empty-scene cycles**, with measured forward displacement 86.08–86.48 mm and a 2.93 mm return-position error. These historical results belong to `right-reach.log`. The larger route in `wide-reach.log` completed at least three returns by 19:17 CST. Two consecutive filmed cycles had encoder/FK-derived total displacement 227.98/227.81 mm: forward 130.72/130.45 mm, right 180.64/180.64 mm and up 47.50/47.43 mm. Both returned with 9.78 mm position error, at about 25.2 s per cycle. The original-speed continuous clip contains 1,236 frames over 51.50 s at 1484×938/24 fps (51.533 s selected wall-clock interval); its selected-cycle receipt is `right-reach-demo-measurements.json`. These estimates use live encoders and the robot model, without independent external position measurement. [Reach evidence](../../results/shelf_restock/new-nuc-fixed-20261213.json), key `right_reach_empty_scene`.
+
+Keep the physical **empty-scene** baseline separate from a controlled **real-hand entry/exit** trial, which was not practical on site and remains unperformed. A detector pause in an empty-scene log does not by itself verify a real human intrusion or a stopping distance. This reach mode does not grip a pouch, run the original take13 placement sequence or qualify the profile-based `together` hand gate.
+
+Recording uses a fixed RViz view of the same physical robot graph, cameras and TF so on-site interaction cannot change the recorded angle. Both live views remain labelled chest and left wrist. Operating the robot does not require replacing the existing RViz session.
+
+The saved local focused software run passed 187 tests with two existing warnings; this does not replace physical hand-response acceptance.
+
 ## Data flow and stop behavior
+
+The diagram separates the independent right-arm reach from guarded profile motion and recorded replay. Dotted control edges are inactive in the read-only RViz preview. The separate attended calibration lift below did not execute the `together` path.
 
 ```mermaid
 flowchart LR
-    subgraph NUC["New NUC / hrc631-NUC / openarm-dev-lab / ROS 2 Humble"]
-        Cameras["RealSense chest and left-wrist camera nodes / camera domain"]
-        Relay["Read-only cod_fixed_camera_reader"]
-        Driver["OpenArm V10 controllers / domain 4 / openarm_dev_lab"]
-        Readback["Read-only cod_fixed_controller_readback / domain 4"]
+    subgraph NUC["New NUC / hrc631-NUC"]
+        subgraph CameraSidecar["openarm-dev-lab-camera-preview / Humble / localhost domain 143 / no CAN"]
+            Cameras["Physical chest D435 and wrist D415 / RGB 640x480 at 15 Hz"]
+            Relay["Read-only cod_fixed_camera_reader / camera_container"]
+        end
+        subgraph Control["openarm-dev-lab / existing operator-started control / Humble domain 4"]
+            Driver["OpenArm V10 controllers / openarm_dev_lab"]
+            Readback["Read-only cod_fixed_controller_readback"]
+        end
         Cameras -->|"Camera prefix with /color/image_raw/compressed and /color/camera_info"| Relay
         Relay <-->|"Camera node get_parameters for serial_no"| Cameras
         Readback <-->|"/openarm_dev_lab/controller_manager/list_controllers"| Driver
         Driver -->|"/openarm_dev_lab/robot_description and joint-state publisher DDS participant"| Readback
     end
-    subgraph Workstation["Workstation / ROS 2 Humble / domain 4"]
+    subgraph Workstation["Workstation / ROS 2 Humble"]
         Pair["fixed_perception.py / RGB, CameraInfo and exposure-matched wrist FK"]
-        Viewer["cod_grasp_rviz / stage E hand boxes, workspace guard and pouch overlays"]
-        RViz["RViz / left-shoulder view"]
+        JointBridge["Read-only JointState bridge / verified source in control domain 4"]
+        ClockMap["Preview only / same measured clock-offset translation for RGB, CameraInfo and joints"]
+        Survey["One-time RealSense fixture survey / 23316 points / static latched display"]
+        NoHand["Trusted fresh two-camera no-hand evidence / brief reuse does not count a new pair"]
+        Viewer["cod_grasp_rviz / live preview localhost domain 217 / no command or guard publishers"]
+        RViz["OpenArm New NUC live / grasp-test.rviz and openarm/Shoulder / approximate 3D"]
         Terminal["Attended terminal / HOME, LEFT, RUN and QUIT"]
         Motion["fixed_motion.py / checked paths and measured hold"]
+        Reach["right_reach.py / direct serial-verified dual-RGB hand gate / three new clear pairs / right arm only"]
+        Pause["Together only / empty right approach after left observer is ready / hand pause up to 30 s"]
+        Clear["Measured standstill 250 ms / three post-stop clear pairs / each camera advances"]
+        Recheck["Same fresh guard and control owner / revalidate remaining path from measured joints"]
+        PickupHold["After resumed approach / hold at pickup / review pouch alignment before grip"]
+        Abort["Fault, timeout, owner change, drift, gripper or loaded phase / no automatic resume"]
         Archive["Take13 validation ZIP / joint references, static fixture and pouch fits"]
         Replay["fixed_isaac_motion.py / HOME, grasp, place and return"]
         Correction["EndpointCorrection / fresh stationary feedback and up to three attempts"]
         Archive -->|"Recorded controller references"| Replay
         Replay -->|"Measured waypoint error exceeds 0.015 rad"| Correction
-        Correction -->|"Moving arm only / live limits, lead and measured response"| Replay
+        Correction -->|"Checked moving-arm trim / improved left_observe residual up to 0.060 / other endpoints 0.015"| Replay
         Terminal -->|"HOME checks right park, then left home, then final hold"| Motion
         Pair -->|"Fresh RGB hand evidence"| Viewer
-        Viewer -->|"/cod_grasp/hand_stop and /cod_grasp/fixed_guard"| Motion
-        Viewer -.->|"/cod_grasp/obstacle_stop when perception is running"| Replay
+        Pair -->|"Complete fresh no-hand evidence from both views"| NoHand
+        NoHand -->|"Retain clear within freshness limits / Thor delay alone does not veto"| Viewer
+        NoHand -->|"Evidence expires or data blindness"| Abort
+        Viewer -.->|"Guarded profile mode only / hand_stop and fixed_guard / not published by preview"| Motion
+        Motion -->|"Confirmed hand STOP / localized or awaiting localization"| Pause
+        Pause -->|"Cease finite-window refresh / keep gripper opening"| Clear
+        Clear -->|"Same profile, session and DDS peer / fresh lease"| Recheck
+        Recheck -->|"New command after path validation"| Motion
+        Motion -->|"Resumed approach reaches endpoint"| PickupHold
+        PickupHold -->|"Operator review required / no automatic close"| Terminal
+        Pause -->|"Any continuation condition fails"| Abort
+        Viewer -.->|"Guarded profile mode only / obstacle_stop / not published by preview"| Replay
         Motion -->|"/cod_grasp/held_pouch"| Viewer
         Viewer -->|"/cod_grasp/cloud, /cod_grasp/recognition and /cod_grasp/status"| RViz
+        Survey -->|"Survey data / published separately from live Thor output"| Viewer
+        Viewer -->|"/cod_grasp/survey_cloud / static latched"| RViz
     end
     subgraph Thor["Jetson Thor / isolated GPU container"]
         Model["temporal_pair.py --worker / Temporal MASt3R and stage E"]
@@ -96,30 +173,86 @@ flowchart LR
         Check -->|"State validity"| Worker
     end
     Relay -->|"SSH streams RGB and CameraInfo to /cod_grasp/input/{camera1,fixed_left} and child /camera_info"| Pair
-    Driver -->|"DDS /openarm_dev_lab/joint_states"| Pair
+    Driver -->|"Guarded profile mode / DDS domain 4 joint_states"| Pair
+    Driver -->|"Read-only DDS domain 4 joint_states"| JointBridge
+    Readback -->|"SSH confirms source DDS participant"| JointBridge
+    Relay -->|"SSH physical RGB and exact CameraInfo / either-eye hand blocks reach refresh"| Reach
+    Readback -->|"SSH controller claims, live URDF and publisher identity"| Reach
+    Reach -->|"SSH read-only controller inventory"| Readback
+    Driver -->|"DDS domain 4 / joint_states and controller feedback / monitor left and fingers"| Reach
+    Reach -->|"fixed_validate / measured remaining right-arm path"| Worker
+    Worker -->|"State-validity result"| Reach
+    Reach -.->|"Attended reach only / /openarm_dev_lab/right_joint_trajectory_controller/joint_trajectory / no left or gripper commands"| Driver
+    Relay -->|"Preview RGB and CameraInfo from SSH"| ClockMap
+    JointBridge -->|"Verified joint samples"| ClockMap
+    ClockMap -->|"Consistent preview stamps / localhost 217"| Pair
     Driver -->|"DDS /openarm_dev_lab/joint_states and /openarm_dev_lab/{left,right}_joint_trajectory_controller/controller_state"| Motion
     Motion -->|"SSH docker exec / starts the read-only inventory query"| Readback
     Readback -->|"SSH JSON / controller claims, live URDF and publisher participant ID"| Motion
     Replay -->|"SSH docker exec / same read-only inventory query"| Readback
     Readback -->|"SSH JSON / controller claims, live URDF and publisher participant ID"| Replay
     Driver -->|"DDS /openarm_dev_lab/joint_states and arm controller states"| Replay
-    Pair -->|"SSH / calibrated RGB pair and same-exposure MediaPipe regions"| Model
+    Pair -->|"SSH / RGB pair, camera matrices and same-exposure MediaPipe regions"| Model
     Model -->|"SSH / scene_hand cells, 3D boxes and synchronized scene points"| Viewer
     Motion -->|"stdin / fixed_validate with measured joints, path samples and the HOME hold"| Worker
     Worker -->|"stdout / validation result"| Motion
-    Replay -->|"stdin / recorded_validate / correction and remaining path from measured joints"| Worker
+    Replay -->|"recorded_validate / measured remaining path / buffered brake then 1x after transit lag"| Worker
     Worker -->|"stdout / validation result"| Replay
-    Motion -->|"DDS /openarm_dev_lab/{left,right}_joint_trajectory_controller/joint_trajectory and /openarm_dev_lab/right_gripper_controller/commands"| Driver
-    Replay -->|"DDS /openarm_dev_lab/{left,right}_joint_trajectory_controller/joint_trajectory and /openarm_dev_lab/right_gripper_controller/commands"| Driver
+    Motion -.->|"Attended motion mode only / namespaced joint_trajectory and gripper commands"| Driver
+    Replay -.->|"Recorded replay mode only / namespaced joint_trajectory and gripper commands"| Driver
 ```
 
 The camera relay checks the physical serial, optical frame and ROS publisher before relaying the original image timestamps and calibration. Thor's RGB and CameraInfo synchronizer allows up to 40 ms across the pair and requires joints within 25 ms of exposure. The independent RGB guard accepts up to 45 ms skew. The profile-based guard requires both cameras and uses the pinned stage E hand checkpoint, with no chest-only depth fallback. RViz shows the synchronized cloud and hand boxes from the same inference. The stop guard evaluates fresher RGB independently of RViz marker lifetime.
 
-The guard starts stopped. It requires joints younger than 250 ms, a paired Thor result younger than 1.25 s, and three distinct clear RGB pairs younger than 450 ms. Missing or stale data, an unresolved hand, or a current 3D hand box intersecting the protected workspace triggers STOP. The calculation expands localized hand boxes by 20 mm before intersection. A localized hand outside the protected volume can remain clear.
+The guard starts stopped. It requires joints younger than 250 ms and three clear RGB pairs younger than 450 ms, with both camera timestamps advancing independently. Complete fresh no-hand evidence from both cameras can remain clear despite delayed Thor 3D updates. During briefly uneven camera arrivals, the last trusted two-camera clearance can be retained only within its existing freshness limits; reusing it does not count a new clear pair. A hand seen in either view forces immediate reassessment. Truly expired or missing evidence cannot clear the guard.
 
-The Bool at `/cod_grasp/hand_stop` can veto motion when true. Permission requires a fresh `std_msgs/msg/String` lease on `/cod_grasp/fixed_guard` containing the session, wall-clock `stamp_ns`, `stop` and a digest of the profile, URDF, workcell request, camera mount and resolved `control_namespace`. The lease expires after 350 ms. Motion checks that both topics have one expected publisher from the same DDS participant. STOP or lease loss during motion ends the command and ceases to refresh the finite arm trajectory windows. The gripper retains its last commanded opening. This path issues no automatic release or resume. Finite trajectory expiration and the existing controller determine the physical response. The lease duration is not a measured stop time.
+When a hand needs 3D evaluation, the paired Thor result must be younger than 1.25 s. An unresolved hand or a current 3D hand box intersecting the protected workspace triggers STOP. The calculation expands localized hand boxes by 20 mm before intersection. A localized hand outside the protected volume can remain clear. These rules avoid stopping solely for a short update mismatch while retaining STOP for actual data blindness and control/joint faults.
+
+The Bool at `/cod_grasp/hand_stop` can veto motion when true. Permission requires a fresh `std_msgs/msg/String` lease on `/cod_grasp/fixed_guard` containing the session, wall-clock `stamp_ns`, `stop` and a digest of the profile, URDF, workcell request, camera mount and resolved `control_namespace`. The lease expires after 350 ms. Both topics must have one expected publisher from the same DDS participant. In `together`, the lease also carries `condition` and `clear_pair_ns` for the bounded approach continuation. An explicit Bool `false` alone does not grant permission.
+
+`together` preserves the left-arm-ready → right-arm workflow. A localized or not-yet-localized hand may pause only the empty right-arm `approach`, for at most 30 seconds. The process stops refreshing finite trajectory windows while the controller brakes and holds; it retains the gripper opening. Continuation requires the same fresh profile/session/DDS guard, 250 ms of measured standstill, then three fresh clear pairs whose two camera timestamps each advance and all follow the measured stop. The controller owner must remain unchanged, and the left observation hold and gripper opening must stay within the existing tolerances. MoveIt revalidates the unfinished route from measured joints before a new command is built.
+
+Faults or uncertainty, stale data/lease, timeout, peer or controller-owner changes, left-arm drift and changed gripper feedback prevent automatic continuation. Gripper actions, carried-pouch phases and seating do not gain automatic resume. If an empty approach resumed at all, reaching pickup holds the arm without closing the gripper; review the pouch alignment before a later grip. There is no automatic release. Separate profile `motion` retains its stop-and-exit behavior; recorded `--isaac-recording` replay retains its distinct `/cod_grasp/obstacle_stop` Bool clear-by-default mode. Finite-window expiration and the existing controller determine the physical response; neither the 350 ms lease nor the 250 ms standstill gate is a measured hardware stopping time.
 
 ## Verification and remaining work
+
+### December 13 physical demo preview
+
+**Historical outage, 17:49 CST:** the user's container did not show the raw ros2_control/device launch, and RViz reported `WAIT / JOINT FEEDBACK UNAVAILABLE`. The cause was not established. The user subsequently restored bringup. A later five-second viewer check received 321 joint updates, maximum gap 0.039 s, and 15 colored point-cloud frames containing 2,762–2,884 points each. The static survey and retained pouch display remain distinct from fresh hand evidence.
+
+After the user started the New NUC bringup, a read-only check observed five active controllers and 16 live joint values. `can1` and `can2` each advanced RX and TX by 1,600 packets over one second, remained `ERROR-ACTIVE` and had zero TEC/REC. These are observations of the user's running controller, not a controller takeover by this preview.
+
+The two physical cameras ran concurrently in the scoped sidecar, and Thor loaded the demo-matching hashes. The first verified scene publish contained 352 real points and RViz subscribed to it. Actual `Hand / E` boxes appeared, with at least five `HAND IN WORK AREA` observations and repeated `CLEAR`. The operator confirmed real hand entry; one log recorded `HAND IN WORK AREA` at 17:23:43.145 CST and `CLEAR` at 17:23:44.329 CST. The 1.184 s interval separates two decisions; it is not finger-entry latency or actuator stopping time. The live hand-outside-work-area trial remains pending. Approximate 3D is not a guarantee of real geometric accuracy. The RViz processes publish no motion commands or physical guard permissions; the separately authorized calibration lift is recorded below. [Physical preview evidence](../../results/shelf_restock/new-nuc-fixed-20261213.json), key `physical_demo_preview`.
+
+When clouds were missing, translating the measured New NUC clock offset consistently for RGB, CameraInfo and joints on the isolated preview recovered a real 2,927-point two-view Thor sample. Valid 17:46 E packets carried boxes with 40–307 positive cells; other pairs failed with fewer than 32 metric-scale support points. E boxes are displayed when valid even if the scene cloud is sparse. The 23,316-point static survey is latched on its own topic. The read-only chest-only scene hook has no successful fresh live result yet. These samples preceded the historical 17:49 outage; the later restored viewer sample is recorded above.
+
+### One-time physical depth survey and RGB updates
+
+The survey captured eight timestamp-matched chest RGB-D triplets. The selected 640×480 depth frame had 295,630 valid pixels; its SHA-256 starts `268d5486`. Pegboard and support plane fits gave an angle of 88.80°, with residuals of 1.35 and 1.17 mm. Assuming those surfaces align with the base axes, the orientation update was 9.85° relative to the Isaac seeds. That assumption does not independently establish absolute chest translation or the wrist mount.
+
+Both cameras were verified with depth disabled after the survey. The RGB print fit now updates the depth-anchored overlays without further depth capture. A subsequent view showed about 85 mm of range change from the survey; this does not identify whether the package, camera or both moved. [Depth receipt, plane fit and RGB update evidence](../../results/shelf_restock/new-nuc-fixed-20261213.json), key `physical_demo_preview`.
+
+### Attended left-only calibration lift
+
+The user authorized one low-speed physical left-arm lift for camera calibration. MoveIt checked 869 states against the padded real-depth fixture. This was a separate attended calibration exercise guarded by fresh dual RGB; the view-only RViz processes still had no command or physical guard publishers.
+
+The initial 0.035 rad/s-cap lift stopped partway with left J7 reference −0.56111 rad versus measured −0.44652 rad, a 0.1146 rad tracking lag. Left J2 missed its target by 0.05155 rad. At that hold, measured speeds were about 0.011 rad/s or less and measured right-arm drift was 0.0 rad. The wrist view still showed the base then. Later observation recovery and the separate upright trial are recorded below; this initial attempt did not qualify a complete lift, calibrated stereo geometry or physical hand-stop behavior. [Calibration-lift plan and tracking evidence](../../results/shelf_restock/new-nuc-fixed-20261213.json), key `physical_demo_preview`.
+
+### Observer recovery and upright attempt
+
+After restored bringup, MoveIt-checked left-arm corrections produced an observation view. The first corrected pose had a maximum **nominal-goal** residual of 0.051248 rad at left J6; the largest **biased controller-reference** tracking error was 0.066634 rad at J4. The right arm's final measured change from its starting pose was 0.0003815 rad. A later image-paired pose had rebounded/shifted to a 0.079859 rad nominal residual, so view acquisition did not prove the earlier tolerance remained held. A separate retry logged two corrections and a 0.051630 rad nominal residual, with right-arm change 0.0 relative to that retry's start. Fresh pose validation remains necessary before further motion.
+
+The separate wrist-upright plan checked 612 states. Its requested 0.175 rad/s cap gave a planned peak of 0.0933 rad/s, with nominal durations 33.75 s at the base cap and 21.10 s at the raised cap. The physical attempt encountered about 0.113 rad left-J7 following lag, let the finite trajectory brake, rechecked 416 remaining states and reduced to 1×. J7 still diverged, ending the attempt; the last reference-to-measurement lag was about 0.1111 rad. The right arm's measured change was 0.0. This failed partial upright move is not a completed take13 pickup or a physical 5× acceptance.
+
+The user subsequently placed the left observer for the current right-only reach test; it is now left alone. No right-hand grip occurred, and the user returned the pouch to the take13 route. Equal camera height has not been confirmed. [Recovery, nominal/reference definitions and upright failure](../../results/shelf_restock/new-nuc-fixed-20261213.json), keys `physical_demo_preview.observer_recovery_followup` and `physical_demo_preview.upright_wrist_attempt`.
+
+### December 13 take13 left-observation follow-up
+
+The earlier take13 physical replay stopped at `left_observe` before the right-arm task. Left J2 targeted −0.619119 rad and measured −0.584611 rad; the controller reference reached −0.672826 rad with zero reference velocity. The trace contains no torque measurement. A live-URDF gravity-compensation scale of `0.0` is a diagnostic candidate, not an established cause. Its post-stop passive snapshot did not observe the target controller, and its kernel log was unavailable. [Trace, passive receipt and offline analysis](../../results/shelf_restock/new-nuc-fixed-20261213.json)
+
+For the recorded `left_observe` segment alone, excluding dwell and endpoint retries, exact 5× time compression changes 63.26 s to 12.65 s and multiplies acceleration by 25 and jerk by 125. The geometric lower bound at the existing 0.035 rad/s cap is 38.06 s. This is offline timing analysis; no physical rate, gain, tolerance or gate was changed.
+
+The first targeted run passed 95 tests using offline inputs, isolated DDS and synthetic joint feedback. The schema fixture and archive `--check` passed, including 72,485 controller-reference axis values. At that stop inspection, no target controller or measured site profile was available for a `together` trial. The later live preview, depth survey and separate partial calibration lift above do not qualify the `together` motion path. Keep the delivery draft: physical hand-stop response, resumed approach, stopping distance and placement are unverified. The earlier **Recorded OpenArm stop** RViz was a recorded-pose diagnostic.
 
 ### December 13 take13 HOME tracking
 
@@ -145,7 +278,7 @@ The workstation read 16 fresh joint positions and both arm controller states thr
 
 At 15:27:52, the SSH readback from `openarm-dev-lab` matched the workstation's joint-state publisher participant ID. It confirmed the claims of five active controllers and verified the live hardware plugin and CAN assignments. The existing hold check confirmed two successive updates of each arm controller's stationary reference. The read-only check sent zero motion commands. All 331 local tests passed. [Controller check evidence](../../results/shelf_restock/new-nuc-fixed-20261213.json)
 
-The physical trial still requires paired ROS RGB and CameraInfo, measured camera mounts, a surveyed workcell and a taught route. Real pickup, upright placement and the hand-stop response remain untested.
+At that controller-check stage, paired ROS RGB/CameraInfo and physical site measurements were still outstanding. The later preview above verifies concurrent camera input with provisional geometry; a measured motion profile, real pickup, upright placement and physical hand-stop response remain unqualified.
 
 ### Earlier December 13 diagnostics
 

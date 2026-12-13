@@ -62,6 +62,31 @@ class MissingDirectEndpoint(RuntimeError):
     """A required ROS endpoint is not visible on the workstation yet."""
 
 
+def matches_previous_right_hold(prior, peer, msg, measured, rest, velocity):
+    """Recognize the same controller's stationary endpoint from the preceding run."""
+    from tracking import MAX_LEAD
+    from trajectory_profile import ARM_SPEED, BRAKE, HORIZON
+
+    if not prior or peer.hex() != prior.get("peer") or list(msg.joint_names) != prior.get("names"):
+        return False
+    actual, command = prior.get("measured", ()), prior.get("reference", ())
+    ref = msg.reference
+    axes = (actual, command, ref.positions, ref.velocities)
+    if any(len(axis) != 7 or not all(map(math.isfinite, axis)) for axis in axes):
+        return False
+    if not all(abs(v) <= .001 for v in ref.velocities) or not all(abs(v) <= .03 for v in velocity[:-1]):
+        return False
+    if any(not (abs(measured[n] - rest[JOINTS.index(n)]) <= .003 and abs(measured[n] - q) <= MAX_LEAD)
+           for n, q in zip(msg.joint_names, ref.positions)):
+        return False
+    # The JTC can settle on the last reference or inside its finite braking window.
+    same_command = all(abs(q-r) <= .001 for q, r in zip(ref.positions, command))
+    brake_travel = ARM_SPEED * (HORIZON + BRAKE) + .002
+    in_brake = all(min(m, r)-.002 <= q <= max(m, r)+.002 and abs(q-m) <= brake_travel
+                   for q, m, r in zip(ref.positions, actual, command))
+    return same_command or in_brake
+
+
 def feedback_sample(samples, now_ns, source, *, remote):
     if not samples:
         raise StaleJointFeedback(f'no {source}')
@@ -540,7 +565,7 @@ class Native(Node):
                 report('rest_target_adjusted', joint=name, measured_rad=measured, target_rad=target)
         return (*arms, pose[-1])
 
-    def existing_hold(self, rest, *, buses=BUS):
+    def existing_hold(self, rest, *, buses=BUS, previous_right_hold=None):
         self.ready()
         model = ElementTree.fromstring(self.xml)
         for side, bus in buses.items():
@@ -574,10 +599,15 @@ class Native(Node):
                 last_stamp[controller] = stamp
                 ref = msg.reference
                 measured = dict(zip(JOINTS, pose))
+                known_right = (side == 'right' and previous_right_hold is not None
+                               and matches_previous_right_hold(previous_right_hold, self.direct_peer,
+                                                               msg, measured, rest, velocity))
                 if (len(ref.positions) != 7 or len(ref.velocities) != 7
-                        or not all(abs(q - measured[n]) <= .055 for n, q in zip(msg.joint_names, ref.positions))
+                        or not (known_right or all(abs(q - measured[n]) <= .055 for n, q in zip(msg.joint_names, ref.positions)))
                         or not all(abs(v) <= .12 for v in ref.velocities)):
                     raise RuntimeError('原生軌跡控制器仍在追蹤其他目標 ' + controller)
+                if known_right:
+                    self.previous_right_reference = dict(zip(msg.joint_names, ref.positions))
 
     def power_down_at_rest(self):
         self.ready()

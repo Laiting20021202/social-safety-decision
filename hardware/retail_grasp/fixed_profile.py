@@ -63,6 +63,9 @@ class Profile:
         self.container = raw.get("ros_container")
         if not isinstance(self.container, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", self.container):
             raise ValueError("Set ros_container to the running New NUC ROS environment")
+        self.camera_container = raw.get("camera_container", self.container)
+        if not isinstance(self.camera_container, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", self.camera_container):
+            raise ValueError("Set camera_container to the New NUC container hosting both RealSense nodes")
         self.buses = raw.get("arm_can", {})
         if not perception_only and (set(self.buses) != set(ARM) or set(self.buses.values()) != {"can1", "can2"}):
             raise ValueError("Confirm the left/right PCAN wiring and enter can1/can2. can0 belongs to the base")

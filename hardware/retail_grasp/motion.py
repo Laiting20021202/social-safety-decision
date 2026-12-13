@@ -98,7 +98,7 @@ class Heartbeat:
 class Player:
     scene_resumes = 0
 
-    def __init__(self, node, rest):
+    def __init__(self, node, rest, *, arm_sides=SIDES, command_gripper=True):
         self.node = node
         self.active = vars(node).get('active_control')
         self.recovery_axes = ()
@@ -118,14 +118,16 @@ class Player:
         self.finger_command = None
         self.trim = [0.] * len(rest)
         self.lease = Heartbeat(node.mock, local=getattr(node, 'ros_only', False) is True)
-        self.arm = {s: node.create_publisher(JointTrajectory, control_topic(node, TOPICS[s]), 1) for s in SIDES}
-        self.finger = node.create_publisher(Float64MultiArray, control_topic(node, TOPICS['gripper']), 1)
+        self.arm = {s: node.create_publisher(JointTrajectory, control_topic(node, TOPICS[s]), 1) for s in arm_sides}
+        self.finger = (node.create_publisher(Float64MultiArray, control_topic(node, TOPICS['gripper']), 1)
+                       if command_gripper else None)
         guard = vars(node).get('hand_guard')
         if guard is not None:
             from active.hand_stop import GuardedPublisher
             self.lease.hand_guard = guard
             self.arm = {s: GuardedPublisher(guard, pub) for s, pub in self.arm.items()}
-            self.finger = GuardedPublisher(guard, self.finger)
+            if self.finger is not None:
+                self.finger = GuardedPublisher(guard, self.finger)
         self.startup_deadline = None
         self.next_check = 0.
         self.last_stamp = 0

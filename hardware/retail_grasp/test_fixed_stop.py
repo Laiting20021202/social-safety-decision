@@ -4,8 +4,8 @@ import time
 
 import pytest
 
-from active.hand_stop import HandStop
-from fixed_stop import STOP_AGE_NS, StopLease, WorkspaceStop
+from active.hand_stop import FRESH_NS, HandStop
+from fixed_stop import CONFIRM_CLEAR, HAND_UNRESOLVED, STOP_AGE_NS, WAIT_PAIR, StopLease, WorkspaceStop
 
 
 def row_at(stamp, *, hand=True, valid=True):
@@ -21,10 +21,10 @@ def test_workspace_positive_and_loss_of_3d_never_clear_the_driver():
     ws = WorkspaceStop([[.10, -.2, 0.], [.5, .1, .5]])
     row, hit = row_at(t - 1_000)
     assert ws.reason(row, hit, t-10, t-10, t) == "Hand inside the work area"
-    assert ws.reason(row, None, t-10, t-10, t) == "Hand detected. Waiting for 3D localization"
-    assert ws.reason(row, hit, 0, t-10, t) == "Awaiting paired Thor inference"
+    assert ws.reason(row, None, t-10, t-10, t) == HAND_UNRESOLVED
+    assert ws.reason(row, hit, 0, t-10, t) == HAND_UNRESOLVED
     assert ws.reason(row, hit, t-10, 0, t) == "Joint feedback unavailable"
-    assert ws.reason({**row, "camera_pair_valid": False}, hit, t-10, t-10, t).startswith("Waiting")
+    assert ws.reason({**row, "camera_pair_valid": False}, hit, t-10, t-10, t) == HAND_UNRESOLVED
 
 
 def test_workspace_clear_requires_distinct_fresh_observations():
@@ -38,6 +38,50 @@ def test_workspace_clear_requires_distinct_fresh_observations():
         assert ws.reason(row, outside, t-10, t-10, t) == decision
     outside["boxes_m"] = [[[.51, -.08, .12], [.64, .06, .25]]]
     assert ws.reason(row, outside, t-10, t-10, t) == "Hand inside the work area"
+
+
+def test_a_repeated_wrist_exposure_cannot_clear_the_workspace():
+    t = time.time_ns()
+    ws = WorkspaceStop([[.1, -.2, 0.], [.5, .1, .5]])
+    row, _ = row_at(t - 1000, hand=False)
+    assert ws.reason(row, None, t-10, t-10, t)
+    for step in (11, 22, 33):
+        mixed = {**row, "stamps": [row["stamps"][0] + step, row["stamps"][1]]}
+        assert ws.reason(mixed, None, t-10, t-10, t)
+    assert ws.clear_pairs == 1
+
+
+def clear_without_thor(ws, now):
+    for offset in (80_000_000, 50_000_000, 20_000_000):
+        row, _ = row_at(now - offset, hand=False)
+        assert ws.reason(row, None, 0, now, now) == (None if offset == 20_000_000 else CONFIRM_CLEAR)
+    return row
+
+
+def test_no_hand_does_not_need_thor_or_a_new_pair_until_the_previous_pair_expires():
+    now = time.time_ns()
+    ws = WorkspaceStop([[.1, -.2, 0.], [.5, .1, .5]])
+    row = clear_without_thor(ws, now)
+    clear = ws.last_clear
+    mixed = {**row, "stamps": [now, row["stamps"][1]], "camera_pair_valid": False}
+    while_fresh = clear[0] + FRESH_NS - 1
+    assert ws.reason(mixed, None, 0, while_fresh, while_fresh) is None
+    assert ws.last_clear == clear and ws.clear_pairs == 3
+    expired = while_fresh + 1
+    assert ws.reason(mixed, None, 0, expired, expired) == WAIT_PAIR
+    assert ws.last_clear == clear and ws.clear_pairs == 0
+
+
+@pytest.mark.parametrize("eye", (0, 1))
+def test_hand_in_either_new_unpaired_view_cancels_previous_clearance(eye):
+    now = time.time_ns()
+    ws = WorkspaceStop([[.1, -.2, 0.], [.5, .1, .5]])
+    row = clear_without_thor(ws, now)
+    positive = [0, 0]
+    positive[eye] = now
+    assert ws.reason(row, None, 0, now, now, hand_stamps=positive) == HAND_UNRESOLVED
+    assert ws.clear_pairs == 0
+    assert ws.reason(row, None, 0, now, now) == CONFIRM_CLEAR
 
 
 def test_stale_or_foreign_heartbeat_cannot_clear_and_stop_latches():
@@ -56,7 +100,173 @@ def test_stale_or_foreign_heartbeat_cannot_clear_and_stop_latches():
     assert lease.latched
 
 
-def test_ros_humble_stop_and_heartbeat_in_isolated_domain():
+def test_verified_fixed_hand_pause_waits_for_three_new_pairs_after_measured_rest(monkeypatch):
+    import json
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from fixed_motion import CheckedPublisher, Interlock
+
+    epoch = 1_797_150_000_000_000_000
+    elapsed = 0
+    before = (0.,) * 14 + (.026,)
+    publish = Mock()
+    emitted_pairs = []
+    monkeypatch.setattr(time, "monotonic", lambda: elapsed / 1000.)
+    monkeypatch.setattr(time, "time_ns", lambda: epoch + elapsed * 1_000_000)
+
+    def emit(condition, pair=None):
+        gate.receive_heartbeat(SimpleNamespace(data=json.dumps(dict(
+            session="b"*32, stamp_ns=time.time_ns(), stop=condition != "clear",
+            condition=condition, clear_pair_ns=pair, profile_sha256="accepted"))))
+
+    def pump(_):
+        nonlocal elapsed
+        elapsed += 40
+        if elapsed <= 800:
+            emit("hand")
+        elif elapsed < 1000:
+            emit("confirming")
+        else:
+            # These first clear frames predate the measured stop. The wrist
+            # then repeats across several updates from the chest camera.
+            if elapsed <= 1080:
+                exposure = (880, 890)
+            elif elapsed <= 1200:
+                exposure = (1090 + (elapsed - 1120) // 4, 1090)
+            elif elapsed <= 1280:
+                exposure = (1220, 1230)
+            else:
+                exposure = (elapsed - 30, elapsed - 25)
+            pair = [epoch + value * 1_000_000 for value in exposure]
+            emitted_pairs.append(exposure)
+            emit("clear", pair)
+        publish.publish.assert_not_called()
+
+    def state():
+        q = (*before[:7], min(.015, elapsed * .00002), *before[8:])
+        velocity = (0.,) * 7 + ((.04 if elapsed <= 700 else 0.),) + (0.,) * 7
+        return time.time_ns(), q, velocity
+
+    node = SimpleNamespace(stage="approach", direct_peer=b"robot", pump=pump, state=state, ready=Mock(),
+                           create_subscription=Mock())
+    gate = Interlock(node, "accepted", resume_approach=True)
+    gate.peer = lambda: b"viewer"
+    gate.stop.active = True
+    blocked = CheckedPublisher(publish, gate)
+    with pytest.raises(HandStop):
+        blocked.publish("pre-stop trajectory")
+    gate.wait_for_hand_clear(before)
+    # The two stale wrist stamps and pre-stop frames did not supply a count.
+    assert elapsed >= 1320 and emitted_pairs
+    assert gate.revision == 1
+    publish.publish.assert_not_called()
+    node.ready.assert_called_once()
+    node.pump = lambda _: None
+    blocked.publish("newly checked trajectory")
+    publish.publish.assert_called_once_with("newly checked trajectory")
+
+
+@pytest.mark.parametrize("fault", ("stale-camera", "foreign-peer", "observer-drift"))
+def test_fixed_hand_pause_cannot_resume_with_uncertain_state(monkeypatch, fault):
+    import json
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from fixed_motion import Interlock
+
+    now = time.time_ns()
+    monkeypatch.setattr(time, "time_ns", lambda: now)
+    node = SimpleNamespace(stage="approach", direct_peer=b"robot", pump=Mock(), ready=Mock(),
+                           state=lambda: (now, (.03,) + (0.,)*13 + (.026,), (0.,)*15),
+                           create_subscription=Mock())
+    gate = Interlock(node, "accepted", resume_approach=True)
+    gate.peer = lambda: b"viewer"
+    gate.stop.active = True
+    packet = dict(session="b"*32, stamp_ns=now-3000, stop=True, condition="hand",
+                  clear_pair_ns=None, profile_sha256="accepted")
+    gate.receive_heartbeat(SimpleNamespace(data=json.dumps(packet)))
+    if fault == "foreign-peer":
+        gate.peer = lambda: b"other_viewer"
+    elif fault == "stale-camera":
+        gate.receive_heartbeat(SimpleNamespace(data=json.dumps(dict(packet, stamp_ns=now-1000, condition="fault"))))
+    with pytest.raises(HandStop):
+        gate.wait_for_hand_clear((0.,)*14 + (.026,))
+    assert gate.stop.latched and gate.revision == 0
+    node.ready.assert_not_called()
+
+
+@pytest.mark.parametrize("loaded", (False, True))
+def test_together_revalidates_only_the_unfinished_empty_approach_after_the_hand_stop(loaded):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from fixed_motion import Drive
+
+    start = (0.,)*14 + (.026,)
+    first_goal = (*start[:7], .05, *start[8:])
+    second_goal = (*start[:7], .10, *start[8:])
+    settled = (*start[:7], .06, *start[8:])
+    pose, begins, goal_attempts = start, [], []
+    drive = Drive.__new__(Drive)
+    drive.resume_approach = True
+    drive.placed = False
+    drive.node = SimpleNamespace(stage="ready")
+    drive.player = SimpleNamespace(command=start, grip=object() if loaded else None, scene_resumes=0)
+
+    def clear(initial):
+        assert initial == start
+        drive.interlock.revision += 1
+
+    def validate(points, phase, **_):
+        begins.append(tuple(next(iter(points))))
+        assert phase == "approach"
+
+    def span(side, begin, goal):
+        nonlocal pose
+        assert side == "right" and begin == pose
+        goal_attempts.append(goal)
+        if len(goal_attempts) == 2:
+            pose = settled
+            raise HandStop("hand in the work area")
+        pose = goal
+
+    drive.interlock = SimpleNamespace(revision=0, wait_for_hand_clear=Mock(side_effect=clear))
+    drive.validate = validate
+    drive.span = span
+    drive.poll = lambda: (pose, (0.,)*15)
+    if loaded:
+        with pytest.raises(HandStop):
+            drive.arm("right", [first_goal, second_goal], "approach", loaded=True)
+        drive.interlock.wait_for_hand_clear.assert_not_called()
+        assert len(begins) == 1
+    else:
+        assert drive.arm("right", [first_goal, second_goal], "approach") is True
+        assert begins == [start, settled]
+        assert goal_attempts == [first_goal, second_goal, second_goal]
+        assert drive.player.scene_resumes == 1
+
+
+def test_resumed_empty_approach_holds_before_gripping():
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from fixed_motion import Drive
+
+    drive = Drive.__new__(Drive)
+    drive.require_park, drive.left, drive.opening = Mock(), Mock(), Mock()
+    drive.config = SimpleNamespace(open_m=.03)
+    drive.left_name, drive.placed = "observe", False
+    drive.player = SimpleNamespace(close_at_pickup=Mock())
+    drive.follow_right = Mock(return_value=True)
+    with pytest.raises(HandStop, match="pouch alignment"):
+        drive.run()
+    drive.follow_right.assert_called_once_with("approach")
+    drive.player.close_at_pickup.assert_not_called()
+
+
+@pytest.mark.parametrize("resume_approach", (False, True))
+def test_ros_humble_stop_and_heartbeat_in_isolated_domain(resume_approach):
     import json
     import rclpy
     from std_msgs.msg import Bool, String
@@ -77,7 +287,7 @@ def test_ros_humble_stop_and_heartbeat_in_isolated_domain():
     try:
         from unittest.mock import Mock
         publisher = Mock()
-        gate = Interlock(drive, "expected")
+        gate = Interlock(drive, "expected", resume_approach=resume_approach)
         command = CheckedPublisher(publisher, gate)
         writer = viewer.create_publisher(Bool, STOP_TOPIC,
                                          QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
@@ -87,7 +297,9 @@ def test_ros_humble_stop_and_heartbeat_in_isolated_domain():
             spin_for(.03)
         assert gate.peer()
         def clear(profile_digest):
-            heartbeat.publish(String(data=json.dumps(dict(session="f"*32, stamp_ns=time.time_ns(), stop=False,
+            now = time.time_ns()
+            heartbeat.publish(String(data=json.dumps(dict(session="f"*32, stamp_ns=now, stop=False,
+                                                           condition="clear", clear_pair_ns=[now-100, now-50],
                                                            profile_sha256=profile_digest))))
             spin_for(.08)
 
@@ -352,7 +564,7 @@ def test_recorded_waypoint_compensates_a_small_measured_lag(monkeypatch, outcome
     pose = start
     validations, commands = [], []
 
-    def attempt(self, side, begin, command, *, settle_at=None):
+    def attempt(self, side, begin, command, *, settle_at=None, arm_speed=.035):
         nonlocal pose
         commands.append((side, begin, command, settle_at))
         if settle_at is None or outcome == "stalled":
@@ -386,3 +598,80 @@ def test_recorded_waypoint_compensates_a_small_measured_lag(monkeypatch, outcome
         assert commands == [("right", start, target, None)]
     else:
         assert commands == [("right", start, target, None), ("right", failed, candidate, target)]
+
+
+def test_recorded_observer_accepts_the_checked_residual_after_measured_correction(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from fixed_isaac_motion import RecordedDrive
+    from fixed_motion import Drive, FixedWaypointLag
+
+    target = (-.619119,) + (0.,) * 13 + (.0225,)
+    measured = (-.53234913,) + target[1:]
+    adjusted_feedback = (-.58461128,) + target[1:]
+    drive = RecordedDrive.__new__(RecordedDrive)
+    drive.node = SimpleNamespace(stage="left_observe")
+    drive.interlock = SimpleNamespace(revision=0)
+    drive.config = SimpleNamespace(limits=[(-3., 3.)] * 14 + [(0., .044)])
+    drive.player = SimpleNamespace(command=measured, grip=None)
+    drive.placed = False
+    pose = measured
+    drive.poll = lambda: (pose, (0.,) * 15)
+    drive.validate_arm_path = Mock()
+
+    def move(_, side, start, goal, *, settle_at=None, arm_speed=.035):
+        nonlocal pose
+        assert side == "left" and start == measured
+        if settle_at is not None:
+            assert settle_at == target and goal[0] < target[0]
+            pose = adjusted_feedback
+        raise FixedWaypointLag("0.015 rad observation threshold")
+
+    monkeypatch.setattr(Drive, "span", move)
+    assert drive.span("left", measured, target) is True
+    assert drive.player.command == adjusted_feedback
+    assert drive.validate_arm_path.call_args_list[0].args[0][0] == measured
+    drive.validate_arm_path.assert_called_with([adjusted_feedback], "left_observe")
+
+
+def test_fast_replay_revalidates_from_measured_hold_at_the_base_rate():
+    from types import SimpleNamespace
+
+    from fixed_isaac_motion import RecordedDrive
+    from fixed_motion import FixedSpanLag
+
+    drive = RecordedDrive.__new__(RecordedDrive)
+    drive.node = SimpleNamespace(stage="startup")
+    drive.interlock = SimpleNamespace(revision=0)
+    drive.player = SimpleNamespace(grip=None, command=None)
+    drive.placed = False
+    drive.arm_rate = 5.
+    initial = (0.,) * 14 + (.020,)
+    held = (.075, *initial[1:])
+    pose, checked, attempts = initial, [], []
+    drive.poll = lambda: (pose, (0.,) * 15)
+
+    def validate(points, phase):
+        assert phase == "left_observe"
+        checked.append(points[0])
+
+    def attempt(side, start, goal):
+        nonlocal pose
+        attempts.append((drive.arm_rate, start))
+        assert side == "left" and start == checked[-1]
+        if drive.arm_rate == 5.:
+            raise FixedSpanLag("bounded tracking lead")
+        pose = goal
+        return False
+
+    def hold():
+        nonlocal pose
+        pose = held
+        return True
+
+    drive.validate_arm_path = validate
+    drive.span = attempt
+    drive.wait_buffered_hold = hold
+    drive.move("left", [(.20,) + (0.,) * 6], "left_observe")
+    assert attempts == [(5., initial), (1., held)]

@@ -4,18 +4,20 @@ app="$(cd -- "$(dirname -- "$0")" && pwd)"
 top="$(cd "$app/../.." && pwd)"
 usage() {
     echo "Usage: fixed-test {motion|perception|together} --profile /path/to/new-nuc.json [--check]" >&2
-    echo "       fixed-test motion --isaac-recording /path/to/validation.zip [--check]" >&2
+    echo "       fixed-test motion --isaac-recording /path/to/validation.zip [--arm-rate 1..5] [--check]" >&2
+    echo "       fixed-test reach --workcell /path/to/survey [--cycles N]" >&2
     exit 2
 }
 mode=${1:-}
-case "$mode" in motion|perception|together) shift ;; *) usage ;; esac
+case "$mode" in motion|perception|together|reach) shift ;; *) usage ;; esac
 [[ $# -ge 2 ]] || usage
-[[ $1 == --profile || ( $mode == motion && $1 == --isaac-recording ) ]] || usage
+[[ $1 == --profile || ( $mode == motion && $1 == --isaac-recording ) || ( $mode == reach && $1 == --workcell ) ]] || usage
 source /opt/ros/humble/setup.bash
 export PYTHONPATH="$app:$app/single:$top/hardware/hand_guided:$top/.agents/skills/openarm-can-diagnostics/scripts:${PYTHONPATH:-}"
 export RMW_IMPLEMENTATION=rmw_fastrtps_cpp ROS_LOCALHOST_ONLY=0
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
 case "$mode" in
+    reach) exec python3 -u "$app/right_reach.py" "$@" ;;
     motion)
         if [[ $1 == --isaac-recording ]]; then
             exec python3 "$app/fixed_isaac_motion.py" "$@"
@@ -35,6 +37,6 @@ case "$mode" in
             wait "$perception_pid" 2>/dev/null || true
         }
         trap cleanup EXIT
-        python3 "$app/fixed_motion.py" "$@"
+        python3 "$app/fixed_motion.py" "$@" --resume-approach
         ;;
 esac

@@ -43,10 +43,14 @@ def relay(cameras):
             raise RuntimeError(f"More than one camera publisher on {topic}")
         endpoint = publishers[0]
         owner = endpoint.node_namespace.rstrip("/") + "/" + endpoint.node_name
-        if owner != camera["node"]:
-            raise RuntimeError(f"Unexpected ROS camera publisher on {topic}")
         gid = bytes(endpoint.endpoint_gid)
-        if peers.setdefault(topic, gid) != gid:
+        unknown_owner = (endpoint.node_namespace, endpoint.node_name) == (
+            "_NODE_NAMESPACE_UNKNOWN_", "_NODE_NAME_UNKNOWN_")
+        if unknown_owner and topic not in peers:
+            return
+        if owner != camera["node"] and not (unknown_owner and peers.get(topic) == gid):
+            raise RuntimeError(f"Unexpected ROS camera publisher on {topic}")
+        if not any(gid) or peers.setdefault(topic, gid) != gid:
             raise RuntimeError(f"Camera {name} restarted. Restart the perception process to verify its serial")
         encoded = base64.b64encode(serialize_message(message)).decode()
         print(json.dumps([name, kind, encoded], separators=(",", ":")), flush=True)
@@ -69,7 +73,7 @@ def relay(cameras):
         rclpy.try_shutdown()
 
 
-def attach(stack, reader, profile, serials):
+def attach(stack, reader, profile, serials, *, republish=True):
     from rclpy.qos import qos_profile_sensor_data
     from rclpy.serialization import deserialize_message
     from sensor_msgs.msg import CameraInfo, CompressedImage
@@ -78,7 +82,7 @@ def attach(stack, reader, profile, serials):
     cameras = {name: {**entry, "serial": serials[name]} for name, entry in profile.cameras.items()}
     script = ("source /opt/ros/humble/setup.bash; exec python3 - " + shlex.quote(json.dumps(cameras)))
     remote = shlex.join(["docker", "exec", "-i", "-e", f"ROS_DOMAIN_ID={profile.camera_domain}",
-                         "-e", "PYTHONUNBUFFERED=1", profile.container, "bash", "-c", script])
+                         "-e", "PYTHONUNBUFFERED=1", profile.camera_container, "bash", "-c", script])
     source = Path(__file__).read_bytes()
     process = subprocess.Popen(
         ["ssh", "-T", "-x", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
@@ -89,7 +93,7 @@ def attach(stack, reader, profile, serials):
         for name in cameras for kind, message_type, topic in (
             ("rgb", CompressedImage, f"/cod_grasp/input/{name}"),
             ("info", CameraInfo, f"/cod_grasp/input/{name}/camera_info"))
-    }
+    } if republish else {}
 
     def receive():
         try:
@@ -106,11 +110,22 @@ def attach(stack, reader, profile, serials):
                                           CompressedImage if kind == "rgb" else CameraInfo)
             if message.header.frame_id != cameras[name]["frame"]:
                 continue
-            # Normalize the internal optical-frame name, preserving the actual exposure and calibration.
+            if kind == "info" and not profile.matches_info(name, message):
+                raise ValueError(f"{name} CameraInfo differs from the surveyed calibration")
+            # The diagnostic graph can translate both streams to its measured local clock.
+            clock_offset = getattr(profile, "preview_clock_offset_ns", 0)
+            if clock_offset is None:
+                continue
+            if clock_offset:
+                stamp = message.header.stamp
+                stamp.sec, stamp.nanosec = divmod(stamp.sec * 1_000_000_000 + stamp.nanosec - clock_offset,
+                                                 1_000_000_000)
+            # Normalize the internal optical-frame label without changing calibration.
             message.header.frame_id = name + "_color_optical_frame"
             if kind == "rgb":
                 reader.receive(name, message)
-            publishers[name, kind].publish(message)
+            if republish:
+                publishers[name, kind].publish(message)
 
     thread = threading.Thread(target=receive, name="new-nuc-cameras", daemon=True)
 

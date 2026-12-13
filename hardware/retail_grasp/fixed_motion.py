@@ -23,13 +23,13 @@ from active.client import planning
 from active.hand_stop import HandStop, LiftHold
 from fixed_controller_readback import readback
 from fixed_profile import HEARTBEAT_TOPIC, HOSTNAME, NUC, STOP_TOPIC, Profile
-from fixed_stop import StopLease
+from fixed_stop import STOP_AGE_NS, StopLease, fresh_pair
 from motion import FINGER_TOL, PERIOD, Player, TrackingLag, errors
-from trajectory_profile import FINGER_SPEED
+from trajectory_profile import ARM_SPEED, BRAKE, FINGER_SPEED, HORIZON
 from native import BROADCAST, CLAIMS, TYPE, Native, report
-from route import JOINTS, LEFT_FINGER, PINCH, SHELF
+from route import JOINTS, LEFT_FINGER, PINCH, REST_ENCODER_BAND, SHELF
 from single.planner import dense
-from tracking import MAX_LEAD
+from tracking import EndpointCorrection, MAX_LEAD
 from trajectory_profile import Profile as Trajectory, arm_window
 
 HERE = Path(__file__).resolve().parent
@@ -82,10 +82,14 @@ class CheckedPublisher:
 
 
 class Interlock:
-    def __init__(self, node, profile_digest):
+    def __init__(self, node, profile_digest, *, resume_approach=False):
         self.node = node
         self.profile_digest = profile_digest
         self.stop = StopLease()
+        self.resume_approach = resume_approach
+        self.hand_intrusion = self.resume_fault = False
+        self.clear_pair = None
+        self.revision = 0
         node.create_subscription(Bool, STOP_TOPIC, self.receive_stop, QoSProfile(depth=20))
         node.create_subscription(String, HEARTBEAT_TOPIC, self.receive_heartbeat, QoSProfile(depth=8))
 
@@ -102,8 +106,13 @@ class Interlock:
         if msg.data:
             self.stop.hold()
 
+    def fail_resume(self):
+        self.resume_fault |= self.stop.active
+        self.stop.hold()
+
     def receive_heartbeat(self, msg):
         peer = self.peer()
+        now = time.time_ns()
         try:
             packet = json.loads(msg.data)
             session, stamp, stopped = (packet[k] for k in ("session", "stamp_ns", "stop"))
@@ -113,19 +122,98 @@ class Interlock:
         except (ValueError, KeyError, TypeError):
             valid = False
         if peer is None or not valid:
-            self.stop.hold()
+            self.fail_resume()
             return
-        self.stop.receive(stopped, (peer, session), stamp, time.time_ns())
+        source = (peer, session)
+        if self.resume_approach:
+            if (not 0 <= now - stamp < STOP_AGE_NS or stamp <= self.stop.stamp
+                    or self.stop.source not in (None, source)):
+                self.fail_resume()
+                return
+            condition = packet.get("condition")
+            pair = packet.get("clear_pair_ns")
+            if stopped and condition in ("hand", "confirming"):
+                self.hand_intrusion |= self.stop.active and condition == "hand"
+                self.clear_pair = None
+            elif not stopped and condition == "clear" and fresh_pair(pair, now):
+                self.clear_pair = tuple(pair)
+            else:
+                self.fail_resume()
+                return
+        self.stop.receive(stopped, source, stamp, now)
 
     def check(self):
         self.node.pump(.001)
         if not self.stop.source or self.stop.source[0] != self.peer():
-            self.stop.hold()
+            self.fail_resume()
             raise HandStop("Waiting for the single New NUC perception heartbeat")
-        self.stop.check()
+        now = time.time_ns()
+        if self.resume_approach and (not 0 <= now - self.stop.stamp < STOP_AGE_NS
+                                     or (not self.stop.stopped and not fresh_pair(self.clear_pair, now))):
+            self.fail_resume()
+        self.stop.check(now)
+
+    def wait_for_hand_clear(self, reference):
+        """Wait without publishing, then permit only newly checked empty-arm motion."""
+        if not self.resume_approach or not self.stop.active or not self.stop.latched:
+            raise HandStop("No active, stopped approach to resume")
+        source = self.stop.source
+        controller = self.node.direct_peer
+        before_brake = time.monotonic()
+        report("fixed_hand_pause", phase=self.node.stage)
+        stable_since, rest_stamp, last_joint = 0, 0, 0
+        anchor = None
+        prior_pair = (0, 0)
+        pairs = last_clear_joint = 0
+        while time.monotonic() - before_brake < 30.:
+            self.node.pump(.025)
+            now = time.time_ns()
+            if (self.resume_fault or not source or self.stop.source != source
+                    or self.peer() != source[0] or not 0 <= now - self.stop.stamp < STOP_AGE_NS):
+                raise HandStop("Perception lease lost while holding the right arm")
+            if not self.hand_intrusion and time.monotonic() - before_brake >= STOP_AGE_NS / 1e9:
+                raise HandStop("No matching hand intrusion for the stop")
+            stamp, pose, velocity = self.node.state()
+            if (not 0 <= now - stamp < 250_000_000 or stamp < last_joint
+                    or not np.isfinite(pose).all() or not np.isfinite(velocity).all()
+                    or max(abs(a - b) for a, b in zip(pose[:7], reference[:7])) > PARK_TOL
+                    or abs(pose[-1] - reference[-1]) > FINGER_TOL):
+                raise HandStop("Joint feedback, observer hold or finger opening changed during the hand stop")
+            last_joint = stamp
+            moving = max(map(abs, velocity[:-1])) > SPEED_TOL
+            if moving or time.monotonic() - before_brake < HORIZON + BRAKE:
+                anchor = None
+            if anchor is None or max(abs(a - b) for a, b in zip(pose[:-1], anchor[:-1])) > .005:
+                anchor, stable_since = pose, stamp
+                rest_stamp, pairs = 0, 0
+            if rest_stamp == 0 and stamp - stable_since >= 250_000_000:
+                rest_stamp = stamp
+            pair = self.clear_pair
+            if self.stop.stopped or not fresh_pair(pair, now):
+                pairs = 0
+                continue
+            if (not self.hand_intrusion or not rest_stamp or min(pair) <= rest_stamp or stamp <= last_clear_joint
+                    or not all(new > old for new, old in zip(pair, prior_pair))):
+                continue
+            prior_pair = pair
+            last_clear_joint = stamp
+            pairs += 1
+            if pairs >= 3:
+                self.node.ready()
+                if self.node.direct_peer != controller:
+                    raise HandStop("OpenArm control owner changed during the hand stop")
+                self.stop.latched = self.hand_intrusion = False
+                self.revision += 1
+                report("fixed_hand_clear", phase=self.node.stage, pairs=pairs)
+                return
+        raise HandStop("Timed out waiting for measured standstill and fresh hand clearance")
 
 class FixedWaypointLag(TrackingLag):
     """The controller finished its span but the measured endpoint did not settle."""
+
+
+class FixedSpanLag(TrackingLag):
+    """The finite trajectory can brake and hold without another command."""
 
 
 def stationary(q, v, target):
@@ -133,12 +221,15 @@ def stationary(q, v, target):
 
 
 class Drive:
-    def __init__(self, node, config, planner, interlock, q):
+    resume_approach = False
+
+    def __init__(self, node, config, planner, interlock, q, *, right_only=False):
         self.node, self.config, self.planner, self.interlock = node, config, planner, interlock
-        self.player = Player(node, q)
+        self.player = Player(node, q, arm_sides=("right",), command_gripper=False) if right_only else Player(node, q)
         self.player.lease = interlock
         self.player.arm = {side: CheckedPublisher(pub, interlock) for side, pub in self.player.arm.items()}
-        self.player.finger = CheckedPublisher(self.player.finger, interlock)
+        if self.player.finger is not None:
+            self.player.finger = CheckedPublisher(self.player.finger, interlock)
         self.placed = False
         self.left_name = config.default_left
         from kinematics import Model
@@ -196,19 +287,76 @@ class Drive:
 
     def arm(self, side, targets, phase, *, loaded=False):
         self.node.stage = phase
-        points = self.poll()[0], *targets
-        self.validate(dense(np.asarray(points), .005), phase, loaded=loaded, placed=self.placed)
-        start, goal = points[0], targets[-1]
-        q, v = self.poll()
-        if not stationary(q, v, start) or abs(q[-1]-start[-1]) > FINGER_TOL:
-            raise TrackingLag("Measured state moved while MoveIt was checking the fixed path")
-        self.player.command = start
-        for start, goal in zip(points[:-1], targets, strict=True):
-            self.span(side, start, goal)
+        pausable = self.resume_approach and side == "right" and phase == "approach" and not loaded
+        remaining, resumed = 0, False
+        reference = self.poll()[0]
+        while remaining < len(targets):
+            try:
+                start = self.poll()[0]
+                goals = targets[remaining:]
+                if resumed:
+                    goals = [(*start[:7], *goal[7:14], start[-1]) for goal in goals]
+                points = (start, *goals)
+                self.validate(dense(np.asarray(points), .005), phase, loaded=loaded, placed=self.placed)
+                q, v = self.poll()
+                if not stationary(q, v, start) or abs(q[-1]-start[-1]) > FINGER_TOL:
+                    raise TrackingLag("Measured state moved while MoveIt was checking the fixed path")
+                self.player.command = start
+                for start, goal in zip(points[:-1], goals, strict=True):
+                    try:
+                        self.span(side, start, goal)
+                    except FixedWaypointLag as lag:
+                        if loaded or not (phase.startswith("left_") or phase in ("home_right", "approach", "withdraw")):
+                            raise
+                        self.correct_waypoint(side, goal, phase, lag)
+                        remaining += 1
+                        break
+                    remaining += 1
+            except HandStop:
+                if not pausable or self.player.grip is not None:
+                    raise
+                self.interlock.wait_for_hand_clear(reference)
+                self.player.scene_resumes = self.interlock.revision
+                resumed = True
+        return resumed
 
-    def span(self, side, start, goal, *, settle_at=None):
+    def correct_waypoint(self, side, goal, phase, lag):
+        """Apply a checked endpoint correction to the moving, empty arm."""
+        side_axes = range(7) if side == "left" else range(7, 14)
+        prior = [0.] * 14
+        trim = EndpointCorrection()
+        for _ in range(2):
+            pose, velocity = self.poll()
+            if (max(map(abs, velocity[:-1])) > SPEED_TOL or abs(pose[-1] - goal[-1]) > FINGER_TOL
+                    or any(abs(a - b) > PARK_TOL for i, (a, b) in enumerate(zip(pose[:-1], goal[:-1]))
+                           if i not in side_axes)):
+                raise lag
+            bias = trim.step(goal, pose, prior, self.config.limits, tolerance=PARK_TOL)
+            offset = [float(np.clip(bias[i], -.04, .04)) if i in side_axes else 0. for i in range(14)]
+            if offset == prior:
+                raise lag
+            corrected = (*[goal[i] + offset[i] if i in side_axes else pose[i] for i in range(14)], pose[-1])
+            epoch = self.player.scene_resumes
+            self.validate(dense(np.asarray([pose, corrected]), .005), phase, placed=self.placed)
+            current, velocity = self.poll()
+            if (epoch != self.player.scene_resumes
+                    or errors(current, pose)[0] > REST_ENCODER_BAND
+                    or abs(current[-1] - pose[-1]) > FINGER_TOL
+                    or max(map(abs, velocity[:-1])) > SPEED_TOL):
+                raise lag
+            report("fixed_endpoint_correction", phase=phase, offsets_rad=offset)
+            self.player.command = pose
+            prior = offset
+            try:
+                self.span(side, pose, corrected, settle_at=goal)
+                return
+            except FixedWaypointLag as error:
+                lag = error
+        raise lag
+
+    def span(self, side, start, goal, *, settle_at=None, arm_speed=ARM_SPEED):
         # Keep the brake tail within a single checked straight joint span.
-        path = Trajectory(start, [goal], stop_at_knots=True)
+        path = Trajectory(start, [goal], arm_speed=arm_speed, stop_at_knots=True)
         epoch = self.player.scene_resumes
         origin = self.node.get_clock().now().nanoseconds
         next_send = 0.
@@ -221,13 +369,13 @@ class Drive:
             elapsed = (self.node.get_clock().now().nanoseconds - origin) * 1e-9
             desired = path.sample(elapsed)[0]
             if errors(actual, desired)[0] > MAX_LEAD:
-                raise TrackingLag("Fixed path tracking diverged. Holding last finite trajectory")
+                raise FixedSpanLag("Fixed path tracking diverged. Holding last finite trajectory")
             if covered is not None and covered < path.duration and elapsed >= covered:
-                raise TrackingLag("Trajectory refresh missed. Holding last finite trajectory")
+                raise FixedSpanLag("Trajectory refresh missed. Holding last finite trajectory")
             if elapsed >= next_send and covered != path.duration:
                 window, covered = path.window(elapsed)
                 if covered <= elapsed:
-                    raise TrackingLag("Next trajectory window expired before publication")
+                    raise FixedSpanLag("Next trajectory window expired before publication")
                 self.player.arm[side].publish(arm_window(window, origin, side))
                 next_send = elapsed + PERIOD
             if elapsed >= path.duration:
@@ -298,7 +446,7 @@ class Drive:
     def follow_right(self, phase):
         q = self.poll()[0]
         targets = [(*q[:7], *right, q[-1]) for right in self.config.right[phase]]
-        self.arm("right", targets, phase, loaded=self.player.grip is not None)
+        return self.arm("right", targets, phase, loaded=self.player.grip is not None)
 
     def run(self):
         self.require_park()
@@ -306,7 +454,8 @@ class Drive:
             raise RuntimeError("One pouch per run. Clear and recheck the shelf before starting a new run")
         self.left(self.left_name)
         self.opening(self.config.open_m, "open_at_park")
-        self.follow_right("approach")
+        if self.follow_right("approach"):
+            raise HandStop("Empty approach resumed and reached its endpoint. Recheck pouch alignment before gripping")
         at_pickup = self.poll()[0]
         self.validate(np.linspace(at_pickup, (*at_pickup[:-1], PINCH), 24), "close_at_pickup")
         self.node.stage = "grasp"
@@ -375,6 +524,7 @@ def commands(drive):
         except HandStop as exc:
             print(str(exc), flush=True)
             continue
+        drive.interlock.hand_intrusion = drive.interlock.resume_fault = False
         drive.interlock.stop.active = True
         try:
             action()
@@ -404,7 +554,7 @@ def live_session(config, interlock_factory):
             config.verify_robot(xml)
             node.xml = xml
             _, q, _ = node.state(startup_deadline=time.monotonic()+5, require_pair=True)
-            node.existing_hold(q, buses=config.buses)
+            node.existing_hold(q, buses=config.buses, previous_right_hold=getattr(config, "previous_right_hold", None))
             node.limits = config.limits
             node.record_tracking(stack.enter_context((folder / "tracking.jsonl").open("x", buffering=1)))
             left_finger = dict(zip(node.last[1].name, node.last[1].position))[LEFT_FINGER]
@@ -422,14 +572,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--profile", required=True)
     parser.add_argument("--check", action="store_true", help="Validate the local fixed route and profile")
+    parser.add_argument("--resume-approach", action="store_true",
+                        help="Allow the empty approach to resume after verified standstill and fresh hand clearance")
     args = parser.parse_args()
     config = Profile(args.profile)
     if args.check:
         print(f"Fixed route inputs valid. Checked {sum(map(len, config.right.values()))} right waypoints.")
         return
     config.srdf = (config.workcell / "robot.srdf").read_bytes()
-    with live_session(config, lambda node: Interlock(node, config.guard_digest)) as (node, planner, stop, q):
-        commands(Drive(node, config, planner, stop, q))
+    with live_session(config, lambda node: Interlock(node, config.guard_digest,
+                                                      resume_approach=args.resume_approach)) as (node, planner, stop, q):
+        drive = Drive(node, config, planner, stop, q)
+        drive.resume_approach = args.resume_approach
+        commands(drive)
 
 
 if __name__ == "__main__":
