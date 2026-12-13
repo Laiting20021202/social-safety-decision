@@ -1,0 +1,98 @@
+{
+  "date": "2026-12-14",
+  "status": "offline_verified_hardware_pending",
+  "pull_request": 33,
+  "hardware": {
+    "host": "tidybot_openarm_new",
+    "container": "openarm-dev-lab",
+    "connection": "No route to host",
+    "deployed": false,
+    "actuation_commands": 0,
+    "motion_authorized": false,
+    "old_nuc_preflight_is_not_new_nuc_evidence": true
+  },
+  "tests": {
+    "retail": {
+      "passed": 603,
+      "seconds": 13.81,
+      "excluded": [
+        "sim3d",
+        "shoulder_view"
+      ],
+      "log_sha256": "38db63e47124ef8ddb2b67d5e335da1c3bfb0ae11c867b6c40e9249bc076eecf"
+    },
+    "geometry": {
+      "passed": 41,
+      "seconds": 3.9,
+      "modules": [
+        "sim3d/test_temporal_pair.py",
+        "sim3d/test_stereo.py",
+        "test_field_reliability.py"
+      ],
+      "log_sha256": "50524b3b4981142fdb004942b215db751ad7718d50c387d4e3e3937daa5276d4"
+    },
+    "targeted": {
+      "passed": 52
+    },
+    "environment": {
+      "python": "3.10.12",
+      "ros": "Humble",
+      "dds_domain": 221,
+      "localhost_only": true,
+      "gpu": false,
+      "description": "existing archived-description-2bzttuid / openarm_description; first unconfigured host run failed 8 tests, repeated with archived ament prefix passed all 603"
+    }
+  },
+  "calibration": {
+    "report": "calibration-audit-20261214.json",
+    "accepted": false,
+    "captured": "2026-12-13",
+    "pair_count": 5,
+    "matched_features_range": [
+      165,
+      184
+    ],
+    "geometrically_accepted_features": 0,
+    "epipolar_p90_px_range": [
+      177.6322207345362,
+      182.7813544237806
+    ],
+    "independent_metrology": false,
+    "proposed_extrinsics_include_isaac_seeds": true
+  },
+  "motion": {
+    "max_lead_rad": 0.105,
+    "persistent_pause_rad": 0.066,
+    "endpoint_tolerance_rad": 0.015,
+    "max_recovery_attempts": 2,
+    "through_waypoints": "exactly collinear same-direction transit points only",
+    "realtime_gain_changes": false,
+    "gravity_compensation_in_saved_urdf": 0.0
+  },
+  "architecture": {
+    "complete": false,
+    "gaps": [
+      "Fixed route validates a surveyed static scene; no versioned Temporal scene is applied to this MoveIt route",
+      "reach uses an independent RGB hand gate",
+      "motion --isaac-recording permits camera-free motion and no obstacle publisher"
+    ],
+    "new_gate": "Fresh no-hand RGB cannot clear missing stereo-audited Thor geometry",
+    "future_agent_rule": "AGENTS.md requires per-run source, calibration, exposure, scene and plan version evidence"
+  },
+  "source_sha256": {
+    "hardware/retail_grasp/fixed_motion.py": "677af2fbf0b2f9ccd2982f9a8e674d79b69e9d88f97a19ddf07069ace107523b",
+    "hardware/retail_grasp/fixed_isaac_motion.py": "fa30dff78545a4d552ff5250fb3f14e3c983583eebed9a65311e3fcf63bd61d2",
+    "hardware/retail_grasp/right_reach.py": "b9b7af491bafe4b1901c88cf2668477a1a7b0e9a8c3ba44a42ea3b5c2379a66f",
+    "hardware/retail_grasp/fixed_stop.py": "9de10b5c1b50a937daa93c13165a47d8ebdad071535505628d4b35b5f36357a9",
+    "hardware/retail_grasp/grasp_cloud.py": "298aafbbad87a18452d82067ff667454595232df0db8c7aa0909e5689d1655d4",
+    "hardware/retail_grasp/grasp_test.py": "911a2c11184bfec4950c72c6b4ef449cdf3f911afdec332ff3fd35d612a66ce4",
+    "hardware/retail_grasp/stereo_check.py": "d51f5e343e805ca00fd9f7f662a67f82ee50bc843f2ca946ea51e350398d2e71",
+    "hardware/retail_grasp/sim3d/hand_voxels.py": "1da334d3ecd6dbdaf934607edcfc4a2f24c12fb1618e084d8469c30172a7a980",
+    "research/field_reliability/audit_saved_calibration.py": "a60a6b6a0c2cb5004dcbc979055a0b3f85923a0474122ab850c84985213303c8"
+  },
+  "sources": [
+    "https://github.com/enactic/openarm_ros2/issues/68",
+    "https://docs.openarm.dev/faq/",
+    "https://control.ros.org/humble/doc/ros2_controllers/joint_trajectory_controller/doc/trajectory.html"
+  ]
+}

@@ -746,7 +746,7 @@ def view(*, fixed=None, read_only=False):
                 if result.objects and not (read_only and getattr(fixed, "measured_pouch", None)):
                     shelf_objects = semantic.shelf_observation(result.objects, last_map)
                     shelf_stamp, last_shelf_draw = semantic.shelf[0], 0
-            if read_only and cloud_visible and now - last_map > MAP_AGE_NS:
+            if cloud_visible and now - last_map > MAP_AGE_NS:
                 empty_rgb = np.empty((0, 3), dtype="u1")
                 for publisher, color in zip(clouds, (empty_rgb, None, None), strict=True):
                     message = cloud(np.empty((0, 3)), color)

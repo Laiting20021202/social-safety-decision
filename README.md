@@ -2,6 +2,12 @@
 
 OpenArm ROS 2 workspace for the thesis **Active Visual Perception and Dynamic Risk Assessment for Autonomous Robotic Manipulation**. Hardware testing uses ROS 2 Humble and MoveIt. The simulation environment uses Isaac Sim 4.5.0.
 
+## New NUC reliability revision · December 14
+
+The offline revision removes some redundant stops on exactly collinear transit waypoints, adds earlier bounded tracking-lag handling with the existing 0.105 rad limit, and rejects disconnected or unsupported hand-cloud candidates. New NUC paired geometry now needs an independent common-feature stereo audit before it can refresh the scene; no-hand RGB alone cannot clear an unavailable Thor scene. The retail suite passed 603 tests; another 41 geometry checks passed, with five tests overlapping. All five saved physical RGB pairs failed timing/calibration qualification. Deployment, real-camera accuracy and physical stopping remain unverified because `tidybot_openarm_new` was unreachable during this revision. [Findings and next hardware acceptance](research/field_reliability/README.md) · [Verification summary](results/shelf_restock/field-reliability-20261214.json) · [Saved calibration audit](results/shelf_restock/calibration-audit-20261214.json).
+
+The current New NUC fixed routes **do not yet implement the complete research architecture**: their MoveIt checks use the surveyed static scene, `reach` uses its own RGB hand gate, and recorded motion can run without cameras. Keep these diagnostic paths separate from full architecture acceptance. [Required data flow and remaining connection](docs/ARCHITECTURE.md#新-nuc-實際接線與架構驗收).
+
 ## Lab environment archive and new NUC migration
 
 The December 13 comparison confirmed that the old lab `openarm-dev` and the new
@@ -20,9 +26,9 @@ restore still defaults to `network=none`. The operator-selected D435 chest and D
 passed ten RGB-D frame pairs, and the requested auto-exposure/white-balance test
 completed with five-second warmup reducing the chest tint. After motor power was
 restored, an authorized status query received all 16 disabled-drive replies with
-zero bus errors. Physical left/right mapping, motor health and motion remain
-unverified. Existing experiment launchers still target their previous host and
-container; new-robot calibration has not been accepted.
+zero bus errors. That migration acceptance did not qualify arm mapping, motor
+health or motion. The subsequent fixed-route experiments have their own controller,
+camera and motion evidence below; new-robot calibration has not been accepted.
 [Archive scope, environment versions, comparison and hardware acceptance](hardware/openarm_dev/README.md).
 [Enter `openarm-dev-lab` and start both arms on the new NUC](hardware/openarm_dev/README.md#open-the-container-and-start-both-arms).
 
@@ -48,7 +54,7 @@ container; new-robot calibration has not been accepted.
 
 ### New NUC fixed-route workflow
 
-The workstation validates taught waypoints against the surveyed shelf with private MoveIt. On the New NUC, motion uses ROS 2 Humble control domain 4 and `/openarm_dev_lab` joint feedback; the camera container/domain can be selected independently. The workstation sends motion commands over DDS and reads the controller inventory and live URDF through SSH in the existing `openarm-dev-lab` container. Thor uses the same Temporal MASt3R and stage E hand model as the December 11 Isaac demo. The attended `HOME` command checks and returns the right arm to park, moves the left arm to its named home pose, and verifies the measured hold. Profile-based `together` retains left-observer readiness before right-arm motion. Only an empty right-arm approach can pause for a hand and resume after measured standstill, fresh clearance from the same guard and remaining-route revalidation. After any resumed approach, it holds before gripping for a pouch-alignment review. Fresh complete no-hand evidence can retain clearance through a brief uneven camera update or delayed Thor result, within the existing freshness limits; actual blindness and control faults still stop motion. [Guard contract and draft validation scope](hardware/retail_grasp/FIXED_NEW_NUC.md#data-flow-and-stop-behavior)
+The workstation validates taught waypoints against the surveyed shelf with private MoveIt. On the New NUC, motion uses ROS 2 Humble control domain 4 and `/openarm_dev_lab` joint feedback; the camera container/domain can be selected independently. The workstation sends motion commands over DDS and reads the controller inventory and live URDF through SSH in the existing `openarm-dev-lab` container. Thor uses the same Temporal MASt3R and stage E hand model as the December 11 Isaac demo. The attended `HOME` command checks and returns the right arm to park, moves the left arm to its named home pose, and verifies the measured hold. Profile-based `together` retains left-observer readiness before right-arm motion. Only an empty right-arm approach can pause for a hand and resume after measured standstill, fresh clearance from the same guard and remaining-route revalidation. After any resumed approach, it holds before gripping for a pouch-alignment review. Fresh complete no-hand evidence can bridge a brief uneven camera update only while the stereo-audited Thor scene remains younger than 1.25 seconds; actual blindness and control faults stop motion. [Guard contract and draft validation scope](hardware/retail_grasp/FIXED_NEW_NUC.md#data-flow-and-stop-behavior)
 
 Motion-only take13 replay uses live joint feedback without camera input. After a physical attempt stopped at `home_right` before grasp, replay gained up to three MoveIt-checked endpoint corrections for the moving arm while retaining the 0.015 rad tolerance. `/cod_grasp/obstacle_stop` pauses replay on `true` and permits revalidation and resumption on `false`. The isolated rerun checked 13,938 MoveIt state samples with a virtual actuator response, and 338 local tests passed. The bringup was stopped in that post-attempt snapshot; the later physical preview initially used the user's restarted controller. Physical correction and placement remain unverified. [Site profile and checks](hardware/retail_grasp/FIXED_NEW_NUC.md) · [December 13 evidence](results/shelf_restock/new-nuc-fixed-20261213.json)
 

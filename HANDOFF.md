@@ -4,6 +4,19 @@
 
 ## Active Work
 
+### December 14 — New NUC tracking, geometry and architecture
+
+此輪沿用 [PR #33](https://github.com/Laiting20021202/social-safety-decision/pull/33)，已合入最新 main，保留原工作站混合修改。使用者確認問題發生於新 NUC 的 `openarm-dev-lab` 雙臂啟動路線；保存的 12 月 13 日 reach 紀錄僅供診斷，不是 12 月 14 日的新實測。[本批改動、研究來源與重跑入口](research/field_reliability/README.md)為接續入口。
+
+- [ ] **新 NUC 接線與部署驗收** — `tidybot_openarm_new` 當次 SSH 回覆 No route to host，未部署或動臂。恢復連線後先在該主機保存本次唯讀 CAN／控制器／ROS 預檢，再核對候選與 live 版本；舊 NUC 的預檢不能替代。
+- [ ] **實體雙鏡校正與點雲** — 先收合格的胸鏡到 base 與腕鏡到手部外參，保留獨立姿態及實測參考點；現存 preview 平移／腕鏡仍有 Isaac 初值。通過同曝光互相特徵及留出點檢核後，再驗證物理點位誤差與遮擋。
+- [ ] **完整架構控制** — 將通過校正、時效與來源檢查的 Temporal 場景版本送進 MoveIt，綁定剩餘路徑檢查和命令許可；現有 `fixed_validate` 仍使用靜態工位。`reach` 或無相機錄影路線不可宣稱完成此驗收。
+- [ ] **實機追蹤與停距** — 離線修正已通過 52 項 focused／603 項 retail，以及另 41 項 geometry 測試（與 retail 重疊五項）；[精選驗證紀錄](results/shelf_restock/field-reliability-20261214.json)保留環境、原始 log SHA 與版本，並[重播拒絕五組不合格校正資料](results/shelf_restock/calibration-audit-20261214.json)。依本次現場支撐／淨空授權做空手低速及人手範圍內外的受控測試，記錄實測軌跡、停止距離和續跑。不得放大 .105 rad 上限或未量測即改增益；上述數字不代表實機通過。
+
+### Next session
+
+依[明日驗收順序](research/field_reliability/README.md#接續驗收順序)先完成新機唯讀盤點、實體校正與架構缺口，保持 PR 草稿至實機驗收完成。`AGENTS.md` 已固定每次操作的架構與資料身分查核要求。
+
 ### Lab resident host-network access
 
 - Current resident: **`openarm-dev-lab`** / `7a3845b1b2c4`, image **`laiting-openarm-dev:lab`**, unchanged image ID `sha256:df229efe6a30...`. At the user's request it now uses host networking and `NET_RAW`, without `NET_ADMIN`, privileged mode, device mappings or bind mounts; its entrypoint remains `sleep infinity`, with `ROS_DOMAIN_ID=92` and `ROS_LOCALHOST_ONLY=1`. CAN interface configuration stays on the host and is not needed inside the container. Generic `restore.py` continues to create network-none containers. [Current configuration and passive commands](hardware/openarm_dev/README.md#current-stable-deployment-names) distinguish these two paths.

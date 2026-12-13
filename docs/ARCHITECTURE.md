@@ -20,6 +20,56 @@ Isaac Sim、相機驅動與 OpenArm 驅動提供 ROS 2 I/O。控制容器依相�
 
 [模組詳細架構](../results/motion_architecture/details/README.md)進一步分解兩部分：[RBF、IK 與 MoveIt](../research/motion_architecture/details/motion.md)區分示教擬合、數值求解與碰撞規劃；[Temporal 模型](../research/motion_architecture/details/temporal.md)區分預訓練 pointmap 幾何、適配特徵、因果體素記憶與三尺度 3D CNN。記憶不回饋至 MASt3R Transformer，體素類別須與幾何支持共同形成碰撞盒。訓練參數、資料分割與來源快照見[詳細文件索引](../research/motion_architecture/details/README.md)。
 
+## 新 NUC 實際接線與架構驗收
+
+12 月 14 日查核確認：新 NUC 的固定路線尚未完全符合上方共用研究架構。`fixed_motion.Drive.validate()` 的 `fixed_validate` 只使用登錄的工位／持袋幾何，沒有把當輪 Temporal 場景版本送到 MoveIt。`fixed-test reach` 以任一鏡看見人手直接停臂，未走 Thor；`motion --isaac-recording` 可在沒有相機時回放。這些獨立診斷入口不能用作完整架構驗收。
+
+本批在 profile-based 感知中新增同曝光雙鏡特徵檢核。兩鏡各自的留出點誤差 P90 須不超過 12 mm，才可更新已驗證 Thor 場景時間；這是相對於已給外參的幾何一致性門檻，不是獨立實機精度保證。即使 RGB 未偵測到手，Thor 場景失效仍不得清場。每輪需記錄程式／模型、校正與曝光身分、關節時間戳、場景版本、MoveIt 採用的場景版本及停止／恢復原因。[方法、證據與缺口](../research/field_reliability/README.md)
+
+```mermaid
+flowchart LR
+    subgraph NUC["New NUC / openarm-dev-lab and camera container"]
+        Cameras["Chest D435 and wrist D415 / profile camera domain"]
+        Relay["fixed_camera.py / serial and CameraInfo verification"]
+        Driver["V10 ros2_control / domain 4 / openarm_dev_lab"]
+        Cameras -->|"/camera/{camera1,fixed_left}/color/image_raw/compressed and color/camera_info"| Relay
+    end
+    subgraph Thor["Jetson Thor / isolated inference container"]
+        Model["Temporal MASt3R / ordered paired RGB and causal memory"]
+        Hand["Stage E / supported connected hand cells"]
+        Model -->|"Metric pointmaps, confidence and decoder features"| Hand
+    end
+    subgraph Station["Workstation / ROS 2 Humble"]
+        Pair["grasp_cloud.py / exposure-matched K, T and joints"]
+        Audit["stereo_check.py / common-feature held-out metric audit"]
+        Guard["WorkspaceStop / fresh scene, hands and joint checks"]
+        Motion["fixed_motion.py / measured fixed-route playback"]
+        RViz["RViz / current points and boxes"]
+        Missing["PENDING / bind live Temporal scene to planning scene revision"]
+        Pair -->|"Same-exposure pointmap and RGB evidence"| Audit
+        Audit -->|"Accepted scene timestamp and current hand packet"| Guard
+        Pair -->|"/cod_grasp/cloud and /cod_grasp/recognition"| RViz
+        Guard -->|"/cod_grasp/hand_stop and /cod_grasp/fixed_guard"| Motion
+        Audit -.->|"Required connection / not implemented"| Missing
+    end
+    subgraph Planner["Workstation / private MoveIt container / loopback domain 191"]
+        MoveIt["active/worker.py / fixed_validate / surveyed static scene"]
+    end
+    Relay -->|"SSH / original JPEG and CameraInfo"| Pair
+    Driver -->|"/openarm_dev_lab/joint_states"| Pair
+    Driver -->|"Joint and controller feedback"| Motion
+    Pair -->|"SSH / paired RGB, K, T and same-exposure q"| Model
+    Model -->|"Scene and pointmap result / SSH"| Pair
+    Hand -->|"Same-exposure cells, boxes and unresolved detections / SSH"| Pair
+    Motion -->|"JSON stdin / fixed_validate / measured remaining waypoints"| MoveIt
+    MoveIt -->|"JSON stdout / state-validity result"| Motion
+    Missing -.->|"Required scene revision / not implemented"| MoveIt
+    Motion -->|"/openarm_dev_lab/{left,right}_joint_trajectory_controller/joint_trajectory"| Driver
+    Motion -->|"/openarm_dev_lab/right_gripper_controller/commands"| Driver
+```
+
+虛線標記未接妥的必要資料方向。新機在本次查核時 SSH 不可達，沒有部署候選或動臂；上述軟體接線不表示本次實機驗收。規劃場景接線、實體外參、完整感知與命令身分綁定、停距及恢復須分別補齊。
+
 ## ROS 2 套件分工
 
 | 套件 | 職責 |

@@ -29,7 +29,7 @@ from trajectory_profile import ARM_SPEED, BRAKE, FINGER_SPEED, HORIZON
 from native import BROADCAST, CLAIMS, TYPE, Native, report
 from route import JOINTS, LEFT_FINGER, PINCH, REST_ENCODER_BAND, SHELF
 from single.planner import dense
-from tracking import EndpointCorrection, MAX_LEAD
+from tracking import EndpointCorrection, MAX_LEAD, TrackingProgress
 from trajectory_profile import Profile as Trajectory, arm_window
 
 HERE = Path(__file__).resolve().parent
@@ -220,6 +220,23 @@ def stationary(q, v, target):
     return errors(q, target)[0] <= PARK_TOL and max(map(abs, v[:-1])) <= SPEED_TOL
 
 
+def straight_waypoints(start, targets):
+    """Remove stationary stops only along the exact same directed joint-space line."""
+    kept = [np.asarray(start, float)]
+    for raw in targets:
+        end = np.asarray(raw, float)
+        while len(kept) > 1:
+            first, middle = kept[-2:]
+            chord = end - first
+            norm = chord @ chord
+            fraction = (middle - first) @ chord / norm if norm > 1e-20 else -1.
+            if not 0. < fraction < 1. or np.max(abs(middle - first - fraction * chord)) > 1e-9:
+                break
+            kept.pop()
+        kept.append(end)
+    return [tuple(q) for q in kept[1:]]
+
+
 class Drive:
     resume_approach = False
 
@@ -294,6 +311,10 @@ class Drive:
             try:
                 start = self.poll()[0]
                 goals = targets[remaining:]
+                if phase.startswith("left_") or phase in ("home_right", "home_left", "transfer", "withdraw"):
+                    goals = straight_waypoints(start, goals)
+                # Keep indices in the reduced, newly checked route.
+                targets = [*targets[:remaining], *goals]
                 if resumed:
                     goals = [(*start[:7], *goal[7:14], start[-1]) for goal in goals]
                 points = (start, *goals)
@@ -361,6 +382,7 @@ class Drive:
         origin = self.node.get_clock().now().nanoseconds
         next_send = 0.
         covered = None
+        response = TrackingProgress()
         while True:
             self.node.pump(.015)
             actual, _ = self.poll()
@@ -368,8 +390,15 @@ class Drive:
                 raise LiftHold("Continue the fixed span from the measured hold")
             elapsed = (self.node.get_clock().now().nanoseconds - origin) * 1e-9
             desired = path.sample(elapsed)[0]
-            if errors(actual, desired)[0] > MAX_LEAD:
-                raise FixedSpanLag("Fixed path tracking diverged. Holding last finite trajectory")
+            error = errors(actual, desired)[0]
+            if (error > MAX_LEAD or covered is not None
+                    and response.lagging(time.monotonic(), actual[:-1], desired[:-1])):
+                axis = int(np.argmax(abs(np.asarray(desired[:-1]) - actual[:-1])))
+                report("fixed_tracking_pause", phase=self.node.stage, joint=JOINTS[axis],
+                       measured_rad=actual[axis], desired_rad=float(desired[axis]),
+                       error_rad=error, feedback_stamp_ns=self.player.feedback_stamp)
+                raise FixedSpanLag(f"Fixed path tracking lag at {JOINTS[axis]}: {error:.5f} rad. "
+                                   "Holding the last finite trajectory for measured revalidation")
             if covered is not None and covered < path.duration and elapsed >= covered:
                 raise FixedSpanLag("Trajectory refresh missed. Holding last finite trajectory")
             if elapsed >= next_send and covered != path.duration:

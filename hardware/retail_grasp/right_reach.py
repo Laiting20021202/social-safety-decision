@@ -288,6 +288,7 @@ class Reach(Drive):
     def leg(self, target, phase):
         self.node.stage = phase
         speed = 2 * ARM_SPEED
+        recoveries = 0
         while True:
             try:
                 start, _ = self.poll()
@@ -314,11 +315,12 @@ class Reach(Drive):
                 self.standstill()
                 report("right_reach_clear", phase=phase)
             except FixedSpanLag as lag:
-                if speed <= ARM_SPEED:
+                if recoveries >= 2:
                     raise
                 report("right_reach_recheck", phase=phase, reason=str(lag))
                 self.standstill()
-                speed = ARM_SPEED
+                recoveries += 1
+                speed = min(ARM_SPEED, speed * .5)
 
     def repeat(self, rest, cycles):
         self.rest = rest

@@ -17,7 +17,7 @@ from std_msgs.msg import Bool
 from active.hand_stop import LiftHold
 from active.pouch import corrected_grasp
 from active.worker import grasp_transform
-from fixed_motion import Drive, FINGER_TOL, PARK_TOL, SPEED_TOL, FixedSpanLag, FixedWaypointLag, live_session, stationary
+from fixed_motion import Drive, FINGER_TOL, PARK_TOL, SPEED_TOL, FixedSpanLag, FixedWaypointLag, live_session, stationary, straight_waypoints
 from fixed_profile import CONTROL_NAMESPACE, OBSTACLE_TOPIC
 from geometry import rigid
 from motion import errors
@@ -296,6 +296,9 @@ class RecordedDrive(Drive):
     def move(self, side, targets, phase):
         self.node.stage = phase
         part = slice(0, 7) if side == "left" else slice(7, 14)
+        if phase in TRANSITS:
+            targets = straight_waypoints(self.poll()[0][part], targets)
+        recoveries = 0
         index = 0
         while index < len(targets):
             q, _ = self.poll()
@@ -317,9 +320,10 @@ class RecordedDrive(Drive):
                 except LiftHold:
                     break
                 except FixedSpanLag:
-                    if self.arm_rate <= 1. or phase not in TRANSITS or not self.wait_buffered_hold():
+                    if phase not in TRANSITS or recoveries >= 2 or not self.wait_buffered_hold():
                         raise
-                    self.arm_rate = 1.
+                    recoveries += 1
+                    self.arm_rate = min(1., self.arm_rate * .75)
                     report("recorded_retime_from_feedback", phase=phase, arm_rate=self.arm_rate)
                     break
                 index += 1

@@ -1,6 +1,7 @@
 """Fourth-class RGB readout of current hand evidence and the frozen 3D decoder."""
 
 import numpy as np
+from scipy.ndimage import binary_dilation, label
 
 from sim3d.temporal_pair import ORIGIN as SCENE_ORIGIN, SHAPE as SCENE_SHAPE, VOXEL_M
 
@@ -33,7 +34,8 @@ def voxel_input(arrays, boxes):
                 (x - 8 <= uv[..., 0]) & (uv[..., 0] < x + width + 8)
                 & (y - 8 <= uv[..., 1]) & (uv[..., 1] < y + height + 8)
             )
-        selected &= confidence > 1
+        selected &= ((confidence > 1) & np.isfinite(confidence)
+                     & np.isfinite(points).all(axis=-1) & np.isfinite(uv).all(axis=-1))
         ijk = indices(points[selected])
         keep = np.all((ijk >= 0) & (ijk < SHAPE), axis=1)
         support.append((ijk[keep], np.tanh((confidence[selected][keep].astype("f4") - 1.) / 2)))
@@ -95,11 +97,21 @@ def localize(model, threshold, arrays, views, boxes):
     features, offset = crop
     tensor = torch.as_tensor(features, device=next(model.parameters()).device, dtype=torch.float32)
     probabilities = model(tensor[None])[0, 0].sigmoid().cpu().numpy()
-    mask = probabilities >= threshold
+    return supported_components(probabilities, threshold, features, offset, views, boxes)
+
+
+def supported_components(probabilities, threshold, features, offset, views, boxes):
+    """Do not turn a rectangular ROI or an unsupported decoder cell into a hand."""
+    unresolved = [list(range(len(eye))) for eye in boxes]
+    result = dict(boxes_m=[], unresolved=unresolved, voxels=0)
+    support = binary_dilation(np.any(features[12:] > 0, axis=0))
+    mask = np.isfinite(probabilities) & (probabilities >= threshold) & support
     if mask.sum() < 6:
         return result, np.empty((0, 3), dtype=np.int32)
+    components, _ = label(mask, structure=np.ones((3, 3, 3), dtype=bool))
+    component = components[mask]
     occupied = centers(mask, offset)
-    result["voxels"] = len(occupied)
+    accepted = np.zeros(len(occupied), dtype=bool)
     matched = [[], []]
     for eye, (frame, detections) in enumerate(zip(views, boxes, strict=True)):
         pose, intrinsic = frame["base_from_optical"], frame["K"]
@@ -111,12 +123,20 @@ def localize(model, threshold, arrays, views, boxes):
                         & (uv[:, 1] >= y - 12) & (uv[:, 1] <= y + h + 12))
             if relevant.sum() < 6:
                 continue
+            # Two depths behind the same image rectangle are ambiguous. Taking
+            # their joint bounds used to label shelf/background as a hand.
+            groups, counts = np.unique(component[relevant], return_counts=True)
+            groups = groups[counts >= 6]
+            if len(groups) != 1:
+                continue
+            relevant &= component == groups[0]
             cells = occupied[relevant]
             low, high = cells.min(0) - VOXEL_M / 2, cells.max(0) + VOXEL_M / 2
             if np.any(high - low > .35) or np.any(low <= ORIGIN) or np.any(high >= ORIGIN + SHAPE * VOXEL_M):
                 continue
             unresolved[eye].remove(i)
             matched[eye].append((relevant, low, high))
+            accepted |= relevant
     chest, wrist = matched
     associations = {(i, j) for i, (a, _, _) in enumerate(chest) for j, (b, _, _) in enumerate(wrist)
                     if np.count_nonzero(a & b) >= .45 * min(a.sum(), b.sum())}
@@ -128,4 +148,5 @@ def localize(model, threshold, arrays, views, boxes):
     for eye, evidence in enumerate(matched):
         used = {pair[eye] for pair in merged}
         result["boxes_m"].extend([lo.tolist(), hi.tolist()] for i, (_, lo, hi) in enumerate(evidence) if i not in used)
-    return result, np.argwhere(mask) + offset
+    result["voxels"] = int(accepted.sum())
+    return result, (np.argwhere(mask) + offset)[accepted]

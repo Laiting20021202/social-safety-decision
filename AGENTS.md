@@ -25,6 +25,10 @@
 
 [Dockerfile](Dockerfile) 固定 Isaac Sim 4.5.0，ROS 2 Humble 與 MoveIt。NVIDIA 技能來自 6.2，必須對照 4.5 API、擴充與 CLI。停臂模擬見 [Isaac Curl](hardware/isaac_curl/README.md)，避障與貨架研究使用該工作區已驗證的入口。
 
+每次 OpenArm 運作前，對照 [共用運動架構](results/motion_architecture/openarm-unified-motion.drawio)、[Temporal 詳圖](research/motion_architecture/details/temporal.md)及[當前實際接線](docs/ARCHITECTURE.md#新-nuc-實際接線與架構驗收)，記錄當輪程式／模型版本、影像曝光與校正身分、關節時間戳、場景版本、MoveIt 採用的場景版本、路徑驗證及停止／續跑原因。缺少場景進 MoveIt 或資料身分的證據時，不得宣稱符合完整架構；`reach` 的直接 RGB 停臂、無相機的錄影路線回放及僅 RViz 顯示皆屬獨立診斷，不能替代完整架構驗收。此規則適用後續任務，缺口及下一步見[可靠度查核](research/field_reliability/README.md)。
+
+新 NUC 使用 `tidybot_openarm_new`、`openarm-dev-lab` 及 `/openarm_dev_lab`；其已選實驗 profile 為右臂 `can1`、左臂 `can2`，`can0` 屬底座。必須依當輪 live URDF、實際接線與控制程序重新核對，不得套用下方舊 NUC 的 `can0`／`can1` 對應或遷移容器的 domain 92 到實驗控制 domain 4。
+
 實機子任務先讀 `openarm-hardware` 和 `openarm-can-diagnostics`，在真正連 CAN 的主機／namespace 做本次唯讀預檢，保存介面、計數前後差、訂閱者、控制程序和 ROS 狀態。供電、介面、gateway 或控制器變動後重做。右臂 can0、左臂 can1，CAN-FD 仲裁 1 Mbit/s、資料 5 Mbit/s。NUC 常駐 openarm-dev 與貨架 RViz 使用 domain 4，舊 detour gateway 使用 88。以[實機啟動筆記](hardware/retail_grasp/NOTES.md)及當次紀錄為準。
 
 CAN 發送／重設、改參數、控制器切換、重啟、斷電與動作須有本次授權和現場支撐／淨空。保留承重手臂與既有控制器的狀態。離線修改交代實機驗證範圍。CLI 測試透過本機 SSH 別名 `thor`、`tidybot_openarm`，用 `-T -x -o BatchMode=yes`；位址以使用者的 SSH 設定為準。

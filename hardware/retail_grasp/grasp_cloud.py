@@ -490,6 +490,23 @@ class GraspCloud:
                                         print(json.dumps(dict(event="unmatched_hand_pair", stamps=times)), flush=True)
                                         continue
                                     if self.fixed is not None:
+                                        from stereo_check import audit_pair
+
+                                        try:
+                                            excluded = [[[v * 2 for v in box] for box in eye]
+                                                        for eye in (image_boxes or ((), ()))]
+                                            audit = audit_pair(views, result, excluded)
+                                            print(json.dumps(dict(event="stereo_metric_audit", **audit)), flush=True)
+                                            if not audit["passed"]:
+                                                raise ValueError("Held-out stereo pointmap error exceeds 12 mm")
+                                        except (ValueError, RuntimeError, cv2.error) as exc:
+                                            self.paired_stamp = 0
+                                            self.latest_hand = None
+                                            self.status = f"UNVERIFIED GEOMETRY: {exc}"
+                                            print(json.dumps(dict(event="stereo_metric_rejected", reason=str(exc),
+                                                                  stamps_ns=times)), flush=True)
+                                            model.reset("independent_stereo_audit_failed")
+                                            continue
                                         self.paired_stamp = min(times)
                                     packet = None
                                     if has_hand:

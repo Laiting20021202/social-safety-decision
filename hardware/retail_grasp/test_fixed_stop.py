@@ -5,7 +5,7 @@ import time
 import pytest
 
 from active.hand_stop import FRESH_NS, HandStop
-from fixed_stop import CONFIRM_CLEAR, HAND_UNRESOLVED, STOP_AGE_NS, WAIT_PAIR, StopLease, WorkspaceStop
+from fixed_stop import CONFIRM_CLEAR, HAND_UNRESOLVED, STOP_AGE_NS, WAIT_PAIR, WAIT_SCENE, StopLease, WorkspaceStop
 
 
 def row_at(stamp, *, hand=True, valid=True):
@@ -51,37 +51,45 @@ def test_a_repeated_wrist_exposure_cannot_clear_the_workspace():
     assert ws.clear_pairs == 1
 
 
-def clear_without_thor(ws, now):
+def clear_with_thor(ws, now):
     for offset in (80_000_000, 50_000_000, 20_000_000):
         row, _ = row_at(now - offset, hand=False)
-        assert ws.reason(row, None, 0, now, now) == (None if offset == 20_000_000 else CONFIRM_CLEAR)
+        assert ws.reason(row, None, now, now, now) == (None if offset == 20_000_000 else CONFIRM_CLEAR)
     return row
 
 
-def test_no_hand_does_not_need_thor_or_a_new_pair_until_the_previous_pair_expires():
+def test_no_hand_requires_thor_and_cannot_extend_previous_camera_clearance():
     now = time.time_ns()
     ws = WorkspaceStop([[.1, -.2, 0.], [.5, .1, .5]])
-    row = clear_without_thor(ws, now)
+    row = clear_with_thor(ws, now)
     clear = ws.last_clear
     mixed = {**row, "stamps": [now, row["stamps"][1]], "camera_pair_valid": False}
     while_fresh = clear[0] + FRESH_NS - 1
-    assert ws.reason(mixed, None, 0, while_fresh, while_fresh) is None
+    assert ws.reason(mixed, None, while_fresh, while_fresh, while_fresh) is None
     assert ws.last_clear == clear and ws.clear_pairs == 3
     expired = while_fresh + 1
     assert ws.reason(mixed, None, 0, expired, expired) == WAIT_PAIR
     assert ws.last_clear == clear and ws.clear_pairs == 0
 
 
+def test_no_hand_with_missing_scene_never_clears():
+    now = time.time_ns()
+    ws = WorkspaceStop([[.1, -.2, 0.], [.5, .1, .5]])
+    row = clear_with_thor(ws, now)
+    assert ws.reason(row, None, 0, now, now) == WAIT_SCENE
+    assert ws.clear_pairs == 0
+
+
 @pytest.mark.parametrize("eye", (0, 1))
 def test_hand_in_either_new_unpaired_view_cancels_previous_clearance(eye):
     now = time.time_ns()
     ws = WorkspaceStop([[.1, -.2, 0.], [.5, .1, .5]])
-    row = clear_without_thor(ws, now)
+    row = clear_with_thor(ws, now)
     positive = [0, 0]
     positive[eye] = now
     assert ws.reason(row, None, 0, now, now, hand_stamps=positive) == HAND_UNRESOLVED
     assert ws.clear_pairs == 0
-    assert ws.reason(row, None, 0, now, now) == CONFIRM_CLEAR
+    assert ws.reason(row, None, now, now, now) == CONFIRM_CLEAR
 
 
 def test_stale_or_foreign_heartbeat_cannot_clear_and_stop_latches():
