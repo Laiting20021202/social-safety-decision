@@ -1,8 +1,18 @@
-# Handoff — 雙鏡三維控制與三包閉環驗收
+# Handoff — OpenArm 環境遷移與控制驗收
 
 提交與差異以 `git log`、`git show`、`git diff` 為準。
 
 ## Active Work
+
+### Lab resident host-network access
+
+- Current resident: **`openarm-dev-lab`** / `7a3845b1b2c4`, image **`laiting-openarm-dev:lab`**, unchanged image ID `sha256:df229efe6a30...`. At the user's request it now uses host networking and `NET_RAW`, without `NET_ADMIN`, privileged mode, device mappings or bind mounts; its entrypoint remains `sleep infinity`, with `ROS_DOMAIN_ID=92` and `ROS_LOCALHOST_ONLY=1`. CAN interface configuration stays on the host and is not needed inside the container. Generic `restore.py` continues to create network-none containers. [Current configuration and passive commands](hardware/openarm_dev/README.md#current-stable-deployment-names) distinguish these two paths.
+- The recreation preserved seven `/tmp` entries and `.bash_history`, verifying hashes, ownership and permissions. ROS/native smoke passed. Host/container `can1`/`can2` FD 1M/5M metadata, errors and RX/TX counters matched and were unchanged across the switch. No CAN settings or frames were sent. Post-switch passive metadata checks passed; kernel `dmesg` remained permission-denied. All 37 other containers retained IDs, states and start times; the original different `openarm-dev` remains stopped. Physical left/right mapping, motor health and motion are still unverified.
+- This delivery uses `/home/david/.local/state/openarm-lab-host-network`, branch `codex/openarm-lab-host-network`; pre-edit checkpoint `/home/david/.local/state/openarm-recovery/20261213-openarm-lab-host-network-before` verified 907 files. The primary agent owns host actions, tests and Git. For this branch's PR, run current-head delivery/CI/merge gates if open; if merged, this network-setting delivery needs no further hardware work. The unconfirmed startup draft on another branch is outside this change.
+- [PR #35](https://github.com/Laiting20021202/social-safety-decision/pull/35) is merged. Its [release](https://github.com/Laiting20021202/social-safety-decision/releases/tag/openarm-dev-lab-20261213), asset hashes and historical acceptance records stay unchanged. [new-docker.json](hardware/openarm_dev/evidence/new-docker.json) and [validation.json](hardware/openarm_dev/evidence/validation.json) identify the original network-none acceptance instance `bf19e7c84275`, not the current resident. The [handbook](hardware/openarm_dev/README.md) retains prior file parity, two-camera and 16 disabled-drive status-reply evidence and their limits; existing experiment launchers and calibration were not redirected.
+- The sole migration workspace remains `~/laiting/openarm-dev-lab`, with private raw results in `~/.local/state/openarm-dev-lab` and future restore downloads in `~/.cache/openarm-dev-lab`. The previously verified duplicate dated cache was removed. Original source capture backups and interrupted private attempts remain on the old NUC and must not be republished.
+
+### December 9 — fixed-workcell research delivery
 
 12 月 9 日的固定工位單包取放已整理為軟體測試交付。先看[單包系統手冊與實機紀錄](hardware/retail_grasp/README.md#grasp-test-固定工位單包夾取)和 [PR #27](https://github.com/Laiting20021202/social-safety-decision/pull/27)。本次的驗收證據為離線回放、關節與影像紀錄、RViz 顯示及 ROS 2 隔離測試。新版完整取放、暫停後續走與停距待實機驗收。
 
@@ -13,7 +23,7 @@
 - [ ] 物件融合配對驗證 — 依[研究紀錄](research/object_scene_fusion/README.md)比較 Temporal 原版、單張 mask、影片 ID 及外來人手 veto。驗收需同曝光／時戳、遮擋反例與獨立標註，再考慮接入控制。
 - [x] ~~固定真人影像比較與裁切搜尋回歸~~ — [三個 profile](results/object_scene_fusion/real-hand-search-probe.json)共 63 次離線推論，任一手為 7／12、10／12、10／12，新增完整搜尋找回 813 的右下接觸手框，406 兩接觸手保留。10 項 sim3d 測試通過，340／380 仍漏、兩張胸鏡盲區無偵測，未驗完整手部召回或控制。
 
-### Next session — 三包障礙閉環
+### Research follow-up — 三包障礙閉環
 
 以最新 `origin/main` 建立隔離 checkout，依[雙鏡模擬手冊](hardware/retail_grasp/sim3d/README.md)的固定版本取得站點資料。先用相同曝光重播 run10 的持袋碰撞，驗證包絡涵蓋袋體及量測不確定度，再測試障礙暫停、可行改道及撤出後續走。驗收包含三包各自的物理計分、零非預期接觸，以及三種場景的感知時效。原工作樹及暫存區仍有使用者工作。
 
@@ -65,5 +75,7 @@ Remaining research includes the deformed pouch envelope, ghost occupancy, route 
 已補真人介入正例，無像素真值或控制驗證。[雙目探測](results/object_scene_fusion/stereo-probe.json)在兩個 Isaac 曝光中，用已知基線把已放袋面的誤差中位數從 33.62 降至 20.51 mm，全圖尾端誤差仍大，沒有部署到控制。
 
 ## Intentionally not done
+
+The December 13 environment delivery does not retarget experiment launchers, map PCAN channels to physical arms, validate new-robot calibration, enable/move motors or perform absolute color calibration. Its status-only exchange is not motion acceptance.
 
 尚未整合自動語意、物件關係或完整三維速度，沒有共同 backbone 或聯合訓練。本批沒有實體動作或 sim2real 驗收。原始資料與模型維持私有，舊備份遷移收據留在 `~/.local/state/openarm-recovery/`，不把清理或搬動資料當成下一步預設動作。

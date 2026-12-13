@@ -1,0 +1,238 @@
+{
+  "all_rgbd_verified": true,
+  "cameras": [
+    {
+      "active_rgb_options": {
+        "Enable Auto Exposure": 1.0,
+        "Enable Auto White Balance": 1.0,
+        "Exposure": 166.0,
+        "Gain": 64.0,
+        "Power Line Frequency": 3.0,
+        "White Balance": 4600.0
+      },
+      "color_format": "RGB8",
+      "color_stride_bytes": 1920,
+      "firmware": "5.17.3.10",
+      "firmware_update_id": "308643022254",
+      "frames": [
+        {
+          "color_bytes": 921600,
+          "color_number": 68,
+          "color_timestamp_ms": 1797143018303.6782,
+          "depth_bytes": 614400,
+          "depth_number": 66,
+          "depth_timestamp_ms": 1797143018303.6343,
+          "valid_depth_pixels": 260836
+        },
+        {
+          "color_bytes": 921600,
+          "color_number": 69,
+          "color_timestamp_ms": 1797143018370.3496,
+          "depth_bytes": 614400,
+          "depth_number": 67,
+          "depth_timestamp_ms": 1797143018370.3054,
+          "valid_depth_pixels": 260835
+        },
+        {
+          "color_bytes": 921600,
+          "color_number": 70,
+          "color_timestamp_ms": 1797143018437.0198,
+          "depth_bytes": 614400,
+          "depth_number": 68,
+          "depth_timestamp_ms": 1797143018436.9758,
+          "valid_depth_pixels": 260589
+        },
+        {
+          "color_bytes": 921600,
+          "color_number": 71,
+          "color_timestamp_ms": 1797143018503.6887,
+          "depth_bytes": 614400,
+          "depth_number": 69,
+          "depth_timestamp_ms": 1797143018503.6448,
+          "valid_depth_pixels": 260655
+        },
+        {
+          "color_bytes": 921600,
+          "color_number": 72,
+          "color_timestamp_ms": 1797143018570.357,
+          "depth_bytes": 614400,
+          "depth_number": 70,
+          "depth_timestamp_ms": 1797143018570.313,
+          "valid_depth_pixels": 260623
+        },
+        {
+          "color_bytes": 921600,
+          "color_number": 73,
+          "color_timestamp_ms": 1797143018637.024,
+          "depth_bytes": 614400,
+          "depth_number": 71,
+          "depth_timestamp_ms": 1797143018636.98,
+          "valid_depth_pixels": 260245
+        },
+        {
+          "color_bytes": 921600,
+          "color_number": 74,
+          "color_timestamp_ms": 1797143018703.6897,
+          "depth_bytes": 614400,
+          "depth_number": 72,
+          "depth_timestamp_ms": 1797143018703.6458,
+          "valid_depth_pixels": 260698
+        },
+        {
+          "color_bytes": 921600,
+          "color_number": 75,
+          "color_timestamp_ms": 1797143018770.355,
+          "depth_bytes": 614400,
+          "depth_number": 73,
+          "depth_timestamp_ms": 1797143018770.311,
+          "valid_depth_pixels": 260706
+        },
+        {
+          "color_bytes": 921600,
+          "color_number": 76,
+          "color_timestamp_ms": 1797143018837.0464,
+          "depth_bytes": 614400,
+          "depth_number": 74,
+          "depth_timestamp_ms": 1797143018837.0024,
+          "valid_depth_pixels": 260592
+        },
+        {
+          "color_bytes": 921600,
+          "color_number": 77,
+          "color_timestamp_ms": 1797143018903.7373,
+          "depth_bytes": 614400,
+          "depth_number": 75,
+          "depth_timestamp_ms": 1797143018903.6934,
+          "valid_depth_pixels": 260680
+        }
+      ],
+      "name": "Intel RealSense D435",
+      "physical_port": "/sys/devices/pci0000:00/0000:00:0d.0/usb2/2-4/2-4:1.0/video4linux/video6",
+      "product_id": "0B07",
+      "repeated_framesets_skipped": 0,
+      "rgbd_verified": true,
+      "serial": "243522070379",
+      "settle_seconds": 5,
+      "usb": "3.2"
+    },
+    {
+      "active_rgb_options": {
+        "Enable Auto Exposure": 1.0,
+        "Enable Auto White Balance": 1.0,
+        "Exposure": 166.0,
+        "Gain": 64.0,
+        "Power Line Frequency": 3.0,
+        "White Balance": 4600.0
+      },
+      "color_format": "RGB8",
+      "color_stride_bytes": 1920,
+      "firmware": "5.16.0.1",
+      "firmware_update_id": "411543020196",
+      "frames": [
+        {
+          "color_bytes": 921600,
+          "color_number": 68,
+          "color_timestamp_ms": 1797143025066.6333,
+          "depth_bytes": 614400,
+          "depth_number": 66,
+          "depth_timestamp_ms": 1797143025066.0325,
+          "valid_depth_pixels": 115085
+        },
+        {
+          "color_bytes": 921600,
+          "color_number": 69,
+          "color_timestamp_ms": 1797143025133.824,
+          "depth_bytes": 614400,
+          "depth_number": 67,
+          "depth_timestamp_ms": 1797143025133.2231,
+          "valid_depth_pixels": 115080
+        },
+        {
+          "color_bytes": 921600,
+          "color_number": 70,
+          "color_timestamp_ms": 1797143025201.0144,
+          "depth_bytes": 614400,
+          "depth_number": 68,
+          "depth_timestamp_ms": 1797143025200.4136,
+          "valid_depth_pixels": 115282
+        },
+        {
+          "color_bytes": 921600,
+          "color_number": 71,
+          "color_timestamp_ms": 1797143025268.2048,
+          "depth_bytes": 614400,
+          "depth_number": 69,
+          "depth_timestamp_ms": 1797143025267.604,
+          "valid_depth_pixels": 114214
+        },
+        {
+          "color_bytes": 921600,
+          "color_number": 72,
+          "color_timestamp_ms": 1797143025335.3953,
+          "depth_bytes": 614400,
+          "depth_number": 70,
+          "depth_timestamp_ms": 1797143025334.7942,
+          "valid_depth_pixels": 114800
+        },
+        {
+          "color_bytes": 921600,
+          "color_number": 73,
+          "color_timestamp_ms": 1797143025402.5854,
+          "depth_bytes": 614400,
+          "depth_number": 71,
+          "depth_timestamp_ms": 1797143025401.9844,
+          "valid_depth_pixels": 115125
+        },
+        {
+          "color_bytes": 921600,
+          "color_number": 74,
+          "color_timestamp_ms": 1797143025469.7756,
+          "depth_bytes": 614400,
+          "depth_number": 72,
+          "depth_timestamp_ms": 1797143025469.1748,
+          "valid_depth_pixels": 115918
+        },
+        {
+          "color_bytes": 921600,
+          "color_number": 75,
+          "color_timestamp_ms": 1797143025536.9705,
+          "depth_bytes": 614400,
+          "depth_number": 73,
+          "depth_timestamp_ms": 1797143025536.3694,
+          "valid_depth_pixels": 114156
+        },
+        {
+          "color_bytes": 921600,
+          "color_number": 76,
+          "color_timestamp_ms": 1797143025604.1653,
+          "depth_bytes": 614400,
+          "depth_number": 74,
+          "depth_timestamp_ms": 1797143025603.5642,
+          "valid_depth_pixels": 116280
+        },
+        {
+          "color_bytes": 921600,
+          "color_number": 77,
+          "color_timestamp_ms": 1797143025671.36,
+          "depth_bytes": 614400,
+          "depth_number": 75,
+          "depth_timestamp_ms": 1797143025670.759,
+          "valid_depth_pixels": 115244
+        }
+      ],
+      "name": "Intel RealSense D415",
+      "physical_port": "/sys/devices/pci0000:00/0000:00:14.0/usb4/4-2/4-2.1/4-2.1:1.0/video4linux/video18",
+      "product_id": "0AD3",
+      "repeated_framesets_skipped": 0,
+      "rgbd_verified": true,
+      "serial": "327322062928",
+      "settle_seconds": 5,
+      "usb": "3.2"
+    }
+  ],
+  "requested_sdk_serials": [
+    "243522070379",
+    "327322062928"
+  ],
+  "sdk_api_version": 25601
+}

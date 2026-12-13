@@ -2,6 +2,30 @@
 
 OpenArm ROS 2 workspace for the thesis **Active Visual Perception and Dynamic Risk Assessment for Autonomous Robotic Manipulation**. Hardware testing uses ROS 2 Humble and MoveIt. The simulation environment uses Isaac Sim 4.5.0.
 
+## Lab environment archive and new NUC migration
+
+The December 13 comparison confirmed that the old lab `openarm-dev` and the new
+NUC's stopped container differ: 563 common Debian package versions and 24 compared
+source/configuration files changed. The lab-provided environment is archived once,
+with attribution, pinned checksums and an offline restore entry point. The live
+capture is [published](https://github.com/Laiting20021202/social-safety-decision/releases/tag/openarm-dev-lab-20261213)
+and restored on the new NUC in the `openarm-dev-lab` container, using
+image tag `laiting-openarm-dev:lab`. The original acceptance matched all 146,584
+file hashes and 15,137 symlink targets. The stable-name replacement retains the
+same image ID and passed the ROS/native-library smoke check again. The sole
+migration workspace is `~/laiting/openarm-dev-lab`. This lab's resident now uses
+host networking to expose SocketCAN, with `NET_RAW` and a sleep-only entrypoint;
+ROS stays on domain `92` with localhost-only discovery. The generic archive
+restore still defaults to `network=none`. The operator-selected D435 chest and D415 arm cameras each
+passed ten RGB-D frame pairs, and the requested auto-exposure/white-balance test
+completed with five-second warmup reducing the chest tint. After motor power was
+restored, an authorized status query received all 16 disabled-drive replies with
+zero bus errors. Physical left/right mapping, motor health and motion remain
+unverified. Existing experiment launchers still target their previous host and
+container; new-robot calibration has not been accepted.
+[Archive scope, environment versions, comparison and hardware acceptance](hardware/openarm_dev/README.md).
+[Enter `openarm-dev-lab` and start both arms on the new NUC](hardware/openarm_dev/README.md#open-the-container-and-start-both-arms).
+
 ## Current test system
 
 `grasp-test` performs single-pouch pick and place at the fixed workcell. The workstation plans an adaptive trajectory from reference waypoints, camera observations, and measured joint positions. The left arm raises the wrist camera into an observation pose. The right arm picks up the pouch, adjusts placement while gripping it, releases it and withdraws. MoveIt checks the return of both arms with the released pouch treated as a collision obstacle.
@@ -196,6 +220,14 @@ The diagram summarizes the research pipeline. Taught motion and IK provide candi
 | Stocking simulation and obstacle perception | [Isaac shelf simulation](hardware/retail_grasp/sim3d/README.md) · [Object fusion and stereo experiments](research/object_scene_fusion/README.md) · [RGB-only stocking research plan](research/rgb_only_restock/README.md) |
 | Demonstrations, weights, and camera setup | [Dual RGB-D demonstrations](hardware/hand_guided/README.md) · [Three-pouch model and deformable-pouch scene](results/three_bag_imitation/README.md) · [Camera extrinsics study](research/camera_extrinsics/README.md) |
 | Literature | [PDF versions, checksums, and BibTeX](參考資料/README.md) |
+
+### Temporal MASt3R perception
+
+The research pipeline combines chest and wrist RGB images with voxel memory to estimate 3D hand and pouch boxes in the robot base frame. For the current test setup, see the [hardware test data flow](#hardware-test-data-flow).
+
+[![Temporal MASt3R architecture showing how dual-view features, voxel memory, hand detection, and pouch matching produce 3D boxes](results/motion_architecture/details/temporal-mast3r-perception.png)](results/motion_architecture/details/temporal-mast3r-perception.png?raw=true)
+
+Open the full-size PNG in draw.io to edit the diagram.
 
 ## Build and earlier experiments
 

@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "host_alias": "tidybot_openarm_new",
+  "image_tag": "laiting-openarm-dev:lab",
+  "warmup_seconds": 5,
+  "width": 640,
+  "height": 480,
+  "fps": 15,
+  "rgb_format": "RGB8",
+  "depth_format": "Z16",
+  "serial_filter_uses": "SDK device serial, not USB firmware-update serial",
+  "cameras": {
+    "chest": {
+      "model": "Intel RealSense D435",
+      "sdk_serial": "243522070379",
+      "usb_firmware_update_id": "308643022254",
+      "firmware": "5.17.3.10"
+    },
+    "arm": {
+      "model": "Intel RealSense D415",
+      "sdk_serial": "327322062928",
+      "usb_firmware_update_id": "411543020196",
+      "firmware": "5.16.0.1"
+    }
+  }
+}

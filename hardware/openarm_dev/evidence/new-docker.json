@@ -1,0 +1,41 @@
+{
+  "host": "hrc631-NUC",
+  "new_container": {
+    "id": "bf19e7c842753bcdf4b34eede465dcfb72355c285b473e3bc93be01a52be7ac0",
+    "image": "sha256:df229efe6a30d7e73ead207dcec18a4f72bc25707f94a428faacd792d9f99fa7",
+    "status": "running",
+    "network": "none",
+    "privileged": false,
+    "devices": [],
+    "entrypoint": [
+      "/bin/sleep"
+    ],
+    "restart": {
+      "Name": "no",
+      "MaximumRetryCount": 0
+    }
+  },
+  "new_image": {
+    "Id": "sha256:df229efe6a30d7e73ead207dcec18a4f72bc25707f94a428faacd792d9f99fa7",
+    "Architecture": "amd64",
+    "Os": "linux",
+    "RootFS": {
+      "Type": "layers",
+      "Layers": [
+        "sha256:6c2da5292a0a4d194fc9e93c8e43cb1292955f73c6be79c2b362d758d6bb1274",
+        "sha256:92ab1f02783c821b9a25ed08ec6a06ec1b8f66c277355cb2d14b7064f3579b85",
+        "sha256:5838e186bcde7dfcc7e904d8dd87374d3b4528938556e4280c24f36a92a296e2",
+        "sha256:5f70bf18a086007016e948b04aed3b82103a36bea41755b6cddfaf10ace3c6ef"
+      ]
+    },
+    "Size": 8278771289,
+    "Created": "2026-12-13T12:59:29.579541571+08:00"
+  },
+  "snapshot_identity": "783715376e345b3a2a4b3765e5128b37a346623b483802c64311b8a303e4aa31",
+  "original_container_preserved": {
+    "id": "ba14f9e65f1dd6e7bd5469e40fe97ce854cf747540dcd5dd7598cc3ebef51586",
+    "image": "sha256:260276ac91c87114fee43cf56c68f50dd844b3ae85e5f71346106b48a9a6d610",
+    "status": "exited"
+  },
+  "host_kernel": "7.0.0-44-generic"
+}

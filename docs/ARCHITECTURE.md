@@ -4,6 +4,14 @@ Isaac Sim、相機驅動與 OpenArm 驅動提供 ROS 2 I/O。控制容器依相�
 
 ![OpenArm Docker、ROS 2 節點與 Sim-to-Real 介面](architecture.svg)
 
+## 舊實驗環境快照與新 NUC
+
+12 月 13 日的環境遷移將舊 NUC `tidybot_openarm` 的 `openarm-dev` 檔案系統和獨立工作區過濾後發布至 GitHub Release，以 SHA-256 固定產物及離線 Docker 建置還原至 `tidybot_openarm_new`。146,584 個檔案 hash、15,137 個符號連結目標零差異，隔離的 ROS／原生函式庫檢查通過。使用者選定的胸口 D435（SDK `243522070379`）與手臂 D415（SDK `327322062928`）各通過十組 RGB-D 擷取；兩鏡是順序測試，尚未驗證同步或新校正。胸鏡五秒暖機後偏青減輕，使用者要求的自動曝光／白平衡測試已完成，未做絕對色彩校正。
+
+現用容器 `openarm-dev-lab`（`7a3845b1b2c4`）沿用映像 `laiting-openarm-dev:lab` 的相同 image ID，依本 lab 需求改為 host network，具 `NET_RAW`、無 `NET_ADMIN`／privileged／裝置或 bind mounts，仍只執行 `sleep infinity`。ROS 設為 `ROS_DOMAIN_ID=92`、`ROS_LOCALHOST_ONLY=1`；CAN 介面設定留在 host，容器內不需設定。原 `/tmp` 與 shell history 已保留驗證，主機／容器 CAN 設定與計數一致，切換未改 CAN 或發送 frame，其他 37 個容器狀態未變。通用 `restore.py` 預設仍為 `network=none`；日期命名的 JSON ID 指原驗收實例，release 與資產 SHA 保持原樣。
+
+主機 CAN 驗收與另行開放指定 USB 的相機測試分開：供電恢復及操作者授權後，PCAN `can1`／`can2` 各做一次保留 FD 1M／5M 的 down/up，再各送八筆狀態讀取。十六筆回覆皆為未啟用狀態 `0`，各 bus TX／RX 增八且錯誤為零；未動 `can0`，未送馬達啟停、動作或參數寫入。整體馬達健康、動作與左右臂接線仍未驗證。不同環境的原 `openarm-dev` 仍停止，舊實驗 launcher 預設 host／container 未重指，新機也未沿用舊校正完成驗收。[環境版本、兩鏡角色與英文部署圖](../hardware/openarm_dev/README.md#snapshot-and-deployment-flow)說明此還原入口。
+
 ## 示教與 Temporal 場景更新的共用運動流程
 
 [OpenArm 運動架構圖](../results/motion_architecture/README.md)將動作參考、胸鏡場景更新與 MoveIt 規劃畫成共用邏輯，最後分為 Isaac／PhysX 關節位置目標與原生 JointTrajectoryController 短段軌跡。t0 使用一次 RGB-D 定尺度，後續以 RGB 更新場景；路線受阻時須從當前量測關節重新規劃並驗碰。
