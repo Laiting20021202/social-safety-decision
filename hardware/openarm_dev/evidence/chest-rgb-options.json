@@ -1,0 +1,110 @@
+[
+  {
+    "name": "Stereo Module",
+    "options": {
+      "Enable Auto Exposure": {
+        "default": 1.0,
+        "max": 1.0,
+        "min": 0.0,
+        "read_only": false,
+        "value": 1.0
+      },
+      "Exposure": {
+        "default": 8500.0,
+        "max": 165000.0,
+        "min": 1.0,
+        "read_only": false,
+        "value": 8500.0
+      },
+      "Gain": {
+        "default": 16.0,
+        "max": 248.0,
+        "min": 16.0,
+        "read_only": false,
+        "value": 16.0
+      }
+    }
+  },
+  {
+    "name": "RGB Camera",
+    "options": {
+      "Brightness": {
+        "default": 0.0,
+        "max": 64.0,
+        "min": -64.0,
+        "read_only": false,
+        "value": 0.0
+      },
+      "Contrast": {
+        "default": 50.0,
+        "max": 100.0,
+        "min": 0.0,
+        "read_only": false,
+        "value": 50.0
+      },
+      "Enable Auto Exposure": {
+        "default": 1.0,
+        "max": 1.0,
+        "min": 0.0,
+        "read_only": false,
+        "value": 1.0
+      },
+      "Enable Auto White Balance": {
+        "default": 1.0,
+        "max": 1.0,
+        "min": 0.0,
+        "read_only": false,
+        "value": 1.0
+      },
+      "Exposure": {
+        "default": 166.0,
+        "max": 10000.0,
+        "min": 1.0,
+        "read_only": false,
+        "value": 166.0
+      },
+      "Gain": {
+        "default": 64.0,
+        "max": 128.0,
+        "min": 0.0,
+        "read_only": false,
+        "value": 64.0
+      },
+      "Gamma": {
+        "default": 300.0,
+        "max": 500.0,
+        "min": 100.0,
+        "read_only": false,
+        "value": 300.0
+      },
+      "Power Line Frequency": {
+        "default": 3.0,
+        "max": 3.0,
+        "min": 0.0,
+        "read_only": false,
+        "value": 3.0
+      },
+      "Saturation": {
+        "default": 64.0,
+        "max": 100.0,
+        "min": 0.0,
+        "read_only": false,
+        "value": 64.0
+      },
+      "Sharpness": {
+        "default": 50.0,
+        "max": 100.0,
+        "min": 0.0,
+        "read_only": false,
+        "value": 50.0
+      },
+      "White Balance": {
+        "default": 4600.0,
+        "max": 6500.0,
+        "min": 2800.0,
+        "read_only": false,
+        "value": 4600.0
+      }
+    }
+  }
+]

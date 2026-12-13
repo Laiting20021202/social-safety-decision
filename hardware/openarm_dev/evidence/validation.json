@@ -1,10 +1,10 @@
 {
-  "checked_at_utc": "2026-12-13T04:32:49.727132+00:00",
+  "checked_at_utc": "2026-12-13T06:21:40.014311+00:00",
   "host": "hrc631-NUC",
   "source_and_new_containers_equal": false,
   "capture_status": "verified",
-  "github_release_status": "pending",
-  "new_restore_status": "pending",
+  "github_release_status": "published; all three GitHub asset SHA-256 digests matched the lock",
+  "new_restore_status": "verified",
   "old_sdk_api_version": 25601,
   "source_system_python_pyrealsense2_installed": false,
   "can": {
@@ -15,45 +15,41 @@
         "bitrate": 1000000,
         "data_bitrate": 5000000,
         "fd": true,
-        "before_stats": {
-          "rx": {
-            "bytes": 0,
-            "packets": 0,
-            "errors": 0,
-            "dropped": 0,
-            "over_errors": 0,
-            "multicast": 0
-          },
-          "tx": {
-            "bytes": 0,
-            "packets": 0,
-            "errors": 0,
-            "dropped": 0,
-            "carrier_errors": 0,
-            "collisions": 0
-          }
-        },
-        "after_stats": {
-          "rx": {
-            "bytes": 0,
-            "packets": 0,
-            "errors": 0,
-            "dropped": 0,
-            "over_errors": 0,
-            "multicast": 0
-          },
-          "tx": {
-            "bytes": 0,
-            "packets": 0,
-            "errors": 0,
-            "dropped": 0,
-            "carrier_errors": 0,
-            "collisions": 0
-          }
-        },
         "bus_error_counters": {
           "tx": 0,
           "rx": 0
+        },
+        "stats": {
+          "rx": {
+            "bytes": 64,
+            "packets": 8,
+            "errors": 0,
+            "dropped": 0,
+            "over_errors": 0,
+            "multicast": 0
+          },
+          "tx": {
+            "bytes": 128,
+            "packets": 16,
+            "errors": 0,
+            "dropped": 0,
+            "carrier_errors": 0,
+            "collisions": 0
+          }
+        },
+        "query_stats_delta": {
+          "rx": {
+            "packets": 8,
+            "bytes": 64,
+            "errors": 0,
+            "dropped": 0
+          },
+          "tx": {
+            "packets": 8,
+            "bytes": 64,
+            "errors": 0,
+            "dropped": 0
+          }
         }
       },
       "can2": {
@@ -62,50 +58,51 @@
         "bitrate": 1000000,
         "data_bitrate": 5000000,
         "fd": true,
-        "before_stats": {
-          "rx": {
-            "bytes": 0,
-            "packets": 0,
-            "errors": 0,
-            "dropped": 0,
-            "over_errors": 0,
-            "multicast": 0
-          },
-          "tx": {
-            "bytes": 0,
-            "packets": 0,
-            "errors": 0,
-            "dropped": 0,
-            "carrier_errors": 0,
-            "collisions": 0
-          }
-        },
-        "after_stats": {
-          "rx": {
-            "bytes": 0,
-            "packets": 0,
-            "errors": 0,
-            "dropped": 0,
-            "over_errors": 0,
-            "multicast": 0
-          },
-          "tx": {
-            "bytes": 0,
-            "packets": 0,
-            "errors": 0,
-            "dropped": 0,
-            "carrier_errors": 0,
-            "collisions": 0
-          }
-        },
         "bus_error_counters": {
           "tx": 0,
           "rx": 0
+        },
+        "stats": {
+          "rx": {
+            "bytes": 64,
+            "packets": 8,
+            "errors": 0,
+            "dropped": 0,
+            "over_errors": 0,
+            "multicast": 0
+          },
+          "tx": {
+            "bytes": 128,
+            "packets": 16,
+            "errors": 0,
+            "dropped": 0,
+            "carrier_errors": 0,
+            "collisions": 0
+          }
+        },
+        "query_stats_delta": {
+          "rx": {
+            "packets": 8,
+            "bytes": 64,
+            "errors": 0,
+            "dropped": 0
+          },
+          "tx": {
+            "packets": 8,
+            "bytes": 64,
+            "errors": 0,
+            "dropped": 0
+          }
         }
       }
     },
-    "assessment": "incomplete_evidence",
-    "subscribers_observable": false,
+    "assessment": "All 16 matching status replies verified after operator restored motor power and authorized one interface reset per PCAN channel.",
+    "status_query_evidence": "new-can-status-query.json",
+    "all_16_state_replies_verified": true,
+    "drive_state_codes": [
+      0
+    ],
+    "subscribers_observable": true,
     "motor_health_verified": false,
     "motion_authorized": false,
     "kernel_log_observable": false,
@@ -113,8 +110,58 @@
     "can0_role": "CANivore drivetrain; excluded from arm checks"
   },
   "realsense": {
-    "expected_usb_d435_count": 3,
-    "rgbd_acquisition_verified": false
+    "operator_selected_camera_count": 2,
+    "rgbd_acquisition_verified": true,
+    "both_roles_confirmed_by_operator": true,
+    "frame_pairs_per_camera": 10,
+    "sequential_acquisition": true,
+    "profile": "640x480 RGB8/Z16 at 15Hz",
+    "cameras": {
+      "chest": {
+        "model": "Intel RealSense D435",
+        "sdk_serial": "243522070379",
+        "usb_firmware_update_id": "308643022254",
+        "firmware": "5.17.3.10"
+      },
+      "arm": {
+        "model": "Intel RealSense D415",
+        "sdk_serial": "327322062928",
+        "usb_firmware_update_id": "411543020196",
+        "firmware": "5.16.0.1"
+      }
+    },
+    "SDK_API_version": 25601,
+    "evidence": "new-cameras.json",
+    "chest_color_status": "Auto exposure and auto white balance were enabled. Five-second warmup visibly reduced the cyan cast; no camera parameter values changed. Absolute color calibration was not performed.",
+    "chest_settled_evidence": "new-chest-settled.json",
+    "final_probe_compiled_in_restored_environment": true,
+    "cli_checks": [
+      {
+        "arguments": [],
+        "exit_code": 2
+      },
+      {
+        "arguments": [
+          "243522070379"
+        ],
+        "exit_code": 2
+      },
+      {
+        "arguments": [
+          "--help"
+        ],
+        "exit_code": 0
+      },
+      {
+        "arguments": [
+          "--serial",
+          "000000000000"
+        ],
+        "exit_code": 1,
+        "camera_streams_started": 0
+      }
+    ],
+    "explicit_sdk_serial_allowlist_verified": true
   },
   "originals_preserved": true,
   "capture_file_counts": {
@@ -122,5 +169,29 @@
     "workspace_regular": 6553
   },
   "package_database_stable_during_capture": true,
-  "workspace_regular_files_stable_after_capture": true
+  "workspace_regular_files_stable_after_capture": true,
+  "github_release_url": "https://github.com/Laiting20021202/social-safety-decision/releases/tag/openarm-dev-lab-20261213",
+  "new_image": "sha256:df229efe6a30d7e73ead207dcec18a4f72bc25707f94a428faacd792d9f99fa7",
+  "new_container": "openarm-dev-lab-20261213",
+  "file_parity": {
+    "files_checked": 146584,
+    "symlinks_checked": 15137,
+    "mismatches": 0,
+    "evidence": "new-files.json"
+  },
+  "isolated_software_smoke": {
+    "passed": true,
+    "ros_distro": "humble",
+    "numpy_version": "1.26.4",
+    "packages_found": [
+      "openarm_hardware",
+      "openarm_bringup",
+      "openarm_description",
+      "openarm_bimanual_moveit_config",
+      "realsense2_camera"
+    ],
+    "native_hardware_library_loaded": true,
+    "realsense_library_loaded": true,
+    "CAN_or_USB_connections_opened": false
+  }
 }

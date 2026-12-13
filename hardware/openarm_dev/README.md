@@ -30,13 +30,13 @@ the new container. The compared source/configuration roots have 24 changed commo
 files, including CAN code, URDF, gains and MoveIt settings. Startup file hashes
 also differ. [Full comparison](evidence/old-vs-new.json) ·
 [Old package versions](evidence/old-dpkg.tsv) · [New package versions](evidence/new-dpkg.tsv).
-Only the old environment is selected for publication in this migration. The new
-NUC's original container, image, workspace and other running experiments are retained.
+Only the old environment is published in this migration. The new NUC's original
+container, image, workspace and other running experiments are retained.
 
 ## Recorded status
 
-The [validation record](evidence/validation.json) distinguishes measured results
-from pending acceptance. At this revision:
+The [validation record](evidence/validation.json) lists measured results and the
+physical checks intentionally outside this delivery. At this revision:
 
 | Check | Result |
 |---|---|
@@ -44,12 +44,27 @@ from pending acceptance. At this revision:
 | Old container capture | Verified without pausing or restarting the container |
 | Debian database and captured workspace stability | Verified before/after capture |
 | Archive SHA-256 after transfer to the workstation | Verified |
-| Credential filtering and archive/restore unit tests | Reviewed filter; nine tests passed |
-| GitHub Release publication | Pending |
-| New NUC offline image build and restored file/symlink parity | Pending |
-| Isolated ROS/native-library smoke check | Pending |
-| Three expected D435 cameras acquiring RGB-D | Pending; USB enumeration only |
-| PCAN motor communication and physical channel-to-arm mapping | Unverified; passive configuration evidence only |
+| Credential filtering and archive/restore unit tests | Reviewed filter; nine tests passed; bounded refresh helper test also passed |
+| GitHub Release publication | [Published](https://github.com/Laiting20021202/social-safety-decision/releases/tag/openarm-dev-lab-20261213); all three asset SHA-256 values match the lock |
+| New NUC offline image build and restored file/symlink parity | Passed: 146,584 file hashes and 15,137 symlink targets; zero mismatches |
+| Isolated ROS/native-library smoke check | Passed: Humble, NumPy 1.26.4, OpenArm/RealSense ROS packages and native libraries |
+| Operator-selected chest and arm cameras acquiring RGB-D | Final probe compiled in restored environment; both selected serials passed ten advancing RGB/depth pairs after five-second warmup |
+| Camera RGB format and automatic controls | Both RGB8 with 1,920-byte stride; auto exposure and auto white balance enabled |
+| Probe CLI selection checks | Missing/bare serial: exit 2; help: exit 0; absent requested serial: exit 1 with no camera streams started |
+| Requested chest auto exposure/white-balance test | Completed; both automatic controls enabled and five-second warmup reduced the tint |
+| PCAN status-only request/reply verification | Passed: all 16 matching replies, drive state code `0` (disabled); each bus TX +8 / RX +8, zero bus errors |
+| Motor health, motion and physical channel-to-arm mapping | Unverified; no enable/disable, motion or parameter-write commands issued |
+
+[Restored files](evidence/new-files.json), [Docker isolation and preserved original](evidence/new-docker.json),
+[two-camera acquisition](evidence/new-cameras.json) and the
+[chest warmup repeat](evidence/new-chest-settled.json) contain the measured results.
+[CAN status-query evidence](evidence/new-can-status-query.json) records the
+authorized recovery and bounded request/reply test separately from passive checks.
+The restored image ID begins `sha256:df229efe6a30`; its full identity is in the
+Docker evidence. The resident container has `network=none`, no device mappings,
+no privileged access and only a `sleep infinity` entrypoint. The original new-host
+`openarm-dev` (`ba14f9e65f1d`) remains stopped. Delivery is tracked in
+[PR #35](https://github.com/Laiting20021202/social-safety-decision/pull/35).
 
 ## What the snapshot preserves
 
@@ -83,7 +98,7 @@ values are allowlisted only after matching installed package checksums; any chan
 requires review. The published image is rebuilt from the
 filtered filesystem using `FROM scratch`, so omitted credentials cannot survive
 in an older image layer. No credentials or raw container archives go into Git.
-The compressed filesystem, workspace and file inventory are prepared as GitHub
+The compressed filesystem, workspace and file inventory are published as GitHub
 Release assets, pinned by SHA-256 in [snapshot.lock.json](snapshot.lock.json):
 
 | Artifact | Compressed bytes | Captured entries |
@@ -105,9 +120,9 @@ paths take part in the restored-file comparison.
 Requirements: an amd64 Linux Docker host, Python 3, GitHub access for the initial
 download, and enough free space for the compressed archives and extracted image.
 The image build itself is offline. Use a dedicated cache directory. Run the
-following from the matching repository revision after the release assets are
-published; publication and new-host acceptance are still pending in the status
-record above.
+following from the matching repository revision on a new destination. On the
+already restored new NUC, use the existing migration container for inspection;
+the restore command intentionally rejects an existing container name.
 
 ```bash
 python3 hardware/openarm_dev/restore.py \
@@ -137,6 +152,11 @@ NumPy, locates the OpenArm/RealSense ROS packages and loads the native libraries
 It does not open a camera or a motor connection. After these checks, an interactive
 shell is available with `docker exec -it openarm-dev-lab-20261213 bash`.
 
+This migration has not changed the default host/container of existing experiment
+launchers or connected their ROS control paths to the new resident container.
+Archived calibration belongs to the old robot; new camera/robot calibration and
+end-to-end experiment acceptance remain separate work.
+
 ## New NUC hardware acceptance
 
 The new NUC runs Ubuntu 24.04 on the host; the preserved container remains Ubuntu
@@ -153,24 +173,92 @@ The observed PCAN-USB Pro FD channels are **`can1` (channel 0) and `can2` (chann
 `can0` / left `can1` must not be used unchanged. Channel-to-arm wiring still needs
 an attended check; adapter channel numbers alone do not establish left/right.
 
-Both PCAN channels had zero traffic and zero reported errors during the initial
-observation. The SocketCAN subscriber tables were unavailable, so motor feedback,
-control ownership and firmware health are not established by that observation.
-The new host exposes three D435 cameras. USB enumeration alone does not establish
-successful RGB-D acquisition. Camera and CAN acceptance results are recorded in
-[evidence/validation.json](evidence/validation.json) when measured.
+An initial eight-request batch per bus received no replies while motor power was
+off, as subsequently confirmed by the operator. After power was restored and red
+indicators appeared, the operator confirmed support/clearance and authorized one
+down/up cycle of each PCAN interface, preserving CAN-FD 1M/5M. A separately
+authorized repeat sent eight `0x7FF` / `0xCC` status refreshes per bus. Both buses
+returned IDs `0x11` through `0x18`: **16 of 16 matching replies**, all with drive
+state code `0` (disabled). Each query interval recorded TX +8 / RX +8 packets,
+zero errors/drops and zero bus-error counters; both links remained `ERROR-ACTIVE`.
 
-[camera_probe.cpp](camera_probe.cpp) is the separate camera acceptance probe. It
-requests 640×480 RGB8/Z16 at 15 Hz and checks ten advancing RGB/depth frame pairs
-with nonzero depth samples per enumerated camera, without device reset or firmware
-update. Acceptance must also compare the observed serials/count against all three
-expected D435 devices: success for the devices present does not prove that a
-missing camera works. Camera access belongs to this separate, non-disruptive test;
-the resident restore container remains isolated from USB and CAN.
+The [query record](evidence/new-can-status-query.json) includes the failed
+power-off attempt, authorized interface recovery, packet evidence and counter
+deltas. `can0` was untouched. No motor enable/disable, motion, control or parameter
+write commands were issued. The final passive subscriber tables were visible and
+empty; no interval traffic while the drives were idle/disabled is expected.
+Kernel logs remain unreadable because of permissions. These results verify the
+bounded status exchange, while overall motor health, motion readiness and
+left/right wiring remain unverified.
 
-Active CAN queries, interface changes, controller starts/switches and arm motion
-require current on-site support and clearance. This deployment does not transfer
-the source robot's physical calibration or authorize those actions.
+Camera and CAN acceptance are recorded separately in
+[evidence/validation.json](evidence/validation.json). Future active queries,
+interface changes, controller starts/switches and arm motion require their own
+current authorization and on-site support/clearance. This migration does not
+transfer the source robot's physical calibration or controller wiring.
+
+### Selected chest and arm cameras
+
+The operator unplugged the extra cameras and identified the two live views. These
+two devices are the current acceptance target, replacing the initial enumeration
+target. [camera-roles.json](camera-roles.json) records their identities and the
+recommended probe profile:
+
+| Role | Model | SDK/ROS serial | USB descriptor / firmware-update ID | Firmware |
+|---|---|---|---|---|
+| Chest | D435 | `243522070379` | `308643022254` | `5.17.3.10` |
+| Arm | D415 | `327322062928` | `411543020196` | `5.16.0.1` |
+
+The SDK serial and USB firmware-update ID differ. The acquisition evidence maps
+them through firmware-update ID and physical USB port. Use the **SDK serial** for
+`enable_device`, probe selection and ROS camera serial filters; USB IDs identify
+the physical device mapping and are not interchangeable with SDK serials.
+
+The final probe was compiled inside the restored environment. Both explicitly
+selected devices acquired 640×480 RGB8/Z16 at 15 Hz after five seconds of warmup,
+with ten advancing color/depth frame pairs and valid depth samples each. RGB8
+stride was 1,920 bytes on both; auto exposure and auto white balance were enabled.
+They were tested sequentially in a separate camera environment using the archived
+SDK. This confirms acquisition, not concurrent dual-camera synchronization, new extrinsics
+or robot control. The resident restore container remains isolated from USB and CAN.
+
+[camera_probe.cpp](camera_probe.cpp) now warms each selected stream for five
+seconds, skips framesets that repeat either constituent frame, then seeks ten
+valid pairs with a 15-second loop deadline and at most 100 attempts. The deadline
+is checked between waits; each wait has a three-second timeout, so the loop is
+not a strict 15-second wall-clock limit. It records RGB format, stride, active
+RGB options and optional PPM/16-bit PGM previews, without option setters, device
+reset or firmware updates. Missing requested serials cause failure.
+
+When extra cameras are plugged back in, keep the explicit SDK serial allowlist.
+Inside the separate camera test environment, with access only to the selected
+camera USB devices, the probe can be compiled and called as follows:
+
+```bash
+g++ -std=c++17 hardware/openarm_dev/camera_probe.cpp \
+  -o /tmp/openarm-camera-probe $(pkg-config --cflags --libs realsense2)
+/tmp/openarm-camera-probe --serial 243522070379 --serial 327322062928
+```
+
+Each `--serial` selects one SDK device. Keep both IDs in calls made after the
+extra cameras return. At least one serial is required; no arguments or bare
+positional serials are rejected before opening an SDK context. Add `--output DIR`
+only when private PPM/PGM preview files are wanted; omitting it writes no previews.
+Preview files are not included in Git.
+
+The final executable's CLI checks are recorded in
+[validation.json](evidence/validation.json): missing selection and bare serial
+arguments exited 2, help exited 0, and an absent SDK serial exited 1 without
+starting either available camera stream.
+
+The chest view initially appeared cyan/dim. Read RGB controls matched their
+defaults, with auto exposure and auto white balance enabled; no option values
+were set. A separate chest-only repeat after five seconds of warmup produced
+RGB8 with a 1,920-byte stride and visibly reduced the tint. See the
+[settled acquisition](evidence/new-chest-settled.json) and
+[RGB option readback](evidence/chest-rgb-options.json). The operator requested the
+automatic-control test, which is complete. Absolute color calibration was not
+performed; a neutral-reference color study is outside this migration's acceptance.
 
 ## Snapshot and deployment flow
 
@@ -185,22 +273,28 @@ flowchart LR
     end
     subgraph GitHub["GitHub / social-safety-decision"]
         Git["Git / lock, Dockerfile, restore.py, attribution and evidence"]
-        Release["Release / pinned archives and file inventory / publication pending"]
+        Release["Published Release / pinned archives and file inventory"]
     end
     Capture -->|"rootfs.tar.gz / workspace.tar.gz / snapshot-files.json.gz"| Release
     Capture -->|"hashes and provenance"| Git
     subgraph New["New NUC / tidybot_openarm_new"]
         Restore["restore.py / checksum verification / offline Docker build"]
-        Isolated["Planned openarm-dev-lab-20261213 / network none / no devices"]
-        Verify["verify_files.py and smoke.sh / pending acceptance"]
+        Isolated["openarm-dev-lab-20261213 / network none / no devices / sleep only"]
+        Verify["verify_files.py and smoke.sh / file parity and native libraries passed"]
         PCAN["PCAN can1 and can2 / CAN-FD 1M and 5M"]
-        Passive["Host can_preflight.py / read-only / motor feedback unverified"]
-        USB["Three D435 devices / USB"]
-        Camera["Separate camera_probe.cpp test / RGB-D acceptance pending"]
+        Passive["Host passive check / empty receiver tables / kernel logs unavailable"]
+        Query["Authorized host status-only query / eight refreshes per bus"]
+        USB["Chest D435 / SDK 243522070379 and arm D415 / SDK 327322062928"]
+        Camera["Separate camera_probe.cpp / selected USB / sequential RGB-D passed"]
+        Color["Chest / auto exposure and white balance / five-second warmup tested"]
         Restore -->|"isolated sleep-only container"| Isolated
         Isolated -->|"docker exec / no hardware access"| Verify
         PCAN -->|"SocketCAN state and passive counters"| Passive
+        Query -->|"0x7FF and 0xCC / CAN-FD 1M and 5M"| PCAN
+        PCAN -->|"0x11 through 0x18 / 16 matching replies / disabled state 0"| Query
+        Query -->|"new-can-status-query.json / TX +8 and RX +8 per bus / zero errors"| Git
         USB -.->|"librealsense2 / separate explicit USB access"| Camera
+        Camera -->|"RGB8 and active option readback"| Color
     end
     Git -->|"restore code and snapshot.lock.json"| Restore
     Release -->|"HTTPS / immutable archive hashes"| Restore
@@ -208,10 +302,20 @@ flowchart LR
 
 ## Verification and recovery
 
-Run the archive boundary and credential-filter tests with:
+Run the nine archive/restore boundary and credential-filter tests with:
 
 ```bash
 python3 -m unittest discover -s hardware/openarm_dev -p 'test_*.py' -v
+```
+
+The bounded refresh helper test also passed. It uses local datagram socket pairs
+to check refresh payloads, matching disabled-drive replies and rejection of
+missing/unexpected state feedback; it does not connect to a CAN interface:
+
+```bash
+PYTHONPATH=hardware/retail_grasp:.agents/skills/openarm-can-diagnostics/scripts \
+  python3 -m unittest \
+  test_startup.StartupTests.test_only_refresh_frames_and_matching_disabled_replies -v
 ```
 
 The capture does not pause, restart, reconfigure or launch controllers in the

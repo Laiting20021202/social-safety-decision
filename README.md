@@ -8,10 +8,16 @@ The December 13 comparison confirmed that the old lab `openarm-dev` and the new
 NUC's stopped container differ: 563 common Debian package versions and 24 compared
 source/configuration files changed. The lab-provided environment is archived once,
 with attribution, pinned checksums and an offline restore entry point. The live
-capture and workstation archive checks passed; GitHub publication, restoration on
-the new NUC and RGB-D acquisition remain pending. The planned destination uses a
-separate container while preserving the existing setup. CAN configuration was
-observed, but motor communication is unverified.
+capture is [published](https://github.com/Laiting20021202/social-safety-decision/releases/tag/openarm-dev-lab-20261213)
+and restored on the new NUC in the isolated `openarm-dev-lab-20261213` container.
+All 146,584 file hashes and 15,137 symlink targets matched; the ROS/native-library
+smoke check passed. The operator-selected D435 chest and D415 arm cameras each
+passed ten RGB-D frame pairs, and the requested auto-exposure/white-balance test
+completed with five-second warmup reducing the chest tint. After motor power was
+restored, an authorized status query received all 16 disabled-drive replies with
+zero bus errors. Physical left/right mapping, motor health and motion remain
+unverified. Existing experiment launchers still target their previous host and
+container; new-robot calibration has not been accepted.
 [Archive scope, environment versions, comparison and hardware acceptance](hardware/openarm_dev/README.md).
 
 ## Current test system
