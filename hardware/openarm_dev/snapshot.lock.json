@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "snapshot_id": "783715376e345b3a2a4b3765e5128b37a346623b483802c64311b8a303e4aa31",
-  "tag": "laiting-openarm-dev:lab-20261213",
+  "tag": "laiting-openarm-dev:lab",
   "release_tag": "openarm-dev-lab-20261213",
   "platform": "linux/amd64",
   "source": {

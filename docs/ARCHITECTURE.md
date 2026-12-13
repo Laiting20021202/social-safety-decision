@@ -8,7 +8,9 @@ Isaac Sim、相機驅動與 OpenArm 驅動提供 ROS 2 I/O。控制容器依相�
 
 12 月 13 日的環境遷移將舊 NUC `tidybot_openarm` 的 `openarm-dev` 檔案系統和獨立工作區過濾後發布至 GitHub Release，以 SHA-256 固定產物及離線 Docker 建置還原至 `tidybot_openarm_new`。146,584 個檔案 hash、15,137 個符號連結目標零差異，隔離的 ROS／原生函式庫檢查通過。使用者選定的胸口 D435（SDK `243522070379`）與手臂 D415（SDK `327322062928`）各通過十組 RGB-D 擷取；兩鏡是順序測試，尚未驗證同步或新校正。胸鏡五秒暖機後偏青減輕，使用者要求的自動曝光／白平衡測試已完成，未做絕對色彩校正。
 
-新容器 `openarm-dev-lab-20261213` 使用 `network=none`、無裝置、非 privileged 且只執行 `sleep infinity`。主機 CAN 驗收與另行開放指定 USB 的相機測試分開：供電恢復及操作者授權後，PCAN `can1`／`can2` 各做一次保留 FD 1M／5M 的 down/up，再各送八筆狀態讀取。十六筆回覆皆為未啟用狀態 `0`，各 bus TX／RX 增八且錯誤為零；未動 `can0`，未送馬達啟停、動作或參數寫入。整體馬達健康、動作與左右臂接線仍未驗證。舊、新原有容器與工作區均保留，舊實驗 launcher 預設 host／container 未重指，新機也未沿用舊校正完成驗收。[環境版本、兩鏡角色與英文部署圖](../hardware/openarm_dev/README.md#snapshot-and-deployment-flow)說明此還原入口。
+現用容器為 `openarm-dev-lab`，映像標籤為 `laiting-openarm-dev:lab`，固定名稱重建沿用相同 image ID。容器維持 `network=none`、無裝置、非 privileged 且只執行 `sleep infinity`；日期命名的 JSON 容器 ID 指原驗收實例。現場目錄與復原命令見環境手冊，release tag 與資產 SHA 維持原樣。
+
+主機 CAN 驗收與另行開放指定 USB 的相機測試分開：供電恢復及操作者授權後，PCAN `can1`／`can2` 各做一次保留 FD 1M／5M 的 down/up，再各送八筆狀態讀取。十六筆回覆皆為未啟用狀態 `0`，各 bus TX／RX 增八且錯誤為零；未動 `can0`，未送馬達啟停、動作或參數寫入。整體馬達健康、動作與左右臂接線仍未驗證。不同環境的原 `openarm-dev` 仍停止，舊實驗 launcher 預設 host／container 未重指，新機也未沿用舊校正完成驗收。[環境版本、兩鏡角色與英文部署圖](../hardware/openarm_dev/README.md#snapshot-and-deployment-flow)說明此還原入口。
 
 ## 示教與 Temporal 場景更新的共用運動流程
 
