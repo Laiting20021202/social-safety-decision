@@ -13,7 +13,6 @@ HAND_INSIDE = "Hand inside the work area"
 HAND_UNRESOLVED = "Hand detected. Waiting for 3D localization"
 CONFIRM_CLEAR = "Confirming three clear camera pairs"
 WAIT_PAIR = "Waiting for fresh chest and wrist images"
-WAIT_SCENE = "Waiting for verified Thor scene"
 
 
 def fresh_pair(stamps, now):
@@ -30,8 +29,7 @@ class WorkspaceStop:
 
     def reason(self, row, latest_hand, thor_stamp, joint_stamp, now, *, hand_stamps=(0, 0)):
         reason = self.assess(row, latest_hand, thor_stamp, joint_stamp, now, hand_stamps=hand_stamps)
-        if (reason == WAIT_PAIR and self.clear_pairs >= 3 and fresh_pair(self.last_clear, now)
-                and 0 <= now - thor_stamp < SCENE_AGE_NS):
+        if reason == WAIT_PAIR and self.clear_pairs >= 3 and fresh_pair(self.last_clear, now):
             # A brief pairing gap cannot extend the clearance or count as a new observation.
             return None
         if reason:
@@ -54,10 +52,10 @@ class WorkspaceStop:
         clear = not row or not (row["hands"] or row["wrist_boxes"])
         if not row or not row.get("camera_pair_valid") or not fresh_pair(stamps, now):
             return WAIT_PAIR if clear else HAND_UNRESOLVED
-        if not 0 <= now - thor_stamp < SCENE_AGE_NS:
-            return WAIT_SCENE if clear else HAND_UNRESOLVED
         if clear:
             return None
+        if not 0 <= now - thor_stamp < SCENE_AGE_NS:
+            return HAND_UNRESOLVED
         packet = current_geometry(latest_hand, row, now)
         boxes = metric_boxes(packet, now, stamps)
         if boxes is None:

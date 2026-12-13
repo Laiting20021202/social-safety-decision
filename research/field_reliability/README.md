@@ -1,6 +1,6 @@
 # 新 NUC 實測可靠度查核 · 2026-12-14
 
-本批修正可離線重現的追蹤、點雲關聯及失效放行問題；**尚未完成新 NUC 部署、物理校正與完整架構驗收**。使用者確認現場使用新 NUC 的 `openarm-dev-lab` 雙臂啟動路線。本批沿 [PR #33](https://github.com/Laiting20021202/social-safety-decision/pull/33) 續修，沒有改舊 NUC 的控制器或現場增益。實機手冊見 [FIXED_NEW_NUC.md](../../hardware/retail_grasp/FIXED_NEW_NUC.md)，架構差距見[實際資料流](../../docs/ARCHITECTURE.md#新-nuc-實際接線與架構驗收)。
+本批修正可離線重現的追蹤與點雲關聯問題，並依使用者指定 A–F 原圖更正架構判讀；**尚未完成新 NUC 部署、物理校正與完整架構驗收**。使用者確認現場使用新 NUC 的 `openarm-dev-lab` 雙臂啟動路線。本批沿 [PR #33](https://github.com/Laiting20021202/social-safety-decision/pull/33) 續修，沒有改舊 NUC 的控制器或現場增益。實機手冊見 [FIXED_NEW_NUC.md](../../hardware/retail_grasp/FIXED_NEW_NUC.md)，架構差距見[實際資料流](../../docs/ARCHITECTURE.md#新-nuc-實際接線與架構驗收)。
 
 [精選驗證紀錄](../../results/shelf_restock/field-reliability-20261214.json)保留本批程式 SHA、測試環境、原始 log SHA、未部署狀態及架構缺口；[校正逐對結果](../../results/shelf_restock/calibration-audit-20261214.json)另保留原始影像、校正與 URDF 的 SHA。原始測試 log 留在工作站忽略目錄 `~/.local/state/openarm-field-reliability-20261214-evidence/`。
 
@@ -12,7 +12,7 @@
 | 一段一段停頓 | `Drive.arm()`／recorded replay 逐路點呼叫獨立 span，每個 span 都要求到站停穩。 | 合併同方向、嚴格共線的過途點，仍檢查實際直線；轉角、反向與接觸段保留停點。這不是全路徑曲線混合或「每次成功」保證。 |
 | 兩鏡重建偏差 | 保存的 `surveyed-extrinsics.json` 明示平移與腕鏡安裝沿用 Isaac 初值；`real-camera-registration-evaluation.json` 的整體後驗重投影 P90 仍約 47.51 px。 | 新增同曝光、共同特徵的獨立檢查。未通過就不更新已驗證場景時間，不能靠兩台相機互相覆蓋誤差。現有外參尚不構成實體校正驗收。 |
 | 二維框有、三維卻框背景 | 原 `hand_voxels` 將框內高信心背景點作支持，再合併所有高分細胞；矩形區域不能指定前景深度。 | 拒絕非有限點、沒有表面支持的細胞及同一矩形中的多個不相連深度群；只輸出被接受候選的細胞。歧義保留 unresolved。 |
-| 無手時錯誤放行 | 原 `WorkspaceStop` 在檢查 Thor 時效前就讓完整無手 RGB 通過。 | 無手也須具備 1.25 秒內的已驗證 Thor 場景；雙鏡與關節仍各自檢查時效。這尚未補齊 Temporal 場景進 MoveIt 的接線。 |
+| 架構與無手判斷更正 | 使用者指定 A–F 圖的 F 是 E 的 3D hand box 與 MoveIt 剩餘掃掠檢查，沒有要求整張 scene 進 MoveIt 或無手時等新 Thor。 | 撤回上批額外加入的無手 Thor 門檻，恢復新鮮雙 RGB 無手清場；陽性手未知／過期 3D 仍停。真正待補的是新 NUC 的剩餘路徑 swept-volume check。 |
 
 原始保存資料位於工作站忽略目錄 `outputs/new-nuc-right-reach-IueCIuge/` 及 `~/.local/state/openarm-retail-fixed-20261213-evidence/real-rviz/`。這些是 **12 月 13 日的歷史實機證據**，不能標為 12 月 14 日新測試。離線測試也不是實機結果。
 
@@ -36,11 +36,15 @@ OpenArm 官方也有抬臂時無法跟上關節目標的[實測 issue #68](https
 
 [MASt3R 官方方法](https://github.com/naver/mast3r)提供配對與 pointmap；公制深度仍受校正、尺度與幾何條件限制。近期 [StereoHand](https://arxiv.org/abs/2611.36203)採同步雙目、已知基線及跨鏡可靠性／幾何一致性檢查；它的固定 rig、手部模型與訓練條件不等於本系統的胸鏡加可動腕鏡，本批僅採用可重用的檢查原則，沒有為明日實測替換整套模型。
 
-## 完整架構仍缺什麼
+## 使用者指定 A–F 對齊與尚缺的 F
 
-每輪須依[共用運動圖](../../results/motion_architecture/openarm-unified-motion.drawio)及[Temporal 詳圖](../motion_architecture/details/temporal.md)核對：實體感測 → 同曝光校正／FK → MASt3R 與 Temporal → 幾何支持及物件身分 → 當輪規劃場景 → 剩餘路徑／掃掠檢查 → 停止或發布有限軌跡。紀錄必須能把場景版本、規劃採用版本和實際命令連在一起。
+本次 runtime 的唯一指定依據是[使用者早上提供的原圖](../../results/motion_architecture/details/temporal-mast3r-runtime-reference.png)，原始要求為「系統要與此圖完全對齊，rviz也要跟demo video一樣」。[來源與 SHA](../../results/motion_architecture/details/temporal-mast3r-runtime-reference.json)已保存，圖檔原位元不變；歷史總圖或另一張 perception 圖不能替代此圖，也不能為迎合目前程式而改圖。
 
-目前 `fixed_validate` 只驗登錄的靜態工位；Thor 的 live scene revision 沒有接入這個 MoveIt 場景。`reach` 繞過 Thor，且不區分手在工作範圍內外；`motion --isaac-recording` 不要求相機，也可在沒有 obstacle publisher 時預設 clear。這三者都不能當作完整研究架構的實機驗收。本批新增場景時效檢查沒有把缺少的接線變成已完成；後續代理須遵守根 [AGENTS.md](../../AGENTS.md) 的持久核對規則。
+對齊鏈為 **A 同曝光胸／腕 RGB＋校正／FK → B MASt3R 幾何及特徵分支 → C 公制點位與 voxel lift → D 因果 H／G 記憶 → E 同曝光手部 support／voxels 及印花／袋體證據 → F 3D boxes、剩餘路線 swept-volume check 與 RViz**。詳細 A–F 資料對照見[實際接線](../../docs/ARCHITECTURE.md#新-nuc-實際接線與架構驗收)。
+
+F 的兩個輸入是 **E 的 base-frame 3D hand box** 和 **MoveIt 的剩餘 arm、gripper、pouch sweep**。圖未要求整張 Temporal scene 加進 MoveIt，也未要求完整新鮮雙 RGB 無手時等待新 Thor 場景。上批這兩項延伸判讀已撤回；陽性手未知／過期 3D、真正影像失效或關節故障仍須停止。
+
+真正的新 NUC 缺口是 `WorkspaceStop` 仍以整個 workspace AABB 判交集；`reach` 則任一鏡看到手就停，繞過 E–F。可重用 [Guard.assess_voxel_hands](../../hardware/retail_grasp/active/hand_stop.py) → [RouteSweep.metric_hit(remaining=True)](../../hardware/retail_grasp/active/sweep.py)，以當前姿態和剩餘 route 檢查手框，並記錄曝光、校正、E voxel／box、route／sweep 版本與停止／續跑理由。袋體印花、C 表面點及 gripper FK 應維持同一 tracking 身分；RViz 手／袋框與視角須依原圖及指定 demo 驗收。新 NUC F 接線及 RViz 一致性仍未完成實機驗收，直接 RGB gate 或僅顯示不能當作完成。後續代理依根 [AGENTS.md](../../AGENTS.md) 逐輪核對。
 
 ## 離線重跑
 
@@ -53,7 +57,7 @@ export PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=221
 python3 -m pytest -q hardware/retail_grasp/test_field_reliability.py hardware/retail_grasp/test_fixed_stop.py hardware/retail_grasp/test_right_reach.py hardware/retail_grasp/single/test_grasp_cloud.py
 ```
 
-這組 52 項測試已通過，使用 CPU 合成幾何、虛擬關節與隔離 ROS DDS，沒有實機動作。包含正確尺度／15% 尺度錯誤、重複特徵不得充當留出點、矩形內前後深度歧義、無表面支持、共線／轉角／反向／接觸停點、Thor 缺失與手部停止。完整 retail 套件（排除 `sim3d`／肩視角外掛建置）在既有 `openarm_description` 的 `AMENT_PREFIX_PATH` 載入後通過 **603 項，13.81 秒**；第一次缺少該套件的八項環境失敗已保留，沒有刪除測試或修改程式來掩蓋。另外驗證 `test_temporal_pair.py`、`test_stereo.py` 與本批幾何測試，**41 項通過，3.90 秒**；其中五項與 retail 重疊，不可把這兩次結果相加為 644 個不同測試。
+這組 52 項測試已通過，使用 CPU 合成幾何、虛擬關節與隔離 ROS DDS，沒有實機動作。包含正確尺度／15% 尺度錯誤、重複特徵不得充當留出點、矩形內前後深度歧義、無表面支持、共線／轉角／反向／接觸停點、新鮮雙 RGB 無手可清場，以及陽性手未知／過期 3D 的停止。完整 retail 套件（排除 `sim3d`／肩視角外掛建置）在既有 `openarm_description` 的 `AMENT_PREFIX_PATH` 載入後通過 **603 項，27.40 秒**；第一次缺少該套件的八項環境失敗已保留，沒有刪除測試或修改程式來掩蓋。另外驗證 `test_temporal_pair.py`、`test_stereo.py` 與本批幾何測試，**41 項通過，3.90 秒**；其中五項與 retail 重疊，不可把這兩次結果相加為 644 個不同測試。
 
 重跑完整套件前，將下方範例路徑換成含 `share/ament_index/resource_index/packages/openarm_description` 的已驗證套件前綴。本次使用既有的 `archived-description-2bzttuid`，沒有下載或改動模型：
 
@@ -80,6 +84,6 @@ python3 research/field_reliability/audit_saved_calibration.py \
 
 1. **恢復新機唯讀盤點。** 先確認 `tidybot_openarm_new` SSH 能連線，再在真正 CAN host 保存本次介面與前後計數、既有程序、controller claims、ROS namespace／domain 及版本。當次 `.140` 位址不可達，舊 NUC 的正常計數不能診斷新機。先保留既有支撐與控制器。
 2. **完成實體校正。** 依新相機 serial、live CameraInfo 與 live URDF 收不同腕姿的同步資料，保留至少六個姿態及獨立留出驗證，再用 base 座標中的獨立已知參考點核對。合格前只做幾何診斷。通過後測固定表面、手部前景、遠處背景及單鏡遮擋，保存原曝光與誤差分布。
-3. **補齊架構與低速實機驗收。** 將已驗證 Temporal 場景版本綁定 MoveIt 剩餘路徑檢查和命令許可，明確區分工作範圍內／外的手與未知觀測。取得本次現場淨空／支撐授權後，再做空手低速追蹤、受控手部進入／撤出、斷流及續跑測試；記錄角度／TCP 誤差、速度連續性、停距、停止與恢復原因。全程接受後才做持袋取放。
+3. **補齊架構與低速實機驗收。** 依指定原圖將 E 的 3D hand box 與 MoveIt 剩餘 arm／gripper／pouch sweep 接到 F，明確區分干涉當前路線的手、範圍外的手及未知觀測；核對 RViz 與 demo。取得本次現場淨空／支撐授權後，再做空手低速追蹤、受控手部進入／撤出、斷流及續跑測試；記錄角度／TCP 誤差、速度連續性、停距、停止與恢復原因。全程接受後才做持袋取放。
 
 上述結果仍可能失敗；PR 保持草稿至資料接線及實機驗收完成。沒有發送動臂指令、調整現場增益或重新啟動控制器來代替這些條件。

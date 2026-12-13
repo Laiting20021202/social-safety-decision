@@ -1,6 +1,18 @@
 # 論文模型架構圖
 
-這兩張圖展開[運動總圖](../README.md)中的運動與 Temporal 模組，沿用總圖的底色分區、標題與實錄圖片，以英文模組名稱、張量圖形與箭頭表達模型架構。層數、維度、激活函數、訓練設定與部署假設集中在[可貼論文的英文／繁中圖說與補充參數表](captions.md)，完整推導與來源見[詳細文件索引](../../../research/motion_architecture/details/README.md)。
+## 本次指定的 A–F runtime 原圖
+
+[![User-supplied Temporal MASt3R A–F runtime reference](temporal-mast3r-runtime-reference.png)](temporal-mast3r-runtime-reference.png)
+
+這張原圖對應使用者的明確要求：「系統要與此圖完全對齊，rviz也要跟demo video一樣」。它是本次 runtime 對齊的唯一指定依據，來源 thread、原始附件與指令見[保存紀錄](temporal-mast3r-runtime-reference.json)。圖檔保持原位元，SHA-256 為 `3f30c551dfaaec4b61a5973e14ec304a57ff244841cb2ce782798f1f4c62b2c1`；3602 × 2548 PNG 沒有 mxfile，不能宣稱可在 draw.io 原生編輯。本批沒有重畫或修改此圖。
+
+A 是校正且同曝光的胸鏡／左腕鏡 RGB，B–D 是 MASt3R、幾何／特徵 lifting 與因果體素記憶，E 以同曝光手部 regions、C 點位及 decoder 特徵產生 hand voxels，並保留袋面印花及表面證據。**F 將 E 的 base-frame 3D hand box 與 MoveIt 的剩餘 arm／gripper／pouch sweep 一起作 swept-volume check**，手／袋框與 FK 追蹤進 RViz。此圖沒有要求整張 Temporal scene 送進 MoveIt，也沒有要求新鮮雙 RGB 無手時等待新 Thor；陽性手未知／過期 3D 仍須停止。[A–F 與新 NUC 缺口對照](../../../docs/ARCHITECTURE.md#新-nuc-實際接線與架構驗收)
+
+下方兩張可編輯圖及[先前的 perception 圖](temporal-mast3r-perception.png)保留為歷史模型說明。它們不是這張最新 runtime 原圖的可編輯副本，不能取代使用者指定的 F 流程。
+
+## 歷史模型圖
+
+下方兩張圖展開[運動總圖](../README.md)中的運動與 Temporal 模組，沿用總圖的底色分區、標題與實錄圖片，以英文模組名稱、張量圖形與箭頭表達模型架構。層數、維度、激活函數、訓練設定與部署假設集中在[可貼論文的英文／繁中圖說與補充參數表](captions.md)，完整推導與來源見[詳細文件索引](../../../research/motion_architecture/details/README.md)。
 
 ## 示教 RBF、IK 與 MoveIt
 

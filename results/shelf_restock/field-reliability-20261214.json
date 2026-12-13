@@ -14,12 +14,13 @@
   "tests": {
     "retail": {
       "passed": 603,
-      "seconds": 13.81,
+      "seconds": 27.4,
       "excluded": [
         "sim3d",
         "shoulder_view"
       ],
-      "log_sha256": "38db63e47124ef8ddb2b67d5e335da1c3bfb0ae11c867b6c40e9249bc076eecf"
+      "log_sha256": "0f5a651fd9b3523ff2c6649d1ecc72d2dce5940f2ae93616b64c13b03be0e13a",
+      "note": "Revalidated after withdrawing the no-hand Thor policy and pinning the actual user-supplied A-F reference."
     },
     "geometry": {
       "passed": 41,
@@ -32,7 +33,9 @@
       "log_sha256": "50524b3b4981142fdb004942b215db751ad7718d50c387d4e3e3937daa5276d4"
     },
     "targeted": {
-      "passed": 52
+      "passed": 52,
+      "seconds": 2.74,
+      "log_sha256": "6cef560322636c0554256805274e8fb1c1d3df50651179e2a6fcf32d115b4bc2"
     },
     "environment": {
       "python": "3.10.12",
@@ -71,19 +74,23 @@
   },
   "architecture": {
     "complete": false,
+    "reference": "../motion_architecture/details/temporal-mast3r-runtime-reference.png",
+    "reference_sha256": "3f30c551dfaaec4b61a5973e14ec304a57ff244841cb2ce782798f1f4c62b2c1",
+    "required_F": "E hand voxels -> 3D hand box; compare against the remaining MoveIt arm/gripper/pouch swept volume",
     "gaps": [
-      "Fixed route validates a surveyed static scene; no versioned Temporal scene is applied to this MoveIt route",
-      "reach uses an independent RGB hand gate",
-      "motion --isaac-recording permits camera-free motion and no obstacle publisher"
+      "New NUC WorkspaceStop tests a whole workspace AABB rather than the remaining checked route sweep",
+      "reach uses a direct RGB hand gate, bypassing E/F",
+      "motion --isaac-recording does not require the E/F hand/sweep chain"
     ],
-    "new_gate": "Fresh no-hand RGB cannot clear missing stereo-audited Thor geometry",
-    "future_agent_rule": "AGENTS.md requires per-run source, calibration, exposure, scene and plan version evidence"
+    "interpretation_correction": "The user-provided A-F figure does not require publishing the whole Temporal scene to MoveIt. The previous note incorrectly imposed this requirement.",
+    "clear_policy": "Fresh valid no-hand RGB pairs may clear without a new Thor scene; positive hands still require current unambiguous 3D evidence. The prior added no-hand Thor gate was withdrawn.",
+    "future_agent_rule": "AGENTS.md pins this user-provided figure and requires per-run A-F identity, calibration, geometry and remaining-path evidence"
   },
   "source_sha256": {
     "hardware/retail_grasp/fixed_motion.py": "677af2fbf0b2f9ccd2982f9a8e674d79b69e9d88f97a19ddf07069ace107523b",
     "hardware/retail_grasp/fixed_isaac_motion.py": "fa30dff78545a4d552ff5250fb3f14e3c983583eebed9a65311e3fcf63bd61d2",
     "hardware/retail_grasp/right_reach.py": "b9b7af491bafe4b1901c88cf2668477a1a7b0e9a8c3ba44a42ea3b5c2379a66f",
-    "hardware/retail_grasp/fixed_stop.py": "9de10b5c1b50a937daa93c13165a47d8ebdad071535505628d4b35b5f36357a9",
+    "hardware/retail_grasp/fixed_stop.py": "da23452d0413dc6474763ecce3aad9234137240e5689884b14291d7de17b2d4b",
     "hardware/retail_grasp/grasp_cloud.py": "298aafbbad87a18452d82067ff667454595232df0db8c7aa0909e5689d1655d4",
     "hardware/retail_grasp/grasp_test.py": "911a2c11184bfec4950c72c6b4ef449cdf3f911afdec332ff3fd35d612a66ce4",
     "hardware/retail_grasp/stereo_check.py": "d51f5e343e805ca00fd9f7f662a67f82ee50bc843f2ca946ea51e350398d2e71",

@@ -10,12 +10,12 @@
 
 - [ ] **新 NUC 接線與部署驗收** — `tidybot_openarm_new` 當次 SSH 回覆 No route to host，未部署或動臂。恢復連線後先在該主機保存本次唯讀 CAN／控制器／ROS 預檢，再核對候選與 live 版本；舊 NUC 的預檢不能替代。
 - [ ] **實體雙鏡校正與點雲** — 先收合格的胸鏡到 base 與腕鏡到手部外參，保留獨立姿態及實測參考點；現存 preview 平移／腕鏡仍有 Isaac 初值。通過同曝光互相特徵及留出點檢核後，再驗證物理點位誤差與遮擋。
-- [ ] **完整架構控制** — 將通過校正、時效與來源檢查的 Temporal 場景版本送進 MoveIt，綁定剩餘路徑檢查和命令許可；現有 `fixed_validate` 仍使用靜態工位。`reach` 或無相機錄影路線不可宣稱完成此驗收。
+- [ ] **依使用者 A–F 原圖完成 F** — 唯一指定依據為[未改動原圖](results/motion_architecture/details/temporal-mast3r-runtime-reference.png)及[原始指令／SHA](results/motion_architecture/details/temporal-mast3r-runtime-reference.json)。F 應將 E 的 3D hand box 與 MoveIt 的剩餘 arm／gripper／pouch sweep 一起檢查；新 NUC 的 `WorkspaceStop` 仍用整個 workspace AABB，`reach` 仍繞過 E–F。重用 `Guard.assess_voxel_hands`／`RouteSweep.metric_hit(remaining=True)`，並對齊原圖與 demo 的 RViz。先前要求整張 Temporal scene 進 MoveIt 的判讀已更正，不能沿用。
 - [ ] **實機追蹤與停距** — 離線修正已通過 52 項 focused／603 項 retail，以及另 41 項 geometry 測試（與 retail 重疊五項）；[精選驗證紀錄](results/shelf_restock/field-reliability-20261214.json)保留環境、原始 log SHA 與版本，並[重播拒絕五組不合格校正資料](results/shelf_restock/calibration-audit-20261214.json)。依本次現場支撐／淨空授權做空手低速及人手範圍內外的受控測試，記錄實測軌跡、停止距離和續跑。不得放大 .105 rad 上限或未量測即改增益；上述數字不代表實機通過。
 
 ### Next session
 
-依[明日驗收順序](research/field_reliability/README.md#接續驗收順序)先完成新機唯讀盤點、實體校正與架構缺口，保持 PR 草稿至實機驗收完成。`AGENTS.md` 已固定每次操作的架構與資料身分查核要求。
+依[明日驗收順序](research/field_reliability/README.md#接續驗收順序)先完成新機唯讀盤點、實體校正與 F 剩餘路徑掃掠接線，保持 PR 草稿至實機驗收完成。`AGENTS.md` 已固定逐輪 A–F 來源及版本查核。新鮮雙 RGB 無手可清場；陽性手未知／過期 3D 仍停。先前額外加入的「無手也要新鮮 Thor 場景」門檻已撤回，這是依原圖更正判讀。
 
 ### Lab resident host-network access
 
