@@ -437,20 +437,23 @@ def view(*, fixed=None):
         temporal = GraspCloud(images.node, ref, chest_pose, req["scene"], fixed=fixed)
         stack.callback(temporal.close)
         joint_frame = [None]
+        control_namespace = "/" if fixed is None else fixed.control_namespace
+        joint_topic = control_namespace.rstrip("/") + "/joint_states"
 
         def read_joints(msg):
             result = dict(zip(msg.name, msg.position))
             if all(np.isfinite(result.get(name, np.nan)) for name in (*JOINTS, LEFT_FINGER)):
                 if fixed is not None:
-                    owners = node.get_publishers_info_by_topic("/joint_states")
-                    if len(owners) != 1 or (owners[0].node_namespace, owners[0].node_name) != ("/", "joint_state_broadcaster"):
+                    owners = node.get_publishers_info_by_topic(joint_topic)
+                    if (len(owners) != 1 or (owners[0].node_namespace, owners[0].node_name)
+                            != (control_namespace, "joint_state_broadcaster")):
                         joint_frame[0] = None
                         return
                 stamp = msg.header.stamp.sec * 10**9 + msg.header.stamp.nanosec
                 temporal.feedback(stamp, result)
                 joint_frame[0] = (time.monotonic(), stamp, result)
 
-        node.create_subscription(JointState, "/joint_states", read_joints, qos_profile_sensor_data)
+        node.create_subscription(JointState, joint_topic, read_joints, qos_profile_sensor_data)
         markers = node.create_publisher(MarkerArray, "/cod_grasp/status", LATCHED)
         recognition = node.create_publisher(MarkerArray, "/cod_grasp/recognition", LATCHED)
         tracked = node.create_publisher(MarkerArray, TRACK_TOPIC, LATCHED)

@@ -46,6 +46,10 @@ TOPICS['gripper'] = '/' + GRIPPER + '/commands'
 MAX_BUFFERED_LEAD_NS = 80_000_000
 
 
+def control_topic(node, name):
+    return vars(node).get("control_namespace", "/").rstrip("/") + name
+
+
 def report(event, **detail):
     print(json.dumps({'time': round(time.time(), 3), 'event': event, **detail}, allow_nan=False), flush=True)
 
@@ -139,8 +143,12 @@ def elbow_telemetry(last, stamp):
 
 
 class Native(Node):
-    def __init__(self, mock, check_driver=None, *, observe=False, ros_only=False):
+    def __init__(self, mock, check_driver=None, *, observe=False, ros_only=False, control_namespace="/"):
+        from rclpy.validate_namespace import validate_namespace
+
+        validate_namespace(control_namespace)
         super().__init__(f'cod_grasp_inspect_{os.getpid()}' if observe else 'cod_snack_native_trial')
+        self.control_namespace = control_namespace
         self.mock = mock
         self.ros_only = ros_only
         self.bus = BusCheck(mock or ros_only)
@@ -161,15 +169,15 @@ class Native(Node):
         self.encoder_sample = None
         self.goals = {}
         self.xml = None
-        self.create_subscription(String, '/robot_description', self._model,
+        self.create_subscription(String, control_topic(self, '/robot_description'), self._model,
                                  QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         for c in CONTROLLER.values():
             if check_driver or ros_only:
-                self.create_subscription(JointTrajectoryControllerState, '/' + c + '/controller_state',
+                self.create_subscription(JointTrajectoryControllerState, control_topic(self, f'/{c}/controller_state'),
                                          lambda msg, c=c: self.controller_states[c].append(
                                              (time.monotonic() if ros_only else None, msg)),
                                          qos_profile_sensor_data)
-            self.create_subscription(GoalStatusArray, '/' + c + '/follow_joint_trajectory/_action/status',
+            self.create_subscription(GoalStatusArray, control_topic(self, f'/{c}/follow_joint_trajectory/_action/status'),
                                      lambda msg, c=c: self.goals.update({c: msg}), qos_profile_action_status_default)
 
         # The motion executor can be busy with inventory, graph reads or logging.
@@ -178,7 +186,7 @@ class Native(Node):
         self.reader_stop = threading.Event()
         self.reader = Node(self.get_name() + '_joint_reader', context=self.context,
                            use_global_arguments=False, enable_rosout=False, start_parameter_services=False)
-        self.reader.create_subscription(JointState, '/joint_states', self._joints,
+        self.reader.create_subscription(JointState, control_topic(self, '/joint_states'), self._joints,
                                         QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT))
         self.reader_executor = SingleThreadedExecutor(context=self.context)
         self.reader_executor.add_node(self.reader)
@@ -221,7 +229,7 @@ class Native(Node):
                 row['right_elbow_joint_state'] = elbow_telemetry(self.last, stamp)
             stream.write(json.dumps(row, separators=(',',':')) + '\n')
         for side in SIDES:
-            self.create_subscription(JointTrajectoryControllerState, '/' + CONTROLLER[side] + '/controller_state',
+            self.create_subscription(JointTrajectoryControllerState, control_topic(self, f'/{CONTROLLER[side]}/controller_state'),
                                      lambda msg, s=side: record(s, msg), qos_profile_sensor_data)
 
     def _model(self, msg):
@@ -239,7 +247,7 @@ class Native(Node):
 
     def call(self, kind, service, **values):
         if service not in self.manager_clients:
-            self.manager_clients[service] = self.create_client(kind, '/controller_manager/' + service)
+            self.manager_clients[service] = self.create_client(kind, control_topic(self, '/controller_manager/' + service))
         client = self.manager_clients[service]
         if not client.wait_for_service(timeout_sec=3):
             raise RuntimeError(service + ' unavailable')
@@ -255,9 +263,11 @@ class Native(Node):
             raise MissingDirectEndpoint('waiting for local ROS node /' + self.get_name())
         if (self.check_driver or getattr(self, 'ros_only', False) is True) and graph.count((self.get_name(), '/')) != 1:
             raise RuntimeError('domain 上的取放程式名稱重複或無法確認。')
-        if getattr(self, 'ros_only', False) is not True and graph.count(('controller_manager', '/')) != 1:
-            raise RuntimeError('expected exactly one /controller_manager')
-        for topic in (*TOPICS.values(), '/' + LEFT_GRIPPER + '/commands'):
+        namespace = vars(self).get('control_namespace', '/')
+        if getattr(self, 'ros_only', False) is not True and graph.count(('controller_manager', namespace)) != 1:
+            raise RuntimeError(f'expected exactly one {control_topic(self, "/controller_manager")}')
+        for name in (*TOPICS.values(), f'/{LEFT_GRIPPER}/commands'):
+            topic = control_topic(self, name)
             others = [p.node_name for p in self.get_publishers_info_by_topic(topic)
                       if (p.node_name, p.node_namespace) != (self.get_name(), '/')]
             if others:
@@ -431,7 +441,8 @@ class Native(Node):
             raise RuntimeError(f'Expected one OpenArm endpoint on {topic}, found {len(endpoints)}')
         endpoint = endpoints[0]
         owner = (endpoint.node_name, endpoint.node_namespace)
-        if owner not in ((name, '/'), ('_NODE_NAME_UNKNOWN_', '_NODE_NAMESPACE_UNKNOWN_')):
+        namespace = vars(self).get('control_namespace', '/')
+        if owner not in ((name, namespace), ('_NODE_NAME_UNKNOWN_', '_NODE_NAMESPACE_UNKNOWN_')):
             raise RuntimeError(f'Unexpected ROS endpoint {owner} on {topic}')
         # The NUC's participant may be visible before its ROS node names.
         # Require all OpenArm feedback and command endpoints on that peer.
@@ -448,7 +459,7 @@ class Native(Node):
             try:
                 self.ready()
                 for controller in CONTROLLER.values():
-                    topic = f'/{controller}/controller_state'
+                    topic = control_topic(self, f'/{controller}/controller_state')
                     self.direct_endpoint(self.get_publishers_info_by_topic(topic), controller, topic)
                 return
             except MissingDirectEndpoint as missing:
@@ -463,13 +474,14 @@ class Native(Node):
     def ready(self, held=True):
         if getattr(self, 'ros_only', False) is True:
             self.owners()
-            topic = '/joint_states'
+            topic = control_topic(self, '/joint_states')
             self.direct_peer = self.direct_endpoint(
                 self.get_publishers_info_by_topic(topic), BROADCAST, topic
             )
             endpoints = {TOPICS[side]: name for side, name in CONTROLLER.items()}
             endpoints[TOPICS["gripper"]] = GRIPPER
-            for topic, name in endpoints.items():
+            for endpoint, name in endpoints.items():
+                topic = control_topic(self, endpoint)
                 self.direct_endpoint(self.get_subscriptions_info_by_topic(topic), name, topic)
             return
         ctrl, hw = self.inventory()
@@ -491,8 +503,8 @@ class Native(Node):
                 raise RuntimeError(f'{side}: competing controller claims')
             if not all(i.is_available for i in h.command_interfaces if i.name in expected):
                 raise RuntimeError(f'{side}: unavailable command interface')
-        pubs = self.get_publishers_info_by_topic('/joint_states')
-        if [(p.node_name, p.node_namespace) for p in pubs] != [(BROADCAST, '/')]:
+        pubs = self.get_publishers_info_by_topic(control_topic(self, '/joint_states'))
+        if [(p.node_name, p.node_namespace) for p in pubs] != [(BROADCAST, vars(self).get('control_namespace', '/'))]:
             raise RuntimeError('ambiguous joint state source')
 
     def prepare(self):
@@ -547,10 +559,11 @@ class Native(Node):
             if max(abs(q - r) for q, r in zip(pose[:-1], rest[:-1])) > .03 or max(map(abs, velocity[:-1])) > .12:
                 raise RuntimeError('雙臂仍在移動或已偏離當次支撐起點。')
             for side, controller in CONTROLLER.items():
-                endpoints = self.get_publishers_info_by_topic(f'/{controller}/controller_state')
+                topic = control_topic(self, f'/{controller}/controller_state')
+                endpoints = self.get_publishers_info_by_topic(topic)
                 if getattr(self, 'ros_only', False) is True:
-                    self.direct_endpoint(endpoints, controller, f'/{controller}/controller_state')
-                elif [(p.node_name, p.node_namespace) for p in endpoints] != [(controller, '/')]:
+                    self.direct_endpoint(endpoints, controller, topic)
+                elif [(p.node_name, p.node_namespace) for p in endpoints] != [(controller, vars(self).get('control_namespace', '/'))]:
                     raise RuntimeError('無法確認軌跡參考位置來源 ' + controller)
                 stamp, msg = feedback_sample(self.controller_states[controller], self.get_clock().now().nanoseconds,
                                              controller + ' feedback', remote=getattr(self, 'ros_only', False) is True)

@@ -68,5 +68,30 @@
     },
     "kernel_log_observed": false,
     "active_controller_observed_in_selected_container": false
+  },
+  "namespaced_bringup_followup": {
+    "captured_utc": "2026-12-13T07:27:52.918774+00:00",
+    "ros_domain": 4,
+    "control_namespace": "/openarm_dev_lab",
+    "new_nuc_container": "openarm-dev-lab",
+    "left_can": "can2",
+    "right_can": "can1",
+    "root_joint_state_publisher_also_observed": true,
+    "verified_active_controllers": 5,
+    "fresh_joint_state_values": 16,
+    "command_subscribers_verified": [
+      "/openarm_dev_lab/left_joint_trajectory_controller/joint_trajectory",
+      "/openarm_dev_lab/right_joint_trajectory_controller/joint_trajectory",
+      "/openarm_dev_lab/right_gripper_controller/commands"
+    ],
+    "readback": "New NUC SSH ListControllers and robot description matched the workstation DDS joint-state peer. Two advancing JTC holds verified.",
+    "workstation_transport": "Joint and controller-state feedback traversed DDS. Direct ROS service and robot-description delivery were incomplete. Startup readback now runs in the selected NUC container.",
+    "local_tests_passed": 331,
+    "motion_commands_sent": 0,
+    "acceptance_pending": [
+      "Physical camera pair and extrinsics",
+      "Current shelf clearance and measured start",
+      "Physical stop and fixed placement"
+    ]
   }
 }

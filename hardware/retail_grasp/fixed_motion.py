@@ -15,13 +15,13 @@ import time
 
 import numpy as np
 import rclpy
-from controller_manager_msgs.srv import ListControllers
 from rclpy.qos import QoSProfile
 from rclpy.signals import SignalHandlerOptions
 from std_msgs.msg import Bool, Float64MultiArray, String
 
 from active.client import planning
 from active.hand_stop import HandStop
+from fixed_controller_readback import readback
 from fixed_profile import HEARTBEAT_TOPIC, HOSTNAME, NUC, STOP_TOPIC, Profile
 from fixed_stop import StopLease
 from motion import FINGER_TOL, PERIOD, Player, TrackingLag, errors
@@ -296,14 +296,19 @@ class Drive:
         report("fixed_place_complete", left_held=self.left_name)
 
 
-def verify_controllers(node):
-    response = node.call(ListControllers, "list_controllers")
-    live = {ctrl.name: ctrl for ctrl in response.controller}
+def verify_controllers(node, observed):
+    if node.direct_peer.hex() != observed["peer"]:
+        raise RuntimeError("New NUC SSH joint-state publisher differs from the workstation DDS peer")
+    live = {ctrl["name"]: ctrl for ctrl in observed["controllers"]}
     for name in (*CLAIMS, BROADCAST):
         ctrl = live.get(name)
-        if (ctrl is None or ctrl.state != "active" or ctrl.type != TYPE[name]
-                or set(ctrl.claimed_interfaces) != CLAIMS.get(name, set())):
+        if (ctrl is None or ctrl["state"] != "active" or ctrl["type"] != TYPE[name]
+                or set(ctrl["claimed_interfaces"]) != CLAIMS.get(name, set())):
             raise RuntimeError(f"New NUC {name} is not active with the required native interfaces")
+    xml = observed["robot_description"]
+    if node.xml is not None and node.xml != xml:
+        raise RuntimeError("New NUC robot descriptions differ between SSH and DDS")
+    return xml
 
 
 def commands(drive):
@@ -357,14 +362,14 @@ def main():
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     try:
         with ExitStack() as stack:
-            node = Native(False, ros_only=True)
+            node = Native(False, ros_only=True, control_namespace=config.control_namespace)
             stack.callback(node.destroy_node)
             stop = Interlock(node, config.guard_digest)
             node.wait_direct_ready()
-            verify_controllers(node)
-            if node.xml is None:
-                raise RuntimeError("Waiting for the actual New NUC robot description")
-            config.verify_robot(node.xml)
+            controller = readback(NUC, config.container, config.control_domain, config.control_namespace)
+            xml = verify_controllers(node, controller)
+            config.verify_robot(xml)
+            node.xml = xml
             _, q, _ = node.state(startup_deadline=time.monotonic()+5, require_pair=True)
             node.existing_hold(q, buses=config.buses)
             node.limits = config.limits

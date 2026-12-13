@@ -110,3 +110,23 @@ def test_ros_humble_stop_and_heartbeat_in_isolated_domain():
         viewer.destroy_node()
         drive.destroy_node()
         rclpy.shutdown()
+
+
+def test_selected_robot_requires_a_matching_ssh_and_dds_readback():
+    from types import SimpleNamespace
+
+    from fixed_motion import verify_controllers
+    from native import BROADCAST, CLAIMS, TYPE
+
+    peer = bytes.fromhex("010f65711701ca8d00000000")
+    node = SimpleNamespace(direct_peer=peer, xml=None)
+    observed = dict(peer=peer.hex(), robot_description="<robot/>",
+                    controllers=[dict(name=name, state="active", type=TYPE[name],
+                                      claimed_interfaces=list(CLAIMS.get(name, ())))
+                                 for name in (*CLAIMS, BROADCAST)])
+    assert verify_controllers(node, observed) == "<robot/>"
+    with pytest.raises(RuntimeError, match="DDS peer"):
+        verify_controllers(node, {**observed, "peer": "other"})
+    node.xml = "<other/>"
+    with pytest.raises(RuntimeError, match="descriptions differ"):
+        verify_controllers(node, observed)

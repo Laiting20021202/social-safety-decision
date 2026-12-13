@@ -21,9 +21,9 @@ OpenArm ROS 2 workspace for the thesis **Active Visual Perception and Dynamic Ri
 
 ### New NUC fixed-route workflow
 
-The workstation validates taught waypoints against the surveyed shelf with private MoveIt and uses the existing New NUC ROS 2 Humble controllers. Thor runs the same Temporal MASt3R and stage E hand model as the December 11 demo, using paired physical chest and left-wrist RGB. The motion process depends on a fresh hand-clear lease. A stop during a command ends the session without automatic resumption.
+The workstation validates taught waypoints against the surveyed shelf with private MoveIt. On the New NUC, motion and perception use ROS 2 Humble domain 4 and the `/openarm_dev_lab` joint feedback. The workstation sends motion commands over DDS and reads the controller inventory and live URDF through SSH in the existing `openarm-dev-lab` container. Thor uses the same Temporal MASt3R and stage E hand model as the December 11 Isaac demo. Motion requires a fresh hand-clear lease and ends the session if the guard stops an active command.
 
-This entry passed 329 targeted offline tests, including isolated DDS, and a separate MoveIt smoke test. The New NUC arm buses showed no advancing feedback. The paired ROS camera streams and physical pick, place and stop are unverified. [Site profile and controls](hardware/retail_grasp/FIXED_NEW_NUC.md) · [December 13 evidence](results/shelf_restock/new-nuc-fixed-20261213.json)
+The December 13 read-only check verified 16 fresh joint positions, five active controllers and the existing hold through the matched DDS and SSH readback. All 331 local tests passed. Paired camera streams, physical pick and place, and the hand-stop response remain unverified. [Site profile and checks](hardware/retail_grasp/FIXED_NEW_NUC.md) · [December 13 evidence](results/shelf_restock/new-nuc-fixed-20261213.json)
 
 ### Single-pouch test workflow
 

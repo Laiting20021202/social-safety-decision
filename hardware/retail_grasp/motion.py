@@ -13,7 +13,7 @@ from builtin_interfaces.msg import Duration
 from std_msgs.msg import Float64MultiArray
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
-from native import TOPICS, report
+from native import TOPICS, control_topic, report
 from route import FEEDBACK_GUARD, REST_ENCODER_BAND, REST_LIMIT_MARGIN, supported_arm_command
 from trajectory_profile import arm_window, Profile, ARM_SPEED, FINGER_SPEED, BRAKE, HORIZON, taught_arm_rate
 from tracking import ToolProgress, tool_tolerance, TransitLag, TrackingProgress, ARM_TOL, MAX_LEAD, PAUSE_LEAD, TRANSIT_RATE, TRIM_STEP, EndpointCorrection
@@ -118,8 +118,8 @@ class Player:
         self.finger_command = None
         self.trim = [0.] * len(rest)
         self.lease = Heartbeat(node.mock, local=getattr(node, 'ros_only', False) is True)
-        self.arm = {s: node.create_publisher(JointTrajectory, TOPICS[s], 1) for s in SIDES}
-        self.finger = node.create_publisher(Float64MultiArray, TOPICS['gripper'], 1)
+        self.arm = {s: node.create_publisher(JointTrajectory, control_topic(node, TOPICS[s]), 1) for s in SIDES}
+        self.finger = node.create_publisher(Float64MultiArray, control_topic(node, TOPICS['gripper']), 1)
         guard = vars(node).get('hand_guard')
         if guard is not None:
             from active.hand_stop import GuardedPublisher
@@ -1006,8 +1006,9 @@ def execute(node, rest, stages, payload, *, keep_driver=False, initial_command=N
         node.wait_direct_ready()
     else:
         for key, controller in (*CONTROLLER.items(), ('gripper', GRIPPER)):
-            subscribers = node.get_subscriptions_info_by_topic(TOPICS[key])
-            if not any((s.node_name, s.node_namespace) == (controller, '/') for s in subscribers):
+            subscribers = node.get_subscriptions_info_by_topic(control_topic(node, TOPICS[key]))
+            if not any((s.node_name, s.node_namespace) == (controller, vars(node).get('control_namespace', '/'))
+                       for s in subscribers):
                 raise RuntimeError('command subscriber missing: ' + controller)
         node.ready()
     completed = []

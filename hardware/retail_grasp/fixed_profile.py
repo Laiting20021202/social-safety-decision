@@ -11,6 +11,7 @@ from route import ARM, JOINTS, LEFT_FINGER, joint_limits
 
 NUC = "tidybot_openarm_new"
 HOSTNAME = "hrc631-NUC"
+CONTROL_NAMESPACE = "/openarm_dev_lab"
 CAMERAS = {"camera1": "243522070379", "fixed_left": "327322062928"}
 GRASP_STAGES = ("approach", "lift", "transfer", "seat", "withdraw")
 HAND_HEAD = "d90a218cabf525dab8f2e1efc09fed42b06d79af3a4a74e2887d866e42076ff9"
@@ -45,11 +46,18 @@ def pose(value, limits, label):
     return tuple(value)
 
 
+def control_namespace(value):
+    if not isinstance(value, str) or (value != "/" and not re.fullmatch(r"(/[A-Za-z_][A-Za-z0-9_]*)+", value)):
+        raise ValueError("Set control_namespace to the New NUC ROS namespace, e.g. /openarm_dev_lab")
+    return value
+
+
 class Profile:
     def __init__(self, path, *, perception_only=False):
         path = Path(path).resolve()
         raw = json.loads(path.read_text())
         self.control_domain = domain(raw.get("control_domain"))
+        self.control_namespace = control_namespace(raw.get("control_namespace", CONTROL_NAMESPACE))
         self.camera_domain = domain(raw.get("camera_domain"))
         self.container = raw.get("ros_container")
         if not isinstance(self.container, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", self.container):
@@ -82,7 +90,8 @@ class Profile:
         if self.request.get("scene", {}).get("fixture") == "x9-b3-037":
             raise ValueError("Use a surveyed physical shelf workcell, not the Isaac store fixture")
         # Separate launches must agree on the workspace and measured camera mount.
-        proof = [sha256(path), self.robot_sha, sha256(self.workcell / "request.json"), sha256(self.mount)]
+        proof = [sha256(path), self.robot_sha, sha256(self.workcell / "request.json"), sha256(self.mount),
+                 self.control_namespace]
         self.guard_digest = hashlib.sha256("".join(proof).encode()).hexdigest()
         calibration = json.loads(self.mount.read_text())
         if calibration.get("cameras") != CAMERAS or calibration.get("robot_sha256") != self.robot_sha:
