@@ -124,6 +124,9 @@ class Profile:
         self.default_left = route.get("default_left")
         if self.default_left not in self.left:
             raise ValueError("Set default_left to a named left observation pose")
+        self.home_left = route.get("home_left", self.default_left)
+        if not isinstance(self.home_left, str) or self.home_left not in self.left:
+            raise ValueError("Set home_left to a named left-arm start pose")
         self.right_park = pose(route.get("right_park"), self.limits[7:14], "right_park")
         self.open_m, = pose([route.get("open_m")], self.limits[-1:], "open_m")
         if not .018 <= self.open_m <= .044:

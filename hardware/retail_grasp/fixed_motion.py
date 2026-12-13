@@ -46,7 +46,7 @@ def preflight(profile, folder):
     remote = f"""set -eu
 test "$(hostname)" = {HOSTNAME}
 test "$(docker inspect -f '{{{{.HostConfig.NetworkMode}}}}' {target})" = host
-docker top {target} -eo comm | awk '$1 == "ros2_control_no" || $1 == "ros2_control_node" {{ n++ }} END {{ exit (n != 1) }}'
+docker top {target} -eo pid,comm | awk '$2 == "ros2_control_no" || $2 == "ros2_control_node" {{ n++ }} END {{ exit (n != 1) }}'
 folder=$(mktemp -d /tmp/openarm-fixed-can.XXXXXXXX)
 status=0
 {collector} "$folder/report.json" >&2 || status=$?
@@ -146,9 +146,9 @@ class Drive:
         return self.player.monitor()
 
     def validate(self, points, phase, *, loaded=False, placed=False):
-        q = points[0]
+        samples = np.asarray(list(points), dtype=float).tolist()
         checked = self.planner.request(
-            dict(op="fixed_validate", q=list(q), phase=phase, points=np.asarray(points).tolist(),
+            dict(op="fixed_validate", q=samples[0], phase=phase, points=samples,
                  pouch_in_tool=self.config.pouch_in_tool if loaded else None,
                  placed_pouch=self.config.placed_pouch if placed else None),
             lambda: (self.poll(), False)[1])
@@ -179,7 +179,7 @@ class Drive:
     def arm(self, side, targets, phase, *, loaded=False):
         self.node.stage = phase
         points = self.poll()[0], *targets
-        self.validate(dense(points, .005), phase, loaded=loaded, placed=self.placed)
+        self.validate(dense(np.asarray(points), .005), phase, loaded=loaded, placed=self.placed)
         start, goal = points[0], targets[-1]
         q, v = self.poll()
         if not stationary(q, v, start) or abs(q[-1]-start[-1]) > FINGER_TOL:
@@ -257,6 +257,20 @@ class Drive:
         self.left_name = name
         report("left_observation_ready", name=name)
 
+    def home(self):
+        if self.placed or self.player.grip is not None:
+            raise RuntimeError("Clear the workcell and start a new session before homing")
+        q, _ = self.poll()
+        park = (*q[:7], *self.config.right_park, q[-1])
+        if errors(q, park)[0] > PARK_TOL:
+            self.arm("right", [park], "home_right")
+        selected = self.left_name
+        self.left(self.config.home_left)
+        self.left_name = selected
+        self.endpoint((*self.config.left[self.config.home_left], *park[7:]), finger=True)
+        self.validate([self.poll()[0]], "home_hold")
+        report("fixed_home_ready", left_pose=self.config.home_left)
+
     def follow_right(self, phase):
         q = self.poll()[0]
         targets = [(*q[:7], *right, q[-1]) for right in self.config.right[phase]]
@@ -284,7 +298,7 @@ class Drive:
         opening = (*q[:-1], self.config.open_m)
         self.validate(np.linspace(q, opening, 45), "release", loaded=True)
         withdrawal = [opening, *((*q[:7], *right, opening[-1]) for right in self.config.right["withdraw"])]
-        self.validate(dense(withdrawal, .005), "withdraw", placed=True)
+        self.validate(dense(np.asarray(withdrawal), .005), "withdraw", placed=True)
         measured, velocity = self.poll()
         if not stationary(measured, velocity, q) or abs(measured[-1]-q[-1]) > FINGER_TOL:
             raise TrackingLag("The seated pose moved during release validation")
@@ -312,7 +326,7 @@ def verify_controllers(node, observed):
 
 
 def commands(drive):
-    print("Commands: LEFT <name>, RUN, QUIT. Ctrl+C stops motion.", flush=True)
+    print("Commands: HOME, LEFT <name>, RUN, QUIT. Ctrl+C stops motion.", flush=True)
     print("Left poses: " + ", ".join(drive.config.left), flush=True)
     while True:
         # Service feedback and the perception lease while waiting for the operator.
@@ -325,10 +339,12 @@ def commands(drive):
         tokens = line.strip().split()
         if tokens and tokens[0].upper() == "LEFT" and len(tokens) == 2 and tokens[1] in drive.config.left:
             action = lambda: drive.left(tokens[1])
+        elif line.strip().upper() == "HOME":
+            action = drive.home
         elif [token.upper() for token in tokens] == ["RUN"]:
             action = drive.run
         else:
-            print("Use LEFT <known pose>, RUN or QUIT", flush=True)
+            print("Use HOME, LEFT <known pose>, RUN or QUIT", flush=True)
             continue
         try:
             drive.interlock.check()

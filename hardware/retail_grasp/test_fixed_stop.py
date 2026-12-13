@@ -130,3 +130,63 @@ def test_selected_robot_requires_a_matching_ssh_and_dds_readback():
     node.xml = "<other/>"
     with pytest.raises(RuntimeError, match="descriptions differ"):
         verify_controllers(node, observed)
+
+
+def test_home_checks_both_paths_and_preserves_the_selected_observation_pose():
+    import json
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from fixed_motion import Drive
+
+    drive = Drive.__new__(Drive)
+    start = (0.,) * 14 + (.025,)
+    left = (.03,) + (0.,) * 6
+    right = (.04,) + (0.,) * 6
+    drive.config = SimpleNamespace(right_park=right, home_left="isaac_start",
+                                   left={"isaac_start": left, "observe": (.3,) + (0.,) * 6})
+    drive.left_name = "observe"
+    drive.node = SimpleNamespace(stage="startup")
+    drive.placed = False
+    drive.player = SimpleNamespace(grip=None, command=start, finger=Mock())
+    pose = start
+    history = []
+
+    def validate(request, poll):
+        json.dumps(request, allow_nan=False)
+        points = request["points"]
+        assert points[0] == list(pose)
+        assert request["pouch_in_tool"] is None
+        history.append(("checked", request["phase"], tuple(points[-1])))
+        return {"checked": len(points)}
+
+    def move(side, start, goal):
+        nonlocal pose
+        assert pose == start
+        pose = goal
+        history.append(("moved", side, goal))
+
+    drive.planner = SimpleNamespace(request=validate)
+    drive.poll = lambda: (pose, (0.,) * 15)
+    drive.span = move
+    drive.endpoint = Mock()
+    drive.home()
+
+    right_parked = (*start[:7], *right, start[-1])
+    both_parked = (*left, *right, start[-1])
+    assert history == [
+        ("checked", "home_right", right_parked),
+        ("moved", "right", right_parked),
+        ("checked", "left_isaac_start", both_parked),
+        ("moved", "left", both_parked),
+        ("checked", "home_hold", both_parked),
+    ]
+    drive.endpoint.assert_called_once_with(both_parked, finger=True)
+    assert drive.left_name == "observe"
+    drive.player.finger.publish.assert_not_called()
+
+    drive.player.grip = object()
+    history.clear()
+    with pytest.raises(RuntimeError, match="Clear the workcell"):
+        drive.home()
+    assert not history

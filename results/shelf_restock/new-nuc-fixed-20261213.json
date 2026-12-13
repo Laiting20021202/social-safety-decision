@@ -93,5 +93,84 @@
       "Current shelf clearance and measured start",
       "Physical stop and fixed placement"
     ]
+  },
+  "home_preflight": {
+    "captured_utc": "2026-12-13T07:42:39.697974+00:00",
+    "can_receipt_sha256": "5ddb72eae34ec5e26338f7183e830f68bffee9cc9a97535281ee2f573974e76f",
+    "interfaces": {
+      "can1": {
+        "state": "ERROR-ACTIVE",
+        "rx_delta": 1600,
+        "tx_delta": 1600
+      },
+      "can2": {
+        "state": "ERROR-ACTIVE",
+        "rx_delta": 1600,
+        "tx_delta": 1600
+      }
+    },
+    "kernel_log_observed": false,
+    "hardware_components": [
+      {
+        "name": "openarm_right_hardware_interface",
+        "id": 3,
+        "state": "active"
+      },
+      {
+        "name": "openarm_left_hardware_interface",
+        "id": 3,
+        "state": "active"
+      }
+    ],
+    "active_controllers": 5,
+    "hold_reference_verified": true,
+    "physical_motion_commands_sent": 0,
+    "isaac_start_reference": {
+      "archive_member": "take13/direct-grasp-oxz79evf/request.json",
+      "joint_order": "joint1 through joint7 on each arm",
+      "arm_positions_rad": {
+        "left": [
+          -0.005673462138421353,
+          -0.035462810084284487,
+          -0.007746035326752128,
+          0.013358731272454988,
+          -0.008968571615667881,
+          0.013569599965225273,
+          0.020928707969933118
+        ],
+        "right": [
+          -7.322180383742881e-05,
+          0.03746885133661243,
+          -0.004465833610713156,
+          0.012655215744766572,
+          0.007847082591663963,
+          -0.007374687818613379,
+          -0.013848427221357209
+        ]
+      },
+      "largest_measured_difference_rad": 0.040329917942243,
+      "largest_measured_difference_joint": "openarm_right_joint2"
+    },
+    "out_of_bounds_feedback": {
+      "openarm_left_joint4": {
+        "position_rad": -0.007438773174639479,
+        "lower_rad": 0.0
+      },
+      "openarm_right_finger_joint1": {
+        "position_m": -5.6099345208442526e-05,
+        "lower_m": 0.0
+      }
+    },
+    "isolated_moveit": {
+      "model": "Live New NUC URDF with archived SRDF and an offline workcell fixture",
+      "measured_start": "Rejected before either arm was commanded",
+      "in_bounds_fixture_samples": {
+        "home_right": 19,
+        "home_left": 16,
+        "home_hold": 1
+      }
+    },
+    "local_tests_passed": 332,
+    "physical_home_and_placement": "Pending fresh in-bounds feedback, surveyed workcell, paired camera guard and attended acceptance"
   }
 }

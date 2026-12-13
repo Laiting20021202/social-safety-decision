@@ -12,7 +12,7 @@ Copy [the profile template](fixed-new.example.json) and fill it with measurement
 | `workcell` directory | Save `native.urdf` from the live `/openarm_dev_lab/robot_description`, the matching MoveIt `robot.srdf` and a physical pouch print `reference.jpg`. The URDF must match the live bytes and the verified hardware interface for each arm. |
 | `workcell/request.json` | Use the surveyed physical `scene`. The reference pouch and shelf view use `occupied_front_m`, `board_x_m`, `occupied_center_m` and `deck_z_m`. Include `scene.visible_bounds_m` as the surveyed XY min and max for pouch tracking. Use `chest.size` as decoded RGB `[height, width]`, `chest.base_from_chest` as the same matrix saved in the mount, and `chest.print_scale_m` as the width and height of the reference print in metres. Include the joint snapshot under `joints` for viewer initialization. Motion replaces it with current feedback in the MoveIt request. Supply `fixed_obstacles` with measured `support` and `shelf` AABBs and any other obstacles in the motion volume. Each object has min and max XYZ in the base frame in metres. `placed_fixed_pouch` is reserved for the withdrawal check. |
 | `mount.json` | Set `cameras` to the serial map, `robot_sha256` to the URDF hash, and `base_from_chest` and `hand_from_wrist` to the measured rigid 4 × 4 optical transforms in metres. The chest is `camera1` (serial `243522070379`) and the left wrist is `fixed_left` (serial `327322062928`). Save `errors_mm` and `errors_deg` as paired residual arrays with at least six entries. The profile limits each residual to 15 mm and 2°. Under `camera_info.camera1` and `camera_info.fixed_left`, save `size` as `[width, height]`, nine row-major `K` values, distortion vector `D` and `distortion_model` from live ROS CameraInfo. |
-| Route file | Set `robot_sha256` and `workcell_sha256` from the exact URDF and request file bytes. Record `left_poses` as named seven-joint vectors in radians, a `default_left` name, and `right_park`. In `right_stages`, give seven-joint waypoints for `approach`, `lift`, `transfer`, `seat` and `withdraw`. The last withdrawal waypoint is `right_park`. Also record `open_m` for the gripper opening within the measured limits and the 18–44 mm software range, `pouch_in_tool` as a rigid tool-from-pouch transform in metres, and `placed_pouch_bounds_m` as the surveyed min and max XYZ corners in the base frame. |
+| Route file | Set `robot_sha256` and `workcell_sha256` from the exact URDF and request file bytes. Record `left_poses` as named seven-joint vectors in radians, a `default_left` observation pose, and `right_park`. The optional `home_left` names an entry in `left_poses` for `HOME`. It defaults to `default_left`. In `right_stages`, give seven-joint waypoints for `approach`, `lift`, `transfer`, `seat` and `withdraw`. The last withdrawal waypoint is `right_park`. Also record `open_m` for the gripper opening within the measured limits and the 18–44 mm software range, `pouch_in_tool` as a rigid tool-from-pouch transform in metres, and `placed_pouch_bounds_m` as the surveyed min and max XYZ corners in the base frame. |
 
 Profile validation checks format, hashes, bounds and joint limits. The surveyed workspace and route still need on-site review for coverage, clearance and the actual pouch fit.
 
@@ -30,9 +30,12 @@ After the physical preflight, on-site support, clearance and authorization are i
 
 | Terminal command | Behavior |
 |---|---|
+| `HOME` | With the workcell clear and the gripper empty, check and return the right arm to `right_park` first, then check and move the left arm to `home_left`. Verify the measured hold of both arms and the current gripper position. The left observation pose selected for the next `RUN` is preserved. |
 | `LEFT <name>` | Move at the fixed arm rate to a taught left observation pose with the right arm stationary at its taught park. |
 | `RUN` | Check the selected left pose and take one pouch through the taught approach, lift, transfer, seat and withdrawal. Check the grip from measured feedback. MoveIt validates dense samples from current joints using the surveyed obstacles and the carried or placed pouch geometry as applicable. The right arm ends at `right_park` and the left stays at the observation pose. |
 | `QUIT` | End an idle terminal session. Use Ctrl+C to interrupt an active command. |
+
+For `HOME`, MoveIt checks each required span from the joints measured immediately before it and then checks the final held state. Each move requires the same hand-clear lease as `LEFT` and `RUN`. The gripper receives no new command. If the session is holding a pouch or has completed placement, clear the workcell before starting a new session for `HOME`.
 
 ## Data flow and stop behavior
 
@@ -52,7 +55,9 @@ flowchart LR
         Pair["fixed_perception.py / RGB, CameraInfo and exposure-matched wrist FK"]
         Viewer["cod_grasp_rviz / stage E hand boxes, workspace guard and pouch overlays"]
         RViz["RViz / left-shoulder view"]
-        Motion["fixed_motion.py / attended terminal and fixed waypoints"]
+        Terminal["Attended terminal / HOME, LEFT, RUN and QUIT"]
+        Motion["fixed_motion.py / checked paths and measured hold"]
+        Terminal -->|"HOME checks right park, then left home, then final hold"| Motion
         Pair -->|"Fresh RGB hand evidence"| Viewer
         Viewer -->|"/cod_grasp/hand_stop and /cod_grasp/fixed_guard"| Motion
         Motion -->|"/cod_grasp/held_pouch"| Viewer
@@ -74,7 +79,7 @@ flowchart LR
     Readback -->|"SSH JSON / controller claims, live URDF and publisher participant ID"| Motion
     Pair -->|"SSH / calibrated RGB pair and same-exposure MediaPipe regions"| Model
     Model -->|"SSH / scene_hand cells, 3D boxes and synchronized scene points"| Viewer
-    Motion -->|"stdin / fixed_validate with measured joints and candidate samples"| Worker
+    Motion -->|"stdin / fixed_validate with measured joints, path samples and the HOME hold"| Worker
     Worker -->|"stdout / validation result"| Motion
     Motion -->|"DDS /openarm_dev_lab/{left,right}_joint_trajectory_controller/joint_trajectory and /openarm_dev_lab/right_gripper_controller/commands"| Driver
 ```
@@ -86,6 +91,14 @@ The guard starts stopped. It requires joints younger than 250 ms, a paired Thor 
 The Bool at `/cod_grasp/hand_stop` can veto motion when true. Permission requires a fresh `std_msgs/msg/String` lease on `/cod_grasp/fixed_guard` containing the session, wall-clock `stamp_ns`, `stop` and a digest of the profile, URDF, workcell request, camera mount and resolved `control_namespace`. The lease expires after 350 ms. Motion checks that both topics have one expected publisher from the same DDS participant. STOP or lease loss during motion ends the command and ceases to refresh the finite arm trajectory windows. The gripper retains its last commanded opening. This path issues no automatic release or resume. Finite trajectory expiration and the existing controller determine the physical response. The lease duration is not a measured stop time.
 
 ## Verification and remaining work
+
+### December 13 HOME preflight, 15:42:39 local time
+
+The read-only check observed the existing hold, two active arm hardware components and five active controllers. Both CAN buses were `ERROR-ACTIVE`, with RX and TX each increasing by 1,600 packets per bus. The kernel log was unavailable. The check sent zero motion commands.
+
+The candidate HOME reference comes from the initial arm joints in the Isaac recording archive at `take13/direct-grasp-oxz79evf/request.json`. The `home_preflight.isaac_start_reference` record lists joint 1 through joint 7 for each arm. Treat these values as a starting point for measuring and checking the physical workcell before building a deployable route. [HOME evidence](../../results/shelf_restock/new-nuc-fixed-20261213.json) · [Take 13 Isaac record](../../results/shelf_restock/retail-voxel-sync-20261211.json)
+
+Isolated MoveIt used the live New NUC URDF, the archived SRDF and offline fixture geometry. It rejected the physical starting state before either arm was staged. The raw left fourth joint measured −0.007438773 rad and the right gripper −5.609935 × 10⁻⁵ m, both below their zero lower limits. An in-bounds offline fixture passed 19 right-arm samples, 16 left-arm samples and one final hold sample. All 332 local tests passed. Physical HOME remains pending fresh in-bounds feedback, a surveyed workcell and a live paired-camera guard.
 
 ### December 13 controller check, 15:23–15:27 local time
 

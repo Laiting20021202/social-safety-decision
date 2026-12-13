@@ -285,12 +285,15 @@ class Planning:
         # of a micrometre (or microradian) beyond its decimal URDF value.
         # Normalize only that numerical band; actual out-of-range states fail.
         epsilon = 1e-6
-        if (
-            not np.isfinite(positions).all()
-            or np.any(positions < self.limits[:, 0] - epsilon)
-            or np.any(positions > self.limits[:, 1] + epsilon)
-        ):
-            raise ValueError("joint outside V10 bounds")
+        lower, upper = self.limits.T
+        outside = ~np.isfinite(positions) | (positions < lower - epsilon) | (positions > upper + epsilon)
+        if outside.any():
+            details = [
+                f"{name}={position:.7g} outside [{lo:.7g}, {hi:.7g}]"
+                for name, position, (lo, hi), invalid in zip(NAMES, positions, self.limits, outside, strict=True)
+                if invalid
+            ]
+            raise ValueError("joint outside V10 bounds. " + ", ".join(details))
         positions = np.clip(positions, self.limits[:, 0], self.limits[:, 1]).tolist()
         return RobotState(
             joint_state=JointState(name=NAMES, position=positions),
