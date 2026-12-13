@@ -528,10 +528,10 @@ class Native(Node):
                 report('rest_target_adjusted', joint=name, measured_rad=measured, target_rad=target)
         return (*arms, pose[-1])
 
-    def existing_hold(self, rest):
+    def existing_hold(self, rest, *, buses=BUS):
         self.ready()
         model = ElementTree.fromstring(self.xml)
-        for side, bus in BUS.items():
+        for side, bus in buses.items():
             hw = model.find(f"./ros2_control[@name='openarm_{side}_hardware_interface']/hardware")
             if (hw is None or hw.findtext('plugin') != 'openarm_hardware/OpenArm_v10HW'
                     or hw.findtext("param[@name='can_interface']") != bus):

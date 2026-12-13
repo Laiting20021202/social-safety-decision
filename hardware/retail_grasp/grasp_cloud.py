@@ -259,9 +259,11 @@ class VisibleHands:
 class GraspCloud:
     """Keep only the latest paired exposures. The worker has no ROS control interface."""
 
-    def __init__(self, camera_node, folder, chest, scene):
+    def __init__(self, camera_node, folder, chest, scene, *, fixed=None):
         from active.hand_voxel_gate import checkpoint
 
+        self.fixed = fixed
+        self.paired_stamp = 0
         self.pair = self.latest = self.chest_image = None
         self.new_pair = threading.Event()
         self.hand_checkpoint = checkpoint()
@@ -277,7 +279,8 @@ class GraspCloud:
         sources = []
         for name in (CHEST, WRIST):
             for kind, topic in ((CompressedImage, f"/cod_grasp/input/{name}"),
-                                (CameraInfo, f"/camera/{name}{INFO}")):
+                                (CameraInfo, f"/camera/{name}{INFO}" if fixed is None
+                                 else f"/cod_grasp/input/{name}/camera_info")):
                 sources.append(message_filters.Subscriber(camera_node, kind, topic, qos_profile=qos_profile_sensor_data))
         self.sync = message_filters.ApproximateTimeSynchronizer(sources, 20, MAX_SKEW_NS / 1e9)
         self.sync.registerCallback(self.receive)
@@ -329,14 +332,18 @@ class GraspCloud:
         from active.hand_voxel_gate import display_only
 
         try:
-            _, runtime, _ = station.temporal_sources()
-            rig = json.loads((runtime / "config/camera-calibration.json").read_text())
-            wrist = rig["link_from_optical"][rig["camera_links"].index("openarm_left_hand")]
-            calibration = Model((self.folder / "native.urdf").read_text()), rigid(self.chest), rigid(wrist)
-            from active.handoff import FixtureProjection
-
             request = json.loads((self.folder / "request.json").read_text())
-            survey = FixtureProjection(self.folder, request)
+            if self.fixed is None:
+                _, runtime, _ = station.temporal_sources()
+                rig = json.loads((runtime / "config/camera-calibration.json").read_text())
+                wrist = rig["link_from_optical"][rig["camera_links"].index("openarm_left_hand")]
+                calibration = Model((self.folder / "native.urdf").read_text()), rigid(self.chest), rigid(wrist)
+                from active.handoff import FixtureProjection
+
+                survey = FixtureProjection(self.folder, request)
+            else:
+                calibration = self.fixed.calibration
+                survey = None
             corners = np.array(list(product(*self.reference.T)))
             seen = pair_seen = (0, 0)
             last_surface = last_empty = 0
@@ -392,8 +399,15 @@ class GraspCloud:
                                   and all(t > old for t, old in zip(times, pair_seen))
                                   and all(abs(t-q[0]) <= 25_000_000 for t, q in zip(times, joints)))
                         if usable:
-                            views = [canonical(view(name, rgb, info), eye)
-                                     for name, eye, (rgb, info) in zip((CHEST, WRIST), ("chest", "wrist"), pair)]
+                            if self.fixed is None:
+                                views = [canonical(view(name, rgb, info), eye)
+                                         for name, eye, (rgb, info) in zip((CHEST, WRIST), ("chest", "wrist"), pair)]
+                            else:
+                                views = self.fixed.views(pair)
+                                if views is None:
+                                    self.paired_stamp = 0
+                                    self.status = "CAMERA CALIBRATION CHANGED"
+                                    continue
                             q = exposure_pose(views, joints, calibration)
                             uv, z = project(corners, views[1])
                             in_wrist = (z > .05) & np.all((uv >= [0, 0]) & (uv < [640, 360]), axis=1)
@@ -441,6 +455,8 @@ class GraspCloud:
                                         # Missing 2D evidence is not a negative observation.
                                         print(json.dumps(dict(event="unmatched_hand_pair", stamps=times)), flush=True)
                                         continue
+                                    if self.fixed is not None:
+                                        self.paired_stamp = min(times)
                                     packet = None
                                     if has_hand:
                                         packet = {**result["hand_geometry"], "stamps": times,
@@ -472,7 +488,7 @@ class GraspCloud:
                                         continue
                     # The fixed camera supplies its own current RGB geometry when
                     # the moving camera looks away or misses an exposure.
-                    if stamps == seen or stamps[1] <= last_surface:
+                    if survey is None or stamps == seen or stamps[1] <= last_surface:
                         continue
                     reading = self.hand_watch.result if self.hand_watch is not None else None
                     if (reading and reading.get("camera_pair_valid")
@@ -507,6 +523,7 @@ class GraspCloud:
                     self.status = f"CHEST RGB / {anchors} SHELF LANDMARKS"
                     last_surface = stamps[1]
         except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+            self.paired_stamp = 0
             self.status = "INFERENCE UNAVAILABLE"
             print(f"Thor Temporal MASt3R: {exc}", flush=True)
 

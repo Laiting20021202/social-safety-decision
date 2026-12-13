@@ -601,6 +601,20 @@ def solve(task, cmd):
         raise ValueError("bad measured joint state")
     task.q.update(zip(JOINTS, q))
     op = cmd["op"]
+    if op == "fixed_validate":
+        if "fixed_obstacles" not in task.req:
+            raise ValueError("Fixed validation requires the measured physical workcell")
+        from geometry import rigid
+
+        bag = rigid(cmd["pouch_in_tool"]) if cmd.get("pouch_in_tool") is not None else None
+        placed = cmd.get("placed_pouch")
+        if placed is not None:
+            if task.req["fixed_obstacles"].get("placed_fixed_pouch") != placed:
+                task.req["fixed_obstacles"]["placed_fixed_pouch"] = placed
+                task.update(task.req["scene"])
+        elif task.req["fixed_obstacles"].pop("placed_fixed_pouch", None) is not None:
+            task.update(task.req["scene"])
+        return validate(task, np.asarray(cmd["points"]), cmd["phase"], bag)
     if op == "transfer" and "bottom_boxes" in cmd and task.req.get("grasp_test"):
         boxes = cmd.get("bottom_boxes", [])
         if boxes != getattr(task, "bottom_boxes", []):

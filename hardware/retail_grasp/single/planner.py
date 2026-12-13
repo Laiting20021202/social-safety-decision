@@ -154,6 +154,23 @@ class Planning:
     def update(self, scene, lift_buffer=0.0):
         from moveit_msgs.srv import ApplyPlanningScene
 
+        if "fixed_obstacles" in self.req:
+            request = ApplyPlanningScene.Request()
+            request.scene.is_diff = request.scene.robot_state.is_diff = True
+            for name, bounds in self.req["fixed_obstacles"].items():
+                lo, hi = np.asarray(bounds)
+                request.scene.world.collision_objects.append(box(name, (lo + hi) / 2, hi - lo))
+            placed = "placed_fixed_pouch" in self.req["fixed_obstacles"]
+            if not placed and getattr(self, "fixed_slot_present", False):
+                from moveit_msgs.msg import CollisionObject
+
+                request.scene.world.collision_objects.append(
+                    CollisionObject(id="placed_fixed_pouch", operation=CollisionObject.REMOVE))
+            request.scene.allowed_collision_matrix = self.pedestal_matrix(("support",))
+            if not self.call(ApplyPlanningScene, request).success:
+                raise RuntimeError("MoveIt rejected the fixed workcell")
+            self.fixed_slot_present = placed
+            return
         (x0, y0), (x1, y1) = np.asarray(scene["visible_bounds_m"])
         h, x = scene["deck_z_m"], scene["board_x_m"]
         from active.pouch import reference_bounds

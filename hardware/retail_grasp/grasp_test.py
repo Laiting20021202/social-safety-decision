@@ -125,10 +125,12 @@ def held_markers(offset, *, rgb_corrected=False, released=False, size=None):
 class HandWatch:
     """Use each new pair of camera images without extrapolating hand motion."""
 
-    def __init__(self, images, detections, joints, model, temporal=None):
+    def __init__(self, images, detections, joints, model, temporal=None, *, fixed=None):
         from grasp_images import PrintedSurface
 
-        self.printed = PrintedSurface(REFERENCE / "reference.jpg",
+        self.fixed = fixed
+        ref = REFERENCE if fixed is None else fixed.workcell
+        self.printed = PrintedSurface(ref / "reference.jpg",
                                       station.ROOT / "research/three_bag_imitation/cod_snack_workcell.jpg")
         self.images = images
         self.detections = detections
@@ -143,10 +145,10 @@ class HandWatch:
         self.views = {}
         self.shelf_boxes = (0, [])
         self.chest_info = self.wrist_info = None
-        images.node.create_subscription(CameraInfo, "/camera/camera1/color/camera_info",
-                                        self.camera_info, qos_profile_sensor_data)
-        images.node.create_subscription(CameraInfo, "/camera/fixed_left/color/camera_info",
-                                        self.camera_info, qos_profile_sensor_data)
+        for name in (CHEST, WRIST):
+            channel = (f"/camera/{name}/color/camera_info" if fixed is None
+                       else f"/cod_grasp/input/{name}/camera_info")
+            images.node.create_subscription(CameraInfo, channel, self.camera_info, qos_profile_sensor_data)
         self.stop = threading.Event()
         self.thread = threading.Thread(target=self.run, daemon=True)
         self.thread.start()
@@ -182,14 +184,21 @@ class HandWatch:
 
         from active.handoff import FixtureProjection
 
-        reference = json.loads((REFERENCE / "request.json").read_text())
-        locator = FixtureProjection(REFERENCE, reference)
         from grasp_background import SurveyedCarton, exposure_joints
-        carton = SurveyedCarton(*locator.measured_board) if locator.measured_board else None
-        _, runtime, _ = station.temporal_sources()
-        rig = json.loads((runtime / "config/camera-calibration.json").read_text())
-        wrist_mount = np.asarray(rig["link_from_optical"][rig["camera_links"].index("openarm_left_hand")])
-        chest_pose = np.asarray(reference["chest"]["base_from_chest"])
+
+        if self.fixed is None:
+            reference = json.loads((REFERENCE / "request.json").read_text())
+            locator = FixtureProjection(REFERENCE, reference)
+            carton = SurveyedCarton(*locator.measured_board) if locator.measured_board else None
+            _, runtime, _ = station.temporal_sources()
+            rig = json.loads((runtime / "config/camera-calibration.json").read_text())
+            wrist_mount = np.asarray(rig["link_from_optical"][rig["camera_links"].index("openarm_left_hand")])
+            chest_pose = np.asarray(reference["chest"]["base_from_chest"])
+            serials = SERIALS
+        else:
+            _, chest_pose, wrist_mount = self.fixed.calibration
+            locator = carton = None
+            serials = self.fixed.serials
 
         def remove_carton(image, boxes, shapes, info, pose):
             if (carton is None or not boxes or info is None or pose is None or (info.height, info.width) != image.shape[:2]):
@@ -246,7 +255,7 @@ class HandWatch:
                         links = self.model.frames(dict(zip((*JOINTS, LEFT_FINGER), sample[1])))
                         hand = np.linalg.solve(links["openarm_body_link0"], links["openarm_left_hand"])
                         k = np.asarray(info.k).reshape(3, 3)
-                        view = locator.locate(image, k, np.asarray(info.d))
+                        view = locator.locate(image, k, np.asarray(info.d)) if locator is not None else None
                         if view:
                             # The imaged optical center must lie inside the left hand's camera housing.
                             view["candidates"] = [pose for pose in view["candidates"] if np.all(
@@ -262,7 +271,7 @@ class HandWatch:
                 chest_t, chest_boxes, chest_shapes = chest_sample or (0, [], [])
                 last = max(ct, last[0]), wt
                 shelf_stamp, shelf_boxes = self.shelf_boxes
-                row = dict(run="workstation", serials=SERIALS, veto=False, independent=True,
+                row = dict(run="workstation", serials=serials, veto=False, independent=True,
                                    stamps=[chest_t, wt], hands=chest_boxes, hand_shapes=chest_shapes,
                                    wrist_boxes=boxes, wrist_shapes=shapes, wrist_view=view,
                                    shelf_stamp_ns=shelf_stamp, shelf_boxes_m=shelf_boxes,
@@ -345,16 +354,22 @@ def isaac_io():
     return True
 
 
-def camera_reader(stack, *, relay=False):
-    prior = json.loads((REFERENCE / "request.json").read_text())
+def camera_reader(stack, *, relay=False, fixed=None):
+    prior = fixed.request if fixed is not None else json.loads((REFERENCE / "request.json").read_text())
     context = Context()
-    rclpy.init(context=context, domain_id=198 if isaac_io() else 4)
+    domain = fixed.control_domain if fixed is not None else 198 if isaac_io() else 4
+    rclpy.init(context=context, domain_id=domain)
     stack.callback(rclpy.try_shutdown, context=context)
     reader = RGBReader(tuple(prior["chest"]["size"]), independent=True)
     # The existing Wi-Fi path delivers the small ROS samples but drops large
     # camera datagrams. Read the stock ROS camera topics through SSH stdout.
     reader.start(context, subscribe=False)
     stack.callback(reader.close)
+    if fixed is not None:
+        from fixed_camera import attach
+
+        attach(stack, reader, fixed, fixed.serials)
+        return reader
     if not relay:
         for name in (CHEST, WRIST):
             reader.node.create_subscription(
@@ -406,24 +421,31 @@ def camera_echo(stack, name, receive):
     stack.callback(close)
 
 
-def view():
+def view(*, fixed=None):
     with ExitStack() as stack:
-        images = camera_reader(stack, relay=True)
+        images = camera_reader(stack, relay=True, fixed=fixed)
         from grasp_cloud import GraspCloud, VisibleHands
 
         tf_remap = ["--ros-args", "-r", "/tf:=/cod_grasp/tf", "-r",
                     "/tf_static:=/cod_grasp/tf_static"]
         node = rclpy.create_node("cod_grasp_rviz", cli_args=tf_remap)
         stack.callback(node.destroy_node)
-        req = json.loads((REFERENCE / "request.json").read_text())
-        robot = Robot(node, REFERENCE, req, description_topic="/cod_grasp/display_model")
-        temporal = GraspCloud(images.node, REFERENCE, req["chest"]["base_from_chest"], req["scene"])
+        ref = REFERENCE if fixed is None else fixed.workcell
+        req = fixed.request if fixed is not None else json.loads((ref / "request.json").read_text())
+        robot = Robot(node, ref, req, description_topic="/cod_grasp/display_model")
+        chest_pose = fixed.calibration[1] if fixed is not None else req["chest"]["base_from_chest"]
+        temporal = GraspCloud(images.node, ref, chest_pose, req["scene"], fixed=fixed)
         stack.callback(temporal.close)
         joint_frame = [None]
 
         def read_joints(msg):
             result = dict(zip(msg.name, msg.position))
             if all(np.isfinite(result.get(name, np.nan)) for name in (*JOINTS, LEFT_FINGER)):
+                if fixed is not None:
+                    owners = node.get_publishers_info_by_topic("/joint_states")
+                    if len(owners) != 1 or (owners[0].node_namespace, owners[0].node_name) != ("/", "joint_state_broadcaster"):
+                        joint_frame[0] = None
+                        return
                 stamp = msg.header.stamp.sec * 10**9 + msg.header.stamp.nanosec
                 temporal.feedback(stamp, result)
                 joint_frame[0] = (time.monotonic(), stamp, result)
@@ -443,18 +465,21 @@ def view():
         shelf_objects, shelf_stamp, shelf_stale = [], 0, False
         detections = node.create_publisher(String, "/cod_grasp/detections", qos_profile_sensor_data)
         watch = HandWatch(images, detections, temporal.joints, robot.model,
-                          temporal if temporal.hand_checkpoint else None)
+                          temporal if temporal.hand_checkpoint else None, fixed=fixed)
         hands = VisibleHands()
         hand_geometry = 0, []
         previous_hands = set()
         stack.callback(watch.close)
         from grasp_images import WorkcellBoxes
         from grasp_tracks import PouchTrack
-        _, runtime, _ = station.temporal_sources()
-        rig = json.loads((runtime / "config/camera-calibration.json").read_text())
-        tracker = PouchTrack(REFERENCE / "reference.jpg", np.asarray(req["chest"]["print_scale_m"]), req["scene"])
-        semantic = WorkcellBoxes(robot.model, temporal.joints, req["chest"]["base_from_chest"],
-                                 rig["link_from_optical"][rig["camera_links"].index("openarm_left_hand")], tracker)
+        if fixed is None:
+            _, runtime, _ = station.temporal_sources()
+            rig = json.loads((runtime / "config/camera-calibration.json").read_text())
+            wrist_mount = rig["link_from_optical"][rig["camera_links"].index("openarm_left_hand")]
+        else:
+            wrist_mount = fixed.calibration[2]
+        tracker = PouchTrack(ref / "reference.jpg", np.asarray(req["chest"]["print_scale_m"]), req["scene"])
+        semantic = WorkcellBoxes(robot.model, temporal.joints, chest_pose, wrist_mount, tracker)
         temporal.tracker = tracker
         node.create_subscription(MarkerArray, HELD_TOPIC, semantic.grip, LATCHED)
         state = {"stopped": None}
@@ -462,7 +487,37 @@ def view():
         def read_bool(msg):
             state["stopped"] = msg.data
 
-        node.create_subscription(Bool, STOP_TOPIC, read_bool, LATCHED)
+        if fixed is None:
+            node.create_subscription(Bool, STOP_TOPIC, read_bool, LATCHED)
+        else:
+            from uuid import uuid4
+            from fixed_profile import HEARTBEAT_TOPIC
+            from fixed_stop import WorkspaceStop
+
+            ws = WorkspaceStop(fixed.workspace)
+            stop = node.create_publisher(Bool, STOP_TOPIC, LATCHED)
+            heartbeat = node.create_publisher(String, HEARTBEAT_TOPIC, 8)
+            session = uuid4().hex
+            last_reason = object()
+
+            def send_stop():
+                nonlocal last_reason
+                joints = joint_frame[0]
+                now = time.time_ns()
+                reason = images.failure or ws.reason(
+                    watch.result, temporal.latest_hand, temporal.paired_stamp,
+                    joints[1] if joints is not None else 0, now)
+                stopped = reason is not None
+                stop.publish(Bool(data=stopped))
+                heartbeat.publish(String(data=json.dumps(dict(session=session, stamp_ns=now, stop=stopped,
+                                                               profile_sha256=fixed.guard_digest))))
+                state["stopped"] = stopped
+                if last_reason != reason:
+                    report("fixed_perception", stopped=stopped, reason=reason)
+                    last_reason = reason
+
+            stop.publish(Bool(data=True))
+            node.create_timer(.075, send_stop)
         env = os.environ.copy()
         env.pop("QT_QPA_PLATFORM_PLUGIN_PATH", None)
         env.pop("QT_QPA_FONTDIR", None)

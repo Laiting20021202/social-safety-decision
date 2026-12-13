@@ -11,12 +11,19 @@ OpenArm ROS 2 workspace for the thesis **Active Visual Perception and Dynamic Ri
 | Preview the route without sending motion commands | Run `./hardware/retail_grasp/openarm-cod-test grasp-test --preview` from the workstation with live cameras, joint feedback, and the taught reference data. [Test handbook](hardware/retail_grasp/README.md#grasp-test-固定工位單包夾取) |
 | Run the same test against Isaac | `./hardware/retail_grasp/openarm-cod-test grasp-test --isaac --start` uses live PhysX feedback and two RTX cameras on localhost domain 198, with the same Thor and RViz setup as hardware. Use `--hand inside` or `--hand outside` to select a visitor path and `--feed-offset-mm` to shift the initial pouch. [Hardware and Isaac architecture](hardware/retail_grasp/sim3d/grasp-parity.svg) · [Simulation commands and trial conditions](hardware/retail_grasp/sim3d/README.md#固定工位共用取放測試) · [Parity skill](.agents/skills/openarm-sim-parity/SKILL.md) |
 | Run the convenience-store demo | `./hardware/retail_grasp/voxel-grasp-test --isaac --start --hand inside` opens the store with the calibrated hand model and a left-shoulder RViz view. Thor returns scene points and 3D hand evidence from the same RGB pair. [Setup, data flow and checks](hardware/retail_grasp/sim3d/X9.md) · [December 11 measurements](results/shelf_restock/retail-voxel-sync-20261211.json) |
+| Prepare the New NUC fixed-route test | `./hardware/retail_grasp/fixed-test together --profile /path/to/new-nuc.json --check` checks the site inputs offline. [Setup, controls and verification limits](hardware/retail_grasp/FIXED_NEW_NUC.md) |
 | Prepare an attended hardware test | [Startup and support requirements](hardware/retail_grasp/NOTES.md) · [Test procedure and ROS 2 interfaces](hardware/retail_grasp/README.md#grasp-test-固定工位單包夾取) |
 | Review the frozen 15-trial Isaac validation | [Measured outcomes, per-trial recordings, and workstation parity](results/shelf_restock/20261210-isaac-shared-grasp-validation/README.md) |
 | Review the Isaac chest-only mapping and placement pilots | [Point clouds, closed-grip press, and open-finger seating](results/shelf_restock/20261210-isaac-chest-tracking/README.md) |
 | Review the December 10 pre-fix Isaac comparison | [Trial protocol, individual recordings, and measured outcomes](results/shelf_restock/20261210-isaac-trials/README.md) |
 | Review the December 9 evidence | [Existing controller connection](results/shelf_restock/20261209-manual-domain/README.md) · [Startup checks](results/shelf_restock/20261209-manual-start/README.md) · [Thor measurements](results/shelf_restock/20261209-manual-thor/README.md) · [Request validation and RViz screenshot](results/shelf_restock/20261209-request-box/README.md) |
 | Find other test modes | [`shelf-auto` and `shelf-stop`](hardware/retail_grasp/README.md#shelf-auto-固定工位自動上架) · [`single-pouch` viewpoint and route preview](hardware/retail_grasp/single/README.md) |
+
+### New NUC fixed-route workflow
+
+The workstation validates taught waypoints against the surveyed shelf with private MoveIt and uses the existing New NUC ROS 2 Humble controllers. Thor runs the same Temporal MASt3R and stage E hand model as the December 11 demo, using paired physical chest and left-wrist RGB. The motion process depends on a fresh hand-clear lease. A stop during a command ends the session without automatic resumption.
+
+This entry passed 329 targeted offline tests, including isolated DDS, and a separate MoveIt smoke test. The New NUC arm buses showed no advancing feedback. The paired ROS camera streams and physical pick, place and stop are unverified. [Site profile and controls](hardware/retail_grasp/FIXED_NEW_NUC.md) · [December 13 evidence](results/shelf_restock/new-nuc-fixed-20261213.json)
 
 ### Single-pouch test workflow
 

@@ -1,0 +1,15 @@
+{
+  "control_domain": null,
+  "camera_domain": null,
+  "ros_container": null,
+  "arm_can": {"left": null, "right": null},
+  "camera_topics": {
+    "camera1": {"node": null, "prefix": null, "frame": null},
+    "fixed_left": {"node": null, "prefix": null, "frame": null}
+  },
+  "workspace_bounds_m": null,
+  "workcell": null,
+  "mount": null,
+  "hand_checkpoint": null,
+  "route": null
+}

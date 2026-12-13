@@ -1,0 +1,90 @@
+# New NUC fixed-route pouch test
+
+The attended workflow places one pouch on the surveyed physical shelf. The left arm holds a named observation pose and the right arm follows recorded joint waypoints. The workstation reads live joint feedback, checks the route with private MoveIt and sends commands to the New NUC's existing ROS 2 Humble controllers. The workstation and Thor also run the paired-camera hand and point-cloud pipeline used for the [December 11 Isaac demo](sim3d/X9.md). The pouch overlay combines print evidence and gripper forward kinematics for inspection. It does not steer this fixed route.
+
+## Profile for the physical workcell
+
+Copy [the profile template](fixed-new.example.json) and fill it with measurements from this installation. The template is incomplete. Paths can be absolute or relative to the profile. Keep the previous hardware route and Isaac poses as separate records.
+
+| Input | Fields and source |
+|---|---|
+| Site profile | Set the observed `control_domain`, `camera_domain` and running `ros_container`. Confirm which of `can1` and `can2` serves each arm and enter `arm_can.left` and `arm_can.right`. The base uses `can0`. In `camera_topics`, assign each camera its full ROS `node`, topic `prefix` and actual optical `frame`. Supply measured `workspace_bounds_m` as min and max XYZ corners in `openarm_body_link0` in metres. Include the arm, gripper and carried pouch along the taught route when surveying the protected area. Set the `workcell`, `mount`, `hand_checkpoint` and `route` paths. The checkpoint must match the stage E SHA-256 in [the profile reader](fixed_profile.py). |
+| `workcell` directory | Save `native.urdf` from the running `/robot_description`, the matching MoveIt `robot.srdf` and a physical pouch print `reference.jpg`. The URDF must match the live bytes and the verified hardware interface for each arm. |
+| `workcell/request.json` | Use the surveyed physical `scene`. The reference pouch and shelf view use `occupied_front_m`, `board_x_m`, `occupied_center_m` and `deck_z_m`. Include `scene.visible_bounds_m` as the surveyed XY min and max for pouch tracking. Use `chest.size` as decoded RGB `[height, width]`, `chest.base_from_chest` as the same matrix saved in the mount, and `chest.print_scale_m` as the width and height of the reference print in metres. Include the joint snapshot under `joints` for viewer initialization. Motion replaces it with current feedback in the MoveIt request. Supply `fixed_obstacles` with measured `support` and `shelf` AABBs and any other obstacles in the motion volume. Each object has min and max XYZ in the base frame in metres. `placed_fixed_pouch` is reserved for the withdrawal check. |
+| `mount.json` | Set `cameras` to the serial map, `robot_sha256` to the URDF hash, and `base_from_chest` and `hand_from_wrist` to the measured rigid 4 × 4 optical transforms in metres. The chest is `camera1` (serial `243522070379`) and the left wrist is `fixed_left` (serial `327322062928`). Save `errors_mm` and `errors_deg` as paired residual arrays with at least six entries. The profile limits each residual to 15 mm and 2°. Under `camera_info.camera1` and `camera_info.fixed_left`, save `size` as `[width, height]`, nine row-major `K` values, distortion vector `D` and `distortion_model` from live ROS CameraInfo. |
+| Route file | Set `robot_sha256` and `workcell_sha256` from the exact URDF and request file bytes. Record `left_poses` as named seven-joint vectors in radians, a `default_left` name, and `right_park`. In `right_stages`, give seven-joint waypoints for `approach`, `lift`, `transfer`, `seat` and `withdraw`. The last withdrawal waypoint is `right_park`. Also record `open_m` for the gripper opening within the measured limits and the 18–44 mm software range, `pouch_in_tool` as a rigid tool-from-pouch transform in metres, and `placed_pouch_bounds_m` as the surveyed min and max XYZ corners in the base frame. |
+
+Profile validation checks format, hashes, bounds and joint limits. The surveyed workspace and route still need on-site review for coverage, clearance and the actual pouch fit.
+
+## Launch and operation
+
+Run from the workspace on the same workstation used for the Isaac demo. Use the project Python environment with ROS 2 Humble, workstation Docker for isolated MoveIt, the OpenArm description meshes for RViz, and the existing `thor` and `tidybot_openarm_new` SSH aliases. The New NUC needs its existing arms, gripper and joint-state controllers, plus the two ROS camera publishers. The launcher does not start or reconfigure those devices.
+
+```bash
+./hardware/retail_grasp/fixed-test together --profile /path/to/new-nuc.json --check
+```
+
+`--check` verifies local profile files without contacting ROS, MoveIt or either remote host. `motion --profile … --check` checks the motion inputs, `perception --profile … --check` checks the perception inputs, and `together` checks both. An offline check is not an acceptance test.
+
+After the physical preflight, on-site support, clearance and authorization are in place, run `fixed-test together --profile …` from an attended terminal. It starts perception and the foreground motion session and closes its perception process when motion exits. Separate runs use `fixed-test perception --profile …` and `fixed-test motion --profile …` on the same workstation with matching profile files. Motion verifies the running controller claims, live description, fresh joint feedback and the existing hold. The motion session prints its evidence directory under `~/.local/state/`. It records the passive CAN receipt and writes the joint controller references and feedback to `tracking.jsonl`. The New NUC passive preflight must confirm both arm buses in the current control environment. The test stops before enabling the terminal when those checks fail.
+
+| Terminal command | Behavior |
+|---|---|
+| `LEFT <name>` | Move at the fixed arm rate to a taught left observation pose with the right arm stationary at its taught park. |
+| `RUN` | Check the selected left pose and take one pouch through the taught approach, lift, transfer, seat and withdrawal. Check the grip from measured feedback. MoveIt validates dense samples from current joints using the surveyed obstacles and the carried or placed pouch geometry as applicable. The right arm ends at `right_park` and the left stays at the observation pose. |
+| `QUIT` | End an idle terminal session. Use Ctrl+C to interrupt an active command. |
+
+## Data flow and stop behavior
+
+```mermaid
+flowchart LR
+    subgraph NUC["New NUC / hrc631-NUC / existing ROS 2 Humble container"]
+        Cameras["RealSense chest and left-wrist camera nodes / camera domain"]
+        Relay["Read-only cod_fixed_camera_reader"]
+        Driver["controller_manager / OpenArm V10 / control domain"]
+        Cameras -->|"<prefix>/color/image_raw/compressed and <prefix>/color/camera_info"| Relay
+        Relay <-->|"<node>/get_parameters reads serial_no"| Cameras
+    end
+    subgraph Workstation["Workstation / ROS 2 Humble / configured control domain"]
+        Pair["fixed_perception.py / RGB, CameraInfo and exposure-matched wrist FK"]
+        Viewer["cod_grasp_rviz / stage E hand boxes, workspace guard and pouch overlays"]
+        RViz["RViz / left-shoulder view"]
+        Motion["fixed_motion.py / attended terminal and fixed waypoints"]
+        Pair -->|"Fresh RGB hand evidence"| Viewer
+        Viewer -->|"/cod_grasp/hand_stop and /cod_grasp/fixed_guard"| Motion
+        Motion -->|"/cod_grasp/held_pouch"| Viewer
+        Viewer -->|"/cod_grasp/cloud, /cod_grasp/recognition and /cod_grasp/status"| RViz
+    end
+    subgraph Thor["Jetson Thor / isolated GPU container"]
+        Model["temporal_pair.py --worker / Temporal MASt3R and stage E"]
+    end
+    subgraph Planner["Workstation / private MoveIt container / loopback domain 191"]
+        Worker["active/worker.py"]
+        Check["move_group / surveyed shelf and pouch geometry"]
+        Worker -->|"/apply_planning_scene and /check_state_validity"| Check
+        Check -->|"State validity"| Worker
+    end
+    Relay -->|"SSH streams RGB and CameraInfo to /cod_grasp/input/{camera1,fixed_left} and child /camera_info"| Pair
+    Driver -->|"/joint_states"| Pair
+    Driver -->|"/joint_states, /{left,right}_joint_trajectory_controller/controller_state and /robot_description"| Motion
+    Motion <-->|"/controller_manager/list_controllers"| Driver
+    Pair -->|"SSH / calibrated RGB pair and same-exposure MediaPipe regions"| Model
+    Model -->|"SSH / scene_hand cells, 3D boxes and synchronized scene points"| Viewer
+    Motion -->|"stdin / fixed_validate with measured joints and candidate samples"| Worker
+    Worker -->|"stdout / validation result"| Motion
+    Motion -->|"/{left,right}_joint_trajectory_controller/joint_trajectory and /right_gripper_controller/commands"| Driver
+```
+
+The camera relay checks the physical serial, optical frame and ROS publisher before relaying the original image timestamps and calibration. Thor's RGB and CameraInfo synchronizer allows up to 40 ms across the pair and requires joints within 25 ms of exposure. The independent RGB guard accepts up to 45 ms skew. The fixed test requires both cameras and uses the pinned stage E hand checkpoint, with no chest-only depth fallback. RViz shows the synchronized cloud and hand boxes from the same inference. The stop guard evaluates fresher RGB independently of RViz marker lifetime.
+
+The guard starts stopped. It requires joints younger than 250 ms, a paired Thor result younger than 1.25 s, and three distinct clear RGB pairs younger than 450 ms. Missing or stale data, an unresolved hand, or a current 3D hand box intersecting the protected workspace triggers STOP. The calculation expands localized hand boxes by 20 mm before intersection. A localized hand outside the protected volume can remain clear.
+
+The Bool at `/cod_grasp/hand_stop` can veto motion when true. Permission requires a fresh `std_msgs/msg/String` lease on `/cod_grasp/fixed_guard` containing the session, wall-clock `stamp_ns`, `stop` and a digest of the profile, URDF, workcell request and camera mount. The lease expires after 350 ms. Motion checks that both topics have one expected publisher from the same DDS participant. STOP or lease loss during motion ends the command and ceases to refresh the finite arm trajectory windows. The gripper retains its last commanded opening. This path issues no automatic release or resume. Finite trajectory expiration and the existing controller determine the physical response. The lease duration is not a measured stop time.
+
+## Verification and remaining work
+
+[December 13 verification record](../../results/shelf_restock/new-nuc-fixed-20261213.json)
+
+- Offline automated coverage passed 329 tests, including isolated DDS with the wrong-profile and stop cases. The combined launcher accepted an offline schema fixture and rejected `can0` as an arm interface. A separate isolated MoveIt smoke test accepted the feasible fixture, vetoed withdrawal with an overlapping placed-pouch obstacle and cleared that temporary obstacle from the private scene. The fixtures exercised the implementation only.
+- The first New NUC read-only snapshot saw `can1` and `can2` in `ERROR-PASSIVE` with no packet counter growth. At 14:14 local time the read-only recheck saw `ERROR-WARNING` on both buses, with RX 0 and TX 8 unchanged over one second. No arm controller was running and the isolated lab container had no hardware interfaces for an arm test. No CAN commands or resets were issued. The two camera serials were observed in sequential SDK reads. Simultaneous ROS RGB and CameraInfo, exposure timing and control feedback remain unverified.
+- Confirm the arm-to-bus assignment, controller graph and both live camera streams. Measure and verify the actual mounts, survey the workcell, and teach the route on the physical setup before the attended trial. Real pickup, upright placement and the response to entering and clearing hands are still untested.

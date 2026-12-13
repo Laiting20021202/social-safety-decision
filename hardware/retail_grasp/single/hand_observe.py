@@ -141,11 +141,11 @@ def canonical(row, name):
     }
 
 
-def calibrated(mount, urdf):
+def calibrated(mount, urdf, *, cameras=CAMERAS):
     data = json.loads(mount.read_text())
     xml = urdf.read_text()
     if (
-        data["cameras"] != CAMERAS
+        data["cameras"] != cameras
         or data["robot_sha256"] != hashlib.sha256(urdf.read_bytes()).hexdigest()
     ):
         raise ValueError(

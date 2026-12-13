@@ -1,0 +1,72 @@
+{
+  "captured_utc": "2026-12-13T05:54:22.848430+00:00",
+  "host_alias": "tidybot_openarm_new",
+  "host": "hrc631-NUC",
+  "source_receipt_sha256": "498f5782abca83d6b0d5232599aa70985e6513be4cf66666edbc8f3d0f852381",
+  "interfaces": {
+    "can1": {
+      "state": "ERROR-PASSIVE",
+      "rx_delta": 0,
+      "tx_delta": 0,
+      "arbitration_bps": 1000000,
+      "data_bps": 5000000
+    },
+    "can2": {
+      "state": "ERROR-PASSIVE",
+      "rx_delta": 0,
+      "tx_delta": 0,
+      "arbitration_bps": 1000000,
+      "data_bps": 5000000
+    }
+  },
+  "kernel_log_observed": false,
+  "assessment": "CAN is not ready for hardware motion. No advancing feedback was observed. The new lab container is isolated.",
+  "cameras": {
+    "chest": {
+      "model": "D435",
+      "sdk_serial": "243522070379"
+    },
+    "arm": {
+      "model": "D415",
+      "sdk_serial": "327322062928"
+    },
+    "sdk_acceptance": "Sequential acquisition verified in the migration task",
+    "simultaneous_ros_pair_and_mount_calibration": "pending"
+  },
+  "software_checks": {
+    "targeted_pytest_passed": 329,
+    "known_warnings": 2,
+    "loopback_dds": "Humble Fast DDS stop, fresh matched guard heartbeat, wrong-profile rejection, and blocked publisher after stop",
+    "moveit": "Networkless MoveIt accepted an offline fixture state, rejected the deliberately placed obstacle, and accepted the state after its removal",
+    "combined_launcher_check": "Accepted a temporary offline schema fixture and rejected can0 as an arm interface"
+  },
+  "remaining": [
+    "Verify live arm power, CAN acknowledgments, left and right wiring, and the unique controller after setup",
+    "Accept both physical camera mounts and synchronized ROS exposures",
+    "Register the on-site shelf, payload and right-arm waypoints with named left observation poses",
+    "Run the attended physical stop and fixed-place trial"
+  ],
+  "hardware_actuated": false,
+  "latest_passive_check": {
+    "capture_utc": "2026-12-13T06:14:09.435177+00:00",
+    "receipt_sha256": "3fa5211ea03903915a385c391146dd95a75b47435a6b7eda24692994096e59a3",
+    "interfaces": {
+      "can1": {
+        "state": "ERROR-WARNING",
+        "rx_total": 0,
+        "tx_total": 8,
+        "rx_delta": 0,
+        "tx_delta": 0
+      },
+      "can2": {
+        "state": "ERROR-WARNING",
+        "rx_total": 0,
+        "tx_total": 8,
+        "rx_delta": 0,
+        "tx_delta": 0
+      }
+    },
+    "kernel_log_observed": false,
+    "active_controller_observed_in_selected_container": false
+  }
+}
