@@ -4,6 +4,12 @@ Isaac Sim、相機驅動與 OpenArm 驅動提供 ROS 2 I/O。控制容器依相�
 
 ![OpenArm Docker、ROS 2 節點與 Sim-to-Real 介面](architecture.svg)
 
+## 舊實驗環境快照與新 NUC
+
+12 月 13 日的環境遷移將舊 NUC `tidybot_openarm` 的 `openarm-dev` 檔案系統和獨立工作區過濾後保存，以 GitHub Release 的 SHA-256 固定產物及離線 Docker 建置還原至 `tidybot_openarm_new`。來源擷取與工作站校驗已完成；發布、新機還原、檔案／連結一致性及三台 D435 RGB-D 驗收仍待完成。
+
+新容器 `openarm-dev-lab-20261213` 使用 `network=none`、無裝置且只執行 `sleep infinity`。主機唯讀 CAN 預檢與相機驗收是分開的步驟；目前 PCAN `can1`／`can2` 的 1M／5M 設定未證明馬達通訊或左右臂接線。舊、新原有容器與工作區均保留。[環境版本、驗收紀錄與英文部署圖](../hardware/openarm_dev/README.md#snapshot-and-deployment-flow)說明此還原入口，並未改接上層任務的 ROS 2 介面。
+
 ## 示教與 Temporal 場景更新的共用運動流程
 
 [OpenArm 運動架構圖](../results/motion_architecture/README.md)將動作參考、胸鏡場景更新與 MoveIt 規劃畫成共用邏輯，最後分為 Isaac／PhysX 關節位置目標與原生 JointTrajectoryController 短段軌跡。t0 使用一次 RGB-D 定尺度，後續以 RGB 更新場景；路線受阻時須從當前量測關節重新規劃並驗碰。

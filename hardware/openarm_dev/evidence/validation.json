@@ -1,0 +1,126 @@
+{
+  "checked_at_utc": "2026-12-13T04:32:49.727132+00:00",
+  "host": "hrc631-NUC",
+  "source_and_new_containers_equal": false,
+  "capture_status": "verified",
+  "github_release_status": "pending",
+  "new_restore_status": "pending",
+  "old_sdk_api_version": 25601,
+  "source_system_python_pyrealsense2_installed": false,
+  "can": {
+    "interfaces": {
+      "can1": {
+        "driver": "pcan_usb_pro_fd",
+        "state": "ERROR-ACTIVE",
+        "bitrate": 1000000,
+        "data_bitrate": 5000000,
+        "fd": true,
+        "before_stats": {
+          "rx": {
+            "bytes": 0,
+            "packets": 0,
+            "errors": 0,
+            "dropped": 0,
+            "over_errors": 0,
+            "multicast": 0
+          },
+          "tx": {
+            "bytes": 0,
+            "packets": 0,
+            "errors": 0,
+            "dropped": 0,
+            "carrier_errors": 0,
+            "collisions": 0
+          }
+        },
+        "after_stats": {
+          "rx": {
+            "bytes": 0,
+            "packets": 0,
+            "errors": 0,
+            "dropped": 0,
+            "over_errors": 0,
+            "multicast": 0
+          },
+          "tx": {
+            "bytes": 0,
+            "packets": 0,
+            "errors": 0,
+            "dropped": 0,
+            "carrier_errors": 0,
+            "collisions": 0
+          }
+        },
+        "bus_error_counters": {
+          "tx": 0,
+          "rx": 0
+        }
+      },
+      "can2": {
+        "driver": "pcan_usb_pro_fd",
+        "state": "ERROR-ACTIVE",
+        "bitrate": 1000000,
+        "data_bitrate": 5000000,
+        "fd": true,
+        "before_stats": {
+          "rx": {
+            "bytes": 0,
+            "packets": 0,
+            "errors": 0,
+            "dropped": 0,
+            "over_errors": 0,
+            "multicast": 0
+          },
+          "tx": {
+            "bytes": 0,
+            "packets": 0,
+            "errors": 0,
+            "dropped": 0,
+            "carrier_errors": 0,
+            "collisions": 0
+          }
+        },
+        "after_stats": {
+          "rx": {
+            "bytes": 0,
+            "packets": 0,
+            "errors": 0,
+            "dropped": 0,
+            "over_errors": 0,
+            "multicast": 0
+          },
+          "tx": {
+            "bytes": 0,
+            "packets": 0,
+            "errors": 0,
+            "dropped": 0,
+            "carrier_errors": 0,
+            "collisions": 0
+          }
+        },
+        "bus_error_counters": {
+          "tx": 0,
+          "rx": 0
+        }
+      }
+    },
+    "assessment": "incomplete_evidence",
+    "subscribers_observable": false,
+    "motor_health_verified": false,
+    "motion_authorized": false,
+    "kernel_log_observable": false,
+    "physical_channel_to_arm_mapping_verified": false,
+    "can0_role": "CANivore drivetrain; excluded from arm checks"
+  },
+  "realsense": {
+    "expected_usb_d435_count": 3,
+    "rgbd_acquisition_verified": false
+  },
+  "originals_preserved": true,
+  "capture_file_counts": {
+    "rootfs_regular": 139888,
+    "workspace_regular": 6553
+  },
+  "package_database_stable_during_capture": true,
+  "workspace_regular_files_stable_after_capture": true
+}

@@ -1,8 +1,20 @@
-# Handoff — 雙鏡三維控制與三包閉環驗收
+# Handoff — OpenArm 環境遷移與控制驗收
 
 提交與差異以 `git log`、`git show`、`git diff` 為準。
 
 ## Active Work
+
+### December 13 — archive the old lab environment and migrate to the new NUC
+
+- [ ] Publish the captured lab `openarm-dev` once, then restore and verify it on `tidybot_openarm_new`. Use the [environment handbook](hardware/openarm_dev/README.md), [snapshot lock](hardware/openarm_dev/snapshot.lock.json) and [validation record](hardware/openarm_dev/evidence/validation.json) as authoritative reproduction/acceptance records.
+- The old `4e12ec358174` and the new stopped `ba14f9e65f1d` are different: 563 shared Debian package versions and 24 compared source/configuration files differ. Preserve both originals; only publish the requested old environment. Do not overwrite the new host's existing `openarm-dev` or its running v2 experiments.
+- The delivery branch is `codex/build-openarm-dev-migration` in `/home/david/.local/state/openarm-dev-migration-20261213`, starting from `774627615381ebb45601bc20dd907ec849dbe265`. The clean delivery checkpoint at `/home/david/.local/state/openarm-recovery/20261213-openarm-dev-migration/delivery-checkpoint` verified 883 files, index and HEAD in an isolated restore. The separate workstation checkpoint verified 2,659 files; its manifest records two unrelated nested-repository exclusions.
+- Capture v4 passed without pausing/restarting the source container. Its Debian status was stable, and every captured regular workspace file matched its source hash after capture. Workstation archive SHA-256 checks passed; the lock pins the two software archives and the regular-file/symlink inventory. Nine archive/restore unit tests passed. The archived SDK reports API `25601` (2.56.1); system Python does not contain `pyrealsense2`.
+- Private capture attempts remain on the old NUC under `/home/hrclab/laiting/environment-backups/`. Earlier interrupted attempts are unreviewed and must not be published. Preserve credential/password-database filtering and the exact SHA allowlist for two verified Ubuntu public test-key fixtures; never broadly bypass a credential match. The source container must not pause/restart or be reconfigured.
+- New NUC PCAN channels are `can1`/`can2`; `can0` is a separate CANivore drivetrain. Both PCAN links are up at FD 1M/5M with zero observed traffic. Subscriber tables are unavailable. Motor health and physical left/right wiring remain unverified. No CAN transmission, reset or controller start is authorized by this record. Obtain current on-site support/clearance before active acceptance.
+- Next: finish the steward/code review and publish the single PR/release, then use `restore.py` on the new NUC. Require `verify_files.py` to report no regular-file/symlink mismatches (apart from the three documented Docker runtime files), and pass isolated `smoke.sh` before separate, non-disruptive RGB-D acquisition for all three expected D435 serials. Update the validation record with measured results. CAN transmission/controller starts and arm motion remain outside this acceptance; request their concrete authorization only after the environment is ready.
+
+### December 9 — fixed-workcell research delivery
 
 12 月 9 日的固定工位單包取放已整理為軟體測試交付。先看[單包系統手冊與實機紀錄](hardware/retail_grasp/README.md#grasp-test-固定工位單包夾取)和 [PR #27](https://github.com/Laiting20021202/social-safety-decision/pull/27)。本次的驗收證據為離線回放、關節與影像紀錄、RViz 顯示及 ROS 2 隔離測試。新版完整取放、暫停後續走與停距待實機驗收。
 
@@ -13,7 +25,7 @@
 - [ ] 物件融合配對驗證 — 依[研究紀錄](research/object_scene_fusion/README.md)比較 Temporal 原版、單張 mask、影片 ID 及外來人手 veto。驗收需同曝光／時戳、遮擋反例與獨立標註，再考慮接入控制。
 - [x] ~~固定真人影像比較與裁切搜尋回歸~~ — [三個 profile](results/object_scene_fusion/real-hand-search-probe.json)共 63 次離線推論，任一手為 7／12、10／12、10／12，新增完整搜尋找回 813 的右下接觸手框，406 兩接觸手保留。10 項 sim3d 測試通過，340／380 仍漏、兩張胸鏡盲區無偵測，未驗完整手部召回或控制。
 
-### Next session — 三包障礙閉環
+### Research follow-up — 三包障礙閉環
 
 以最新 `origin/main` 建立隔離 checkout，依[雙鏡模擬手冊](hardware/retail_grasp/sim3d/README.md)的固定版本取得站點資料。先用相同曝光重播 run10 的持袋碰撞，驗證包絡涵蓋袋體及量測不確定度，再測試障礙暫停、可行改道及撤出後續走。驗收包含三包各自的物理計分、零非預期接觸，以及三種場景的感知時效。原工作樹及暫存區仍有使用者工作。
 

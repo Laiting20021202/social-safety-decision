@@ -2,6 +2,18 @@
 
 OpenArm ROS 2 workspace for the thesis **Active Visual Perception and Dynamic Risk Assessment for Autonomous Robotic Manipulation**. Hardware testing uses ROS 2 Humble and MoveIt. The simulation environment uses Isaac Sim 4.5.0.
 
+## Lab environment archive and new NUC migration
+
+The December 13 comparison confirmed that the old lab `openarm-dev` and the new
+NUC's stopped container differ: 563 common Debian package versions and 24 compared
+source/configuration files changed. The lab-provided environment is archived once,
+with attribution, pinned checksums and an offline restore entry point. The live
+capture and workstation archive checks passed; GitHub publication, restoration on
+the new NUC and RGB-D acquisition remain pending. The planned destination uses a
+separate container while preserving the existing setup. CAN configuration was
+observed, but motor communication is unverified.
+[Archive scope, environment versions, comparison and hardware acceptance](hardware/openarm_dev/README.md).
+
 ## Current test system
 
 The December 9, 2026 release adds `grasp-test` for single-pouch pick and place at the fixed workcell. The workstation checks the taught route from measured joint positions. The left arm raises the wrist camera into an observation pose. The right arm then picks up the pouch, transfers it to the shelf, releases it, and withdraws. Both arms return to rest.
