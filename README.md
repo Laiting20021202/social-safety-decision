@@ -24,6 +24,7 @@ zero bus errors. Physical left/right mapping, motor health and motion remain
 unverified. Existing experiment launchers still target their previous host and
 container; new-robot calibration has not been accepted.
 [Archive scope, environment versions, comparison and hardware acceptance](hardware/openarm_dev/README.md).
+[Enter `openarm-dev-lab` and start both arms on the new NUC](hardware/openarm_dev/README.md#open-the-container-and-start-both-arms).
 
 ## Current test system
 
