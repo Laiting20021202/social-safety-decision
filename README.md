@@ -46,6 +46,7 @@ camera and motion evidence below; new-robot calibration has not been accepted.
 | Run the attended empty right-arm reach test | `./hardware/retail_grasp/fixed-test reach --workcell /path/to/survey --cycles 1` uses a direct serial-checked dual-RGB gate and commands only the right arm. [Scope, stop and separate hand trial](hardware/retail_grasp/FIXED_NEW_NUC.md#empty-right-arm-reach-cycle) |
 | Review the physical A–F preview | [Live hardware RGB/joints, approximate 3D, RViz and remaining limits](hardware/retail_grasp/FIXED_NEW_NUC.md#physical-preview-and-demo-a-f-alignment) |
 | Prepare an attended hardware test | [Startup and support requirements](hardware/retail_grasp/NOTES.md) · [Test procedure and ROS 2 interfaces](hardware/retail_grasp/README.md#grasp-test-固定工位單包夾取) |
+| Diagnose joint stops and measure hand-triggered stopping | [Joint fault checks, stopping measurements, and trial log](hardware/retail_grasp/NOTES.md#停機排查與手部停止驗收) |
 | Review the frozen 15-trial Isaac validation | [Measured outcomes, per-trial recordings, and workstation parity](results/shelf_restock/20261210-isaac-shared-grasp-validation/README.md) |
 | Review the Isaac chest-only mapping and placement pilots | [Point clouds, closed-grip press, and open-finger seating](results/shelf_restock/20261210-isaac-chest-tracking/README.md) |
 | Review the December 10 pre-fix Isaac comparison | [Trial protocol, individual recordings, and measured outcomes](results/shelf_restock/20261210-isaac-trials/README.md) |
