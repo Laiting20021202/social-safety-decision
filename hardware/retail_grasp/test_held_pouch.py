@@ -230,6 +230,34 @@ class PlacementTests(unittest.TestCase):
         t.placement_camera.assert_called_once()
         np.testing.assert_array_equal(t.vision.released, placed)
 
+    def test_rejected_return_replans_to_the_original_rest_from_feedback(self):
+        t = self.t
+        t.grasp_test = True
+        rest = (0.,) * 7
+        old_knot = (.1,) * 7
+        new_knot = (.4,) * 7
+        t.move = Mock(side_effect=[ValueError("return_wrist collision: finger/price_rail"), None])
+        t.request = Mock(return_value={"path": [(0.2,) * 7, new_knot, rest]})
+
+        t.move_return("return_wrist", "right", [old_knot, rest], .028)
+
+        t.request.assert_called_once_with("connect", side="right", goal=list(rest), replan=True, return_replan=True)
+        self.assertEqual(t.move.call_args_list[0].args, ("return_wrist", "right", [rest], .028))
+        t.move.assert_called_with("return_wrist", "right", [new_knot, rest], .028)
+
+    def test_failed_return_replan_preserves_the_next_collision(self):
+        t = self.t
+        t.grasp_test = True
+        rest = (0.,) * 7
+        error = "natural_rest collision: adjacent_hooks/wrist_camera"
+        t.move = Mock(side_effect=ValueError(error))
+        t.request = Mock(return_value={"path": [(.2,) * 7, rest]})
+
+        with self.assertRaisesRegex(ValueError, "adjacent_hooks"):
+            t.move_return("natural_rest", "left", [(.1,) * 7, rest])
+        self.assertEqual(t.move.call_count, 2)
+        t.request.assert_called_once_with("connect", side="left", goal=list(rest), replan=True, return_replan=True)
+
     def test_shelf_contact_selects_higher_crossing_and_keeps_it_after_registration(self):
         t = self.t
         t.grasp_test = t.loaded = True

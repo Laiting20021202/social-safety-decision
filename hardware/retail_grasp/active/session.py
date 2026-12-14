@@ -1138,7 +1138,7 @@ class Active:
         pts = self.targets(side, path, width)
         if not pts:
             raise ValueError("empty active segment")
-        if precision == "seat":
+        if precision == "seat" and not (self.grasp_test and phase == "release_on_shelf"):
             self.node.precision_frames["seat"] = self.node.tip(pts[-1])
         if not self.node.mock and phase in ("left_observe", "left_aim") and not self.loaded:
             from active.lift import Lift
@@ -1196,6 +1196,19 @@ class Active:
         )
         report("reached", name=phase, packet=1, positions=actual)
         return actual
+
+    def move_return(self, phase, side, path, width=None):
+        try:
+            return self.move(phase, side, path[1:], width)
+        except ValueError as exc:
+            if not self.grasp_test or not str(exc).startswith(f"{phase} collision:"):
+                raise
+            reason = str(exc)
+        # The next spline was rejected before transmission. Reconnect from
+        # feedback in the scene that already includes the released pouch.
+        result = self.request("connect", side=side, goal=list(path[-1]), replan=True, return_replan=True)
+        report("return_collision_replanned", phase=phase, side=side, reason=reason)
+        return self.move(phase, side, result["path"][1:], width)
 
     def connect(self, phase, side, goal, *, replan=False):
         result = self.request("connect", side=side, goal=list(goal), replan=replan)
@@ -1968,11 +1981,11 @@ class Active:
             report("placed_pouch_return_checked", source=source)
         else:
             self.request("placed", box=plan["placed"])
-        self.move("return_wrist", "right", plan["return_paths"]["right"][1:], .028 if self.grasp_test else None)
+        self.move_return("return_wrist", "right", plan["return_paths"]["right"], .028 if self.grasp_test else None)
         if self.vision:
             self.vision.require_wrist = False
             self.vision.watch_wrist = False
-        self.move("natural_rest", "left", plan["return_paths"]["left"][1:])
+        self.move_return("natural_rest", "left", plan["return_paths"]["left"])
 
     def carry_and_seat(self, plan):
         attempt = 0
@@ -2088,7 +2101,7 @@ class Active:
         actual = self.move(
             "release_on_shelf",
             "right",
-            [self.anchor[7:14]],
+            [actual[7:14] if self.grasp_test else self.anchor[7:14]],
             0.028,
             precision="seat",
             dwell=1.0,

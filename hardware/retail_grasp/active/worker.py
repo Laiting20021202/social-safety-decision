@@ -138,7 +138,7 @@ def fit_carry_height(task, path, bag, *, lower=True):
     return best
 
 
-def planned_connection(task, side, start, goal, carried=None):
+def planned_connection(task, side, start, goal, carried=None, *, planner_id=None):
     if side == "right" and carried is not None and getattr(task, "req", {}).get("grasp_test") is True:
         line = np.asarray([start, goal])
         if all(task.valid(side, q, carried) for q in dense(line, .010)):
@@ -152,9 +152,10 @@ def planned_connection(task, side, start, goal, carried=None):
         if pouch_hits_shelf(task.failure):
             return raised_carry_span(task, start, goal, carried)
     errors = []
+    options = {"planner_id": planner_id} if planner_id is not None else {}
     for _ in range(4):
         try:
-            path = task.plan(side, start, goal, carried)
+            path = task.plan(side, start, goal, carried, **options)
             if not all(task.valid(side, p, carried) for p in dense(path, 0.010)):
                 raise ValueError("interpolated collision " + task.failure)
             if np.sum(np.linalg.norm(np.diff(path, axis=0), axis=1)) > 6.0:
@@ -862,6 +863,10 @@ def solve(task, cmd):
         if goal.shape != (7,) or not np.isfinite(goal).all():
             raise ValueError("invalid endpoint")
         carried = bag if cmd.get("loaded") else None
+        return_replan = cmd.get("return_replan") is True
+        if return_replan and (task.req.get("grasp_test") is not True or carried is not None
+                              or cmd.get("replan") is not True):
+            raise ValueError("Return replanning requires an unloaded grasp-test connection")
         if side == "left":
             task.update(task.req["scene"], lift_buffer=0.020)
         try:
@@ -894,7 +899,8 @@ def solve(task, cmd):
                             return {"strategy": "REPLAN", "path": candidate.tolist()}
                 raise ValueError("No checked observer connection: " + task.failure)
             task.req["force_rrt"] = bool(cmd.get("replan"))
-            path = planned_connection(task, side, start, goal, carried)
+            planner_id = "RRTConnectFine" if return_replan else None
+            path = planned_connection(task, side, start, goal, carried, planner_id=planner_id)
             return {"strategy": "REPLAN", "path": path.tolist()}
         finally:
             task.req.pop("force_rrt", None)

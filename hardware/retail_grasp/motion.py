@@ -449,6 +449,17 @@ class Player:
         self.trim[fixed] = [0.] * 7
         correction = EndpointCorrection()
         active = getattr(self, 'active', None)
+        if side == 'right' and getattr(active, 'grasp_test', False) is True and active.phase == 'release_on_shelf':
+            from active.shelf_stop import RecheckRelease
+
+            actual, _ = self.monitor()
+            self.check_release_epoch()
+            if not self.at_pose(actual, 'seat'):
+                raise RecheckRelease()
+            self.trim[axes] = [0.] * 7
+            self.command = (*actual[:-1], self.command[-1])
+            self.follow([(*self.command[:-1], targets[-1][-1])])
+            return
         if (vars(self.node).get("isaac_hand_trial") and side == 'right'
                 and active is not None and active.phase == 'carry_to_shelf'):
             # Keep the nominal carry polyline and validate its entire remaining suffix.
@@ -641,6 +652,12 @@ class Player:
                 if self.grip is not None and self.release_epoch is None:
                     reference = (*reference[:-1], self.grip.hold)
                 if self.seated and not correcting and not self.at_pose(actual, 'seat'):
+                    if grasp_test and active.phase == 'release_on_shelf':
+                        if self.release_epoch is not None:
+                            from active.shelf_stop import RecheckRelease
+
+                            raise RecheckRelease()
+                        self.check_seat(actual)
                     # Freeze opening at the last published width while the arm
                     # re-establishes the registered support pose.
                     frozen = (*self.seat_anchor[:-1], self.command[-1])
@@ -831,6 +848,8 @@ class Player:
                 finger_ready = True
                 finger = 0.  # Maintain the issued width while solving only the arm pose.
             pose_ok = not precision or self.at_pose(actual, precision)
+            if grasp_test and self.active.phase == 'release_on_shelf' and not pose_ok:
+                self.check_seat(actual)
             # For the workstation replay, handoff depends on a stationary arm and the task's TCP/grip.
             arm_ready = grasp_test or arm <= ARM_TOL
             if stable and arm_ready and finger_ready and pose_ok:

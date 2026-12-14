@@ -16,6 +16,7 @@ import time
 
 from yaml import safe_load
 from isaac_hand_evidence import summarize
+from review_isaac_hand_trials import hand_endpoint
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -230,6 +231,17 @@ def write_campaign_table(root, scores):
     temp.replace(table)
 
 
+def campaign_provenance(site, arm_speed_scale, trigger_x_m):
+    revision = subprocess.check_output(["git", "-C", ROOT, "rev-parse", "HEAD"], text=True).strip()
+    diff = subprocess.check_output(["git", "-C", ROOT, "diff", "--binary", "HEAD", "--", "hardware/retail_grasp"])
+    model = site / "outputs/hand_gate/20261210/calibrated-rgb-model/hand-rgb-runtime.pt"
+    return dict(commit=revision, runtime_diff_sha256=hashlib.sha256(diff).hexdigest(),
+                model_sha256=hashlib.sha256(model.read_bytes()).hexdigest(),
+                trigger_x_m=trigger_x_m, arm_speed_scale=arm_speed_scale,
+                runner_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+                analyzer_sha256=hashlib.sha256(Path(__file__).with_name("isaac_hand_evidence.py").read_bytes()).hexdigest()), diff
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("phase", choices=("pilot", "formal"))
@@ -258,14 +270,7 @@ def main():
     scratch, archive = args.scratch.resolve(), args.archive.resolve()
     if scratch.is_relative_to(archive) or archive.is_relative_to(scratch):
         parser.error("Scratch and archive must be separate directories")
-    revision = subprocess.check_output(["git", "-C", ROOT, "rev-parse", "HEAD"], text=True).strip()
-    diff = subprocess.check_output(["git", "-C", ROOT, "diff", "--binary", "HEAD", "--", "hardware/retail_grasp"])
-    model = args.site / "outputs/hand_gate/20261210/calibrated-rgb-model/hand-rgb-runtime.pt"
-    provenance = dict(commit=revision, runtime_diff_sha256=hashlib.sha256(diff).hexdigest(),
-                      model_sha256=hashlib.sha256(model.read_bytes()).hexdigest(),
-                      trigger_x_m=args.trigger_x_m, arm_speed_scale=args.arm_speed_scale,
-                      runner_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-                      analyzer_sha256=hashlib.sha256(Path(__file__).with_name("isaac_hand_evidence.py").read_bytes()).hexdigest())
+    provenance, diff = campaign_provenance(args.site, args.arm_speed_scale, args.trigger_x_m)
     manifest = args.archive / f"{args.phase}-provenance.json"
     if manifest.exists() and json.loads(manifest.read_text()) != provenance:
         parser.error("The archive already contains a different version of the runtime")
@@ -282,8 +287,12 @@ def main():
         name = f"{args.phase}-{repeat:02d}-{side}-{condition}-hand-{speed:g}x"
         local, archived = args.scratch / name, args.archive / name
         if not (archived / "evidence/run.json").is_file():
-            record_video = args.video or (side, condition, speed) == ("left", "outside", 1.) and (
-                repeat == 0 or not any(r["video"] and r["completed"] for r in scores))
+            record_video = args.video
+            if (side, condition, speed) == ("left", "outside", 1.):
+                record_video = not any(row["video"] and row["completed"] and hand_endpoint(row)
+                                       and row.get("dual_rgb_localized_clear")
+                                       and (archive / row["id"] / "evidence/rviz.mp4").is_file()
+                                       for row in scores)
             outcome = run_one(dict(id=name, side=side, condition=condition,
                                    hand_speed_scale=speed, arm_speed_scale=args.arm_speed_scale,
                                    trigger_x_m=args.trigger_x_m, video=record_video), local, archived, args.site)

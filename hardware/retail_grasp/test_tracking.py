@@ -156,6 +156,30 @@ class NativeTrackingTests(unittest.TestCase):
         np.testing.assert_allclose(observed, goals)
         np.testing.assert_allclose(player.trim[7:14], 0.)
 
+    def test_release_opens_at_measured_arm_pose_without_press_trim(self):
+        from active.shelf_stop import RecheckRelease
+
+        measured = tuple(np.r_[np.linspace(-.07, .06, 14), .010])
+        goal = (*measured[:7], *([.18] * 7), .028)
+        player = Player(Plant(measured, np.zeros(15)), (*goal[:-1], .010))
+        player.active = NS(grasp_test=True, phase="release_on_shelf")
+        player.trim[7:14] = [-.017] * 7
+        player.monitor = Mock(return_value=(measured, (0.,) * 15))
+        player.at_pose = Mock(return_value=True)
+        player.follow = Mock()
+
+        player.follow_grasp_waypoints([goal], "right")
+
+        self.assertEqual(player.command, measured)
+        player.follow.assert_called_once_with([(*measured[:-1], .028)])
+        self.assertEqual(player.trim[:14], [0.] * 14)
+
+        player.follow.reset_mock()
+        player.at_pose.return_value = False
+        with self.assertRaises(RecheckRelease):
+            player.follow_grasp_waypoints([goal], "right")
+        player.follow.assert_not_called()
+
     def test_grasp_waypoints_use_encoder_start_and_carry_trim_to_next_command(self):
         start = np.r_[np.zeros(14), .012]
         lag = np.zeros(15)

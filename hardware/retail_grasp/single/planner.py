@@ -394,7 +394,7 @@ class Planning:
             return path
         return None
 
-    def plan(self, side, start, goal, bag=None):
+    def plan(self, side, start, goal, bag=None, *, planner_id="RRTConnect"):
         from moveit_msgs.srv import GetMotionPlan
         from moveit_msgs.msg import Constraints, JointConstraint
 
@@ -414,7 +414,7 @@ class Planning:
         motion = query.motion_plan_request
         motion.group_name = side + "_arm"
         motion.pipeline_id = "ompl"
-        motion.planner_id = "RRTConnect"
+        motion.planner_id = planner_id
         motion.start_state = self.state(side, start, bag)
         motion.allowed_planning_time = 2.0
         motion.num_planning_attempts = 2
@@ -448,14 +448,16 @@ class Planning:
         ):
             raise ValueError("inconsistent path endpoints")
         path[0], path[-1] = start, goal
-        if not all(self.valid(side, q, bag) for q in dense(path)):
+        # Keep shortcut checks dense for the narrow post-placement return.
+        spacing = 0.003 if planner_id == "RRTConnectFine" else 0.035
+        if not all(self.valid(side, q, bag) for q in dense(path, spacing)):
             raise ValueError("interpolated collision " + self.failure)
         # Only remove knots when every replacement span passes the same dense collision test.
         compact = [path[0]]
         i = 0
         while i < len(path) - 1:
             j = len(path) - 1
-            while j > i + 1 and not all(self.valid(side, q, bag) for q in dense([path[i], path[j]])):
+            while j > i + 1 and not all(self.valid(side, q, bag) for q in dense([path[i], path[j]], spacing)):
                 j = i + max(1, (j - i) // 2)
             compact.append(path[j])
             i = j

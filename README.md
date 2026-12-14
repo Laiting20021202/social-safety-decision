@@ -43,7 +43,7 @@ camera and motion evidence below; new-robot calibration has not been accepted.
 | Preview the route without sending motion commands | Run `./hardware/retail_grasp/openarm-cod-test grasp-test --preview` from the workstation with live cameras, joint feedback, and the taught reference data. [Test handbook](hardware/retail_grasp/README.md#grasp-test-固定工位單包夾取) |
 | Run the same test against Isaac | `./hardware/retail_grasp/openarm-cod-test grasp-test --isaac --start` uses live PhysX feedback and two RTX cameras on localhost domain 198, with the same Thor and RViz setup as hardware. Use `--hand inside` or `--hand outside` to select a visitor path and `--feed-offset-mm` to shift the initial pouch. [Hardware and Isaac architecture](hardware/retail_grasp/sim3d/grasp-parity.svg) · [Simulation commands and trial conditions](hardware/retail_grasp/sim3d/README.md#固定工位共用取放測試) · [Parity skill](.agents/skills/openarm-sim-parity/SKILL.md) |
 | Run the convenience-store demo | `./hardware/retail_grasp/voxel-grasp-test --isaac --start --hand inside` opens the store with the calibrated hand model and a left-shoulder RViz view. Thor returns scene points and 3D hand evidence from the same RGB pair. [Setup, data flow and checks](hardware/retail_grasp/sim3d/X9.md) · [December 11 measurements](results/shelf_restock/retail-voxel-sync-20261211.json) |
-| Record the Isaac hand-intrusion campaign | The 80-trial X9 campaign applies 1.5× arm speed during `carry_to_shelf`. Pickup, placement and return use the original profiles. Visitor approach speeds are 1× and 2×, with a measured TCP threshold of x = 0.140 m. The workstation SSD holds the raw bags and Thor runs inference. [Protocol, local archive, reviewed scoring, and video replay](research/field_reliability/ISAAC_HAND_TRIALS.md) |
+| Record the Isaac hand-intrusion campaign | The fixed-version X9 protocol schedules 80 trials with 1.5× arm speed during `carry_to_shelf`, visitor approach at 1× and 2×, and measured TCP x = 0.140 m. Reports give separate denominators for whole-task success and hand intervention. The workstation SSD holds the raw bags and Thor runs inference. [Protocol, local archive, reporting, and video replay](research/field_reliability/ISAAC_HAND_TRIALS.md) |
 | Check the recorded Isaac route for New NUC replay | `./hardware/retail_grasp/fixed-test motion --isaac-recording /path/to/validation.zip --check` reads the take13 archive offline. [Motion replay and obstacle topic](hardware/retail_grasp/FIXED_NEW_NUC.md#replay-the-recorded-isaac-route) |
 | Prepare the New NUC fixed-route test | `./hardware/retail_grasp/fixed-test together --profile /path/to/new-nuc.json --check` checks the site inputs offline. [Setup, controls and verification limits](hardware/retail_grasp/FIXED_NEW_NUC.md) |
 | Run the attended empty right-arm reach test | `./hardware/retail_grasp/fixed-test reach --workcell /path/to/survey --cycles 1` uses a direct serial-checked dual-RGB gate and commands only the right arm. [Scope, stop and separate hand trial](hardware/retail_grasp/FIXED_NEW_NUC.md#empty-right-arm-reach-cycle) |
@@ -118,8 +118,9 @@ flowchart LR
         ObjectTrack -->|"Recent tracked pose when available"| Return
         Test -->|"Measured joints after withdrawal and registered release pose"| Return
         Return -->|"finish_seam / measured start and oriented pouch obstacle"| Planner
+        Return -->|"connect / return_replan=true / RRTConnectFine from measured joints to original rest goal"| Planner
         Planner -->|"Checked right and left return paths"| Return
-        Return -->|"return_wrist / reset right-arm trim before the unloaded return"| Test
+        Return -->|"return_wrist then natural_rest / per-segment checks"| Test
         Wrist["Wrist registration / carton, deck holes, deck edge, mount bounds"]
         Boxes["WorkcellBoxes / projected pouch and hand boxes"]
         HeldPrint["Chest RGB + jaw FK / jaw-plane correction"]
@@ -138,7 +139,8 @@ flowchart LR
         ObjectTrack -->|"Fresh tracked_pouch and separate pouch_display state"| Hands
         ObjectTrack -->|"/cod_grasp/tracked_pouch · MarkerArray"| RViz
         Test -->|"Current joint pose and checked placement"| Release
-        Release -->|"Verified release criteria"| Test
+        Release -->|"Verified seat pose and scene epoch"| Test
+        Test -->|"release_on_shelf / measured arm pose and finger opening"| Planner
         Display -->|"Monotonic RGB and current model geometry"| Boxes
         Boxes -->|"Projected shelf, held pouch and hand boxes"| Display
         Hands -->|"Wrist exposure and encoder pose"| Wrist
@@ -187,7 +189,7 @@ The workstation guard reads `/cod_grasp/detections`. Missing or invalid camera e
 
 The [pouch tracker](hardware/retail_grasp/grasp_tracks.py) keeps one identity through pickup and release. It uses the package print, Thor surface points and right-gripper forward kinematics (FK). Class-2 cells can refine the displayed extent. HandWatch publishes a recent print-confirmed pose as `tracked_pouch` and a separate `pouch_display` state. A retained display pose cannot refresh a measurement.
 
-After withdrawal, [MoveIt](hardware/retail_grasp/active/worker.py) checks the return from measured joints with the released pouch as an obstacle. The store profile first tries two reference waypoints and replans if blocked. The [motion controller](hardware/retail_grasp/motion.py) clears residual right-arm corrections before the unloaded return.
+During `release_on_shelf`, the motion controller clears the press correction, holds the verified measured arm pose, and changes only the finger command. A pose outside tolerance or an expired scene confirmation requires another placement check. After withdrawal, MoveIt checks the unloaded return with the released pouch as a collision obstacle. For the X9 fixture, the initial right-arm plan tries two reference waypoints and replans if they are blocked. A collision in an unsent `return_wrist` or `natural_rest` profile triggers one `RRTConnectFine` request from measured joints to the original rest goal in the same scene. The new trajectory profile also undergoes collision checking. Eight offline replans passed across two recorded starts. Both Isaac qualification trials completed pickup, placement and return, with a geometric stop on the inside trial and verified dual-camera 3D clear motion on the outside trial. [Release and return checks](hardware/retail_grasp/README.md#grasp-test-固定工位單包夾取) · [Recorded replay results](research/field_reliability/ISAAC_HAND_TRIALS.md#moveit-放袋與回程修正)
 
 The Isaac store launcher builds and caches the [Humble RViz view plugin](hardware/retail_grasp/shoulder_view/build.sh). The Isaac recording camera and the RViz 3D view share a [pose and lens ratio](hardware/retail_grasp/shoulder.py). RViz renders its ROS point cloud, robot and markers independently. The shoulder image goes only to the recording. The original [Orbit view](hardware/retail_grasp/grasp-test.rviz) remains available.
 

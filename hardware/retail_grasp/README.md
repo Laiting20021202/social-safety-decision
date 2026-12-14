@@ -38,7 +38,11 @@
 
 真機與 Isaac 的 `grasp-test` 用胸鏡 RGB 的單尺度印花配對及右爪 FK 修正夾持平面內的偏移，袋上半部有足夠印花時即可量測。張爪前核對新鮮雙鏡、停穩的實測關節與夾持、人手淨空，以及袋底所在的層板支撐區和 2–6 mm 模型間隙。印花無法重測時使用既有持袋姿勢。底部檢查合併已載入的工位障礙框和當前可用的貨架框，沒有相交框時記為未見卡底。若可信的持袋位姿使原放袋條件失效，從當下夾持姿勢重算落點、退爪與回程，重新確認後才張爪。
 
-抬袋後，工作站依預計可見度選擇左腕取景角度，MoveIt 查核有改善的候選路徑。`press` 在持袋時用近期影像及右爪 FK 修正落點。張爪後按 `withdraw_from_shelf` 退爪。工作站採用有效的已放袋追蹤位姿，缺少合格觀測時用張爪時登錄的袋位。`finish_seam` 在 MoveIt 世界中加入帶方向的袋體碰撞框，回程規劃將該框設為禁觸障礙。從退爪後的實測關節驗證右、左臂回程，記錄 `placed_pouch_return_checked` 與位姿來源，依序執行 `return_wrist` 和 `natural_rest`。兩端共用規劃、手部停續及 ROS 2 控制介面。[取放流程](active/session.py) · [已放袋碰撞框與回程檢查](active/open_seam.py)
+`release_on_shelf` 以已核對的實測關節定住臂軸，清除推袋關節補償，只改變夾指開度。放袋位姿超差或安全場景版本失效時，重新確認放袋。開爪曲線送出前仍由 MoveIt 連同持袋模型檢查。[開爪控制](motion.py) · [放袋確認](active/session.py)
+
+抬袋後，工作站依預計可見度選擇左腕取景角度，MoveIt 查核有改善的候選路徑。`press` 在持袋時用近期影像及右爪 FK 修正落點。張爪後按 `withdraw_from_shelf` 退爪。工作站採用有效的已放袋追蹤位姿，缺少合格觀測時用張爪時登錄的袋位。`finish_seam` 在 MoveIt 世界中加入帶方向的袋體碰撞框，回程規劃將該框設為禁觸障礙。從退爪後的實測關節驗證右、左臂回程，記錄 `placed_pouch_return_checked` 與位姿來源，依序執行 `return_wrist` 和 `natural_rest`。[已放袋碰撞框與回程檢查](active/open_seam.py)
+
+空爪回程的曲線在送出前被碰撞檢查拒絕時，工作站以 `connect` 的 `return_replan=true` 在同一場景從實測關節重接原待機目標一次。MoveIt 使用 `RRTConnectFine`，設定 OMPL 的 `longest_valid_segment_fraction` 為 0.0004。回傳路徑與捷徑逐段按關節絕對位移總和至多 0.003 rad 取樣驗碰，實際送出的軌跡曲線也逐段驗碰。日誌記錄 `return_collision_replanned`，再次被拒絕時上報失敗。[取放流程](active/session.py) · [規劃設定](single/planning.launch.py) · [錄製重播驗證](../../research/field_reliability/ISAAC_HAND_TRIALS.md#moveit-放袋與回程修正)
 
 實機回合 `direct-grasp-1t81oist` 第一次暫停後已續行，第二次在右臂進場時因工作站的停穩漂移檢查中止。當輪手框與實際手部影像未錄存。離線用該輪兩個實測姿勢及注入手框，沿原示教點重驗 39 與 136 個軌跡取樣。回歸另涵蓋同一次人手暫停遇影像空窗後須取得六對影像的情況。完整實機夾取待現場驗證。證據見本機 `~/.local/state/openarm-guarded-grasp-artifacts/repeated-hand-vtMIkk12/recorded-approach.json`。
 
@@ -123,11 +127,12 @@ flowchart LR
         Pair -->|"One or two RGB views, exposure FK, and points"| ObjectTrack
         ObjectTrack -->|"Pouch pose and distances"| Hands
         Test -->|"Measured joint pose and checked placement"| Release
-        Release -->|"Verified release criteria"| Test
+        Release -->|"Verified seat pose and scene epoch"| Test
         Hands -->|"/cod_grasp/detections · boxes, landmarks, wrist pose"| Test
         Hands -->|"Landmarks and unique wrist registration"| Stereo
         Stereo -->|"Fresh stereo hand markers"| Display
         Test -->|"Measured joints, held pouch, and carry trim"| Planner
+        Test -->|"release_on_shelf / measured arm pose and finger opening"| Planner
         Planner -->|"Checked carry, closed-grip press, withdrawal and both return paths"| Test
         View["Wrist viewpoint search / pouch, shelf, and corridor visibility"]
         Return["Return check / released pouch as a collision obstacle"]
@@ -136,6 +141,8 @@ flowchart LR
         ObjectTrack -->|"Recent tracked pose when available"| Return
         Test -->|"Measured joints after withdrawal and registered release pose"| Return
         Return -->|"finish_seam / oriented pouch and right-then-left return"| Planner
+        Return -->|"connect / return_replan=true / RRTConnectFine from measured joints to original rest goal"| Planner
+        Return -->|"return_wrist then natural_rest / per-segment checks"| Test
         Test -->|"/cod_grasp/hand_stop · std_msgs/msg/Bool"| Display
         Test -->|"hand-stop.jsonl and exposure-matched JPG ROIs"| Log["Run record"]
         Display -->|"Timestamped /joint_states"| Pair

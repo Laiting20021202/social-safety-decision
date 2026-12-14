@@ -204,12 +204,12 @@ def hand_overlap(detections, hand, triangles):
             continue
         cells = np.unique(np.rint(mesh.voxelized(pitch).fill().points/pitch).astype(int), axis=0)
         boxes = np.asarray(packet["boxes_m"]).reshape(-1, 2, 3)
-        for lo, hi in boxes:
+        for index, (lo, hi) in enumerate(boxes):
             first, last = np.ceil(lo/pitch).astype(int), np.floor(hi/pitch).astype(int)
             predicted = int(np.maximum(0, last-first+1).prod())
             overlap = int(((cells >= first) & (cells <= last)).all(axis=1).sum())
             if predicted:
-                results.append(dict(exposure_ns=t, volume_iou=overlap/(len(cells)+predicted-overlap),
+                results.append(dict(exposure_ns=t, box_index=index, volume_iou=overlap/(len(cells)+predicted-overlap),
                                     hand_coverage=overlap/len(cells)))
     return results
 
@@ -236,6 +236,7 @@ def pouch_geometry(detections, physics):
         points = (vertices-transform[:3, 3]) @ transform[:3, :3]
         lo, hi = points.min(axis=0), points.max(axis=0)
         results.append(dict(exposure_ns=t, phase=track["phase"],
+                            reference_offset_ms=(reference["stamp_ns"]-t)/1e6,
                             center_error_mm=float(np.linalg.norm((lo+hi)/2)*1000),
                             undercoverage_mm=(1000*np.maximum(np.maximum(-lo, hi)-size/2, 0.)).tolist(),
                             extra_extent_mm=(1000*np.maximum((size-hi+lo)/2, 0.)).tolist()))
@@ -253,8 +254,13 @@ def summarize(bag, evidence):
     physics = json_lines(plant / "physics.jsonl")
     t0 = visit[0]["stamp_ns"] if visit else None
     t1 = visit[-1]["stamp_ns"] if len(visit) > 1 else 2**63-1
-    positive = next((row for row in detections if t0 is not None and t0 <= row["received_ns"] < t1
-                     and (row.get("hands") or row.get("wrist_boxes"))), None)
+    observed = [row for row in detections if t0 is not None and t0 <= row["received_ns"] < t1]
+    positive = next((row for row in observed if row.get("hands") or row.get("wrist_boxes")), None)
+    cameras = {eye: sum(bool(row.get(key)) for row in observed)
+               for eye, key in zip(EYES, ("hands", "wrist_boxes"))}
+    both_eye_sources = {tuple(packet["stamps"]) for row in observed
+                        if (packet := row.get("hand_voxels"))
+                        and all(packet.get("image_boxes", [[], []]))}
     checked = [e for e in trace if e["event"] == "hand_sweep" and e.get("fresh")
                and t0 is not None and t0 <= e["stamp_ns"] < t1 and e.get("route_id")]
     command = next((e for e in trace if e["event"] == "stop" and e["stopped"]
@@ -338,6 +344,7 @@ def summarize(bag, evidence):
     localized = {r["exposure_ns"] for r in overlap if r["volume_iou"] > 0}
     localized_moving_clear = [r for r in checked if not r["hit"] and r["stamp_ns"] in moving
                               and min(r["source_ns"]) in localized]
+    both_eye_clear = [r for r in localized_moving_clear if tuple(r["source_ns"]) in both_eye_sources]
     outcome = None
     if visit and not status["missing_topics"]:
         outcome = (geometric_stop and settled is not None and not contact if status["condition"] == "inside"
@@ -353,6 +360,8 @@ def summarize(bag, evidence):
                 exclusive_2d=rgb_only_checks(detections, moving),
                 clear_3d_green_with_motion=len(clear_moving),
                 localized_3d_green_with_motion=len(localized_moving_clear),
+                localized_clear_example=next(iter(both_eye_clear or localized_moving_clear), None),
+                rgb_positive_packets_during_visit=cameras, dual_rgb_localized_clear=len(both_eye_clear),
                 first_moving_clear_ns=clear_moving[0] if clear_moving else None,
                 image_gap_holds=gap_holds, geometric_stop=geometric_stop, carry_complete=carry_complete,
                 latency_ms=dict(visible_to_detection=delay(visible, detected),
