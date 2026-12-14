@@ -449,6 +449,15 @@ class Player:
         self.trim[fixed] = [0.] * 7
         correction = EndpointCorrection()
         active = getattr(self, 'active', None)
+        if (vars(self.node).get("isaac_hand_trial") and side == 'right'
+                and active is not None and active.phase == 'carry_to_shelf'):
+            # Keep the nominal carry polyline and validate its entire remaining suffix.
+            actual, _ = self.monitor()
+            start = [min(hi, max(lo, q)) for q, (lo, hi) in zip(actual, self.node.limits)]
+            self.trim[axes] = [0.] * 7
+            self.command = (*start[:14], self.command[-1])
+            self.follow([(*start[:7], *target[7:]) for target in targets])
+            return
         registered_landing = (side == 'right' and getattr(active, 'placement_rise', 0.)
                               and active.phase == 'seat_on_shelf')
         # The post-release return was just planned from the measured withdrawal.

@@ -47,6 +47,7 @@ RUN_DIR = Path(os.environ.get("OPENARM_GRASP_RUN_DIR", STATE))
 REFERENCE = Path(X9_REFERENCE) if X9_REFERENCE else STATE / GRASP_FIXTURE / "active-data"
 MESHES = Path.home() / ".cache/openarm-multimodal/nuc-v10-description"
 STOP_TOPIC = "/cod_grasp/hand_stop"
+EXPERIMENT_TOPIC = "/cod_grasp/experiment"
 HELD_TOPIC = "/cod_grasp/held_pouch"
 TRACK_TOPIC = "/cod_grasp/tracked_pouch"
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -338,6 +339,16 @@ class HandWatch:
                 sent = time.time_ns()
                 row["hand_voxels"] = current_geometry(sample, row, sent)
                 row["hand_veto"] = None if row["hand_voxels"] else current_geometry(sample, row, sent, veto=True)
+                if row["hand_voxels"]:
+                    row["hand_3d_state"] = "fresh"
+                elif not sample or sample.get("hand_epoch") != row["hand_epoch"]:
+                    row["hand_3d_state"] = "pending"
+                elif sent - min(sample["stamps"]) >= FRESH_NS:
+                    row["hand_3d_state"] = "stale"
+                elif sample.get("unresolved") != [[], []] or not sample.get("boxes_m"):
+                    row["hand_3d_state"] = "unresolved"
+                else:
+                    row["hand_3d_state"] = "pending"
                 if refresh and not (row["hand_voxels"] or row["hand_veto"]):
                     return
             self.result = row
@@ -496,6 +507,8 @@ def view(*, fixed=None, read_only=False):
         }
         clouds = [node.create_publisher(PointCloud2, topic, qos_profile_sensor_data)
                   for topic in ("/cod_grasp/cloud", "/cod_grasp/fixture_cloud", "/cod_grasp/pouch_cloud")]
+        keep_last_scene_cloud = fixed is None and isaac_io()
+        scene_cloud_stamp = 0
         surveyed_cloud = getattr(fixed, "survey_cloud", None) if read_only else None
         if surveyed_cloud is not None:
             survey_pub = node.create_publisher(PointCloud2, "/cod_grasp/survey_cloud", LATCHED)
@@ -527,10 +540,15 @@ def view(*, fixed=None, read_only=False):
         semantic = WorkcellBoxes(robot.model, temporal.joints, chest_pose, wrist_mount, tracker)
         temporal.tracker = tracker
         node.create_subscription(MarkerArray, HELD_TOPIC, semantic.grip, LATCHED)
-        state = {"stopped": None}
+        state = {"stopped": None, "stop_detail": None}
 
         def read_bool(msg):
             state["stopped"] = msg.data
+
+        def read_experiment(msg):
+            detail = json.loads(msg.data)
+            if detail["event"] == "stop":
+                state["stop_detail"] = detail
 
         if fixed is not None:
             from fixed_stop import CONFIRM_CLEAR, HAND_INSIDE, HAND_UNRESOLVED, WorkspaceStop
@@ -546,6 +564,8 @@ def view(*, fixed=None, read_only=False):
 
         if fixed is None:
             node.create_subscription(Bool, STOP_TOPIC, read_bool, LATCHED)
+            if isaac_io():
+                node.create_subscription(String, EXPERIMENT_TOPIC, read_experiment, 10)
         elif not read_only:
             from uuid import uuid4
             from fixed_profile import HEARTBEAT_TOPIC, OBSTACLE_TOPIC
@@ -665,6 +685,10 @@ def view(*, fixed=None, read_only=False):
             if current is False and (watch.result is None or time.time_ns() - watch.result["stamps"][1] > FRESH_NS):
                 status = "WAITING FOR HAND RGB"
                 current = None
+            badge_text = {None: "WAIT", False: "CLEAR", True: "STOP"}[current]
+            if (fixed is None and isaac_io() and current is True and (hold := state["stop_detail"])
+                    and hold["stopped"] and not hold["fresh_3d"]):
+                status, badge_text = "OBSERVATION HOLD", "HOLD"
             if read_only:
                 reason = workspace_reason(time.time_ns())
                 if reason is None:
@@ -678,14 +702,22 @@ def view(*, fixed=None, read_only=False):
                     current = None
                     status = "WAIT / " + reason.upper()
             source = robot.update(joint_frame[0], node.get_clock().now().to_msg())
-            if (status, source) != last_status:
+            now = time.time_ns()
+            scene_note = ""
+            if keep_last_scene_cloud:
+                unavailable = temporal.status == "INFERENCE UNAVAILABLE"
+                if scene_cloud_stamp and (unavailable or now - scene_cloud_stamp > MAP_AGE_NS):
+                    scene_note = f"LAST MAP {(now - scene_cloud_stamp) / 1e9:.0f}s"
+                elif unavailable:
+                    scene_note = "NO THOR SCENE"
+            if (status, source, scene_note) != last_status:
                 marker = labels(status if source == "live joints" else f"{status}\n{source}", [])
                 badge = marker.markers[0]
                 badge.ns = "hand_status"
                 badge.pose.position.x, badge.pose.position.z = .24, .793
                 badge.scale.z = .03
                 if prefix:
-                    badge.text = {None: "WAIT", False: "CLEAR", True: "STOP"}[current]
+                    badge.text = badge_text
                     if source != "live joints":
                         badge.text += "\n" + source.replace(" ", "-")
                     place_marker(badge, 124, 40, 25)
@@ -705,10 +737,20 @@ def view(*, fixed=None, read_only=False):
                     None: (.55, .55, .55), True: (1., .10, .06), False: (.12, .85, .28)
                 }[current]
                 marker.markers.append(light)
+                if keep_last_scene_cloud:
+                    notice = labels(scene_note.replace("LAST MAP", "STALE THOR"), []).markers[0]
+                    notice.ns = "scene_cloud_status"
+                    notice.pose.position.x, notice.pose.position.z = .24, .685
+                    notice.scale.z = .027
+                    notice.color.r, notice.color.g, notice.color.b = .88, .41, .07
+                    if prefix:
+                        place_marker(notice, 142, 72, 23)
+                    if not scene_note:
+                        notice.action = Marker.DELETE
+                    marker.markers.append(notice)
                 markers.publish(marker)
-                last_status = status, source
+                last_status = status, source, scene_note
             result = temporal.latest
-            now = time.time_ns()
             updates = MarkerArray()
             pending_clouds = []
             if result is not None and result.stamp > last_map:
@@ -722,6 +764,10 @@ def view(*, fixed=None, read_only=False):
                            points=len(result.layers[0][0]))
                 watch.cloud_source = result.source
                 for publisher, (xyz, colors) in zip(clouds, result.layers):
+                    if keep_last_scene_cloud and publisher is clouds[0]:
+                        if not len(xyz):
+                            continue
+                        scene_cloud_stamp = last_map
                     message = cloud(xyz, colors)
                     message.header.stamp = rclpy.time.Time(nanoseconds=last_map).to_msg()
                     pending_clouds.append((publisher, message))
@@ -749,6 +795,10 @@ def view(*, fixed=None, read_only=False):
             if cloud_visible and now - last_map > MAP_AGE_NS:
                 empty_rgb = np.empty((0, 3), dtype="u1")
                 for publisher, color in zip(clouds, (empty_rgb, None, None), strict=True):
+                    # RViz retains the last scene with its original stamp. The
+                    # fixture and pouch layers still expire with live evidence.
+                    if keep_last_scene_cloud and publisher is clouds[0]:
+                        continue
                     message = cloud(np.empty((0, 3)), color)
                     message.header.stamp = node.get_clock().now().to_msg()
                     pending_clouds.append((publisher, message))
@@ -861,7 +911,11 @@ def view(*, fixed=None, read_only=False):
                 expired = now - stamp > MAP_AGE_NS
                 source_label = f"LAST RGB {(now - stamp) / 1e9:.0f}s" if expired else status
                 map_label = temporal.status
-                if last_map and now - last_map > MAP_AGE_NS:
+                if scene_note:
+                    map_label = scene_note
+                    if temporal.status == "INFERENCE UNAVAILABLE":
+                        map_label += " / INFERENCE UNAVAILABLE"
+                elif last_map and now - last_map > MAP_AGE_NS:
                     map_label = f"LAST MAP {(now - last_map) / 1e9:.0f}s"
                 label = source_label
                 if name == CHEST:
@@ -1079,10 +1133,30 @@ def run(preview):
         from active.hand_voxel_gate import checkpoint, display_only
 
         guard.voxel_gate = bool(checkpoint()) and not display_only()
+        guard.voxel_only_stop = guard.voxel_gate and isaac_io()
+        trial = os.environ.get("OPENARM_ISAAC_HAND_TRIAL") if isaac_io() else None
+        if trial:
+            if not guard.voxel_gate:
+                raise RuntimeError("The Isaac hand trial requires the live Stage E guard")
+            node.isaac_hand_trial = json.loads(Path(trial).read_text())
+            telemetry = node.create_publisher(String, EXPERIMENT_TOPIC, 10)
+
+            def experiment_event(event, **detail):
+                packet = dict(event=event, phase=getattr(node, "stage", "startup"),
+                              stamp_ns=time.time_ns(), **detail)
+                telemetry.publish(String(data=json.dumps(packet, allow_nan=False)))
+
+            node.isaac_experiment_event = experiment_event
+            experiment_event("configuration", **node.isaac_hand_trial)
+
+            def voxel_report(event, **detail):
+                report(event, **detail)
+                experiment_event(event, **detail)
+
         if guard.voxel_gate:
-            guard.voxel_report = report
+            guard.voxel_report = voxel_report if trial else report
             report("hand_guard_enabled", mode="voxel_sweep", head_sha256=station.digest(Path(checkpoint())),
-                   fresh_ms=FRESH_NS // 1_000_000, preview=False)
+                   fresh_ms=FRESH_NS // 1_000_000, preview=False, voxel_only_stop=guard.voxel_only_stop)
         publisher = node.create_publisher(Bool, STOP_TOPIC, LATCHED)
         held = node.create_publisher(MarkerArray, HELD_TOPIC, LATCHED)
 
@@ -1124,6 +1198,12 @@ def run(preview):
                             evidence_writer.submit(save_hand_crops, folder, name, stamp, boxes, image)
             hand_log.write(json.dumps(dict(time=time.time(), **event, **evidence)) + "\n")
             report("grasp_test_hand_stop", **event)
+            if trial:
+                experiment_event("stop", stopped=stopped, exposures_ns=event["stamps"],
+                                 reason=guard.stop_reason if stopped else None,
+                                 fresh_3d=bool(guard.hand_metric),
+                                 decision=guard.voxel_decision if stopped else None,
+                                 route_id=getattr(guard.route, "experiment_id", None))
 
         def refresh_grasp_support():
             exposure, _, _, sample, fresh = supported_capture(node, watch, archive)

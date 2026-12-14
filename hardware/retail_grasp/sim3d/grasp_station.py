@@ -75,6 +75,8 @@ def device(out, *, hand, feed_offset_mm):
             if not path.is_file():
                 raise FileNotFoundError(path)
         mounts.extend([(assets, "/x9"), (tidy, "/tidy")])
+        for view in ("shoulder", "overview"):
+            (out / view).mkdir(exist_ok=True)
     if hand and not os.environ.get("OPENARM_X9_ASSETS"):
         rig = Path(os.environ.get("SIM_HAND_RIG", Path.home() / ".local/state/openarm-readiness/hand-study-20261206/hand/rig.npz"))
         if not rig.is_file() or not (site / "hardware/isaac_curl/libhand_scene.py").is_file():
@@ -135,6 +137,17 @@ def unit_active(unit):
 def start(mode, *, hand=None, feed_offset_mm=0.):
     if not isaac_io():
         raise RuntimeError("Use openarm-cod-test grasp-test --isaac")
+    trial = os.environ.get("OPENARM_ISAAC_HAND_TRIAL")
+    if trial:
+        trial = json.loads(Path(trial).read_text())
+        if (mode != "--start" or not os.environ.get("OPENARM_X9_ASSETS")
+                or hand not in ("inside", "outside") or hand != trial["condition"]
+                or trial["side"] not in ("left", "right")
+                or trial["hand_speed_scale"] not in (1., 2.)
+                or trial["arm_speed_scale"] != 1.
+                or not .1 <= trial["trigger_x_m"] <= .24
+                or not isinstance(trial["video"], bool)):
+            raise ValueError("Invalid Isaac hand trial settings")
     STATE.mkdir(parents=True, exist_ok=True)
     with (STATE / "isaac-domain-198.lock").open("a") as lock:
         try:
@@ -145,6 +158,8 @@ def start(mode, *, hand=None, feed_offset_mm=0.):
             subprocess.run(["systemctl", "--user", "stop", DEVICE], check=True)
         RUN_DIR.mkdir(parents=True, exist_ok=True)
         out = Path(tempfile.mkdtemp(prefix="isaac-grasp-", dir=RUN_DIR))
+        if trial:
+            (out / "hand-trial.json").write_text(json.dumps(trial))
         print(f"Isaac device log {out}", flush=True)
         args = ["systemd-run", "--user", "--quiet", "--collect", "--unit="+DEVICE,
                 "--property=KillMode=mixed", "--property=TimeoutStopSec=25",

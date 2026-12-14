@@ -1,0 +1,223 @@
+# Isaac 伸手與剩餘搬運路徑實驗
+
+在 X9 貨架場景用 OpenArm V10 完成取袋、上架與退回。胸鏡與左腕鏡以同一回授時戳發布 RGB，工作站使用對應校正與曝光時刻的關節 FK，交由 Thor 產生 E 模組的手部體素與 3D 手框。F 以 MoveIt 驗證過的剩餘手臂、夾爪與持袋掃掠判定是否相交。[使用者指定的 A–F 資料流](../../results/motion_architecture/details/temporal-mast3r-runtime-reference.png)
+
+修正版的 `voxel_only_stop` 只在 Isaac 的 E 模組 voxel profile 啟用。F 先用新鮮 E 的 3D 手框篩選可能相交的部件，再以同一觀測中實際占用的 12.5 mm 體素格做 15 軸分離檢查。逐格確認使用半邊長 6.25 mm 的原始體素、會移動的手臂及夾爪部件定向包圍盒、依配準姿態建立的袋體定向包圍盒與路徑取樣裕量。額外 20 mm 的手框擴張保留於候選初篩及沿用的原判定。Isaac 的手部停令以實際占用格確認相交為準。相機健康且手部尚無確認交集時，胸鏡或左腕的單眼 2D 偵測維持綠燈及執行中的動作。相機配對失效、時序失步及既有控制故障仍可暫停。實機沿用原有保護判定。[Isaac 模式選擇](../../hardware/retail_grasp/grasp_test.py) · [手部判定](../../hardware/retail_grasp/active/hand_stop.py) · [掃掠檢查](../../hardware/retail_grasp/active/sweep.py)
+
+正式版以 Bernstein 速度係數的凸包給出每個取樣間隔的位移上界。採用 2 m 的部件可達長度上界和夾指開度變化換算空間位移，再取最近樣本一側的半段上界。同一樣本取前後間隔較大值，最多 12.5 mm。這筆裕量用於已規劃路徑的逐格確認。當下量測姿態直接檢查，內插裕量為零。[軌跡取樣與上界](../../hardware/retail_grasp/active/client.py) · [逐格檢查](../../hardware/retail_grasp/active/sweep.py)
+
+停等後若手仍可見，工作站在實測停穩後累積足夠的獨立新鮮 E 觀測，確認占用體素與剩餘路徑已分離，再從當前量測姿態重驗路徑。重驗通過後可在手仍可見時續行。[停等與續走](../../hardware/retail_grasp/active/hand_pause.py)
+
+Isaac 的 RViz 主場景保留最後一筆非空的 `/cod_grasp/cloud`，使用原曝光時戳。點雲超過 2 秒或 Thor 推論中斷時，RViz 以琥珀色 **STALE THOR** 顯示點雲年齡。若推論中斷時尚無有效場景，則顯示 **NO THOR SCENE**。手框、夾具點雲與袋體圖層各依原時效規則更新。E/F 停臂仍依新鮮的同曝光手部證據及剩餘路徑判定。[Isaac RViz 發布程式](../../hardware/retail_grasp/grasp_test.py)
+
+## 條件與觸發
+
+正式排程以左／右伸手、區內／區外、訪客來手 1×／2× 組成八組，每組十輪。每輪前往同一放置工位，OpenArm 使用原本的 1× 基準臂速。每八輪涵蓋全部組合，次序由固定亂數種子生成。工作站以量測起點與名義路點建構搬運段，驗證完整剩餘路段並保存每版掃掠的取樣及識別碼。
+
+訪客在 Isaac 收到 `checked_carry` 且右爪 TCP 進入觸發窗後伸手。TCP 由即時掌位姿沿局部 z 軸偏移 80 mm 得出。正式 80 輪共用 **x ≥ 0.140 m、y = −0.233 ± 0.035 m、z = 0.378 ± 0.040 m**。切換前的 0.180 m 試跑保留原條件。用已封存的關節回授比較達到兩個 x 門檻的實際經過時間，0.140 m 在所核對路段早約 6.22–6.60 秒。訪客出場時戳、觸發位置和掃掠識別碼保存在模擬日誌。Isaac 的手網格與物理接觸供事後驗證。
+
+同一側、同一區域條件沿用相同手部路徑。1× 與 2× 分別在名義模擬時間 1.060 秒與 0.530 秒完成伸入段，之後維持原有 2.30 秒停留與 1.19 秒抽回。PhysX 以 120 Hz 步進，首筆到達目標的樣本預期分別在第 128 步與第 64 步。雙鏡曝光另有自己的取樣時序，來手速度以物理步數與手中心真值核對。[訪客動畫](../../hardware/retail_grasp/sim3d/x9_visitor.py) · [觸發與真值紀錄](../../hardware/retail_grasp/sim3d/grasp_device.py)
+
+```mermaid
+flowchart LR
+    subgraph Workstation["Workstation / ROS 2 Humble localhost domain 198"]
+        Launcher["Independent user systemd trial launcher"]
+        subgraph Isaac["Isaac Sim 4.5.0 container / X9"]
+            Camera["A / chest and left-wrist RGB"]
+            Plant["PhysX arm, gripper and pouch"]
+            Visitor["Visitor / 1x or 2x approach at the measured TCP trigger"]
+            Truth["Exposure-matched hand mesh and contact audit"]
+            Visitor --> Truth
+            Plant --> Truth
+            Plant --> Visitor
+        end
+        Fold["Exposure alignment / intrinsics and wrist FK"]
+        Hand["HandWatch / stage E detections"]
+        Scene["Workstation scene assembly and RViz publisher"]
+        Sample["Workstation spline sampler / Bernstein velocity bounds"]
+        MoveIt["Private MoveIt container / carry state validation"]
+        Guard["F / padded box candidates and actual-cell 15-axis check"]
+        Motion["grasp_test.py / stop, resume and command dispatch"]
+        Controller["Humble joint trajectory controllers / nominal arm speed 1x"]
+        Display["RViz / point cloud and boxes"]
+        Bag["rosbag2 recorder / SQLite3 and zstd file splits"]
+        Output["Per-trial evidence and synchronized video"]
+        Camera -->|"/camera/{camera1,fixed_left}/color/image_raw/compressed and camera_info"| Fold
+        Plant -->|"/robot_joint_states"| Controller
+        Controller -->|"/joint_states / measured joint states"| Fold
+        Controller -->|"/joint_states / current pose"| Guard
+        Controller -->|"/robot_joint_commands"| Plant
+        Launcher -->|"Start the attended trial"| Motion
+        Launcher -->|"Record and finalize raw bag"| Bag
+        Launcher -->|"OPENARM_ISAAC_HAND_TRIAL / condition.json"| Visitor
+        Sample -->|"Candidate carry states"| MoveIt
+        Sample -->|"Nearest-sample travel bounds"| Guard
+        MoveIt -->|"Validated carry states"| Guard
+        Hand -->|"/cod_grasp/detections / fresh box and occupied cells"| Guard
+        Guard -->|"Actual E cell intersects an oriented moving part"| Motion
+        Fold -->|"Observation fault or timing gap"| Motion
+        Motion -->|"/{left,right}_joint_trajectory_controller/joint_trajectory and /right_gripper_controller/commands"| Controller
+        Motion -->|"/cod_grasp/experiment / checked_carry"| Visitor
+        Motion -->|"/cod_grasp/hand_stop"| Scene
+        Camera -->|"Stamped RGB and intrinsics"| Bag
+        Hand -->|"/cod_grasp/detections"| Bag
+        Motion -->|"/cod_grasp/hand_stop and /cod_grasp/experiment"| Bag
+        Guard -->|"Route samples, pouch OBB and nearest-sample margins"| Output
+        Controller -->|"/joint_states, /robot_joint_commands and controller_state"| Bag
+        Display -->|"Window capture"| Output
+        Truth -->|"Timestamped evidence files"| Output
+        Bag -->|"Raw splits and metadata.yaml"| Output
+    end
+    subgraph Thor["Jetson Thor / GPU inference container"]
+        Estimator["B-D / Temporal MASt3R and voxel memory"]
+        Geometry["E / exposure-matched hand voxels and boxes"]
+        Estimator --> Geometry
+    end
+    Fold -->|"SSH / matched pair, calibration and FK"| Estimator
+    Geometry -->|"SSH / scene and exposure IDs"| Scene
+    Scene -->|"Exposure-matched hand geometry"| Hand
+    Scene -->|"/cod_grasp/cloud and /cod_grasp/recognition"| Display
+    Scene -->|"/cod_grasp/cloud and pouch tracking"| Bag
+```
+
+## 原始資料
+
+每輪的 `bag/` 包含原始 SQLite3 分卷與 `metadata.yaml`，使用 zstd 檔案壓縮。光學影像、辨識、判定及控制欄位可用其 ROS 時戳對齊。用 `ros2 bag info` 檢查實際出現在 bag 的 topic 與筆數，`evidence/run.json` 保留須有資料的 topic 中缺少哪些、訊息總數與是否退回。
+
+離線讀取器若遇 zstd 資料流提前結束，只接受完整解出的 SQLite 資料。必須同時滿足 SQLite 檔頭的頁數與頁大小相乘等於輸出位元組數、唯讀 `PRAGMA quick_check` 通過、`messages` 筆數與該分卷的 bag metadata 完全一致。右區外對照 `acceptance-02-right-outside-hand-1x` 的 `bag_5.db3.zstd` 符合這三項，共核對 15,475 筆。封存保留原始分卷，修好供 ROS 重播的副本另存。[分卷讀取與完整性檢查](isaac_hand_evidence.py)
+
+| 資料 | 介面 |
+|---|---|
+| 原始雙鏡 JPEG、曝光與內參 | `/camera/{camera1,fixed_left}/color/image_raw/compressed`、`/camera/{camera1,fixed_left}/color/camera_info` |
+| 手部 2D 偵測與 E 模組 3D 證據 | `/cod_grasp/detections` 內的雙鏡偵測、曝光時戳、`hand_voxels` 或 `hand_veto`。Isaac 的占用核對讀取 `hand_voxels.voxel_centers_m` |
+| F 判定與停令 | `/cod_grasp/experiment` 內的 `checked_carry`、`hand_sweep`、`stop`。掃掠事件記錄占用格數，F 相交停令引用原始 3D 曝光 `source_ns`、剩餘路徑 `route_id`、相交元件及 `decision_ns`。確認相交時也保留 `voxel_center_m` 與 `route_sample`，若命中當下量測姿態則以 `measured` 標記。布林訊號由 `/cod_grasp/hand_stop` 發布 |
+| 控制命令、關節回授、控制器狀態 | `/robot_joint_commands`、`/joint_states`、`/{left,right}_joint_trajectory_controller/controller_state` |
+| 顯示與袋體追蹤 | `/cod_grasp/{cloud,fixture_cloud,pouch_cloud,tracked_pouch,held_pouch,recognition,status}`。錄製器也訂閱 `/tf` 與 `/tf_static` |
+
+`evidence/` 保留命令日誌及 `condition.json`，以及 Isaac 的 `preview-exposures.jsonl`、`hand-triangles.npy`、`physics.jsonl` 和 `sweep-<route_id>.npz`。掃掠檔保存逐格核對用的 `voxel_rotation`、`voxel_half` 與每個樣本的 `voxel_margin_m`。模擬日誌的 `visitor_enter`、`visitor_reach_target` 保留進入與到達時的物理步數及手中心真值。帶訪客手網格的曝光也保留 `physics_step`。物理日誌包括接觸、指尖位置、袋身表面樣點與夾指實測扭矩。共用控制介面的夾指回授提供位置，夾指的速度和 effort 欄位為零。
+
+工作站的 `outputs/isaac-hand-sweep-20261214/全部原始試次與失敗紀錄.csv` 保留各批的觸發位置、臂速、來手速度、停止和接觸狀態、完整取放結果及原始 bag 相對路徑。0.180 m 漏停輪列為失敗，連同其他已錄及中斷試次保留。正式成功率以共用 0.140 m 條件的 80 輪為分母，採用下節的複核結果。[全部原始試次與失敗紀錄](https://drive.google.com/file/d/1J54sWZfYWQ9YtvJt5fvozfB_PFYLOnkr/view)
+
+## 判讀方式
+
+- 試驗設定保存 `hand_speed_scale` 與 `arm_speed_scale`。正式結果要求 `hand_approach.timing_verified`，核對來手倍率、非零手中心位移，以及目標到達時間是否落在名義時間至下一個物理步內。報表同時保存模擬時間、實際經過時間，以及手中心首尾直線位移除以模擬時間所得的平均速度。
+- 區內核對第一筆停令引用的 F 相交、原始曝光、路徑版本與判定時間，接著核對實測停穩和物理接觸。`first_visitor_contact_sample_ns` 記錄第一筆 PhysX 訪客接觸樣本時間，可與停令及停穩時序比較。
+- 區外通過要求來手速度核驗通過、搬運段完成、零手部誤停令、零訪客接觸，並有至少一筆 `localized_3d_green_with_motion`。該樣本需同時有新鮮 E、F 判定分離、綠燈與關節實測運動，且 F 引用的原始曝光中，E 手框與 Isaac 手網格的體積 IoU 大於零。雙 RGB 觀測延遲引發的保護暫停記入 `observation_gap_holds` 與 `observation_note`。其餘手部判準滿足時，這類暫停保留區外通過。複核表分別列出手部判準與整輪取放退回，兩項通過才計為整輪成功。[量測程式](isaac_hand_evidence.py) · [離線複核程式](review_isaac_hand_trials.py)
+- `exclusive_2d` 逐鏡統計健康相機配對中只有一鏡偵測到手且缺少新鮮 3D 的記錄。其中 `green_with_motion` 要求 `/cod_grasp/hand_stop` 為 false、RViz 狀態球為綠色，以及 100 ms 內的回授至少一個臂關節速度絕對值超過 0.03 rad/s。報表保留整輪計數與一筆範例。
+- 停穩使用 14 個臂關節量測，速度絕對值皆 ≤ 0.03 rad/s 且持續至少 100 ms。報表保留模擬手首次可見、辨識接收、首筆新鮮 3D 掃掠檢查、發停令與停穩的時序。停穩間隙使用時間最接近的手網格，並保留網格與停穩的時間差。
+- 手框與網格在 12.5 mm 體素網格比較體積 IoU 和手部覆蓋率。包裝框以新鮮視覺觀測對照鄰近時刻的 Isaac 袋身表面，報告中心誤差及框的各軸漏包與外擴。夾取與避碰是否可用仍要將誤差與抓取容許差、實際淨空比較。
+
+各輪原始 bag、`metrics.json` 和各批 runner 產生的 `trial-results.csv` 依來源版本封存。複核程式讀取 runner 表和各輪的 `metrics.json`，將現行判準輸出至另一份 CSV。[正式結果複核表](https://drive.google.com/file/d/1czox-94TZuJDh_kklWeBAlyczDkhMfnQ/view)
+
+```bash
+archive=/path/to/formal-80-visible-scene
+python3 research/field_reliability/review_isaac_hand_trials.py \
+  "$archive" "$archive/trial-results-reviewed.csv"
+```
+
+可加上 `--annotations /path/to/review-annotations.json`。此 JSON 以試次 ID 為鍵，`failure_reason` 填入未成功試次經稽核的失敗原因，`observation` 加入觀測註記。判分仍使用各輪原始量測。
+
+## 重跑與影片
+
+在已準備 ROS 2 Humble、Isaac Sim 4.5.0、Thor 權重、X9 素材和 RViz 的工作站，從實驗程式所在的 checkout 執行。設定 `site` 為含既有 X9 與手模型資產的工作區，`scratch` 和 `archive` 為可寫的試驗與原始資料目錄。影片擷取使用 X11 的 `xwininfo`、`xprop` 和 FFmpeg。離線判讀使用 `zstd`、OpenCV 與 Trimesh。[X9 資產與安裝](../../hardware/retail_grasp/sim3d/X9.md)
+
+```bash
+source /opt/ros/humble/setup.bash
+site=/path/to/site-workspace
+scratch=/path/to/local-trial-directory
+archive=/path/to/new-formal-80-archive
+python3 research/field_reliability/run_isaac_hand_trials.py pilot \
+  --scratch "$scratch" --archive "$archive" --site "$site" --trigger-x-m .140
+python3 research/field_reliability/run_isaac_hand_trials.py formal \
+  --scratch "$scratch" --archive "$archive" --site "$site" --trigger-x-m .140
+```
+
+`pilot` 跑四個來手 1× 條件，可用 `--only left-inside` 選一組，單一條件可加 `--video` 擷取五窗。`formal` 跑完整矩陣，輪次以 `formal-01-left-inside-hand-1x` 或 `formal-01-left-inside-hand-2x` 一類的名稱識別。兩者使用 localhost domain 198，試驗目錄與封存目錄各自獨立。啟動檢查接受來手 1×／2×、臂速 1× 的條件組合。上面的觸發參數必須明確傳入，CLI 預設值為舊門檻 0.180 m。正式封存目錄保存 `formal-runtime.patch`，`formal-provenance.json` 保留 commit、觸發門檻以及差異、模型、runner、analyzer 的 SHA-256。長輪次從圖形工作站以 `systemd-run --user` 啟動獨立服務，在該服務中載入 ROS 環境、工作目錄與圖形顯示參數，並以服務日誌確認測試與錄製狀態。
+
+指定有側肩、走道與 RViz 原始錄影的一輪，將各畫面維持原有時間軸，輸出從夾起至退回、停等照錄的 1× 五窗影片，並標示訪客來手倍率。上方是左肩和 RViz，下方是走道、胸鏡和左腕。2D 方框按同曝光對齊，從 320 × 180 的偵測座標縮放到各自 JPEG 的像素尺寸後再繪製。
+
+```bash
+trial="$archive/pilot-00-left-inside-hand-1x"
+ros2 bag info "$trial/bag"
+python3 research/field_reliability/isaac_hand_evidence.py "$trial/bag" "$trial/evidence"
+python3 research/field_reliability/isaac_hand_evidence.py "$trial/bag" "$trial/evidence" \
+  --video "$trial/left-inside.mp4"
+```
+
+## 版本與試跑證據
+
+### 外區誤停與占用體素修正
+
+`calibrated-outside/pilot-00-left-outside-normal` 的舊版 F 首停使用手框判交。回看同一曝光的 170 個 E 占用格，沿用同一保護餘量逐格核對時，所有占用格均與掃掠分離。舊大框卻與 `wrist_camera` 的 797 個掃掠樣本和 `carried_pouch` 的 675 個樣本相交。腕鏡在這段搬運固定，首停附近袋體與模擬手網格的真值間距約 42 mm。這筆距離只代表首停附近的姿態，列為外區誤停反例。該輪後續因放袋路徑的層板與持袋碰撞檢查終止。
+
+固定 13 軸檢查漏掉該案例中的 29.48 mm 分離。離線用同一曝光的 170 格及原剩餘的 797 個掃掠樣本執行 15 軸逐格檢查，該誤交集未重現。幾何回歸也涵蓋固定觀察部件、手框空角及旋轉部件。[幾何回歸案例](../../hardware/retail_grasp/test_active_sweep.py)
+
+`confirmed-outside/pilot-00-left-outside-normal` 已使用 15 軸逐格檢查，並完成取放退回。當時逐格確認仍使用帶裕量的 TCP 軸對齊名義袋體包絡，所以區外首停命中 `carried_pouch` 的路徑樣本 3100。來源曝光為 `1797244836096768856`。
+
+新一輪離線重播重用 `confirmed-outside` 左側區外及 `green-trials` 左側區內的 E 觀測，保留 20 mm 手部餘量並採袋體配準姿態。以相鄰樣本的端點角位移估算間隔裕量後，區外判為相交的觀測由 6/27 降至 0/27，已知區內仍有 16/16 判相交。正式版本用 Bernstein 速度凸包上界計算取樣裕量。這組重播只驗證保存畫面中的幾何判定，袋體變形、接觸和閉環停臂仍以正式逐輪的獨立 PhysX 紀錄核對。
+
+### 外部中斷
+
+`verified-outside` 的測試執行器在 `right_approach` 收到 SIGTERM，早於夾取及訪客觸發。當測試節點停止發布 `/cod_grasp/hand_stop` 後，RViz 顯示 `WAITING FOR TEST`。此輪的部分 bag 已完成收尾並封存，記錄 117,716 則訊息，身份為中斷診斷。後續啟動改由獨立的使用者 systemd 服務管理。
+
+採用定向袋體的 `oriented-pouch` 補充試跑在接續正式矩陣前依操作指示中斷。封存的部分 bag 有 36,277 則訊息，缺少 `/cod_grasp/experiment`，列為中斷診斷。
+
+### 單眼 2D 綠燈修正後的區內試跑
+
+這一版的手部 voxel profile、單眼 2D、掃掠與續走相關回歸測試共 61 項通過。修正版右側區內 1× 試跑錄得 66,795 則訊息，各必要 topic 均有資料。整輪有 40 幀左腕單眼 2D 記錄同時顯示綠燈與實測運動。此輪沒有胸鏡單眼 2D 幀，兩鏡各自的模擬驗證須依各自的錄影和計數確認。
+
+右側區內從首次收到手部偵測到首筆新鮮 F 檢查歷時 4.877 秒。首筆停令對應 F 的 3D 相交，判定到停令相隔 0.618 ms。PhysX 的第一筆訪客手碰袋取樣早於停令 2.120 秒，第一筆指爪接觸取樣早於停令 1.612 秒。此輪因夾指開度量測顯示夾持失效而終止，區內判準未通過。
+
+綠燈顏色調整後的左側區內 1× 試跑錄得 106,004 則訊息。整輪有胸鏡 10 幀、左腕 4 幀單眼 2D 同時顯示綠燈與實測運動。首停引用了有效 F 相交，且當輪完成取放退回。PhysX 仍記錄訪客手碰袋，因此區內判準未通過。
+
+### 修正前的診斷資料
+
+首輪具完整實驗記錄的左側區內 1× 試跑完成取放退回。Bag 時長約 303.9 秒，共 107,628 則訊息，包含 29,808 筆關節回授、71 筆實驗事件，且每個必要 topic 均有資料。此輪的 `/tf` 與 `/tf_static` 無訊息，腕鏡位姿以曝光時刻的 FK 計算。
+
+首筆停令的原因是手部已辨識、3D 定位尚未完成。F 的首筆新鮮 3D 相交判定晚於停令 1.610 秒，因此此輪的 F 區內判準未通過。首筆停令發出後 1.022 秒停穩，停穩時手網格與最近指尖的距離為 119.9 mm，配對曝光比停穩早 5.38 ms，模擬未記錄手部與機器人或袋身接觸。
+
+此輪有 27 筆有效 3D 掃掠檢查。27 幀同曝光手框的體積 IoU 中位為 0.213。145 筆袋框對照 Isaac 袋身表面的中心誤差中位為 4.79 mm。這些量測適用於此輪的場景和視角。
+
+先前的區內診斷 bag，共 48 個原始分卷及 `metadata.yaml`，已逐檔核對 Drive 檔名與大小。其 F 細節留在工作站日誌，這輪屬診斷證據。[區內診斷原始 bag](https://drive.google.com/drive/folders/1QCTvtvuvQ5i-WnPIf8o7Pem8qAcXnxdZ)
+
+### 舊臂速批次的診斷資料
+
+`formal-80` 原以 OpenArm 1×／0.5× 搬運速度作為變因，依操作指示停跑。左側區內的 0.5× 慢臂完成取放退回，原判準通過且無訪客接觸。左側區外的 1× 正常臂錄到 40 筆有效 F 分離判定及零筆手部停令，期間有一次 RGB 觀測中斷停等，後續因操作接手而中斷。兩輪的 bag 均保留為診斷資料，排除於新的 80 輪統計。
+
+### 來手速度測試與原觸發點查核
+
+`formal-80-hand-speed` 保留上一版來手速度批次的兩筆已結束記錄和一筆中斷記錄。左區內 2× 的伸入時序核對為 64 步，有效 F 停臂後無訪客接觸，回程因夾爪與價牌軌道的路徑碰撞檢查終止。左區外 1× 核對為 128 步，較寬的逐格判定引發不預期的手部停令，後續也因持袋與層板的路徑碰撞檢查終止。第三輪右區外 1× 由操作人員中斷。三輪保留為診斷，排除於下方新版 80 輪統計。
+
+以同一批 75 筆通過相機健康檢查的原始 E 封包和實際剩餘路徑做離線重播。逐格確認改用原始體素尺寸後，左區外 1× 判為相交的觀測由 5/46 降至 0/46。左區內 2× 仍有 29/29 判相交，首筆區內 F 命中也保留。舊區外命中的畫格中，Isaac 真值手網格與名義未來路徑上的所有部件分離，持袋未來掃掠的分離距離下界估為 52.7–54.2 mm。相關回歸測試 136 項通過。這項重播核對固定資料上的判定，正式閉環結果依各輪驗證。[逐格確認的回歸案例](../../hardware/retail_grasp/test_active_sweep.py)
+
+0.180 m 門檻的 80 輪排程於 2026 年 12 月 14 日 19:22（台北時間）啟動，在兩輪落盤後暫停，原資料封存於 `formal-80-visitor-overlap`。區內 2× 輪錄得 F 停令、實測停穩及零訪客接觸，後續放袋因層板及持袋的路徑碰撞檢查終止。該輪和另一筆左區外 1× 保留於全部試次紀錄。
+
+舊門檻有三輪左區外證據符合定位、F 分離及綠燈運動的查核。每筆樣本從對應事件起算的 250 ms 實測關節位移用以確認手臂持續運動。各輪的 2D 來源與後續整輪結果如下。
+
+| 左區外紀錄 | 含同曝光真值定位、F 分離及綠燈持續運動的畫格 | 整輪結果 |
+|---|---|---|
+| `formal-01-left-outside-hand-1x` | 雙鏡 30 幀 | 放袋時持袋與層板的路徑碰撞檢查終止 |
+| `acceptance-03-left-outside-hand-2x` | 胸鏡單眼 29 幀 | 回程時夾爪與價牌導軌的路徑碰撞檢查終止 |
+| `acceptance-04-left-outside-hand-1x` | 雙鏡 2 幀、胸鏡單眼 28 幀 | 回程時夾爪與價牌導軌的路徑碰撞檢查終止 |
+
+右區外 `acceptance-02-right-outside-hand-1x` 的腕鏡 2D 有效，但 18 個 E 框與同曝光真值手網格全數分離，列為 3D 定位失敗。
+
+### 區內漏停與提早觸發
+
+0.180 m 的左區內來手 1× 紀錄 `acceptance-05-left-inside-hand-1x` 發生漏停。首筆有效 F 判定顯示分離，未發出手部停令。該曝光的 E 框涵蓋真值手網格 41.2% 的頂點，真值手網格與名義持袋包圍盒在 236 個剩餘路徑樣本相交。訪客出場後 8.3507 秒出現第一筆 PhysX 手袋接觸，最後因實測夾爪開口顯示夾持失效而中止。這輪的原始 bag 與條件保留，並計入全部試次紀錄的失敗。
+
+0.140 m 的 `early-left-inside-hand-1x` 使用相同路線、y/z 觸發窗與訪客動作，來手和 OpenArm 都是 1×。新鮮 E 占用格命中 F 的剩餘持袋掃掠，同一曝光的真值手網格也與未擴張的名義持袋路徑相交。`/cod_grasp/hand_stop` 的首筆 true 在 F 判定後出現，從停令到關節回授停穩共 0.991 秒，停穩時手網格至最近指尖為 165.24 mm，PhysX 的訪客接觸數為零。此輪通過區內停臂判準，後續回程的夾爪與價牌導軌路徑碰撞檢查使整輪失敗。
+
+同門檻的 `early-left-outside-hand-2x` 有 34 筆同曝光 E 定位、F 分離、綠燈且手臂移動的樣本，手部停令及訪客接觸均為零，並完成取放退回。依現行區外判準通過，訪客出現期間的一次相機觀測停等列為註記。
+
+### 正式矩陣與 Thor 中斷
+
+正式矩陣於 2026 年 12 月 14 日 20:26（台北時間）以 `--trigger-x-m .140` 啟動。前四輪的 bag 均錄得必要 topic，原始資料留在 `formal-80-early-trigger`，四輪均計入正式矩陣。
+
+第二輪左區外 1× 的 `formal-01-left-outside-hand-1x` 有 117,957 筆原始 bag 訊息，手部停令與訪客接觸均為零，並完成整輪取放退回。雙 RGB 觀測延遲在 20:34:58.789 觸發保護暫停，於 20:35:27.950 重驗通過並決定續走原搬運段（台北時間）。這輪的區外判準和整輪結果均通過。[該輪稽核](https://drive.google.com/file/d/1G0sKYmkkmREKJ4l4HYYjo9_Flozc71Rz/view) · [原始 bag](https://drive.google.com/drive/folders/1mTPBUx8yf8gfV62tWoZP9T8YOboQoj9D)
+
+第四輪左區內 1× 的 `formal-01-left-inside-hand-1x` 有效觸發 E/F 停令，訪客接觸為零，關節速度回授未達停穩門檻。稽核區間內右臂第 5 軸的位置變動約 1.61 µrad，回報速度中位數為 0.0633 rad/s。runner 的 13 分鐘單輪上限觸發收尾，原日誌記為 `operator interrupted the test`。此輪依稽核列為停穩未確認、逾時失敗。
+
+Thor 主機於 21:08:42 重新啟動後回報 `GPU Recovery Action Reset`，主機 `cuInit` 回傳 100，容器內 CUDA 無法使用。第 5 輪右區內 1× 和已中斷的第 6 輪左區外 2× 原始 bag 均缺 `/cod_grasp/cloud`，第 6 輪也缺 `/cod_grasp/experiment`。兩筆依原條件保留在 `formal-80-early-trigger` 作為推論中斷紀錄，待 Thor 恢復並驗證後重跑相同輪次。
+
+接續封存 `formal-80-visible-scene` 已以相對連結納入前四輪。`trial-source-provenance.json` 保存其原始 runtime 與模型指紋、輪次來源和保留的缺資料嘗試。接續批次使用上述 Isaac RViz 顯示補正。完整統計仍以同一矩陣的 80 筆正式試次為準。

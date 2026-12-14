@@ -17,7 +17,7 @@ WRIST_K = [[454.25796509, 0., 321.10986328], [0., 453.45068359, 175.54833984], [
 
 
 class RGB:
-    def __init__(self, name, intrinsics):
+    def __init__(self, name, intrinsics, *, measure_visibility=False):
         import rclpy
         from isaacsim.sensors.camera import Camera
         from pxr import UsdGeom
@@ -45,7 +45,8 @@ class RGB:
                                    k=self.k.ravel().tolist(), r=np.eye(3).ravel().tolist(),
                                    p=np.c_[self.k, np.zeros(3)].ravel().tolist())
         self.survey = name == "camera1" and Path("/x9").is_dir()
-        if self.survey:
+        self.measure_visibility = measure_visibility
+        if self.survey or self.measure_visibility:
             self.cam.add_distance_to_image_plane_to_frame()
         self.saved = False
 
@@ -83,10 +84,23 @@ class RGB:
                 # A single, synchronized setup exposure. Runtime topics remain RGB only.
                 np.savez(OUT / "rack.npz", jpeg=jpg, depth_mm=np.rint(z*1000).astype("u2"),
                          K=self.k, pose=self.transform, stamp_ns=stamp.sec*10**9+stamp.nanosec)
-                self.cam.remove_distance_to_image_plane_from_frame()
+                if not self.measure_visibility:
+                    self.cam.remove_distance_to_image_plane_from_frame()
             (OUT / (self.name+".jpg")).write_bytes(jpg.tobytes())
             self.saved = True
         return True
+
+    def visible_pixels(self, vertices):
+        depth = self.cam.get_depth()
+        if depth is None or depth.shape != (H, W):
+            return None
+        xyz = (vertices - self.transform[:3, 3]) @ self.transform[:3, :3]
+        xyz = xyz[xyz[:, 2] > .015]
+        pixels = np.rint(xyz[:, :2]/xyz[:, 2:] * self.k.diagonal()[:2] + [W/2, H/2]).astype(int)
+        inside = (pixels >= 0).all(1) & (pixels < [W, H]).all(1)
+        x, y = pixels[inside].T
+        matched = abs(depth[y, x] - xyz[inside, 2]) <= .012
+        return len(set(zip(x[matched], y[matched])))
 
 
 def run(app):
@@ -104,10 +118,23 @@ def run(app):
     enable_extension("isaacsim.ros2.bridge")
     import rclpy
     from sensor_msgs.msg import JointState
+    from std_msgs.msg import String
 
     cv2.setNumThreads(1)
     rclpy.init()
     node = rclpy.create_node("isaac_openarm_device")
+    trial_file = OUT / "hand-trial.json"
+    experiment = json.loads(trial_file.read_text()) if trial_file.is_file() else None
+    checked_route = None
+
+    def route_event(msg):
+        nonlocal checked_route
+        event = json.loads(msg.data)
+        if event["event"] == "checked_carry":
+            checked_route = event["route_id"]
+
+    if experiment:
+        node.create_subscription(String, "/cod_grasp/experiment", route_event, 10)
     request = json.loads(Path("/survey/request.json").read_text())
     rig = json.loads(Path("/camera-rig/camera-calibration.json").read_text())
     wrist_mount = np.array(rig["link_from_optical"][rig["camera_links"].index("openarm_left_hand")])
@@ -127,7 +154,7 @@ def run(app):
         from types import SimpleNamespace
         if Path("/x9").is_dir():
             from sim3d.x9_visitor import Shopper
-            visitor = Shopper(SimpleNamespace(world=world), 120, OUT)
+            visitor = Shopper(SimpleNamespace(world=world), 120, OUT, experiment)
         else:
             from sim3d.visitor import Visitor
             visitor = Visitor(SimpleNamespace(world=world), 120, OUT)
@@ -177,8 +204,8 @@ def run(app):
 
     from rclpy.qos import QoSProfile
     node.create_subscription(JointState, "/robot_joint_commands", command, QoSProfile(depth=1))
-    chest = RGB("camera1", request["chest"]["K"])
-    wrist = RGB("fixed_left", WRIST_K)
+    chest = RGB("camera1", request["chest"]["K"], measure_visibility=bool(experiment))
+    wrist = RGB("fixed_left", WRIST_K, measure_visibility=bool(experiment))
     mount = np.array(request["chest"]["base_from_chest"])
     if Path("/x9").is_dir():
         mount[:3, :3] = mount[:3, :3] @ Rotation.from_euler("x", 12., degrees=True).as_matrix()
@@ -195,12 +222,22 @@ def run(app):
     renders = steps = 0
     last_frame, rendered_packet = time.monotonic(), None
     entered = False
+    visitor_target_logged = False
     startup_rest = None
     device_ready = False
 
     # Independent scoring stays on disk, outside the workstation ROS graph.
     import omni.physx
     from pxr import PhysicsSchemaTools, Usd, UsdGeom
+    if experiment:
+        import xml.etree.ElementTree as ET
+
+        tree = ET.parse(OUT / "model/native.urdf")
+        limits = {joint.attrib["name"]: joint.find("limit").attrib
+                  for joint in tree.iter("joint") if joint.find("limit") is not None}
+        lower, upper = (np.array([float(limits[name][end]) for name in names])
+                        for end in ("lower", "upper"))
+        encoder_roundoff = 1e-5
     contacts = set()
     actor_paths = {}
 
@@ -231,6 +268,15 @@ def run(app):
     preview_requested = False
     playing_preview = False
     next_measurement = 0.
+    right_hand = "/World/OpenArm/root_joint/openarm_right_hand"
+
+    def physical_point(link, offset):
+        p, quat = get_world_pose("/World/OpenArm/root_joint/" + link)
+        return p + Rotation.from_quat(quat[[1, 2, 3, 0]]).apply(offset)
+
+    def fingertip_points():
+        return [physical_point("openarm_right_left_finger", [0., -.004359, .07958]).tolist(),
+                physical_point("openarm_right_right_finger", [0., .004359, .07958]).tolist()]
 
     def hand_bounds():
         if hasattr(visitor, "hand_vertices"):
@@ -256,6 +302,9 @@ def run(app):
                      finger_position_m=float(pos[indices[14]]), shaft_effort_nm=shaft_effort)
         if visitor is not None and visitor.start is not None:
             audit["visitor_min_m"], audit["visitor_max_m"] = hand_bounds()
+        if experiment:
+            audit["fingertips_m"] = fingertip_points()
+            audit["pouch_surface_m"] = boundary[::max(1, len(boundary)//160)].round(5).tolist()
         return audit
 
     pickup = np.asarray(json.loads(Path("/grasp/taught-route.json").read_text())["packets"][0]["precision"]["pickup"])
@@ -267,7 +316,7 @@ def run(app):
             if not packet.issued:
                 # Supply once at the open receiving pose, as in the operator handoff.
                 # Trigger only on measured device geometry, independently of application state.
-                palm, orientation = get_world_pose("/World/OpenArm/root_joint/openarm_right_hand")
+                palm, orientation = get_world_pose(right_hand)
                 r = Rotation.from_quat(orientation[[1, 2, 3, 0]]).as_matrix()
                 tip = palm + r @ [0., 0., .08]
                 if (np.linalg.norm(tip - pickup[:3, 3]) < .004 and pos[indices[14]] > .021
@@ -298,14 +347,36 @@ def run(app):
                 # The visitor observes the moving packet in the scene. The
                 # workstation receives only rendered pixels of this gesture.
                 if packet.issued and not entered:
-                    center = packet.state()[0].mean(axis=0)
-                    if center[0] > .18 and center[2] > .16:
+                    trigger = None
+                    if experiment is None:
+                        center = packet.state()[0].mean(axis=0)
+                        ready = center[0] > .18 and center[2] > .16
+                    else:
+                        trigger = physical_point("openarm_right_hand", [0., 0., .08])
+                        ready = (checked_route is not None and trigger[0] >= experiment["trigger_x_m"]
+                                 and abs(trigger[1]+.233) <= .035 and abs(trigger[2]-.378) <= .040)
+                    if ready:
                         visitor.start = steps
                         visitor.mesh.MakeVisible()
                         entered = True
-                        print(json.dumps(dict(event="visitor_enter", stamp_ns=time.time_ns(), step=steps)), flush=True)
+                        speed = (dict(hand_speed_scale=visitor.hand_speed, physics_hz=visitor.hz,
+                                      planned_approach_s=visitor.approach_duration,
+                                      hand_center_m=visitor.hand_vertices.mean(axis=0).tolist())
+                                 if experiment else {})
+                        print(json.dumps(dict(event="visitor_enter", stamp_ns=time.time_ns(), step=steps,
+                                              route_id=checked_route,
+                                              trigger_m=trigger.tolist() if trigger is not None else None,
+                                              **speed)), flush=True)
                 if visitor.start is not None:
                     visitor.natural_reach(steps, scenario=hand_scenario)
+                    if experiment and not visitor_target_logged and visitor.start is not None:
+                        incoming = (steps-visitor.start)/visitor.hz
+                        if incoming >= visitor.approach_duration:
+                            visitor_target_logged = True
+                            print(json.dumps(dict(event="visitor_reach_target", stamp_ns=time.time_ns(),
+                                                  step=steps, duration_sim_s=incoming,
+                                                  hand_center_m=visitor.hand_vertices.mean(axis=0).tolist())),
+                                  flush=True)
                     if visitor.start is None:
                         if overview is None:
                             visitor.mesh.MakeInvisible()
@@ -320,7 +391,13 @@ def run(app):
             speeds = vel[indices].copy()
             for name in finger_pairs:
                 measured[names.index(name)] = speeds[names.index(name)] = 0.
-            feedback = JointState(name=names, position=pos[indices].astype(float).tolist(),
+            positions = pos[indices].astype(float)
+            if experiment:
+                # PhysX may integrate a few microradians past a hard stop.
+                # Preserve larger excursions for the unmodified driver gate.
+                bounded = np.clip(positions, lower, upper)
+                positions = np.where(abs(bounded - positions) <= encoder_roundoff, bounded, positions)
+            feedback = JointState(name=names, position=positions.tolist(),
                                   velocity=speeds.astype(float).tolist(), effort=measured.astype(float).tolist())
             feedback.header.stamp = node.get_clock().now().to_msg()
             pub.publish(feedback)
@@ -351,13 +428,20 @@ def run(app):
                 stamp = feedback.header.stamp
                 captured = [cam.expose(stamp, renders >= 32) for cam in (chest, wrist)]
                 if all(captured):
-                    if overview and renders >= 32 and not (OUT / "trial-state.json").exists():
+                    if (overview and renders >= 32 and not (OUT / "trial-state.json").exists()
+                            and (not experiment or experiment["video"])):
                         overview.capture(stamp)
                         shoulder.capture(stamp)
                     if preview_truth is not None and not (OUT / "trial-state.json").exists():
                         shape = hand_bounds() if preview_visible or visitor.start is not None else None
-                        print(json.dumps(dict(stamp_ns=stamp.sec * 10**9 + stamp.nanosec,
-                                              hand_bounds_m=shape)), file=preview_truth)
+                        exposure = dict(stamp_ns=stamp.sec * 10**9 + stamp.nanosec, hand_bounds_m=shape)
+                        if experiment and shape is not None:
+                            vertices = visitor.hand_vertices
+                            exposure.update(physics_step=steps,
+                                            hand_vertices_m=vertices.round(6).tolist(),
+                                            fingertip_m=fingertip_points(),
+                                            visible_pixels=[chest.visible_pixels(vertices), wrist.visible_pixels(vertices)])
+                        print(json.dumps(exposure), file=preview_truth)
                     last_frame = now
                     if chest.saved and wrist.saved and not (OUT / "device.ready").exists():
                         # Keep the normal Kit pipeline so rendering does not block

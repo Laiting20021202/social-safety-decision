@@ -166,3 +166,22 @@ def metric_boxes(packet, now, stamps, *, veto=False):
     if any(any(b-a >= 300 for a,b in zip(v[:3],v[3:])) for v in mm):
         return None
     return mm
+
+
+def occupied_centers(packet):
+    """Retain only valid, stamped E cells supported by the published hand boxes."""
+    raw = packet.get("voxel_centers_m")
+    if not isinstance(raw, list) or not raw:
+        return None
+    try:
+        points = np.asarray(raw, dtype=float)
+    except (TypeError, ValueError):
+        return None
+    if points.shape != (len(raw), 3) or not np.isfinite(points).all():
+        return None
+    boxes = np.asarray(packet["boxes_m"])
+    contains = ((points[:, None] >= boxes[None, :, 0]) &
+                (points[:, None] <= boxes[None, :, 1])).all(axis=2)
+    if not contains.any(axis=1).all() or not contains.any(axis=0).all():
+        return None
+    return points

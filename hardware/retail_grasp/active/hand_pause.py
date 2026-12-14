@@ -106,7 +106,12 @@ class Clearance:
         if previous is not guard.stopped_pose or self.since is None:
             self.since = encoder_stamp
         strict = getattr(guard, "voxel_gate", False) is True
-        if strict and (previous is not guard.stopped_pose or blocked or guard.present):
+        if (strict and guard.voxel_only_stop and previous is guard.stopped_pose and guard.present
+                and blocked and not guard.conflict and not guard.stale):
+            # An inference gap cannot grant clearance or erase a verified sample.
+            return False
+        if strict and (previous is not guard.stopped_pose or blocked or
+                       (guard.present and not guard.voxel_only_stop)):
             self.pairs = 0
             self.since = encoder_stamp
             self.last = tuple(guard.clearance_stamps)
@@ -189,7 +194,10 @@ def wait_clear(task, player, guard, report, *, feedback=None):
         if not guard.present:
             return False
         if getattr(guard, "voxel_gate", False) is True:
-            return True
+            # The Isaac guard can revalidate its remaining swept volume with a
+            # visible, freshly localized hand outside it.
+            return not guard.voxel_only_stop or not guard.visible_clear(
+                guard.route if stationary else task.sweep)
         if endpoint is not None or guard.observer_pause is not None:
             return True
         return guard.auto_resume is True and not guard.visible_clear(guard.route if stationary else task.sweep)
@@ -289,6 +297,8 @@ def wait_clear(task, player, guard, report, *, feedback=None):
         guard.observer_pause = None
         guard.stopped_pose = None
         guard.gap_hold = guard.paused = False
+        if getattr(guard, "voxel_only_stop", False):
+            guard.revalidating_hand_clear = guard.present
         guard.checked = None
         if not grasp_test:
             task.sweep = None

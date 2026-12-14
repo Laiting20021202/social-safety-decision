@@ -1,6 +1,7 @@
 import numpy as np
+import pytest
 
-from active.hand_stop import FRESH_NS, Guard
+from active.hand_stop import FRESH_NS, SERIALS, Guard, GuardedPublisher, LiftHold
 from active.hand_voxel_gate import current_geometry, DISPLAY_OBSERVATION_NS, follow_preview, metric_boxes
 
 
@@ -10,6 +11,82 @@ class Sweep:
     def metric_hit(self, boxes, pose, *, remaining=False):
         assert remaining
         return "pouch" if boxes[0][0] < 300 else None
+
+    def occupied_voxel_hit(self, boxes, points, pose):
+        assert len(points)
+        return self.metric_hit(boxes, pose, remaining=True)
+
+
+@pytest.mark.parametrize("eye", ["hands", "wrist_boxes"])
+def test_isaac_publisher_only_brakes_for_fresh_voxels_in_the_remaining_sweep(monkeypatch, eye):
+    now = 2_000_000_000
+    stamps = [now - 20, now - 20]
+    monkeypatch.setattr("active.hand_stop.time.time_ns", lambda: now)
+    row = dict(run="workstation", independent=True, veto=False, serials=SERIALS,
+               camera_pair_valid=True, stamps=stamps, hands=[], wrist_boxes=[],
+               wrist_shapes=[], unlocated_wrist=eye == "wrist_boxes")
+    row[eye] = [[14, 16, 48, 48]]
+    guard = Guard("workstation", read_pair=lambda: row)
+    guard.voxel_gate = guard.voxel_only_stop = guard.grasp_test = True
+    guard.auto_resume = guard.polling_transit = guard.stop_only = True
+    guard.route, guard.pose = Sweep(), (0.,) * 15
+    claimed = []
+    guard.hand_status = lambda paused: claimed.append((paused, guard.voxel_decision))
+
+    class Recorder:
+        messages = []
+
+        def publish(self, msg):
+            self.messages.append(msg)
+
+    rec = Recorder()
+    pub = GuardedPublisher(guard, rec)
+    box = [[[.23, .10, .20], [.26, .19, .27]]]
+    packet = dict(stamps=stamps, unresolved=[[], []], boxes_m=box,
+                  voxel_centers_m=[[.24, .13, .22]])
+    cases = (
+        {},
+        dict(hand_voxels=dict(packet, unresolved=[[], [0]])),
+        dict(hand_veto=dict(packet, stamps=[now - FRESH_NS - 1]*2)),
+        dict(hand_voxels=dict(packet, boxes_m=[[[.4, .10, .20], [.49, .19, .27]]],
+                              voxel_centers_m=[[.44, .14, .23]])),
+    )
+    for index, frame in enumerate(cases):
+        row["hand_voxels"] = row["hand_veto"] = None
+        row.update(frame)
+        pub.publish(index)
+        assert not guard.blocks_candidate(guard.route, guard.pose)
+    assert rec.messages == list(range(4)) and not claimed
+
+    row["hand_voxels"] = packet
+    with pytest.raises(LiftHold):
+        pub.publish("intersect")
+    assert claimed == [(True, dict(source_ns=tuple(stamps), route_id=None, hit="pouch", decision_ns=now))]
+    row["hand_voxels"] = None
+    assert guard.blocks_candidate(guard.route, guard.pose)
+    with pytest.raises(LiftHold):
+        pub.publish("remain held while geometry is unavailable")
+
+    guard.paused = guard.hand_stopped = False
+    row["camera_pair_valid"] = False
+    with pytest.raises(LiftHold):
+        pub.publish("unhealthy cameras")
+    assert len(claimed) == 1 and guard.gap_hold
+
+
+def test_visible_outside_voxels_can_revalidate_an_isaac_hold():
+    from active.hand_pause import Clearance
+
+    guard = Guard("workstation", read_pair=lambda: None)
+    guard.voxel_gate = guard.voxel_only_stop = guard.paused = guard.present = guard.voxel_hit = True
+    guard.pose = (0.,) * 15
+    window = Clearance(0, 0)
+    for ms in (100, 210, 800, 1500, 1899, 1901):
+        if ms == 800:
+            guard.voxel_source = None
+            assert not window.hand_clear_at_rest(guard, True, ms * 1_000_000 - 1, blocked=True)
+        guard.voxel_source = (ms * 1_000_000,) * 2
+        assert window.hand_clear_at_rest(guard, True, ms * 1_000_000, blocked=False) == (ms >= 1900)
 
 
 def test_hand_gate_holds_unknown_and_keeps_visible_disjoint_hands_clear():

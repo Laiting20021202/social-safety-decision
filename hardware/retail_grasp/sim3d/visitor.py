@@ -7,6 +7,7 @@ import numpy as np
 from pxr import Gf, UsdGeom, UsdPhysics, Vt
 
 PARK = np.array([0.31, 0.59, 0.355])
+APPROACH_S = 1.06
 REACHES = np.array(
     [[0.31, -0.035, 0.345], [0.315, -0.050, 0.325], [0.305, -0.029, 0.355]]
 )
@@ -19,7 +20,7 @@ def reach_pose(t, scenario):
         u = np.clip(u, 0.0, 1.0)
         return u**3 * (10 + u * (-15 + 6 * u))
 
-    approach = ease(t / 1.06)
+    approach = ease(t / APPROACH_S)
     retreat = ease((t - 2.36) / 1.19)
     amount = approach - retreat
     arc = 4 * amount * (1 - amount)

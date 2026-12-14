@@ -125,11 +125,17 @@ class Guard:
         self.stopped_pose = None
         self.require_3d = False
         self.voxel_gate = False
+        self.voxel_only_stop = False
         self.voxel_report = None
         self.last_voxel_event = None
+        self.voxel_decision = None
+        self.stop_reason = None
         self.voxel_hit = False
         self.voxel_seen = False
         self.hand_metric = None
+        self.hand_voxels = None
+        self.voxel_source = None
+        self.revalidating_hand_clear = False
         self.last_3d = (0, 0)
         self.present = False
         self.conflict = False
@@ -165,6 +171,8 @@ class Guard:
 
     @property
     def clearance_stamps(self):
+        if self.voxel_only_stop and self.voxel_source is not None:
+            return self.voxel_source
         return (self.last[1],) if self.independent and self.feeding and not self.voxel_gate else self.last
 
     def confirm_hold(self, stopped):
@@ -285,44 +293,74 @@ class Guard:
         self.checked = None
         self.conflict = False
         self.hand_metric = None
+        self.hand_voxels = self.voxel_source = None
+        self.voxel_decision = None
         if not row.get("camera_pair_valid"):
             self.stale = self.gap_hold = True
-            self.interrupt("unknown", "Current dual-camera observation unavailable", projection=True)
+            if self.voxel_only_stop:
+                self.paused = True
+            else:
+                self.interrupt("unknown", "Current dual-camera observation unavailable", projection=True)
             return
         if not self.present:
             return
         self.voxel_seen = True
         packet = row.get("hand_voxels")
         self.hand_metric = metric_boxes(packet, now, stamps)
+        if self.voxel_only_stop and self.hand_metric:
+            from active.hand_voxel_gate import occupied_centers
+
+            self.hand_voxels = occupied_centers(packet)
+            if self.hand_voxels is None:
+                self.hand_metric = None
+            else:
+                self.voxel_source = tuple(packet["stamps"])
         # The guard polls faster than ROS. An expired hand remains a possible
         # obstacle, never a proof of separation. Keep its original exposure.
-        candidate = packet or row.get("hand_veto")
-        boxes_mm = self.hand_metric or metric_boxes(candidate, now, stamps, veto=True)
+        candidate = packet
+        boxes_mm = self.hand_metric
+        if not self.voxel_only_stop:
+            candidate = packet or row.get("hand_veto")
+            boxes_mm = self.hand_metric or metric_boxes(candidate, now, stamps, veto=True)
         checked = boxes_mm and self.route is not None and self.pose is not None
-        hit = self.route.metric_hit(boxes_mm, self.pose, remaining=True) if checked else None
+        hit = self.voxel_sweep_hit(self.route, self.pose, boxes_mm) if checked else None
+        origin = tuple(candidate["stamps"]) if boxes_mm else ()
+        route_id = getattr(self.route, "experiment_id", None)
+        decision_ns = time.time_ns()
         if hit is not None:
+            self.voxel_decision = dict(source_ns=origin, route_id=route_id, hit=hit, decision_ns=decision_ns)
             self.voxel_hit = True
             self.interrupt(hit, "Hand enters the remaining robot or pouch sweep", projection=True)
-        elif not self.hand_metric:
+        elif not self.hand_metric and not self.voxel_only_stop:
             self.interrupt("unknown", "Hand detected; 3D localization pending", projection=True)
         elif checked:
             self.checked = (self.route, getattr(self.route, "sent_time", 0),
                             self.pose, *self.evidence, self.shapes)
         if self.voxel_report and self.route is not None:
-            origin = tuple(candidate["stamps"]) if boxes_mm else ()
-            key = (origin, bool(self.hand_metric), bool(hit), self.conflict)
+            key = (route_id, origin, bool(self.hand_metric), bool(hit), self.conflict)
             if key != self.last_voxel_event:
                 self.last_voxel_event = key
                 self.voxel_report("hand_sweep", source_ns=origin, rgb_ns=stamps,
                                   age_ms=round((now-min(origin))/1e6, 1) if origin else None,
                                   boxes_mm=boxes_mm, fresh=bool(self.hand_metric),
-                                  remaining=True, hit=hit, blocked=self.conflict)
+                                  remaining=True, hit=hit, blocked=self.conflict,
+                                  route_id=route_id, decision_ns=decision_ns,
+                                  localization=row.get("hand_3d_state"),
+                                  occupied_voxels=len(self.hand_voxels) if self.hand_voxels is not None else None)
+
+    def voxel_sweep_hit(self, sweep, pose, boxes):
+        if self.voxel_only_stop:
+            return sweep.occupied_voxel_hit(boxes, self.hand_voxels, pose)
+        return sweep.metric_hit(boxes, pose, remaining=True)
 
     def blocks_candidate(self, sweep, pose):
         if self.voxel_gate:
-            return self.stale or (self.present and (
-                not self.hand_metric or sweep.metric_hit(self.hand_metric, pose, remaining=True) is not None
-            ))
+            if self.stale or not self.present:
+                return self.stale
+            if self.hand_metric:
+                return self.voxel_sweep_hit(sweep, pose, self.hand_metric) is not None
+            # Only clear an established Isaac hold with new separation evidence.
+            return not self.voxel_only_stop or self.paused
         if self.require_3d:
             if not self.detour_ready():
                 return True
@@ -341,10 +379,13 @@ class Guard:
     def set_hand_stop(self, stopped):
         if self.hand_status is not None and self.hand_stopped != stopped:
             self.hand_stopped = stopped
+            if not stopped:
+                self.stop_reason = None
             self.hand_status(stopped)
 
     def interrupt(self, hit, reason, *, projection=False):
         self.conflict = True
+        self.stop_reason = reason
         if self.grasp_test and projection:
             self.set_hand_stop(True)
             if self.polling_transit or self.read_pair is not None and self.route is not None:
@@ -450,7 +491,7 @@ class Guard:
                     self.assess_voxel_hands(row, boxes, wrist, stamps, now)
                     # A separated voxel box does not override the independent
                     # image projections or an unregistered wrist observation.
-                    if not self.conflict and not self.stale:
+                    if not self.voxel_only_stop and not self.conflict and not self.stale:
                         # A metric separation is not a cached projection check,
                         # including when no per-hand shape was supplied.
                         self.checked = None
@@ -511,6 +552,10 @@ class GuardedPublisher:
         self.guard.check()
         if self.guard.workstation and (self.guard.route is None or self.guard.pose is None):
             raise HandStop("No checked workstation sweep for publication")
+        if (self.guard.revalidating_hand_clear and self.guard.present
+                and not self.guard.visible_clear(self.guard.route)):
+            self.guard.paused = True
+            raise LiftHold("Fresh 3D separation required on the revalidated route")
         if (self.guard.paused and self.guard.observing and self.guard.polling_transit
                 and self.guard.stop_only and self.guard.auto_resume and not self.guard.waiting_return):
             raise LiftHold("Observer publication withheld")
@@ -521,6 +566,7 @@ class GuardedPublisher:
         if self.guard.paused or self.guard.waiting_return:
             raise HandStop("Publication during hand hold")
         self.publisher.publish(message)
+        self.guard.revalidating_hand_clear = False
         if self.guard.grasp_test:
             self.guard.set_hand_stop(False)
 

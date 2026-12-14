@@ -4,6 +4,7 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from itertools import product
 import json
+import os
 import subprocess
 import threading
 import time
@@ -512,6 +513,11 @@ class GraspCloud:
                                     if has_hand:
                                         packet = {**result["hand_geometry"], "stamps": times,
                                                   "image_boxes": image_boxes, "hand_epoch": hand_row["hand_epoch"]}
+                                        if os.environ.get("OPENARM_GRASP_IO") == "isaac":
+                                            from sim3d.hand_voxels import ORIGIN as hand_origin
+
+                                            packet["voxel_centers_m"] = (
+                                                hand_origin + (result["hand_ijk"] + .5) * VOXEL_M).round(6).tolist()
                                         self.latest_hand = packet
                                         if packet["boxes_m"] and not display_only():
                                             self.hand_watch.publish()

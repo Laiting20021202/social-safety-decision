@@ -6,7 +6,7 @@ import numpy as np
 from pxr import Gf, Usd, UsdGeom, UsdPhysics, UsdSkel, Vt
 from scipy.spatial.transform import Rotation
 
-from sim3d.visitor import reach_pose
+from sim3d.visitor import APPROACH_S, reach_pose
 from sim3d.x9_skin import normals, surface
 
 
@@ -20,8 +20,12 @@ def align(a, b):
 
 
 class Shopper:
-    def __init__(self, trial, hz, output):
+    def __init__(self, trial, hz, output, experiment=None):
         self.start, self.hz = None, hz
+        self.experiment = experiment
+        self.hand_speed = experiment["hand_speed_scale"] if experiment else 1.
+        self.approach_duration = APPROACH_S / self.hand_speed
+        self.reflected = bool(experiment and experiment["side"] == "right")
         stage = trial.world.stage
         source = Usd.Stage.Open("/x9/Sheila_anim.usd")
         root = next(UsdSkel.Root(p) for p in source.Traverse() if p.IsA(UsdSkel.Root))
@@ -60,9 +64,17 @@ class Shopper:
         self.lower = influence(arm[1])[:, None]
         self.upper = influence(arm[0])[:, None] - self.lower
         self.faces = np.asarray(skin.GetFaceVertexIndicesAttr().Get()).reshape(-1, 3)
+        if self.reflected:
+            self.faces = self.faces[:, ::-1].copy()
         self.mesh = UsdGeom.Mesh.Define(stage, "/World/Shopper")
         self.mesh.CreateFaceVertexCountsAttr(skin.GetFaceVertexCountsAttr().Get())
-        self.mesh.CreateFaceVertexIndicesAttr(skin.GetFaceVertexIndicesAttr().Get())
+        self.mesh.CreateFaceVertexIndicesAttr(Vt.IntArray.FromNumpy(self.faces.astype("i4").ravel()))
+        if experiment:
+            ids = np.full(len(xyz), -1, dtype=int)
+            selected = hand >= .5
+            ids[selected] = np.arange(selected.sum())
+            triangles = ids[self.faces]
+            np.save(output / "hand-triangles.npy", triangles[np.all(triangles >= 0, axis=1)])
         self.mesh.CreateNormalsAttr()
         # Color by garment and body joints when no source texture accompanies the USD.
         colors = np.tile([.027, .043, .073], (len(xyz), 1))
@@ -139,6 +151,9 @@ class Shopper:
         return shape, np.asarray(bones)
 
     def reach(self, t, scenario):
+        experiment_outside = self.experiment and scenario == "outside-reach"
+        if experiment_outside:
+            scenario = "shelf-reach"
         position, angles, flex = reach_pose(t, scenario)
         inspect = np.sin(np.pi*np.clip((t-1.02)/1.39, 0., 1.))**2
         angles += inspect * np.array([-3.5, 5., -4.])
@@ -150,6 +165,11 @@ class Shopper:
         position[1] += .120*rest + .039*(1-rest)
         position[2] = .351 - .331*rest**1.6
         angles[0] += 66. * rest**2
+        if experiment_outside:
+            # Keep the hand visible beside the carry sweep. The right-side
+            # approach is reflected after posing, including this offset.
+            offset = [-.20, .18, -.12] if self.reflected else [.05, .17, -.02]
+            position += np.asarray(offset)*(1-rest)
         # Lean toward the shelf as the palm reaches the same target. This keeps
         # the bent forearm under the stationary observer gripper at full reach.
         lean = np.array([.063-.083*rest, .242*rest, -.050*(1-rest)])
@@ -219,6 +239,10 @@ class Shopper:
         return frame <= 200.
 
     def publish_pose(self, deformed, chain):
+        if self.reflected:
+            deformed, chain = deformed.copy(), np.asarray(chain).copy()
+            deformed[:, 1] = -.142 - deformed[:, 1]
+            chain[..., 1] = -.142 - chain[..., 1]
         self.hand_vertices = deformed[self.mask][self.blend[:, 0] >= .5]
         self.mesh.GetPointsAttr().Set(Vt.Vec3fArray.FromNumpy(deformed.astype("f4")))
         self.mesh.GetNormalsAttr().Set(normals(deformed, self.faces))
@@ -233,8 +257,11 @@ class Shopper:
         if self.start is None:
             return
         elapsed = (tick-self.start) / self.hz
+        # Scale the incoming motion while keeping the inspection and return
+        # on the original clock after the hand reaches its target.
+        elapsed = min(elapsed * self.hand_speed, APPROACH_S) + max(0., elapsed-self.approach_duration)
         # A shopper inspects the pack for an extra second, then retracts.
-        t = elapsed - np.clip((elapsed-1.06)/2.3, 0., 1.)
+        t = elapsed - np.clip((elapsed-APPROACH_S)/2.3, 0., 1.)
         if t < 3.55:
             self.reach(t, scenario)
         elif self.stand_back(t-3.55):

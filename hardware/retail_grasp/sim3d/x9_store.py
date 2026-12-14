@@ -70,7 +70,7 @@ class Overview:
         from isaacsim.sensors.camera import Camera
         from scipy.spatial.transform import Rotation
         self.folder = out / ("shoulder" if shoulder else "overview")
-        self.folder.mkdir()
+        self.folder.mkdir(exist_ok=True)
         path = "/World/ShoulderView" if shoulder else "/World/Overview"
         self.camera = Camera(path, resolution=(960, 540))
         self.camera.initialize()

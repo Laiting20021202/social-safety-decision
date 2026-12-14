@@ -676,7 +676,9 @@ class Active:
             self.sweep = None
         epoch = self.player.scene_resumes
         times = []
-        points = curve_samples(path, times=times)
+        guard = getattr(self.node, "hand_guard", None)
+        voxel_margins = [] if getattr(guard, "voxel_only_stop", False) is True else None
+        points = curve_samples(path, times=times, interpolation_margins=voxel_margins)
         if self.loaded and self.raised:
             # A view adjustment around a held pouch must leave every right
             # arm target fixed, including compensation and a resumed spline.
@@ -686,7 +688,6 @@ class Active:
         # Prepare the geometric broad phase on a separate thread while the
         # independent MoveIt process checks the exact same command samples.
         pending = None
-        guard = getattr(self.node, "hand_guard", None)
         if self.vision is not None and (
             self.transit or self.metric is not None or guard is not None
         ):
@@ -727,8 +728,26 @@ class Active:
             guard.route = self.sweep
             if self.sweep is not None:
                 self.sweep.times = np.asarray(times)
+                if voxel_margins is not None:
+                    self.sweep.voxel_margins = np.asarray(voxel_margins)
                 self.sweep.held_observer = (self.hold_observer and self.transit
                                              and self.phase in HAND_TRANSITS)
+                emit = vars(self.node).get("isaac_experiment_event")
+                if emit is not None and self.phase == "carry_to_shelf":
+                    import hashlib
+
+                    sampled = np.asarray(points)
+                    route_id = hashlib.sha256(sampled.tobytes()).hexdigest()
+                    self.sweep.experiment_id = route_id
+                    centers, rotations = self.sweep.parts
+                    np.savez(self.node.grasp_folder / f"sweep-{route_id}.npz",
+                             joints=sampled, optical=self.sweep.optical,
+                             centers=centers, rotations=rotations, half=self.sweep.half,
+                             voxel_rotation=self.sweep.voxel_rotation, voxel_half=self.sweep.voxel_half,
+                             voxel_margin_m=self.sweep.voxel_margins,
+                             components=self.sweep.components, seconds=self.sweep.times)
+                    emit("checked_carry", route_id=route_id, samples=len(sampled),
+                         duration_s=path.duration)
             # A new hand may enter while initial or replacement waypoints
             # are being validated. Treat a future collision as a pause here
             # too, before the first window, while preserving current vetoes.
