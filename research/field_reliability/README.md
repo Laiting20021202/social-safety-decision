@@ -4,6 +4,16 @@
 
 [精選驗證紀錄](../../results/shelf_restock/field-reliability-20261214.json)保留本批程式 SHA、測試環境、原始 log SHA、未部署狀態及架構缺口；[校正逐對結果](../../results/shelf_restock/calibration-audit-20261214.json)另保留原始影像、校正與 URDF 的 SHA。原始測試 log 留在工作站忽略目錄 `~/.local/state/openarm-field-reliability-20261214-evidence/`。
 
+## 左肩 J2 在觀察點暫停
+
+12 月 13 日的 `left_observe` 第 3 點留下 73 筆連續靜止樣本。以下命令從原始紀錄區分控制器參考、編碼器位置、模型重力與實測扭矩，舊紀錄缺少的扭矩會保留為 `null`。取樣證據、兩個姿態的封存 KDL 交叉檢查、三個路點的 MoveIt 重播與輸入 SHA 見[左肩重力稽核](../../results/shelf_restock/left-observer-gravity-20261214.json)。
+
+```bash
+python3 research/field_reliability/audit_gravity_hold.py ~/.local/state/openarm-fixed-3t5soknh --side left --stage left_observe
+```
+
+工作站的 `~/.local/state/openarm-drive-check-20261214-evidence/REPLAY.md` 記錄原驅動與虛擬致動器的重播命令。回歸測試在 `test_fixed_stop.py` 內以 `-k observer` 選取。下次現場對照使用相同左臂空手姿態與 0.015 rad 到位標準。[實機對照步驟](../../hardware/retail_grasp/FIXED_NEW_NUC.md#left-shoulder-hold-at-the-observation-waypoint)
+
 ## 證據與判斷
 
 | 問題 | 已確認證據 | 本批改動及限制 |

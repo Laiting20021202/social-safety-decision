@@ -3,11 +3,31 @@ from collections import deque
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from native import Native, StaleJointFeedback, elbow_telemetry, feedback_sample
+from native import Native, StaleJointFeedback, elbow_telemetry, feedback_sample, joint_state_effort
 from route import JOINTS, LEFT_FINGER
 
 
 class StartupFeedbackTests(unittest.TestCase):
+    def test_torque_is_matched_by_joint_name_and_source_stamp(self):
+        stamp = 10_000_000_000
+        msg = SimpleNamespace(header=SimpleNamespace(stamp=SimpleNamespace(sec=10, nanosec=0)),
+                              name=['j2', 'finger', 'j1'], effort=[-.4, 0., 0.])
+        names = ['j1', 'j2', 'j3']
+        samples = [(0, msg)]
+        self.assertEqual(joint_state_effort(samples, names, stamp+25_000_000),
+                         {'stamp_ns': stamp, 'nm': [0., -.4, None]})
+        self.assertIsNone(joint_state_effort(samples, names, stamp+25_000_001))
+        newer = SimpleNamespace(header=SimpleNamespace(stamp=SimpleNamespace(sec=10, nanosec=40_000_000)),
+                                name=msg.name, effort=[3., 0., 2.])
+        self.assertEqual(joint_state_effort([*samples, (0, newer)], names, stamp+5_000_000)['nm'],
+                         [0., -.4, None])
+        msg.effort[0] = float('nan')
+        self.assertEqual(joint_state_effort(samples, names, stamp)['nm'], [0., None, None])
+        msg.name[1] = 'j2'
+        self.assertIsNone(joint_state_effort(samples, names, stamp))
+        msg.effort = []
+        self.assertIsNone(joint_state_effort(samples, names, stamp))
+
     def setUp(self):
         self.now = 10.
         self.node = Mock(joint_reader_error=None, start_wire_stamps=(), stage='startup', startup_pose=None, check_driver=None, fixture_width=None, wire=None)

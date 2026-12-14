@@ -4,6 +4,10 @@
 
 ## Active Work
 
+### December 14 — take13 左肩 J2 靜態到位
+
+- [ ] 新 NUC 空出且獲當輪現場授權後，先保存唯讀 CAN、控制器與 live URDF。在支撐與淨空下，以 `fixed-test motion --isaac-recording … --observer-waypoint 3` 比較同一空手姿態的基線與左臂補償，核對實測關節力矩、角度及獨立姿態。此模式只向左臂送軌跡，在 take13 的 `left_observe` 第 3/5 點停住並結束。驗收為各軸誤差 ≤0.015 rad、速度 ≤0.03 rad/s，連續 250 ms。離線重播前三個路點共微調四次，到原停點時 J2 誤差 0.00677 rad，七軸最大 0.01023 rad。本項尚待實機驗收。[重跑入口及現場條件](hardware/retail_grasp/FIXED_NEW_NUC.md#left-shoulder-hold-at-the-observation-waypoint) · [離線證據](results/shelf_restock/left-observer-gravity-20261214.json)
+
 ### December 14 — New NUC tracking, geometry and architecture
 
 此輪沿用 [PR #33](https://github.com/Laiting20021202/social-safety-decision/pull/33)，已合入最新 main，保留原工作站混合修改。使用者確認問題發生於新 NUC 的 `openarm-dev-lab` 雙臂啟動路線；保存的 12 月 13 日 reach 紀錄僅供診斷，不是 12 月 14 日的新實測。[本批改動、研究來源與重跑入口](research/field_reliability/README.md)為接續入口。

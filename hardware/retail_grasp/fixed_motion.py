@@ -240,9 +240,10 @@ def straight_waypoints(start, targets):
 class Drive:
     resume_approach = False
 
-    def __init__(self, node, config, planner, interlock, q, *, right_only=False):
+    def __init__(self, node, config, planner, interlock, q, *, right_only=False, arm_sides=("left", "right")):
         self.node, self.config, self.planner, self.interlock = node, config, planner, interlock
-        self.player = Player(node, q, arm_sides=("right",), command_gripper=False) if right_only else Player(node, q)
+        sides = ("right",) if right_only else arm_sides
+        self.player = Player(node, q, arm_sides=sides, command_gripper=len(sides) == 2)
         self.player.lease = interlock
         self.player.arm = {side: CheckedPublisher(pub, interlock) for side, pub in self.player.arm.items()}
         if self.player.finger is not None:

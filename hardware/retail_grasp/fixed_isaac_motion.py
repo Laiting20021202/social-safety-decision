@@ -21,10 +21,10 @@ from fixed_motion import Drive, FINGER_TOL, PARK_TOL, SPEED_TOL, FixedSpanLag, F
 from fixed_profile import CONTROL_NAMESPACE, OBSTACLE_TOPIC
 from geometry import rigid
 from motion import errors
-from native import report
-from route import ARM, ENCODER_TICK, JOINTS, LEFT_FINGER, PINCH, REST_ENCODER_BAND, SHELF, active_rest_target, joint_limits
+from native import control_topic, feedback_sample, report
+from route import ARM, CONTROLLER, ENCODER_TICK, JOINTS, LEFT_FINGER, PINCH, REST_ENCODER_BAND, SHELF, active_rest_target, joint_limits
 from single.planner import Planning, dense
-from tracking import EndpointCorrection, MIN_RESPONSE
+from tracking import EndpointCorrection, MAX_LEAD
 from trajectory_profile import ARM_SPEED, BRAKE, HORIZON
 
 PHASES = (
@@ -35,7 +35,6 @@ PHASES = (
 )
 TRANSITS = frozenset(("home_right", "home_left", "left_observe", "taught_start",
                       "left_shelf_view", "carry_to_shelf", "return_wrist", "natural_rest"))
-OBSERVATION_TOL = .060
 
 
 def recorded_knots(positions):
@@ -175,6 +174,19 @@ class ObstacleTopic:
 
 class RecordedDrive(Drive):
     arm_rate = 1.
+    observer_rest = None
+
+    def poll(self):
+        q, v = super().poll()
+        if self.observer_rest is not None:
+            rest = self.observer_rest
+            msg = self.node.last[1]
+            finger = msg.position[msg.name.index(LEFT_FINGER)]
+            if (max(abs(a-b) for a, b in zip(q[7:14], rest[7:14])) > PARK_TOL
+                    or max(map(abs, v[7:14])) > SPEED_TOL or abs(q[-1]-rest[-1]) > FINGER_TOL
+                    or not math.isfinite(finger) or abs(finger-self.left_finger) > FINGER_TOL):
+                raise RuntimeError("Right arm or a gripper moved during the left observer trial")
+        return q, v
 
     def validate(self, points, phase, *, loaded=False, placed=False):
         samples = np.asarray(list(points), dtype=float)
@@ -207,9 +219,53 @@ class RecordedDrive(Drive):
                       loaded=self.player.grip is not None and phase != "lift",
                       placed=self.placed and phase != "withdraw_from_shelf")
 
+    def observer_reference(self, pose):
+        """Read the stationary JTC position that is currently supporting the left arm."""
+        controller = CONTROLLER["left"]
+        topic = control_topic(self.node, f"/{controller}/controller_state")
+        self.node.direct_endpoint(self.node.get_publishers_info_by_topic(topic), controller, topic)
+        _, state = feedback_sample(self.node.controller_states[controller],
+                                   self.node.get_clock().now().nanoseconds, topic, remote=True)
+        names, ref = list(state.joint_names), state.reference
+        if (sorted(names) != sorted(ARM["left"])
+                or any(len(v) != 7 or not all(map(math.isfinite, v))
+                       for v in (ref.positions, ref.velocities, state.feedback.positions))
+                or max(map(abs, ref.velocities)) > .001):
+            raise RuntimeError("Left observer controller has no stationary seven-joint reference")
+        order = [names.index(name) for name in ARM["left"]]
+        if any(abs(state.feedback.positions[j] - pose[i]) > REST_ENCODER_BAND for i, j in enumerate(order)):
+            raise RuntimeError("Left observer controller and encoders disagree at the hold")
+        start = (*(ref.positions[j] for j in order), *pose[7:])
+        if errors(pose, start)[0] >= MAX_LEAD:
+            raise RuntimeError("Left observer holding reference exceeds the feedback lead limit")
+        return start
+
+    def observer_start(self, pose, command, expected=None):
+        revision = self.interlock.revision
+        held = self.observer_reference(pose)
+        if expected is not None and max(abs(a-b) for a, b in zip(held[:7], expected[:7])) > REST_ENCODER_BAND:
+            raise RuntimeError("Left observer holding reference changed before correction")
+        self.validate_arm_path([pose, command], "left_observe")
+        if held[:7] != tuple(pose[:7]):
+            self.validate_arm_path([held, command], "left_observe")
+        current, speed = self.poll()
+        if revision != self.interlock.revision:
+            raise LiftHold("Recheck the left observer reference after the obstacle hold")
+        if (errors(current, pose)[0] > REST_ENCODER_BAND or abs(current[-1]-pose[-1]) > FINGER_TOL
+                or max(map(abs, speed[:-1])) > SPEED_TOL
+                or errors(self.observer_reference(current), held)[0] > REST_ENCODER_BAND):
+            raise RuntimeError("Left observer moved while checking its holding reference")
+        return held
+
     def span(self, side, start, goal):
         phase = self.node.stage
         cap = ARM_SPEED * (self.arm_rate if phase in TRANSITS else 1.)
+        observer = side == "left" and phase == "left_observe"
+        if observer:
+            pose, speed = self.poll()
+            if not stationary(pose, speed, start) or abs(pose[-1] - start[-1]) > FINGER_TOL:
+                raise RuntimeError("Left observer span has no measured stationary start")
+            start = self.observer_start(pose, goal)
         try:
             super().span(side, start, goal, arm_speed=cap)
             return False
@@ -221,6 +277,7 @@ class RecordedDrive(Drive):
         active = range(7) if side == "left" else range(7, 14)
         offsets = [0.] * 14
         correction = EndpointCorrection()
+        previous = goal
         for _ in range(3):
             pose, speed = self.poll()
             if max(map(abs, speed[:-1])) > SPEED_TOL or abs(pose[-1] - goal[-1]) > FINGER_TOL:
@@ -233,50 +290,30 @@ class RecordedDrive(Drive):
             if not axes:
                 raise lag
             command = (*[nominal[i] + updated[i] for i in range(14)], pose[-1])
-            revision = self.interlock.revision
-            self.validate_arm_path([pose, command], phase)
-            current, velocity = self.poll()
-            if revision != self.interlock.revision:
-                raise LiftHold("Recheck the tracking correction after the obstacle hold")
-            if (max(abs(a - b) for a, b in zip(current[:-1], pose[:-1])) > REST_ENCODER_BAND
-                    or abs(current[-1] - pose[-1]) > FINGER_TOL or max(map(abs, velocity[:-1])) > SPEED_TOL):
-                raise lag
+            begin = pose
+            if observer:
+                begin = self.observer_start(pose, command, expected=previous)
+            else:
+                revision = self.interlock.revision
+                self.validate_arm_path([pose, command], phase)
+                current, velocity = self.poll()
+                if revision != self.interlock.revision:
+                    raise LiftHold("Recheck the tracking correction after the obstacle hold")
+                if (errors(current, pose)[0] > REST_ENCODER_BAND or abs(current[-1] - pose[-1]) > FINGER_TOL
+                        or max(map(abs, velocity[:-1])) > SPEED_TOL):
+                    raise lag
             report("recorded_endpoint_trim", phase=phase,
                    joints={JOINTS[i]: {"target_rad": goal[i], "measured_rad": pose[i], "command_rad": command[i]}
                            for i in axes})
-            self.player.command = pose
+            self.player.command = begin
             try:
-                super().span(side, pose, command, settle_at=goal)
+                super().span(side, begin, command, settle_at=goal)
                 return True
             except FixedWaypointLag as exc:
                 lag = exc
                 offsets = updated
-                if phase == "left_observe" and self.observation_ready(goal, pose):
-                    return True
+                previous = command
         raise lag
-
-    def observation_ready(self, goal, before):
-        pose, velocity = self.poll()
-        error = max(abs(a - b) for a, b in zip(pose[:7], goal[:7], strict=True))
-        previous = max(abs(a - b) for a, b in zip(before[:7], goal[:7], strict=True))
-        if (error > OBSERVATION_TOL or previous - error < MIN_RESPONSE
-                or not stationary(pose, velocity, (*pose[:7], *goal[7:]))
-                or abs(pose[-1] - goal[-1]) > FINGER_TOL):
-            return False
-        revision = self.interlock.revision
-        self.validate_arm_path([pose], self.node.stage)
-        current, velocity = self.poll()
-        if revision != self.interlock.revision:
-            raise LiftHold("Recheck the observer after the obstacle hold")
-        if (max(map(abs, velocity[:-1])) > SPEED_TOL
-                or errors(current, pose)[0] > REST_ENCODER_BAND
-                or abs(current[-1] - pose[-1]) > FINGER_TOL
-                or max(abs(a-b) for a,b in zip(current[:7], goal[:7])) > OBSERVATION_TOL):
-            return False
-        # Review the rest of the route from measured joints before moving on.
-        self.player.command = current
-        report("recorded_observation_ready", max_joint_error_rad=error)
-        return True
 
     def wait_buffered_hold(self):
         brake_until = time.monotonic() + HORIZON + BRAKE
@@ -419,6 +456,23 @@ class RecordedDrive(Drive):
         self.placed = True
         self.mark_grip(self.poll()[0])
 
+    def execute_observer(self, waypoint):
+        rest, speed = self.poll()
+        if max(map(abs, speed[:-1])) > SPEED_TOL:
+            raise RuntimeError("Both arms must be stationary before the left observer trial")
+        self.observer_rest = tuple(rest)
+        side, route = self.config.phases["left_observe"]
+        self.move(side, route[:waypoint], "left_observe")
+        goal = (*route[waypoint-1], *rest[7:])
+        revision = self.interlock.revision
+        self.endpoint(goal, finger=True)
+        actual, speed = self.poll()
+        if (revision != self.interlock.revision or not stationary(actual, speed, goal)
+                or abs(actual[-1] - goal[-1]) > FINGER_TOL):
+            raise FixedWaypointLag("Left observer endpoint changed after the measured hold")
+        report("left_observer_trial_complete", waypoint=waypoint, target_rad=goal[:7], measured_rad=actual[:7],
+               max_error_rad=errors(actual, goal)[0], feedback_stamp_ns=self.player.feedback_stamp)
+
     def execute(self):
         self.correct_start()
         self.move("right", [self.config.right_park], "home_right")
@@ -451,24 +505,38 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--isaac-recording", required=True, type=Path)
     parser.add_argument("--check", action="store_true", help="Check the recorded inputs without publishing commands")
+    parser.add_argument("--observer-waypoint", type=int, metavar="N",
+                        help="Run only the left observation route through waypoint N (one-based) and hold")
     parser.add_argument("--arm-rate", type=float, default=1.,
                         help="Transit velocity cap multiplier from 1 to 5. Acceleration and jerk retain their base limits.")
     args = parser.parse_args()
     if not 1. <= args.arm_rate <= 5.:
         parser.error("--arm-rate must be between 1 and 5")
+    if args.observer_waypoint is not None and args.arm_rate != 1.:
+        parser.error("--observer-waypoint uses the base transit rate")
     config = Recording(args.isaac_recording)
     config.verify_robot(config.recorded_urdf, physical=False)
+    observer_route = config.phases["left_observe"][1]
+    if args.observer_waypoint is not None and not 1 <= args.observer_waypoint <= len(observer_route):
+        parser.error(f"--observer-waypoint must be between 1 and {len(observer_route)}")
     if args.check:
         print(f"Take13 limits checked for {config.reference_count:,} recorded joint samples.")
         print("Recorded arm waypoints:", {phase: len(path) for phase, (_, path) in config.phases.items()})
         print(f"Transit velocity cap: {ARM_SPEED * args.arm_rate:.3f} rad/s")
+        if args.observer_waypoint is not None:
+            print(f"Left arm only, hold at left_observe waypoint {args.observer_waypoint}:",
+                  observer_route[args.observer_waypoint-1])
         return
     with live_session(config, ObstacleTopic) as (node, planner, stop, q):
-        drive = RecordedDrive(node, config, planner, stop, q)
+        drive = RecordedDrive(node, config, planner, stop, q,
+                              arm_sides=("left",) if args.observer_waypoint is not None else ("left", "right"))
         drive.arm_rate = args.arm_rate
         stop.player = drive.player
         report("recorded_motion_enabled", topic=OBSTACLE_TOPIC, default="continue")
-        drive.execute()
+        if args.observer_waypoint is not None:
+            drive.execute_observer(args.observer_waypoint)
+        else:
+            drive.execute()
 
 
 if __name__ == "__main__":

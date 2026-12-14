@@ -167,6 +167,32 @@ def elbow_telemetry(last, stamp):
     return result
 
 
+def joint_state_effort(samples, joint_names, controller_stamp_ns):
+    """Match measured arm torque to the JTC joint order and source time."""
+    closest = None
+    best_skew = 25_000_001
+    for _, sample in reversed(samples):
+        stamp = sample.header.stamp.sec * 10**9 + sample.header.stamp.nanosec
+        skew = abs(stamp - controller_stamp_ns)
+        if skew < best_skew:
+            closest = stamp, sample
+            best_skew = skew
+        if stamp <= controller_stamp_ns:
+            break
+    if closest is None:
+        return None
+    stamp_ns, msg = closest
+    if len(msg.effort) != len(msg.name):
+        return None
+    torque = dict(zip(msg.name, msg.effort))
+    if len(torque) != len(msg.name):
+        return None
+    values = [torque.get(name, float('nan')) for name in joint_names]
+    if not any(map(math.isfinite, values)):
+        return None
+    return {'stamp_ns': stamp_ns, 'nm': [v if math.isfinite(v) else None for v in values]}
+
+
 class Native(Node):
     def __init__(self, mock, check_driver=None, *, observe=False, ros_only=False, control_namespace="/"):
         from rclpy.validate_namespace import validate_namespace
@@ -238,14 +264,21 @@ class Native(Node):
     def record_tracking(self, stream):
         last = {}
         def record(side, msg):
-            stamp = msg.header.stamp.sec + msg.header.stamp.nanosec*1e-9
+            stamp_ns = msg.header.stamp.sec * 10**9 + msg.header.stamp.nanosec
+            stamp = stamp_ns * 1e-9
             if stamp - last.get(side, 0.) < .039:
                 return
             last[side] = stamp
             ref, actual = msg.reference, msg.feedback
-            row = {'stage': self.stage, 'side': side, 't': stamp, 'names': list(msg.joint_names),
+            row = {'stage': self.stage, 'side': side, 't': stamp, 't_ns': stamp_ns, 'names': list(msg.joint_names),
                    'q_ref': list(ref.positions), 'v_ref': list(ref.velocities), 'a_ref': list(ref.accelerations),
                    'q': list(actual.positions), 'v': list(actual.velocities), 'right_finger': self.finger_sample}
+            samples = self.recent_joint_states
+            if samples is None:
+                samples = (self.last,) if self.last else ()
+            else:
+                samples = samples.copy()
+            row['joint_state_effort'] = joint_state_effort(samples, msg.joint_names, stamp_ns)
             sample = self.encoder_sample
             if sample is not None and abs(sample[0] * 1e-9 - stamp) <= .05:
                 group = slice(0, 7) if side == 'left' else slice(7, 14)

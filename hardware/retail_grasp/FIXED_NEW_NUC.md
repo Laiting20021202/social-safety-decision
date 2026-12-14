@@ -26,7 +26,7 @@ Use the validation ZIP from the [take13 Isaac run](../../results/shelf_restock/r
 
 The attended live command without `--check` performs the passive CAN preflight and checks the existing controller preload and hold, controller claims and live URDF on the New NUC. It uses the live model for limits and isolated MoveIt validation. At a supported, stationary start, it can make a checked inward correction for a small measured overrun, with every commanded target inside its joint limits. It then runs HOME, the recorded start and approach, grasp, lift, placement and return automatically. This mode uses live joints and gripper feedback without camera input. Align the physical pouch and shelf with the archived geometry and confirm clearance along the full route before starting.
 
-If a recorded arm waypoint finishes outside the 0.015 rad measured tolerance, replay can use up to three checked corrections from fresh stationary feedback, within live limits and the existing command lead. The narrow recorded `left_observe` exception permits a held nominal residual up to 0.060 rad only after a correction improves measured error and MoveIt accepts the fresh measured pose. Other endpoints retain their original tolerance. The remaining route is checked from that actual pose; later rebound requires a new check.
+If a recorded arm waypoint finishes outside the 0.015 rad measured tolerance, replay can use up to three corrections within the live joint limits. At `left_observe`, the first trajectory point of each span and trim comes from the fresh, stationary reference of the verified left joint trajectory controller (JTC). MoveIt checks the path from the measured pose and the path from the supporting reference to the proposed command. Replay verifies the hold again after planning. The endpoint requires measured joint errors within 0.015 rad and speeds at or below 0.03 rad/s for 250 ms of advancing encoder time. [Left shoulder evidence and setup](#left-shoulder-hold-at-the-observation-waypoint).
 
 Recorded replay's optional `--arm-rate` ranges from 1 to 5 and defaults to 1. It changes selected transit velocity caps up to 0.175 rad/s while retaining nominal acceleration/jerk bounds and contact/gripper rates. A dynamic following fault first lets the finite buffered trajectory brake, then rechecks the remaining route from measured joints. At most two transit recoveries reduce the velocity cap to at most 1× and then lower; continued divergence stops. This is not a guarantee of fivefold physical speed. The actual archive passed the offline check below for all 72,485 controller-reference axis values:
 
@@ -35,6 +35,45 @@ Recorded replay's optional `--arm-rate` ranges from 1 to 5 and defaults to 1. It
 ```
 
 `/cod_grasp/obstacle_stop` is a separate transient-local `std_msgs/msg/Bool` input. Replay starts clear when no publisher is present. A `true` stops refreshing the finite trajectory windows, allowing the buffered brake to settle and the controllers to hold. An explicit `false` allows replay to continue after measured standstill. It discards stale commands and revalidates the correction or remaining path from live joints. When enabled separately, the profile-based perception process sends this topic when it confirms a hand inside the work area and clears it after a valid clear result. The profile-based `together` mode uses the hand-clear lease described below.
+
+### Left shoulder hold at the observation waypoint
+
+On December 13 the take13 replay stopped at waypoint 3 of 5 in `left_observe`. The requested left J2 angle was −0.619119 rad. After 3.20 s of stationary feedback (73 samples), the JTC reference was −0.672826 rad and the encoder read −0.584611 rad. The arm was 0.03451 rad (1.98°) short of its waypoint. The larger 0.08822 rad gap was between the controller reference and the encoder. Each of the three trim trajectories reset the supporting reference toward the measured angle by 0.08677, 0.08587 and 0.08860 rad respectively. The capture's hardware description set gravity scale to zero on both arms. [Physical stop record](../../results/shelf_restock/new-nuc-fixed-20261213.json) · [Trace and gravity audit](../../results/shelf_restock/left-observer-gravity-20261214.json).
+
+The archived NUC driver calculates gravity from the measured joints with Orocos KDL. At the final pose its original hardware library returned −4.15447 Nm on J2. The position term implied by `Kp × (q_ref − q)` was −4.41075 Nm. Their sign and magnitude support a gravity contribution. The historical trace lacks measured J2 torque. In new tracking logs, `joint_state_effort` records the available `JointState.effort` values in controller joint order when source stamps differ by at most 25 ms. Missing measurements appear as `null`. [Archived lab software](../openarm_dev/README.md) · [Offline audit](../../research/field_reliability/audit_gravity_hold.py).
+
+The Unity adapter in the lab's archived `ros2_ws` source and normal install sends smoothed, speed- and acceleration-limited positions at 50 Hz to the forward position controllers. Its default Ready tolerance is 0.10 rad. Those settings explain how motion can look smooth with a static offset. The parameters used in the classmate's session are unknown. Enactic tested its VR stack on V2 and describes its V1 VR work as a simulation prototype. Its tracking FAQ attributes sag to gravity acting against low position gains and recommends checking the tool position. [Lab software archive](https://github.com/Laiting20021202/social-safety-decision/releases/tag/openarm-dev-lab-20261213) · [Enactic V1 VR discussion](https://github.com/enactic/openarm/discussions/600) · [Enactic tracking FAQ](https://docs.openarm.dev/faq/).
+
+Two local replays used the archived arm model, measured offsets, a virtual actuator and the workstation's MoveIt. The candidate scale of 0.6, capped at 2.0 Nm per left joint and 0.0 Nm on the right, supplied −2.0 Nm on J2 at the failed waypoint.
+
+| Offline replay | Zero feedforward | Candidate left-arm feedforward |
+|---|---|---|
+| Stationary waypoint 3 alone | Tracking guard stopped at a 0.08677 rad J2 gap | Reached after 2 trims, 6 paths and 164 MoveIt states |
+| Normal observer entry through waypoints 1–3 | Tracking guard stopped at a 0.06755 rad J2 gap before waypoint 3 | Reached after 4 trims in total, 17 paths and 3,398 MoveIt states |
+
+In the three-waypoint replay, the largest change between a span's initial command and its existing controller reference was 0 rad. The final absolute error was 0.00677 rad on J2 and 0.01023 rad at the worst left joint. Friction, cable forces and the actual wrist load still need measuring on this machine. [Replay assumptions, hashes and results](../../results/shelf_restock/left-observer-gravity-20261214.json).
+
+Run the recorded hold audit from the checkout root with the original run directory. On the workstation, `~/.local/state/openarm-drive-check-20261214-evidence/REPLAY.md` gives the commands for the archived driver probe and both MoveIt replays. The retail regression suite passed 609 tests with two existing warnings, excluding `sim3d` and `shoulder_view`. [Test scope and input hashes](../../results/shelf_restock/left-observer-gravity-20261214.json).
+
+```bash
+python3 research/field_reliability/audit_gravity_hold.py /path/to/openarm-fixed-run --side left --stage left_observe
+```
+
+Check the target offline before reserving the equipment. The command reads the archive, reports the seven left joint targets for waypoint 3, and exits before ROS discovery.
+
+```bash
+./hardware/retail_grasp/fixed-test motion --isaac-recording /path/to/validation.zip --observer-waypoint 3 --check
+```
+
+For the baseline and candidate trials, establish the same verified, load-bearing start pose before the observation route during each attended, supported bringup. The existing controller must already hold the arm there. At entry, `Native.existing_hold` requires every left controller reference to be within 0.055 rad of its encoder. If J2 still shows the previous stop's 0.08822 rad gap, the launcher declines control before sending a trajectory. [Controller entry check](native.py).
+
+1. In the supported workcell, confirm the current URDF, controller owner and passive CAN preflight on `tidybot_openarm_new`. The captured trial used `openarm-dev-lab`, ROS domain 4, namespace `/openarm_dev_lab`, left `can2` and right `can1`. Record the installed driver identity, wrist load and mechanical reference pose. Compare encoder angle to an independent physical angle or TCP measurement before interpreting a joint zero offset. [New NUC bringup](../openarm_dev/README.md#open-the-container-and-start-both-arms) · [Enactic V1 zero-position procedure](https://docs.openarm.dev/1.0/software/setup/motor-config/#step-2-zero-position-calibration).
+2. At the next authorized bringup, the three candidate arguments are `gravity_compensation_scale:=0.6 left_gravity_torque_limit_nm:=2.0 right_gravity_torque_limit_nm:=0.0` on the existing `openarm_bringup openarm.bimanual.launch.py` launcher. The scale of 0.6 comes from a prior lab setting. Because the scale is shared, the zero right cap preserves that arm's recorded zero feedforward. The 2.0 Nm cap applies to the modeled gravity term on each left joint. The hardware's `on_activate` enables the motors and requests a return to zero, so configuration changes belong to a supported, cleared startup with the current operator's authorization.
+3. Run the command below at the recorded baseline and at the candidate setting. It starts from verified stationary feedback, checks the left-arm route in MoveIt, and uses only the left JTC command publisher at base speed. It executes the first three `left_observe` waypoints, then exits after the measured hold at waypoint 3. The existing right-arm and gripper controllers maintain their holds. Keep support available throughout and let the arm carry its own load during measurement. Record both arms' `gravity_monitor` logs (raw torque and scale), limits from the live URDF, JTC references and measured position, velocity and effort. Require all seven left joint errors ≤0.015 rad and speeds ≤0.03 rad/s for 250 ms. A wrong torque sign, growing residual, oscillation or a stale or changed controller ends the trial. Preserve the supporting hold for the operator and restore the recorded baseline at a supported restart. An independent angle or TCP measurement at another shoulder angle and after approaching from the opposite direction helps distinguish a joint zero offset from load or friction. [Tracking and hold checks](fixed_isaac_motion.py) · [Recorded conditions](../../results/shelf_restock/left-observer-gravity-20261214.json).
+
+```bash
+./hardware/retail_grasp/fixed-test motion --isaac-recording /path/to/validation.zip --observer-waypoint 3
+```
 
 ## Profile for the physical workcell
 
@@ -149,11 +188,11 @@ flowchart LR
         PickupHold["After resumed approach / hold at pickup / review pouch alignment before grip"]
         Abort["Fault, timeout, owner change, drift, gripper or loaded phase / no automatic resume"]
         Archive["Take13 validation ZIP / joint references, static fixture and pouch fits"]
-        Replay["fixed_isaac_motion.py / HOME, grasp, place and return"]
+        Replay["fixed_isaac_motion.py / full recorded route or selected left observation waypoint"]
         Correction["EndpointCorrection / fresh stationary feedback and up to three attempts"]
         Archive -->|"Recorded controller references"| Replay
         Replay -->|"Measured waypoint error exceeds 0.015 rad"| Correction
-        Correction -->|"Checked moving-arm trim / improved left_observe residual up to 0.060 / other endpoints 0.015"| Replay
+        Correction -->|"Left observer trim from verified holding reference / measured endpoint within 0.015 rad for 250 ms"| Replay
         Terminal -->|"HOME checks right park, then left home, then final hold"| Motion
         Pair -->|"Fresh RGB hand evidence"| Viewer
         Pair -->|"Complete fresh no-hand evidence from both views"| NoHand
@@ -201,15 +240,16 @@ flowchart LR
     Readback -->|"SSH JSON / controller claims, live URDF and publisher participant ID"| Motion
     Replay -->|"SSH docker exec / same read-only inventory query"| Readback
     Readback -->|"SSH JSON / controller claims, live URDF and publisher participant ID"| Replay
-    Driver -->|"DDS /openarm_dev_lab/joint_states and arm controller states"| Replay
+    Driver -->|"DDS /openarm_dev_lab/joint_states and /openarm_dev_lab/{left,right}_joint_trajectory_controller/controller_state"| Replay
     Pair -->|"SSH / RGB pair, camera matrices and same-exposure MediaPipe regions"| Model
     Model -->|"SSH / scene_hand cells, 3D boxes and synchronized scene points"| Viewer
     Motion -->|"stdin / fixed_validate with measured joints, path samples and the HOME hold"| Worker
     Worker -->|"stdout / validation result"| Motion
-    Replay -->|"recorded_validate / measured remaining path / buffered brake then 1x after transit lag"| Worker
+    Replay -->|"recorded_validate / measured remaining path and left observer holding reference to trim target"| Worker
     Worker -->|"stdout / validation result"| Replay
     Motion -.->|"Attended motion mode only / namespaced joint_trajectory and gripper commands"| Driver
-    Replay -.->|"Recorded replay mode only / namespaced joint_trajectory and gripper commands"| Driver
+    Replay -.->|"Selected observation waypoint / /openarm_dev_lab/left_joint_trajectory_controller/joint_trajectory"| Driver
+    Replay -.->|"Full recorded route / /openarm_dev_lab/{left,right}_joint_trajectory_controller/joint_trajectory and /openarm_dev_lab/right_gripper_controller/commands"| Driver
 ```
 
 The camera relay checks the physical serial, optical frame and ROS publisher before relaying the original image timestamps and calibration. Thor's RGB and CameraInfo synchronizer allows up to 40 ms across the pair and requires joints within 25 ms of exposure. The independent RGB guard accepts up to 45 ms skew. The profile-based guard requires both cameras and uses the pinned stage E hand checkpoint, with no chest-only depth fallback. RViz shows the synchronized cloud and hand boxes from the same inference. The stop guard evaluates fresher RGB independently of RViz marker lifetime.
@@ -258,7 +298,7 @@ The user subsequently placed the left observer for the current right-only reach 
 
 ### December 13 take13 left-observation follow-up
 
-The earlier take13 physical replay stopped at `left_observe` before the right-arm task. Left J2 targeted −0.619119 rad and measured −0.584611 rad; the controller reference reached −0.672826 rad with zero reference velocity. The trace contains no torque measurement. A live-URDF gravity-compensation scale of `0.0` is a diagnostic candidate, not an established cause. Its post-stop passive snapshot did not observe the target controller, and its kernel log was unavailable. [Trace, passive receipt and offline analysis](../../results/shelf_restock/new-nuc-fixed-20261213.json)
+The earlier take13 physical replay stopped at `left_observe` before the right-arm task. Its post-stop passive snapshot could not establish the target controller state or read the kernel log. The saved tracking samples and URDF support a separate review of the stationary left shoulder. [Physical trace and passive receipt](../../results/shelf_restock/new-nuc-fixed-20261213.json) · [Left shoulder hold at the observation waypoint](#left-shoulder-hold-at-the-observation-waypoint).
 
 For the recorded `left_observe` segment alone, excluding dwell and endpoint retries, exact 5× time compression changes 63.26 s to 12.65 s and multiplies acceleration by 25 and jerk by 125. The geometric lower bound at the existing 0.035 rad/s cap is 38.06 s. This is offline timing analysis; no physical rate, gain, tolerance or gate was changed.
 

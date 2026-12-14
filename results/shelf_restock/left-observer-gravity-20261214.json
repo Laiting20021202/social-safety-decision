@@ -1,0 +1,325 @@
+{
+  "scope": "take13 empty left_observe, original waypoint 3 of 5, prior to grasp",
+  "dates": {
+    "physical_run_utc": "2026-12-13T08:35:45.970000+00:00",
+    "workstation_replay_local_date": "2026-12-14"
+  },
+  "physical_hold": {
+    "stage": "left_observe",
+    "side": "left",
+    "controller_stamp_s": 1797150945.6455925,
+    "final_hold_s": 3.199998617172241,
+    "final_hold_samples": 73,
+    "stationary_hold": true,
+    "urdf_sha256": "e20aad16f1dcbe4d9c4280f0376738919f126c840099be2371453db358ce87e7",
+    "tracking_sha256": "54ca979ba2b53e0d5ab94654b30e5b8da3bb43ef452a2ff6c4173733a75ecf49",
+    "hardware_plugin": "openarm_hardware/OpenArm_v10HW",
+    "can_interface": "can2",
+    "scale": 0.0,
+    "feedforward_limit_nm": 2.0,
+    "names": [
+      "openarm_left_joint1",
+      "openarm_left_joint2",
+      "openarm_left_joint3",
+      "openarm_left_joint4",
+      "openarm_left_joint5",
+      "openarm_left_joint6",
+      "openarm_left_joint7"
+    ],
+    "q_ref_rad": [
+      0.592355486999312,
+      -0.6728263523308153,
+      0.23105,
+      0.818648,
+      0.269233,
+      -0.3809281707759208,
+      -0.327012
+    ],
+    "q_rad": [
+      0.5540932326237904,
+      -0.5846112764171814,
+      0.23174639505607608,
+      0.7967116807812626,
+      0.26722362096589514,
+      -0.3667887388418407,
+      -0.2828641184100107
+    ],
+    "error_rad": [
+      0.038262254375521554,
+      -0.08821507591363398,
+      -0.0006963950560760768,
+      0.0219363192187374,
+      0.0020093790341048634,
+      -0.014139431934080071,
+      -0.044147881589989335
+    ],
+    "model_gravity_nm": [
+      2.140427972463499,
+      -4.154467531591877,
+      -0.9840288452522826,
+      0.4541673490621178,
+      -0.06397786620482293,
+      0.04070958112833978,
+      -0.20071895150408633
+    ],
+    "configured_feedforward_nm": [
+      0.0,
+      -0.0,
+      -0.0,
+      0.0,
+      -0.0,
+      0.0,
+      -0.0
+    ],
+    "estimated_position_term_nm": [
+      3.0609803500417243,
+      -4.410753795681699,
+      -0.03481975280380384,
+      1.316179153124244,
+      0.020093790341048634,
+      -0.21209147901120107,
+      -0.44147881589989335
+    ],
+    "measured_effort_nm": null,
+    "measured_effort_stamp_ns": null,
+    "waypoint": 3,
+    "route_waypoints": 5,
+    "waypoint_rad": [
+      0.556565,
+      -0.619119,
+      0.23105,
+      0.798648,
+      0.269233,
+      -0.363214,
+      -0.287012
+    ],
+    "waypoint_minus_encoder_j2_rad": -0.03450772358281862,
+    "reference_jumps_at_trims": [
+      {
+        "stage_elapsed_s": 36.9102,
+        "delta_reference_rad": 0.08676983910244651,
+        "previous_reference_rad": -0.619119,
+        "next_reference_rad": -0.5323491608975535,
+        "previous_measured_rad": -0.5323491264209963
+      },
+      {
+        "stage_elapsed_s": 46.5901,
+        "delta_reference_rad": 0.08586759508299979,
+        "previous_reference_rad": -0.6373491264209963,
+        "next_reference_rad": -0.5514815313379965,
+        "previous_measured_rad": -0.5514229037918668
+      },
+      {
+        "stage_elapsed_s": 56.3501,
+        "delta_reference_rad": 0.08859651710721006,
+        "previous_reference_rad": -0.6564229037918667,
+        "next_reference_rad": -0.5678263866846567,
+        "previous_measured_rad": -0.5678263523308154
+      }
+    ]
+  },
+  "physical_inputs": {
+    "workstation_run": "~/.local/state/openarm-fixed-3t5soknh/",
+    "take13_zip_sha256": "1895ae88078ad293d320aec8dfcb17b4ad708ea02deff627272ab1f064e3df14",
+    "files_sha256": {
+      "native.urdf": "e20aad16f1dcbe4d9c4280f0376738919f126c840099be2371453db358ce87e7",
+      "tracking.jsonl": "54ca979ba2b53e0d5ab94654b30e5b8da3bb43ef452a2ff6c4173733a75ecf49",
+      "new-nuc-can.json": "8baea23a30bc001b7ff94fe8dd577d95d196b2ed038821d8bc0a3d7b030ff754",
+      "robot.srdf": "dba73d593eb3e8fd0f2a6eb3ffac360000e61fa38a8b6edb63fffef9e6755816",
+      "request.json": "8384780399ef0e2067c1a3aa1ed3e436b42a89ffdd5104c0b0c26de8eb5663e7"
+    }
+  },
+  "archived_driver": {
+    "release": "https://github.com/Laiting20021202/social-safety-decision/releases/tag/openarm-dev-lab-20261213",
+    "release_archives_sha256": {
+      "rootfs.tar.gz": "4419789197a94752276716287f27676a27c262b45e945969cf49b46e178575df",
+      "workspace.tar.gz": "d7cfe860a404109d1d221174f54d403ce287df1b59be7703d2498807963f125f"
+    },
+    "files_sha256": {
+      "v10_simple_hardware.cpp": "d02455ef5cd6ef026afaf27e220582dddfdbbbc78f93df73ec3741b485583585",
+      "libopenarm_hardware.so": "c491bd9176ff76101aced343ba2606e37cac25be6b4c59c5a5db4cb954b3a094",
+      "openarm.bimanual.launch.py": "518e4cf31f79162c710fd845f54cd36a3e00f72cb709a2b001819422ae77c4e5",
+      "unity_adapter_node.py": "23285addb4f724c5a62e9033cfb17b4165e1721c2a31820d160215a441ec114a",
+      "libs/libkdl_parser.so": "f7a880823e32fcb9602bf940ee2bd6714330f6452f1a6d73fa51142854d6f04a",
+      "libs/liborocos-kdl.so.1.5.1": "0b042c1cdd7c34bf2ba5ac600ce7353dd47f8e98b5cd881a178a5f3b1d04a745"
+    },
+    "unity_adapter": {
+      "controller": "forward_position_controller",
+      "publish_hz": 50,
+      "low_pass_alpha": 0.3,
+      "ready_tolerance_rad": 0.1,
+      "classmate_run_parameters_observed": false
+    },
+    "archived_default_launch_matches_physical_xml_tree": true,
+    "launch_profiles": {
+      "archived-baseline": {
+        "left": {
+          "can_interface": "can2",
+          "scale": 0.0,
+          "limit_nm": 2.0,
+          "payload_mass_kg": 0.0,
+          "j2_kp": 50.0
+        },
+        "right": {
+          "can_interface": "can1",
+          "scale": 0.0,
+          "limit_nm": 2.0,
+          "payload_mass_kg": 0.0,
+          "j2_kp": 50.0
+        }
+      },
+      "left-only-candidate": {
+        "left": {
+          "can_interface": "can2",
+          "scale": 0.6,
+          "limit_nm": 2.0,
+          "payload_mass_kg": 0.0,
+          "j2_kp": 50.0
+        },
+        "right": {
+          "can_interface": "can1",
+          "scale": 0.6,
+          "limit_nm": 0.0,
+          "payload_mass_kg": 0.0,
+          "j2_kp": 50.0
+        }
+      }
+    },
+    "pure_gravity_probe": "Archived hardware library and Orocos KDL at two measured poses. Only parse_config, initialize_gravity_model and update_gravity_torques ran. Model residual checked against independently differentiated URDF potential. Feedforward calculated using the driver scale and clamp. Four strace network logs list zero network syscalls.",
+    "pose_checks": [
+      {
+        "pose": "first_settled_waypoint",
+        "profile": "baseline",
+        "stamp": 1797150916.5255294,
+        "scale": 0.0,
+        "limit_nm": 2.0,
+        "j2_model_nm": -3.89782764235446,
+        "j2_configured_feedforward_nm": -0.0,
+        "max_seven_axis_difference_from_potential_method_nm": 4.28846513855774e-10
+      },
+      {
+        "pose": "first_settled_waypoint",
+        "profile": "left-only",
+        "stamp": 1797150916.5255294,
+        "scale": 0.6,
+        "limit_nm": 2.0,
+        "j2_model_nm": -3.89782764235446,
+        "j2_configured_feedforward_nm": -2.0,
+        "max_seven_axis_difference_from_potential_method_nm": 4.28846513855774e-10
+      },
+      {
+        "pose": "final_settled_correction",
+        "profile": "baseline",
+        "stamp": 1797150945.6455925,
+        "scale": 0.0,
+        "limit_nm": 2.0,
+        "j2_model_nm": -4.15446753174201,
+        "j2_configured_feedforward_nm": -0.0,
+        "max_seven_axis_difference_from_potential_method_nm": 5.187787976979052e-10
+      },
+      {
+        "pose": "final_settled_correction",
+        "profile": "left-only",
+        "stamp": 1797150945.6455925,
+        "scale": 0.6,
+        "limit_nm": 2.0,
+        "j2_model_nm": -4.15446753174201,
+        "j2_configured_feedforward_nm": -2.0,
+        "max_seven_axis_difference_from_potential_method_nm": 5.187787976979052e-10
+      }
+    ]
+  },
+  "controller_replay": {
+    "controller": "RecordedDrive span, endpoint and execute_observer. First-order virtual encoders, actual recorded joint-name order, fixed stationary right arm and grippers, real MoveIt replay of submitted paths against the archived workcell. No physical actuator or electrical feedback.",
+    "assumptions": [
+      "Isolated stop uses the measured seven-axis uncorrected offset at waypoint 3. Candidate offset subtracts the clamped gravity feedforward divided by archived position gain.",
+      "The prefix interpolates the uncompensated residual between two measured postures with a 33-point gravity table. Both candidate and baseline use the same residual. Hardware friction, hysteresis, dynamics, cables, payload uncertainty and individual joint zero were not independently inferred.",
+      "ROS ownership and time are simulated in the controller replay. Original waypoint tolerance, velocity and feedback dwell are used. MoveIt validates the captured requests offline without a physical executor."
+    ],
+    "constraints": {
+      "endpoint_error_rad": 0.015,
+      "max_joint_speed_rad_s": 0.03,
+      "dwell_s": 0.25,
+      "following_pause_rad": 0.066,
+      "max_lead_rad": 0.105,
+      "arm_speed_cap_rad_s": 0.035
+    },
+    "isolated_waypoint": [
+      {
+        "profile": "baseline",
+        "result": "FixedSpanLag",
+        "final_j2_error_rad": -0.08676987357900368,
+        "max_endpoint_error_rad": 0.08676987357900368,
+        "trims": 0,
+        "window_origin_max_jump_rad": 0.0,
+        "moveit_paths": 2,
+        "moveit_checked_states": 49
+      },
+      {
+        "profile": "left-only",
+        "result": "measured_endpoint_reached",
+        "final_j2_error_rad": -0.006770573983800765,
+        "max_endpoint_error_rad": 0.010228055315259915,
+        "trims": 2,
+        "window_origin_max_jump_rad": 0.0,
+        "moveit_paths": 6,
+        "moveit_checked_states": 164
+      }
+    ],
+    "full_prefix_through_waypoint_3": [
+      {
+        "scale": 0.0,
+        "result": "FixedSpanLag: Fixed path tracking lag at openarm_left_joint2: 0.06755 rad. Holding the last finite trajectory for measured revalidation",
+        "final_j2_error_rad": -0.3282432479679976,
+        "max_endpoint_error_rad": 0.37128906188199895,
+        "trims": 2,
+        "moveit_paths": 19,
+        "span_start_max_jump_rad": 0.0,
+        "virtual_seconds": 37.06600000000066,
+        "moveit_checked_states": 5076
+      },
+      {
+        "scale": 0.6,
+        "result": "waypoint_3_held",
+        "final_j2_error_rad": -0.006769909099935023,
+        "max_endpoint_error_rad": 0.010228055310113754,
+        "trims": 4,
+        "moveit_paths": 17,
+        "span_start_max_jump_rad": 0.0,
+        "virtual_seconds": 61.00700000000214,
+        "moveit_checked_states": 3398
+      }
+    ],
+    "reproduction_files": "~/.local/state/openarm-drive-check-20261214-evidence/",
+    "reproduction_sha256": {
+      "archived-baseline.urdf": "f673d758d683d11c9bde7ba4b355d4fd54e482ed41641ccf7a358e5c77a73f55",
+      "left-only-candidate.urdf": "2ec9fc32438f7ff6dee9239ffb64832417dc5274c00c4293e981c87532311d9a",
+      "gravity_probe.cpp": "2dbf212a35b26ebbb24b7928aeb700ee45f082a1b65d7bf76e20f4a1aadd896c",
+      "build-probe.py": "ea2186c122af76f100155547a46b4f4d82b5c36eeb9ded23445713e4c80d4078",
+      "check_observer.py": "d70b9fcdf53cae111e8963357ff1318f90662ce334bf41d374cc678fd00ff7e8",
+      "check_prefix.py": "74b3a9cffc8d4cb0352e3f600e95e37050c0bca70ba002cda1cc5cfd37b35cab",
+      "plugin-check.json": "08c033ba4e82cd8484fce221e53ee33fee22826b0804f09b2c700ef14984eb8f",
+      "replay.json": "9549751f236dd3dea916a72d5603850ea85177798afe0ca9512ffb69ccbaa999",
+      "prefix.json": "9d5dfbaf8795004bfd6a82b4abd3623b750643209577169fc3e4e171bc2aebb9",
+      "observer-cli.log": "6f0fc988de6b7180a9b130b03a82bcd73569cc2fd9d04309f5c47f42e70c83f0",
+      "retail-tests.log": "4457e2618722fa4912ee685d8b8163fac7a69f1157b7361683e010ac4325a8f7",
+      "check_gravity.py": "dc1fe5a96deaaaf26fc9711e4b355d2c50df489fb5a5c0f063f4fb02ff31f706",
+      "REPLAY.md": "e3f23f4b8c0e69b57d575033e9ee5a60046d49b57e8de9edcafcb7b288967fc8"
+    }
+  },
+  "local_verification": {
+    "recorded_reference_axis_values_checked": 72485,
+    "retail_pytest_passed": 609,
+    "existing_warnings": 2,
+    "excluded_subtrees": [
+      "sim3d",
+      "shoulder_view"
+    ]
+  },
+  "physical_acceptance": {
+    "candidate_deployed": false,
+    "new_nuc_accessed_this_trial": false,
+    "new_hardware_commands": 0,
+    "pending": "With a supported, cleared arm, verify effective driver configuration and gravity_monitor, compare the same unladen waypoint with synchronized encoders, effort and an independent angle or TCP measurement. Confirm the measured hold on the actual robot."
+  }
+}

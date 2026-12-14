@@ -609,39 +609,106 @@ def test_recorded_waypoint_compensates_a_small_measured_lag(monkeypatch, outcome
         assert commands == [("right", start, target, None), ("right", failed, candidate, target)]
 
 
-def test_recorded_observer_accepts_the_checked_residual_after_measured_correction(monkeypatch):
-    from types import SimpleNamespace
+@pytest.mark.parametrize("scale, fault", [(0., None), (.6, None), (.6, "stalled"), (.6, "owner"), (.6, "stale")])
+def test_observer_corrects_the_supported_december_13_endpoint(monkeypatch, scale, fault):
+    from types import SimpleNamespace as NS
+    from unittest.mock import Mock
+
+    import numpy as np
+    from fixed_isaac_motion import RecordedDrive
+    from fixed_motion import FixedSpanLag, FixedWaypointLag, PARK_TOL
+    from route import ARM, CONTROLLER
+    from test_tracking import Plant
+
+    # First settled left_observe plateau. The plant represents only this local load.
+    goal = np.array([.556565, -.619119, .23105, .798648, .269233, -.363214, -.287012])
+    measured = np.array([.5182345, -.5323491, .2317464, .7734417, .2630274, -.3416114, -.2374685])
+    raw_gravity = np.array([2.01943, -3.89783, -.91037, .57843, -.05810, .05018, -.19487])
+    bias = goal - measured - np.clip(scale * raw_gravity, -2., 2.) / [80, 50, 50, 60, 10, 15, 10]
+    goal = tuple(np.r_[goal, np.zeros(7), .0225])
+    start = tuple(np.r_[np.asarray(goal[:7]) - bias, goal[7:]])
+    node = Plant(start, np.r_[bias, np.zeros(8)])
+    node.stage, node.clock.t = "left_observe", 10.
+    node.frozen = fault == "stalled"
+    node.get_publishers_info_by_topic = Mock(return_value=["controller"])
+    node.direct_endpoint = Mock(side_effect=RuntimeError("changed controller owner") if fault == "owner" else None)
+    node.controller_states = {}
+    drive = RecordedDrive.__new__(RecordedDrive)
+    drive.node, drive.config = node, NS(limits=node.limits)
+    drive.player = NS(command=start, scene_resumes=0, arm={})
+    drive.interlock = NS(revision=0)
+    drive.validate_arm_path = Mock()
+    send = node.create_publisher(None, None, None).publish
+    origins = set()
+
+    def publish(msg):
+        stamp = (msg.header.stamp.sec, msg.header.stamp.nanosec)
+        if stamp not in origins:
+            # The first reference of every new trajectory keeps the supporting torque.
+            assert msg.points[0].positions == pytest.approx(node.source[:7], abs=1e-6)
+            origins.add(stamp)
+        send(msg)
+
+    def poll():
+        now = node.clock.now().nanoseconds
+        sec, ns = divmod(now - (300_000_000 if fault == "stale" else 0), 10**9)
+        # Deliberately reorder the state message.
+        state = NS(header=NS(stamp=NS(sec=sec, nanosec=ns)), joint_names=ARM["left"][::-1],
+                   reference=NS(positions=node.source[:7][::-1], velocities=[0.] * 7),
+                   feedback=NS(positions=node.q[:7][::-1]))
+        node.controller_states[CONTROLLER["left"]] = [(node.clock.t, state)]
+        drive.player.feedback_stamp = now
+        return tuple(node.q), tuple(node.v)
+
+    monkeypatch.setattr(time, "monotonic", lambda: node.clock.t)
+    drive.poll = poll
+    drive.player.arm["left"] = NS(publish=publish)
+    if fault in ("owner", "stale"):
+        with pytest.raises(RuntimeError, match="changed controller|stale"):
+            drive.span("left", start, goal)
+        assert not origins
+    elif scale == 0. or fault == "stalled":
+        with pytest.raises((FixedSpanLag, FixedWaypointLag)):
+            drive.span("left", start, goal)
+    else:
+        assert drive.span("left", start, goal)
+        assert max(abs(node.q - goal)) <= PARK_TOL
+        assert 2 <= len(origins) <= 4
+        assert drive.validate_arm_path.call_count >= len(origins)
+
+
+def test_observer_only_runs_the_left_phase_and_monitors_the_stationary_devices(monkeypatch):
+    from types import SimpleNamespace as NS
     from unittest.mock import Mock
 
     from fixed_isaac_motion import RecordedDrive
-    from fixed_motion import Drive, FixedWaypointLag
+    from motion import Player
+    from route import LEFT_FINGER
 
-    target = (-.619119,) + (0.,) * 13 + (.0225,)
-    measured = (-.53234913,) + target[1:]
-    adjusted_feedback = (-.58461128,) + target[1:]
-    drive = RecordedDrive.__new__(RecordedDrive)
-    drive.node = SimpleNamespace(stage="left_observe")
-    drive.interlock = SimpleNamespace(revision=0)
-    drive.config = SimpleNamespace(limits=[(-3., 3.)] * 14 + [(0., .044)])
-    drive.player = SimpleNamespace(command=measured, grip=None)
-    drive.placed = False
-    pose = measured
-    drive.poll = lambda: (pose, (0.,) * 15)
-    drive.validate_arm_path = Mock()
-
-    def move(_, side, start, goal, *, settle_at=None, arm_speed=.035):
-        nonlocal pose
-        assert side == "left" and start == measured
-        if settle_at is not None:
-            assert settle_at == target and goal[0] < target[0]
-            pose = adjusted_feedback
-        raise FixedWaypointLag("0.015 rad observation threshold")
-
-    monkeypatch.setattr(Drive, "span", move)
-    assert drive.span("left", measured, target) is True
-    assert drive.player.command == adjusted_feedback
-    assert drive.validate_arm_path.call_args_list[0].args[0][0] == measured
-    drive.validate_arm_path.assert_called_with([adjusted_feedback], "left_observe")
+    rest = (0.,) * 14 + (.0225,)
+    target = (.01,) + (0.,) * 6
+    msg = NS(name=[LEFT_FINGER], position=[.02])
+    node = NS(mock=True, control_namespace="/openarm_dev_lab", create_publisher=Mock(),
+              xml='<robot name="test"><link name="world"/></robot>', last=(0., msg))
+    config = NS(default_left="rest", phases={"left_observe": ("left", [target, (.2,)*7])})
+    drive = RecordedDrive(node, config, None, NS(revision=0), rest, arm_sides=("left",))
+    topics = [call.args[1] for call in node.create_publisher.call_args_list]
+    assert [t for t in topics if t.endswith(("/joint_trajectory", "/commands"))] == [
+        "/openarm_dev_lab/left_joint_trajectory_controller/joint_trajectory"]
+    pose = list(rest)
+    monkeypatch.setattr(Player, "monitor", lambda self: (tuple(pose), (0.,)*15))
+    drive.move = Mock(side_effect=lambda *args: pose.__setitem__(slice(7), target))
+    drive.endpoint = Mock()
+    drive.execute_observer(1)
+    drive.move.assert_called_once_with("left", [target], "left_observe")
+    drive.endpoint.assert_called_once_with((*target, *rest[7:]), finger=True)
+    msg.position[0] += .004
+    with pytest.raises(RuntimeError, match="gripper moved"):
+        drive.poll()
+    msg.position[0] = .02
+    pose[8] += .025
+    with pytest.raises(RuntimeError, match="Right arm"):
+        drive.poll()
 
 
 def test_fast_replay_revalidates_from_measured_hold_at_the_base_rate():
