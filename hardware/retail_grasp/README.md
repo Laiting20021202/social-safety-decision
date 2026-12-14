@@ -44,6 +44,8 @@
 
 取放預檢與 `finish_seam` 從首次規劃起以同一套精度檢查雙臂空爪回程。直線、X9 參考路點和左肩繞行按關節絕對位移總和至多 0.003 rad 取樣。需要 OMPL 規劃時使用 `RRTConnectFine`，`longest_valid_segment_fraction` 為 0.0004，回傳路徑與捷徑採同一取樣間距。若待發送的軌跡曲線被碰撞檢查拒絕，工作站以 `connect(return_replan=true)` 在同一場景從實測關節重接原待機目標一次，再驗證新曲線。日誌記錄 `return_collision_replanned`，再次被拒絕時上報失敗。[取放流程](active/session.py) · [雙臂回程規劃](active/worker.py) · [規劃設定](single/planning.launch.py) · [錄製重播驗證](../../research/field_reliability/ISAAC_HAND_TRIALS.md#moveit-放袋與回程修正)
 
+左臂 `natural_rest` 從實測雙臂姿勢套用完整原規劃路點，保持實測右臂姿勢與已命令的夾指開度。工作站清除這段的逐點關節補償，用實際下發格式的 `Profile` 驗整段後，才送出左臂命令。驗碰拒絕後，以現有停持連續符合控制器停穩條件 0.25 秒再發重規劃。回程因觀測停等而續走時也使用同一細解析度規劃模式。各輪 `evidence/app.log` 的 `return_plan_requested`、`return_plan_accepted` 與 `return_profile_rejected` 分別保存規劃輸入、實際回傳路點，以及被拒曲線的起點、目標、補償值和原因。[回程指令產生](motion.py) · [停穩與重規劃](active/session.py)
+
 實機回合 `direct-grasp-1t81oist` 第一次暫停後已續行，第二次在右臂進場時因工作站的停穩漂移檢查中止。當輪手框與實際手部影像未錄存。離線用該輪兩個實測姿勢及注入手框，沿原示教點重驗 39 與 136 個軌跡取樣。回歸另涵蓋同一次人手暫停遇影像空窗後須取得六對影像的情況。完整實機夾取待現場驗證。證據見本機 `~/.local/state/openarm-guarded-grasp-artifacts/repeated-hand-vtMIkk12/recorded-approach.json`。
 
 工作站在每個相機的全幅影像執行一次快速偵手。只有候選輪廓能以當下影像核對為完整裸露包裝印花或已量測的紙箱紋理時才剔除，其他單鏡手候選仍交由停送判斷。[工位印花樣板](../../research/three_bag_imitation/cod_snack_workcell.jpg) 取自上一輪 `direct-grasp-x9x1z4ym/initial.jpg`，將袋正面透視裁切後只用上、下印花核對。另一輪實拍的 85 個探測區有 27 個取得正向印花證據，逐一加入模擬前景遮擋後，這 27 個都保留為手候選。舊錄影缺原始手部關鍵點，這組結果衡量圖塊在遮擋前後的核對行為。雙鏡 RGB 視窗以不回退的曝光時間戳顯示畫面，疊上同曝光手框、Thor 貨架袋框與依實測 FK 投影的持袋框。
@@ -144,7 +146,9 @@ flowchart LR
         Return -->|"check_return / initial return paths for both unloaded arms"| Planner
         Return -->|"finish_seam / oriented pouch and right-then-left return"| Planner
         Return -->|"connect / return_replan=true / RRTConnectFine from measured joints to original rest goal"| Planner
-        Return -->|"return_wrist then natural_rest / per-segment checks"| Test
+        Return -->|"return_wrist then natural_rest / original left return waypoints"| Test
+        Test -->|"natural_rest / validate the full left Profile with the measured right arm held"| Planner
+        Test -->|"app.log / return requests, accepted waypoints and rejected profiles"| Log
         Test -->|"/cod_grasp/hand_stop · std_msgs/msg/Bool"| Display
         Test -->|"hand-stop.jsonl and exposure-matched JPG ROIs"| Log["Run record"]
         Display -->|"Timestamped /joint_states"| Pair

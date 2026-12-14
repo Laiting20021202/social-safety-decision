@@ -156,6 +156,24 @@ class NativeTrackingTests(unittest.TestCase):
         np.testing.assert_allclose(observed, goals)
         np.testing.assert_allclose(player.trim[7:14], 0.)
 
+    def test_left_return_keeps_the_complete_planned_curve_without_knot_trim(self):
+        measured = tuple(np.r_[np.linspace(-.07, .06, 14), .028])
+        player = Player(Plant(measured, np.zeros(15)), (*([.18] * 14), .028))
+        validate = Mock(side_effect=ValueError("natural_rest collision: shelf/wrist_camera"))
+        player.active = NS(grasp_test=True, phase="natural_rest", validate=validate)
+        player.trim = [.017] * 15
+        player.monitor = Mock(return_value=(measured, (0.,) * 15))
+        path = [(*([left] * 7), *([.18] * 7), .028) for left in (.10, .04, .00)]
+
+        with self.assertRaisesRegex(ValueError, "shelf/wrist_camera"):
+            player.follow_grasp_waypoints(path, "left")
+
+        self.assertEqual(player.trim, [0.] * 15)
+        validate.assert_called_once()
+        profile = validate.call_args.args[0]
+        np.testing.assert_allclose(profile.curve(profile.knots),
+                                   [measured, *((*knot[:7], *measured[7:]) for knot in path)])
+
     def test_release_opens_at_measured_arm_pose_without_press_trim(self):
         from active.shelf_stop import RecheckRelease
 

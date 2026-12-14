@@ -460,6 +460,12 @@ class Player:
             self.command = (*actual[:-1], self.command[-1])
             self.follow([(*self.command[:-1], targets[-1][-1])])
             return
+        if side == 'left' and getattr(active, 'grasp_test', False) is True and active.phase == 'natural_rest':
+            # This collision-checked return is a single polyline. A per-knot
+            # endpoint correction can turn the camera back into the shelf.
+            self.trim[:] = [0.] * len(self.trim)
+            self.follow(targets)
+            return
         if (vars(self.node).get("isaac_hand_trial") and side == 'right'
                 and active is not None and active.phase == 'carry_to_shelf'):
             # Keep the nominal carry polyline and validate its entire remaining suffix.
@@ -551,6 +557,7 @@ class Player:
                 requested_arm_scale = trial['arm_speed_scale']
         active = getattr(self, 'active', None)
         grasp_test = getattr(active, 'grasp_test', False) is True
+        left_return = grasp_test and active.phase == 'natural_rest' and not correcting
         carrying = active is not None and active.phase == 'carry_to_shelf' and not correcting
         detour_phase = carrying or (active is not None and active.phase == 'right_approach'
                                      and not correcting)
@@ -566,7 +573,13 @@ class Player:
                     'left_observe', 'left_aim', 'taught_start', 'carry_to_shelf',
                     'withdraw_from_shelf', 'return_wrist', 'natural_rest'):
                 options = {'stop_at_knots': True}
-            commands = [self.trimmed(q) for q in remaining]
+            if left_return:
+                actual, _ = self.monitor()
+                measured = [min(hi, max(lo, q)) for q, (lo, hi) in zip(actual[:14], self.node.limits)]
+                self.command = (*measured, self.command[-1])
+                commands = [(*q[:7], *self.command[7:]) for q in remaining]
+            else:
+                commands = [self.trimmed(q) for q in remaining]
             arm_scale = requested_arm_scale
             if arm_scale != 1. and np.ptp([self.command[-1], *(q[-1] for q in commands)]) > 1e-10:
                 arm_scale = 1.
@@ -577,7 +590,14 @@ class Player:
                 active.hand_remaining = remaining
                 active.hand_rates = (velocity_limit, finger_speed, arm_rate)
             if getattr(self, 'active', None) is not None:
-                if not self.active.validate(path):
+                try:
+                    valid = self.active.validate(path)
+                except ValueError as exc:
+                    if grasp_test and active.phase in ('return_wrist', 'natural_rest'):
+                        report('return_profile_rejected', phase=active.phase, start=list(path.sample(0.)[0]),
+                               targets=commands, trim=self.trim, reason=str(exc))
+                    raise
+                if not valid:
                     remaining = self.active.resume(remaining, correcting=correcting)
                     continue
             if trial is not None:

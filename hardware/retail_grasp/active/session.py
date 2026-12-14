@@ -543,6 +543,7 @@ class Active:
             details["pouch_adjustment"] = self.pouch_adjustment
             if self.jaw_plane:
                 details["jaw_plane"] = True
+        return_plan = op == "finish_seam" or (op == "connect" and details.get("return_replan") is True)
 
         def poll():
             previous = self.player.scene_resumes
@@ -605,6 +606,9 @@ class Active:
                         command["rgb_obstacle"] = (
                             self.obstacle.box if self.obstacle else None
                         )
+                    if return_plan:
+                        report("return_plan_requested", op=op, phase=self.phase, scene_epoch=epoch,
+                               **{key: command[key] for key in ("q", "frame", "rest", "side", "goal") if key in command})
                     out = self.planner.request(command, poll)
                 except ValueError as exc:
                     # A rejected plan from a superseded scene has no authority either.
@@ -656,6 +660,9 @@ class Active:
                 solved_mm=out["final_descent"]["tip_error_mm"],
                 solved_deg=out["final_descent"]["tip_error_deg"],
             )
+        if return_plan:
+            report("return_plan_accepted", op=op, phase=self.phase, scene_epoch=epoch,
+                   paths=out["return_paths"] if op == "finish_seam" else out["path"])
         report(
             "active_plan",
             op=op,
@@ -958,18 +965,20 @@ class Active:
         side = "left" if left else "right"
         target = remaining[-1]
         goal = target[:7] if left else target[7:14]
+        returning = self.grasp_test and self.phase in ("return_wrist", "natural_rest")
+        options = {}
+        if returning:
+            options["return_replan"] = True
+        elif (self.phase == "carry_to_shelf" or self.obstacle is not None
+              or getattr(self.node, "hand_guard", None) is not None):
+            options["trim"] = self.player.trim[:-1]
         result = self.request(
             "connect",
             side=side,
             goal=list(goal),
             loaded=self.loaded,
-            replan=self.phase == "carry_to_shelf" and self.obstacle is None,
-            **(
-                {"trim": self.player.trim[:-1]}
-                if self.phase == "carry_to_shelf" or self.obstacle is not None
-                or getattr(self.node, "hand_guard", None) is not None
-                else {}
-            ),
+            replan=returning or (self.phase == "carry_to_shelf" and self.obstacle is None),
+            **options,
         )
         report(
             "active_resume",
@@ -1206,6 +1215,8 @@ class Active:
             reason = str(exc)
         # The next spline was rejected before transmission. Reconnect from
         # feedback in the scene that already includes the released pouch.
+        if side == "left":
+            self.player.settled(self.player.command, dwell=.25, hold_width=True)
         result = self.request("connect", side=side, goal=list(path[-1]), replan=True, return_replan=True)
         report("return_collision_replanned", phase=phase, side=side, reason=reason)
         return self.move(phase, side, result["path"][1:], width)

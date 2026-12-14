@@ -12,7 +12,7 @@ Isaac 的 RViz 主場景保留最後一筆非空的 `/cod_grasp/cloud`，使用�
 
 ## 條件與觸發
 
-v3 正式批次 `formal-80-moveit-fixed-v3` 使用同一版程式、模型與場景。正式排程以左／右伸手、區內／區外、來手 1×／2× 組成八組，每組十輪。每輪前往同一放置工位，使用固定 1.5× 的搬運段設定。每八輪涵蓋全部組合，次序由固定亂數種子生成。工作站以量測起點與名義路點建構搬運段，驗證完整剩餘路段並保存每版掃掠的取樣及識別碼。
+v4 正式批次 `formal-80-moveit-fixed-v4` 使用同一版程式、模型與場景。正式排程以左／右伸手、區內／區外、來手 1×／2× 組成八組，每組十輪。每輪前往同一放置工位，使用固定 1.5× 的搬運段設定。每八輪涵蓋全部組合，次序由固定亂數種子生成。工作站以量測起點與名義路點建構搬運段，驗證完整剩餘路段並保存每版掃掠的取樣及識別碼。
 
 1.5× 倍率適用於 `carry_to_shelf` 中夾指開度指令固定的示教搬運軌跡，將名義時間、命令窗與緩衝煞停時間縮為原本的三分之二。取袋至抬升使用原速度設定，放袋及退回依後述 MoveIt 流程驗路。[搬運段設定](../../hardware/retail_grasp/motion.py) · [軌跡與命令窗](../../hardware/retail_grasp/trajectory_profile.py)
 
@@ -57,6 +57,7 @@ flowchart LR
         MoveIt -->|"Validated carry states"| Guard
         Motion -->|"Placement precheck and finish_seam / check_return for both unloaded arms"| MoveIt
         Motion -->|"connect / return_replan=true / RRTConnectFine after return-profile rejection"| MoveIt
+        Motion -->|"natural_rest / full left Profile from measured joints with the right arm held"| MoveIt
         MoveIt -->|"Unloaded return waypoints in the placed-pouch scene"| Motion
         Hand -->|"/cod_grasp/detections / fresh box and occupied cells"| Guard
         Guard -->|"Actual E cell intersects an oriented moving part"| Motion
@@ -67,6 +68,7 @@ flowchart LR
         Camera -->|"Stamped RGB and intrinsics"| Bag
         Hand -->|"/cod_grasp/detections"| Bag
         Motion -->|"/cod_grasp/hand_stop and /cod_grasp/experiment / arm_profile"| Bag
+        Motion -->|"app.log / return inputs, returned waypoints and rejected profile evidence"| Output
         Guard -->|"Route samples, pouch OBB and nearest-sample margins"| Output
         Controller -->|"/joint_states, /robot_joint_commands and controller_state"| Bag
         Display -->|"Window capture"| Output
@@ -87,7 +89,7 @@ flowchart LR
 
 ## 原始資料
 
-正式原始資料只保存在工作站第二顆 SSD 的 `/media/david/A208768808765B6D/OpenArm-Isaac-20261214`，Thor 提供推論。v3 正式輪錄至 `formal-80-moveit-fixed-v3/<trial-id>/bag`，補測另存 `formal-80-moveit-fixed-v3-supplements/<trial-id>/bag`。試次日誌與同曝光真值位於同輪的 `evidence`。原 `formal-80-carry15` 前兩輪及供料試跑轉存後逐檔通過 SHA-256 核對，清單在 `.migration/first-two-and-pilot.sha256`。其後直接錄至 SSD。較早的 Thor 封存亦已逐檔核對 SHA-256 並搬回，來源副本清除紀錄在 `.migration/earlier-thor-removal.json`，核對清單在 `.migration/earlier-archive.sha256`。
+正式原始資料只保存在工作站第二顆 SSD 的 `/media/david/A208768808765B6D/OpenArm-Isaac-20261214`，Thor 提供推論。v4 正式輪錄至 `formal-80-moveit-fixed-v4/<trial-id>/bag`，補測另存 `formal-80-moveit-fixed-v4-supplements/<trial-id>/bag`。試次日誌與同曝光真值位於同輪的 `evidence`。原 `formal-80-carry15` 前兩輪及供料試跑轉存後逐檔通過 SHA-256 核對，清單在 `.migration/first-two-and-pilot.sha256`。其後直接錄至 SSD。較早的 Thor 封存亦已逐檔核對 SHA-256 並搬回，來源副本清除紀錄在 `.migration/earlier-thor-removal.json`，核對清單在 `.migration/earlier-archive.sha256`。
 
 每輪的 `bag/` 包含原始 SQLite3 分卷與 `metadata.yaml`。第 10 輪起直接錄製未壓縮的原生 `.db3` 分卷，錄製方式與本機寫入測試保存在 `.migration/native-recording-mode.json`。光學影像、辨識、判定及控制欄位可用 ROS 時戳對齊。`ros2 bag info` 列出實際 topic 與筆數，`evidence/run.json` 保留缺少的必要 topic、訊息總數與是否退回。
 
@@ -106,7 +108,7 @@ flowchart LR
 
 `evidence/` 保留命令日誌及 `condition.json`，以及 Isaac 的 `preview-exposures.jsonl`、`hand-triangles.npy`、`physics.jsonl` 和 `sweep-<route_id>.npz`。掃掠檔保存逐格核對用的 `voxel_rotation`、`voxel_half` 與每個樣本的 `voxel_margin_m`。模擬日誌的 `visitor_enter`、`visitor_reach_target` 保留進入與到達時的物理步數及手中心真值。帶訪客手網格的曝光也保留 `physics_step`。物理日誌包括接觸、指尖位置、袋身表面樣點與夾指實測扭矩。共用控制介面的夾指回授提供位置，夾指的速度和 effort 欄位為零。
 
-工作站 SSD 下的 `正式結果/全部原始試次與失敗紀錄.csv` 保留早期各批的條件、停令、接觸、整輪結果與原始 bag 相對路徑。0.180 m 漏停輪列為失敗，連同其他已錄及中斷試次保存。v2 五輪留在 `formal-80-moveit-fixed`，其報告在 `修正後正式結果/`。v3 統計另寫入 `正式80輪結果/`。[早期試次與失敗紀錄](https://drive.google.com/file/d/1J54sWZfYWQ9YtvJt5fvozfB_PFYLOnkr/view)
+工作站 SSD 下的 `正式結果/全部原始試次與失敗紀錄.csv` 保留早期各批的條件、停令、接觸、整輪結果與原始 bag 相對路徑。0.180 m 漏停輪列為失敗，連同其他已錄及中斷試次保存。v2 五輪留在 `formal-80-moveit-fixed`，其報告在 `修正後正式結果/`。v3 五輪留在 `formal-80-moveit-fixed-v3`，其報告在 `正式80輪結果/`。v4 正式及補測結果另寫入 `正式80輪最終結果/`。[早期試次與失敗紀錄](https://drive.google.com/file/d/1J54sWZfYWQ9YtvJt5fvozfB_PFYLOnkr/view)
 
 已清理 11 組非正式試跑的 Drive 重複副本，共 141 檔。移除前逐檔與 Thor 原始封存比對 SHA-256。可按 `outputs/isaac-hand-sweep-20261214/非正式試跑Drive清理清冊.json` 查每筆相對路徑及上傳檔的雜湊，SSD 下的副本為 `bundles/drive-cleanup-20261214.json`。
 
@@ -130,7 +132,7 @@ python3 research/field_reliability/review_isaac_hand_trials.py \
 
 可加上 `--annotations /path/to/review-annotations.json`。此 JSON 以試次 ID 為鍵，`failure_reason` 填入未成功試次經稽核的失敗原因，`observation` 加入觀測註記。判分仍使用各輪原始量測。
 
-### v3 正式報告
+### v4 正式報告
 
 報告程式按正式排程讀取各輪，輸出 `all-attempts.csv` 和 `study-summary.md`。逐輪表保留原始 bag 路徑、TCP 觸發、來手物理步數、路線驗證、同曝光 F 停令與命中框 IoU、停穩距離、各段延遲與失敗原因。區外另記兩鏡同一曝光配對各有手框、E 框與真手相交、F 判定區外及綠燈移動同時成立的樣本。[介入實驗報告程式](isaac_intervention_study.py)
 
@@ -139,14 +141,14 @@ python3 research/field_reliability/review_isaac_hand_trials.py \
 
 ```bash
 archives=/path/to/workstation-ssd/OpenArm-Isaac-20261214
-formal="$archives/formal-80-moveit-fixed-v3"
-supplement="$archives/formal-80-moveit-fixed-v3-supplements"
-output="$archives/正式80輪結果"
+formal="$archives/formal-80-moveit-fixed-v4"
+supplement="$archives/formal-80-moveit-fixed-v4-supplements"
+output="$archives/正式80輪最終結果"
 python3 research/field_reliability/isaac_intervention_study.py "$formal" \
   --supplement "$supplement" --output "$output"
 ```
 
-要錄製補測，在正式 80 筆都收尾後，以正式封存記錄的程式、模型與設定執行同一指令，加入 `--fill --site "$site" --scratch "$scratch/moveit-fixed-v3-supplements"`。程式會核對 `formal-provenance.json` 後才啟動補測，補測原始資料留在獨立封存目錄。
+要錄製補測，在正式 80 筆都收尾後，以正式封存記錄的程式、模型與設定執行同一指令，加入 `--fill --site "$site" --scratch "$scratch/moveit-fixed-v4-supplements"`。程式會核對 `formal-provenance.json` 後才啟動補測，補測原始資料留在獨立封存目錄。
 
 袋框報告另輸出 `pouch-geometry.csv` 與 `pouch-geometry-report.md`。以相差最多 65 ms 的 PhysX 袋面為真值，分階段列出袋框中心誤差與框局部各軸的漏包、多包量。以 4 mm 的落座公差、獨立夾取點誤差與近層板淨空共同判讀抓取和避碰的適用範圍。
 
@@ -154,7 +156,7 @@ python3 research/field_reliability/isaac_intervention_study.py "$formal" \
 
 從原始胸鏡及腕鏡曝光逐幀確認同一隻訪客手，記錄最後一張確定手未入鏡、第一張可辨認手部、第一筆匹配辨識的曝光時戳及接收時間。若第一張可查影格已有手，入鏡時刻標記為左設限，已知它早於該影格。區右試次已發現手在介入前可見的例子。最早可查時戳、未觀測前段、缺幀或辨識丟失的區間另列人工註記。以入鏡為起點的延遲只統計可界定起點的試次，仍保留可核對的辨識至 E/F、停令及停穩時序。手部和整輪判準沿用正式評分。
 
-v2 的 `修正後正式結果/RGB延遲複核/` 保留 `review-rgb-onset.py`、各鏡曝光清單、索引圖和人工 `rgb-review-index.csv`。可用 `review-rgb-onset.py <trial> <review-dir>/<trial-id>` 取出單輪原始影格，依索引記錄最後未見、首見及首次匹配的影格。再以 `summarize-reviewed-rgb.py <review-dir> <cohort-archive>` 產生 `逐輪複核延遲.csv` 和 `RGB複核延遲報告.md`。v3 的人工複核在 `正式80輪結果/RGB延遲複核/` 另存，原始取樣與自動深度可見性時戳各自保留。
+v2 的 `修正後正式結果/RGB延遲複核/` 保留 `review-rgb-onset.py`、各鏡曝光清單、索引圖和人工 `rgb-review-index.csv`。可用 `review-rgb-onset.py <trial> <review-dir>/<trial-id>` 取出單輪原始影格，依索引記錄最後未見、首見及首次匹配的影格。再以 `summarize-reviewed-rgb.py <review-dir> <cohort-archive>` 產生 `逐輪複核延遲.csv` 和 `RGB複核延遲報告.md`。v4 的人工複核在 `正式80輪最終結果/RGB延遲複核/` 另存，原始取樣與自動深度可見性時戳各自保留。
 
 ## 重跑與影片
 
@@ -165,11 +167,11 @@ source /opt/ros/humble/setup.bash
 site=/path/to/site-workspace
 scratch=/path/to/local-trial-directory
 archives=/path/to/archive-root
-pilot="$archives/pickup-check-moveit-fixed-v3"
-archive="$archives/formal-80-moveit-fixed-v3"
+pilot="$archives/pickup-check-moveit-fixed-v4"
+archive="$archives/formal-80-moveit-fixed-v4"
 runner=research/field_reliability/run_isaac_hand_trials.py
 python3 "$runner" pilot --only left-inside \
-  --scratch "$scratch/pickup-check-moveit-fixed-v3" --archive "$pilot" --site "$site" \
+  --scratch "$scratch/pickup-check-moveit-fixed-v4" --archive "$pilot" --site "$site" \
   --trigger-x-m .140 --arm-speed-scale 1.5
 ```
 
@@ -177,7 +179,7 @@ python3 "$runner" pilot --only left-inside \
 
 ```bash
 python3 "$runner" formal \
-  --scratch "$scratch/formal-80-moveit-fixed-v3" --archive "$archive" --site "$site" --trigger-x-m .140 \
+  --scratch "$scratch/formal-80-moveit-fixed-v4" --archive "$archive" --site "$site" --trigger-x-m .140 \
   --arm-speed-scale 1.5 --first-pair-only
 ```
 
@@ -185,7 +187,7 @@ python3 "$runner" formal \
 
 ```bash
 python3 "$runner" formal \
-  --scratch "$scratch/formal-80-moveit-fixed-v3" --archive "$archive" --site "$site" --trigger-x-m .140 \
+  --scratch "$scratch/formal-80-moveit-fixed-v4" --archive "$archive" --site "$site" --trigger-x-m .140 \
   --arm-speed-scale 1.5
 ```
 
@@ -193,7 +195,7 @@ python3 "$runner" formal \
 
 要重現第 10 輪起的原生 SQLite 格式，在試驗程序中將 `OPENARM_UNCOMPRESSED_BAG_ARCHIVE` 設為本地封存根目錄，並將 SSD 上的 `.migration/ros2-native-recorder.py` 以 `ros2` 名稱放在 `PATH` 的 ROS 2 CLI 前面。該包裝器為指定封存下的錄製移除檔案壓縮選項。
 
-由正式複核表選一輪手部判準與整輪任務皆通過，且保存側肩、走道與 RViz 原始錄影的試次，將下方 `trial` 指向該輪。輸出維持原有時間軸，從夾起至退回以 1× 播放，停等照錄，並標示手速與臂速。上方是左肩和 RViz，下方是走道、胸鏡和左腕。2D 方框按同曝光對齊，從 320 × 180 的偵測座標縮放到各自 JPEG 的像素尺寸後再繪製。
+由 v4 正式複核表另選一輪手部判準與整輪任務皆通過，且保存側肩、走道與 RViz 原始錄影的試次，將下方 `trial` 指向該輪。輸出維持原有時間軸，從夾起至退回以 1× 播放，停等照錄，並標示手速與臂速。上方是左肩和 RViz，下方是走道、胸鏡和左腕。2D 方框按同曝光對齊，從 320 × 180 的偵測座標縮放到各自 JPEG 的像素尺寸後再繪製。
 
 ```bash
 trial="$archive/formal-01-left-outside-hand-1x"
@@ -310,6 +312,12 @@ v2 的 `formal-80-moveit-fixed` 保留五輪原始 bag，手部判準通過 3 �
 
 第 2 輪左區外來手 1× 的未剪接五窗影片保存在 SSD 的 `修正後正式結果/OpenArm 正式實驗取放退回未剪接.mp4`。對照同目錄的 `影片來源與時間對照.json`，約 52.5 秒可查看首筆雙鏡辨手、E 定位及 F 分離且綠燈移動的證據，107.2 秒進入開爪放袋，163.1 秒完成退回。
 
+### v3 正式前五輪
+
+v3 的 `formal-80-moveit-fixed-v3` 五輪原始 bag 均保留。第 4 輪左區內來手 1× 通過手部判準，且完成放袋、退爪、首次細解析度回程規劃及右臂退回。左臂 `natural_rest` 首跨發出後，後續曲線在驗碰遭 `price_rail/wrist_camera` 與 `shelf/wrist_camera` 拒絕。重規劃回報 3,554 次檢查成功，轉成指令曲線後仍因 `shelf/wrist_camera` 相交終止。原始 bag、`evidence/app.log` 與關節回授留在第 4 輪封存。
+
+v3 第 2 輪左區外來手 1× 的完整五窗影片留在 `正式80輪結果/OpenArm 正式80輪取放退回未剪接.mp4`。同目錄的 `影片來源與時間對照.json` 保存來源輪次、影片雜湊及階段時戳。v4 另從新版完成試次生成影片，正式統計採用 v4 正式封存及其補測。
+
 ### MoveIt 放袋與回程修正
 
 `release_on_shelf` 在 MoveIt 驗證過的實測臂位只開夾指，清除推袋補償，並在放袋位姿或安全場景版本失效時重新確認放袋。v3 的 `check_return` 在取放預檢與 `finish_seam` 建立右、左臂空爪的原回程。直線、X9 參考路點、左肩繞行、OMPL 路徑與捷徑一律以關節絕對位移總和至多 0.003 rad 取樣驗碰。OMPL 使用 `RRTConnectFine`，`longest_valid_segment_fraction` 為 0.0004。規劃保留原場景的袋體、貨架與腕鏡碰撞模型。最終曲線送出前驗碰，若被拒絕則從實測關節送一次 `connect(return_replan=true)` 重接原待機目標，新曲線重驗失敗時回報中止。[放袋與回程資料流](../../hardware/retail_grasp/README.md#grasp-test-固定工位單包夾取) · [規劃設定](../../hardware/retail_grasp/single/planning.launch.py)
@@ -362,3 +370,27 @@ python3 "$probe" --checkout "$checkout" --trial "$trial" --neighbor-sweep \
 ```
 
 v3 已通過 271 項回歸測試。`moveit-fix-isaac-initial-return` 的三輪都完成取袋、上架及退回，訪客接觸為零。兩輪左區內來手 1× 在接觸前停穩，停穩時真手至最近指尖為 157.26 和 155.54 mm，bag 分別有 104,104 和 113,397 筆訊息。左區外來手 2× 有 26 筆同曝光雙鏡辨識、E 定位且 F 分離的綠燈移動紀錄，手部停令與雙鏡觀測保護暫停均為零，bag 有 106,567 筆訊息。三輪各有 18 個非空 topic，所有原生 SQLite 分卷已核對完整性與訊息數。
+
+#### v4 左臂回程指令曲線
+
+`natural_rest` 以實測雙臂姿勢為起點，從原規劃的左臂路點一次建立完整的下發 `Profile`，清除逐點關節補償。右臂以實測姿勢納入驗碰並保持，該段只送左臂指令。左臂驗碰被拒後，先確認現有停持持續符合控制器的停穩條件 0.25 秒，再從實測姿勢發起重規劃。安全停等後接續也使用 `RRTConnectFine`。每輪的 `evidence/app.log` 保存 `return_plan_requested`、`return_plan_accepted` 與 `return_profile_rejected`，依序記錄規劃輸入、實際回傳路點，以及被拒曲線的起點、目標、補償與原因。[回程指令產生](../../hardware/retail_grasp/motion.py) · [停穩與規劃紀錄](../../hardware/retail_grasp/active/session.py)
+
+從 v3 第 4 輪原始紀錄重建實際送出的左臂第一跨，曲線長 4.506009623 秒，驗碰 162 個樣點，與紀錄的 24 個 FK 點一致。用原回授重算舊 `EndpointCorrection` 時，左 J6、J7 各達 +0.020 rad。重規劃起始附近的左 J7 回授速度約 0.698 rad/s，到重試時位置相差 0.04631 rad。
+
+用同六條候選路點、兩個已記錄的起姿比較曲線。零補償的完整 `Profile` 通過 12/12 組，共 7,635 個樣點。加入舊補償後，首跨有 2/12 組因 `price_rail/wrist_camera` 被拒，來自同一候選路點的兩個起姿。原試次兩條被拒的曲線只留拒絕紀錄，原 `shelf/wrist_camera` 相交仍缺精確曲線證據。`MoveIt 修正驗證/` 的 `natural-rest-profile-v3.json`、`natural-rest-profile-v4.json` 和對應規劃日誌保存這組比較。
+
+用相同候選重跑時，`checkout` 指向上列 JSON 來源 SHA 對應的版本，並以新標籤另存結果。
+
+```bash
+source /opt/ros/humble/setup.bash
+archives=/media/david/A208768808765B6D/OpenArm-Isaac-20261214
+checkout=/path/to/checkout-matching-replay-source
+probe="$archives/MoveIt 修正驗證/replay-natural-rest-profile.py"
+candidates="$archives/MoveIt 修正驗證/natural-rest-profile-v3.json"
+trial="$archives/formal-80-moveit-fixed-v3/formal-01-left-inside-hand-1x"
+tag="$(date +%Y%m%d-%H%M%S)"
+python3 "$probe" --checkout "$checkout" --trial "$trial" \
+  --candidates-from "$candidates" --tag "recheck-$tag"
+```
+
+v4 已通過 272 項回歸測試。`moveit-fix-isaac-executed-return` 三輪完成取袋、上架、退回，訪客接觸為零。兩輪左區內來手 1× 在接觸前停穩，最近指尖距真手 155.67 與 152.61 mm。左區外來手 2× 有 10 筆同曝光雙鏡辨識、E 定位和 F 分離的綠燈移動紀錄，手部停令為零。三輪左臂整段回程分別通過 598、1,004、649 個樣點的驗碰。第二輪有一條待送的右臂曲線被價牌軌檢查拒絕，從實測關節重規劃後完成退回。原始 bag 分別有 106,733、112,830、108,563 筆訊息，三輪各 18 個非空 topic，所有原生 SQLite 分卷已核對完整性及訊息數。
