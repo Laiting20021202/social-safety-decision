@@ -203,6 +203,8 @@ def write_campaign_table(root, scores):
                 reason = "visitor trigger not reached"
             elif not (row.get("hand_approach") or {}).get("timing_verified"):
                 reason = "configured hand approach not verified"
+            elif row.get("arm_speed_verified") is False:
+                reason = "configured arm transit speed not verified"
             elif row.get("first_visible_ns") is None:
                 reason = "hand outside both views"
             elif row.get("first_detection_ns") is None:
@@ -236,9 +238,15 @@ def main():
     parser.add_argument("--site", type=Path, required=True)
     parser.add_argument("--only", choices=("left-inside", "left-outside", "right-inside", "right-outside"))
     parser.add_argument("--video", action="store_true", help="Record five panes for the selected pilot")
+    parser.add_argument("--first-pair-only", action="store_true",
+                        help="Record just the first inside and outside trials of the formal schedule")
+    parser.add_argument("--arm-speed-scale", type=float, choices=(1., 1.5, 2.), default=1.,
+                        help="Fixed taught arm transit-rate multiplier for every trial")
     parser.add_argument("--trigger-x-m", type=float, default=.180,
                         help="Measured fingertip X at which the visitor begins the reach")
     args = parser.parse_args()
+    if args.first_pair_only and args.phase != "formal":
+        parser.error("--first-pair-only is for the formal schedule")
     if args.only and args.phase != "pilot":
         parser.error("--only is for one pilot condition")
     if args.video and not args.only:
@@ -255,7 +263,7 @@ def main():
     model = args.site / "outputs/hand_gate/20261210/calibrated-rgb-model/hand-rgb-runtime.pt"
     provenance = dict(commit=revision, runtime_diff_sha256=hashlib.sha256(diff).hexdigest(),
                       model_sha256=hashlib.sha256(model.read_bytes()).hexdigest(),
-                      trigger_x_m=args.trigger_x_m,
+                      trigger_x_m=args.trigger_x_m, arm_speed_scale=args.arm_speed_scale,
                       runner_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
                       analyzer_sha256=hashlib.sha256(Path(__file__).with_name("isaac_hand_evidence.py").read_bytes()).hexdigest())
     manifest = args.archive / f"{args.phase}-provenance.json"
@@ -265,16 +273,19 @@ def main():
         (args.archive / f"{args.phase}-runtime.patch").write_bytes(diff)
     manifest.write_text(json.dumps(provenance, indent=2) + "\n")
     scores = []
-    for repeat, side, condition, speed in schedule(args.phase):
+    order = schedule(args.phase)
+    if args.first_pair_only:
+        order = order[:2]
+    for repeat, side, condition, speed in order:
         if args.only and args.only != f"{side}-{condition}":
             continue
         name = f"{args.phase}-{repeat:02d}-{side}-{condition}-hand-{speed:g}x"
         local, archived = args.scratch / name, args.archive / name
         if not (archived / "evidence/run.json").is_file():
-            record_video = args.video or (side, condition, speed) == ("left", "inside", 1.) and (
+            record_video = args.video or (side, condition, speed) == ("left", "outside", 1.) and (
                 repeat == 0 or not any(r["video"] and r["completed"] for r in scores))
             outcome = run_one(dict(id=name, side=side, condition=condition,
-                                   hand_speed_scale=speed, arm_speed_scale=1.,
+                                   hand_speed_scale=speed, arm_speed_scale=args.arm_speed_scale,
                                    trigger_x_m=args.trigger_x_m, video=record_video), local, archived, args.site)
             if outcome["interrupted"]:
                 return

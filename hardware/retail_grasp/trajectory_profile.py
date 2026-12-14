@@ -102,8 +102,12 @@ def retime_straight_spans(curve, limits):
 
 
 class Profile:
-    def __init__(self, start, targets, arm_speed=ARM_SPEED, finger_speed=FINGER_SPEED, rate=1., arm_rate=1., blend=False, stop_at_knots=False):
+    def __init__(self, start, targets, arm_speed=ARM_SPEED, finger_speed=FINGER_SPEED, rate=1., arm_rate=1.,
+                 blend=False, stop_at_knots=False, arm_time_scale=1.):
         poses = np.asarray((tuple(start), *targets), dtype=float)
+        if arm_time_scale != 1. and np.ptp(poses[:, -1]) > 1e-10:
+            raise ValueError("Arm transit time scaling requires a fixed finger command")
+        rate *= arm_time_scale
         delta = np.diff(poses, axis=0)
         ramp_rate = min(arm_rate, RAMP_RATE_LIMIT)
         limits = [np.r_[np.full(len(start)-1, arm * (arm_rate if order == 1 else ramp_rate**order)), finger]
@@ -148,7 +152,7 @@ class Profile:
         self.acceleration = self.velocity.derivative()
         # Increase refresh frequency with cruise speed and preserve the original
         # physical angular travel reserved for the buffered braking segment.
-        self.window_scale = max(1., arm_speed * arm_rate / (ARM_SPEED * CONTACT_RATE))
+        self.window_scale = max(1., arm_speed * arm_rate / (ARM_SPEED * CONTACT_RATE)) * arm_time_scale
         self.horizon = HORIZON / self.window_scale
         self.brake = BRAKE / self.window_scale
 

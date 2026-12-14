@@ -13,6 +13,7 @@ def hand_endpoint(metrics):
         return None
     return bool(
         (metrics.get("hand_approach") or {}).get("timing_verified")
+        and (metrics.get("arm_speed_scale", 1.) == 1. or metrics.get("arm_speed_verified") is True)
         and metrics.get("localized_3d_green_with_motion")
         and metrics.get("carry_complete")
         and not metrics.get("first_stop_command")

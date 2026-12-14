@@ -144,7 +144,7 @@ def start(mode, *, hand=None, feed_offset_mm=0.):
                 or hand not in ("inside", "outside") or hand != trial["condition"]
                 or trial["side"] not in ("left", "right")
                 or trial["hand_speed_scale"] not in (1., 2.)
-                or trial["arm_speed_scale"] != 1.
+                or trial["arm_speed_scale"] not in (1., 1.5, 2.)
                 or not .1 <= trial["trigger_x_m"] <= .24
                 or not isinstance(trial["video"], bool)):
             raise ValueError("Invalid Isaac hand trial settings")

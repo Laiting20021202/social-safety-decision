@@ -108,6 +108,21 @@ class NativeTrackingTests(unittest.TestCase):
         assert not Profile(stops[0], stops[1:]).slow_after(.7)
         assert not Profile(stops[0], [stops[1], (.40, .20, .03)], stop_at_knots=True).slow_after(.7)
 
+    def test_isaac_arm_time_scale_preserves_path_and_brake_tail(self):
+        from trajectory_profile import Profile
+
+        start = (0., 0., .01)
+        targets = [(.32, .23, .01), (.05, .55, .01), (.44, .25, .01)]
+        original = Profile(start, targets, arm_rate=5.25, stop_at_knots=True)
+        fast = Profile(start, targets, arm_rate=5.25, stop_at_knots=True, arm_time_scale=1.5)
+        self.assertAlmostEqual(fast.duration * 1.5, original.duration)
+        self.assertAlmostEqual(fast.horizon * 1.5, original.horizon)
+        self.assertAlmostEqual(fast.brake * 1.5, original.brake)
+        np.testing.assert_allclose(fast.curve(original.knots/1.5), original.curve(original.knots))
+        np.testing.assert_allclose(fast.window(.2/1.5)[0][-1][1], original.window(.2)[0][-1][1])
+        with self.assertRaisesRegex(ValueError, "fixed finger"):
+            Profile(start, [(.32, .23, .02)], arm_time_scale=1.5)
+
     def test_grasp_observer_accepts_recorded_residual_without_trim(self):
         actual = [0.] * 15
         actual[1] = -.5933852140077835

@@ -15,7 +15,7 @@ from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from native import TOPICS, control_topic, report
 from route import FEEDBACK_GUARD, REST_ENCODER_BAND, REST_LIMIT_MARGIN, supported_arm_command
-from trajectory_profile import arm_window, Profile, ARM_SPEED, FINGER_SPEED, BRAKE, HORIZON, taught_arm_rate
+from trajectory_profile import arm_window, Profile, ARM_SPEED, FINGER_SPEED, BRAKE, HORIZON, TRAVEL_STAGES, taught_arm_rate
 from tracking import ToolProgress, tool_tolerance, TransitLag, TrackingProgress, ARM_TOL, MAX_LEAD, PAUSE_LEAD, TRANSIT_RATE, TRIM_STEP, EndpointCorrection
 from active.hand_pause import DIRECT_RIGHT, LiftEndpoint, hand_transit
 from active.hand_stop import LiftHold
@@ -531,10 +531,13 @@ class Player:
     def follow(self, targets, speed=ARM_SPEED, finger_speed=FINGER_SPEED, *, correcting=False):
         remaining = list(targets)
         smallest_overlap = None
-        nominal_rate = 1.
+        nominal_rate = requested_arm_scale = 1.
+        trial = vars(self.node).get('isaac_hand_trial')
         if self.taught and not correcting and speed == ARM_SPEED:
             phase = self.node.stage.rsplit('/', 1)[-1]
             nominal_rate = taught_arm_rate(phase)
+            if trial is not None and phase in TRAVEL_STAGES:
+                requested_arm_scale = trial['arm_speed_scale']
         active = getattr(self, 'active', None)
         grasp_test = getattr(active, 'grasp_test', False) is True
         carrying = active is not None and active.phase == 'carry_to_shelf' and not correcting
@@ -552,8 +555,12 @@ class Player:
                     'left_observe', 'left_aim', 'taught_start', 'carry_to_shelf',
                     'withdraw_from_shelf', 'return_wrist', 'natural_rest'):
                 options = {'stop_at_knots': True}
-            path = Profile(self.command, [self.trimmed(q) for q in remaining], velocity_limit, finger_speed,
-                           rate=4. if self.node.mock else 1., arm_rate=arm_rate, **options)
+            commands = [self.trimmed(q) for q in remaining]
+            arm_scale = requested_arm_scale
+            if arm_scale != 1. and np.ptp([self.command[-1], *(q[-1] for q in commands)]) > 1e-10:
+                arm_scale = 1.
+            path = Profile(self.command, commands, velocity_limit, finger_speed, rate=4. if self.node.mock else 1.,
+                           arm_rate=arm_rate, arm_time_scale=arm_scale, **options)
             path.correcting = correcting
             if detour_phase:
                 active.hand_remaining = remaining
@@ -562,6 +569,12 @@ class Player:
                 if not self.active.validate(path):
                     remaining = self.active.resume(remaining, correcting=correcting)
                     continue
+            if trial is not None:
+                self.node.isaac_experiment_event(
+                    'arm_profile', arm_speed_scale=arm_scale, arm_rate=arm_rate,
+                    velocity_limit_rad_s=velocity_limit * arm_rate * arm_scale,
+                    planned_duration_s=path.duration, window_s=path.horizon, brake_s=path.brake,
+                    route_id=getattr(getattr(active, 'sweep', None), 'experiment_id', None))
             origin = self.node.get_clock().now().nanoseconds
             next_send = next_progress = 0.
             covered = None

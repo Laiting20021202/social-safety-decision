@@ -286,8 +286,24 @@ def summarize(bag, evidence):
     clear = next((e for e in checked if not e["hit"]), None)
     detected = positive["received_ns"] if positive else None
     decided = min((e.get("decision_ns", e["stamp_ns"]) for e in (hit, clear) if e), default=None)
-    delay = lambda first, next_: (next_-first)/1e6 if first is not None and next_ is not None else None
     status = json.loads((evidence / "run.json").read_text())
+    carry_profile = next((e for e in reversed(trace) if e["event"] == "arm_profile"
+                          and e["phase"].rsplit("/", 1)[-1] == "carry_to_shelf"
+                          and t0 is not None and e["stamp_ns"] < t0), None)
+    arm_timing = None
+    if carry_profile is not None:
+        speeds = [velocity for t, velocity in joint if carry_profile["stamp_ns"] <= t <= t0]
+        arm_timing = dict(arm_speed_scale=carry_profile["arm_speed_scale"],
+                          velocity_limit_rad_s=carry_profile["velocity_limit_rad_s"],
+                          planned_duration_s=carry_profile["planned_duration_s"],
+                          trigger_elapsed_s=(t0 - carry_profile["stamp_ns"])/1e9,
+                          actual_joint_samples=len(speeds),
+                          actual_peak_rad_s=max(speeds, default=None),
+                          actual_p95_rad_s=float(np.percentile(speeds, 95)) if speeds else None)
+    speed_verified = bool(status.get("arm_speed_scale", 1.) == 1. or (
+        arm_timing and arm_timing["arm_speed_scale"] == status["arm_speed_scale"]
+        and arm_timing["actual_joint_samples"] and arm_timing["actual_peak_rad_s"] > .03))
+    delay = lambda first, next_: (next_-first)/1e6 if first is not None and next_ is not None else None
     hand_approach = None
     if visit and (target := next((r for r in device_events if r.get("event") == "visitor_reach_target"), None)):
         entered = visit[0]
@@ -327,8 +343,9 @@ def summarize(bag, evidence):
         outcome = (geometric_stop and settled is not None and not contact if status["condition"] == "inside"
                    else bool(localized_moving_clear and not command and not gap_holds and carry_complete and not contact))
         if "hand_speed_scale" in status:
-            outcome = outcome and bool(hand_approach and hand_approach["timing_verified"])
-    return dict(**status, visitor=visit, hand_approach=hand_approach, first_visible_ns=visible,
+            outcome = outcome and bool(hand_approach and hand_approach["timing_verified"]) and speed_verified
+    return dict(**status, visitor=visit, hand_approach=hand_approach, arm_timing=arm_timing,
+                arm_speed_verified=speed_verified, first_visible_ns=visible,
                 first_detection_ns=detected, first_fresh_check_ns=decided, first_hit=hit, first_clear=clear,
                 first_stop_command=command, settled_ns=settled, mesh_to_fingertip=closest, contacts=sorted(contact),
                 first_visitor_contact_sample_ns=first_contact,
@@ -455,7 +472,9 @@ def video(bag, evidence, destination):
                 panel(image, x, 684, 615, 346)
             label("Isaac Sim 4.5 / OpenArm V10 / Live ROS 2 recording", 20, 1064, .62)
             if speed := settings.get("hand_speed_scale"):
-                label(f"Visitor approach {speed:g}x", 1005, 1064, .62)
+                label(f"Visitor approach {speed:g}x", 930, 1064, .62)
+            if arm_scale := settings.get("arm_speed_scale"):
+                label(f"OpenArm transit {arm_scale:g}x", 1260, 1064, .62)
             label("Temporal MASt3R", 1685, 1064, .62)
             encoder.stdin.write(screen.tobytes())
         encoder.stdin.close()
