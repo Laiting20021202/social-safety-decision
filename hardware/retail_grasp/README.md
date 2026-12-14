@@ -40,9 +40,9 @@
 
 `release_on_shelf` 以已核對的實測關節定住臂軸，清除推袋關節補償，只改變夾指開度。放袋位姿超差或安全場景版本失效時，重新確認放袋。開爪曲線送出前仍由 MoveIt 連同持袋模型檢查。[開爪控制](motion.py) · [放袋確認](active/session.py)
 
-抬袋後，工作站依預計可見度選擇左腕取景角度，MoveIt 查核有改善的候選路徑。`press` 在持袋時用近期影像及右爪 FK 修正落點。張爪後按 `withdraw_from_shelf` 退爪。工作站採用有效的已放袋追蹤位姿，缺少合格觀測時用張爪時登錄的袋位。`finish_seam` 在 MoveIt 世界中加入帶方向的袋體碰撞框，回程規劃將該框設為禁觸障礙。從退爪後的實測關節驗證右、左臂回程，記錄 `placed_pouch_return_checked` 與位姿來源，依序執行 `return_wrist` 和 `natural_rest`。[已放袋碰撞框與回程檢查](active/open_seam.py)
+抬袋後，工作站依預計可見度選擇左腕取景角度，MoveIt 查核有改善的候選路徑。`press` 在持袋時用近期影像及右爪 FK 修正落點。取放預檢的 `check_return` 使用預估放袋位置建立雙臂空爪回程。張爪後按 `withdraw_from_shelf` 退爪，工作站採用有效的已放袋追蹤位姿，缺少合格觀測時用張爪時登錄的袋位。`finish_seam` 在 MoveIt 世界中加入帶方向的袋體碰撞框，再由 `check_return` 從退爪後的實測關節建立右、左臂回程。日誌記錄 `placed_pouch_return_checked` 與位姿來源，依序執行 `return_wrist` 和 `natural_rest`。[已放袋碰撞框與回程檢查](active/open_seam.py)
 
-空爪回程的曲線在送出前被碰撞檢查拒絕時，工作站以 `connect` 的 `return_replan=true` 在同一場景從實測關節重接原待機目標一次。MoveIt 使用 `RRTConnectFine`，設定 OMPL 的 `longest_valid_segment_fraction` 為 0.0004。回傳路徑與捷徑逐段按關節絕對位移總和至多 0.003 rad 取樣驗碰，實際送出的軌跡曲線也逐段驗碰。日誌記錄 `return_collision_replanned`，再次被拒絕時上報失敗。[取放流程](active/session.py) · [規劃設定](single/planning.launch.py) · [錄製重播驗證](../../research/field_reliability/ISAAC_HAND_TRIALS.md#moveit-放袋與回程修正)
+取放預檢與 `finish_seam` 從首次規劃起以同一套精度檢查雙臂空爪回程。直線、X9 參考路點和左肩繞行按關節絕對位移總和至多 0.003 rad 取樣。需要 OMPL 規劃時使用 `RRTConnectFine`，`longest_valid_segment_fraction` 為 0.0004，回傳路徑與捷徑採同一取樣間距。若待發送的軌跡曲線被碰撞檢查拒絕，工作站以 `connect(return_replan=true)` 在同一場景從實測關節重接原待機目標一次，再驗證新曲線。日誌記錄 `return_collision_replanned`，再次被拒絕時上報失敗。[取放流程](active/session.py) · [雙臂回程規劃](active/worker.py) · [規劃設定](single/planning.launch.py) · [錄製重播驗證](../../research/field_reliability/ISAAC_HAND_TRIALS.md#moveit-放袋與回程修正)
 
 實機回合 `direct-grasp-1t81oist` 第一次暫停後已續行，第二次在右臂進場時因工作站的停穩漂移檢查中止。當輪手框與實際手部影像未錄存。離線用該輪兩個實測姿勢及注入手框，沿原示教點重驗 39 與 136 個軌跡取樣。回歸另涵蓋同一次人手暫停遇影像空窗後須取得六對影像的情況。完整實機夾取待現場驗證。證據見本機 `~/.local/state/openarm-guarded-grasp-artifacts/repeated-hand-vtMIkk12/recorded-approach.json`。
 
@@ -135,11 +135,13 @@ flowchart LR
         Test -->|"release_on_shelf / measured arm pose and finger opening"| Planner
         Planner -->|"Checked carry, closed-grip press, withdrawal and both return paths"| Test
         View["Wrist viewpoint search / pouch, shelf, and corridor visibility"]
-        Return["Return check / released pouch as a collision obstacle"]
+        Return["Return precheck and post-withdrawal check / RRTConnectFine"]
         Test -->|"After lift"| View
         View -->|"Visibility-ranked left motion"| Planner
         ObjectTrack -->|"Recent tracked pose when available"| Return
+        Test -->|"Placement precheck / planned withdrawal and predicted placed pouch"| Return
         Test -->|"Measured joints after withdrawal and registered release pose"| Return
+        Return -->|"check_return / initial return paths for both unloaded arms"| Planner
         Return -->|"finish_seam / oriented pouch and right-then-left return"| Planner
         Return -->|"connect / return_replan=true / RRTConnectFine from measured joints to original rest goal"| Planner
         Return -->|"return_wrist then natural_rest / per-segment checks"| Test

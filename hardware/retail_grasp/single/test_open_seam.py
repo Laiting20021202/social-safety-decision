@@ -95,4 +95,27 @@ def test_aisle_return_rechecks_live_endpoints_and_replans_if_blocked():
     task.valid.return_value = False
     with patch("active.worker.planned_connection") as replan:
         assert empty_wrist_return(task, start, goal) is replan.return_value
-        replan.assert_called_once_with(task, "right", start, goal)
+        replan.assert_called_once_with(task, "right", start, goal, planner_id=None)
+
+
+def test_unloaded_grasp_returns_use_the_fine_profile_on_both_arms():
+    from unittest.mock import Mock
+    from active.worker import check_return
+    from planner import RETURN_PLANNER
+    from route import JOINTS
+
+    measured = np.linspace(-.2, .2, 15)
+    rest = np.zeros(15)
+    q = dict(zip(JOINTS, measured))
+    task = SimpleNamespace(req=dict(grasp_test=True, scene={}), q=q.copy(), update=Mock())
+
+    def connect(worker, side, start, goal, *, planner_id):
+        assert worker is task and planner_id == RETURN_PLANNER
+        return np.array([start, goal])
+
+    with patch("active.worker.planned_connection", side_effect=connect) as solver:
+        paths = check_return(task, measured[7:14], rest, None)
+    assert [call.args[1] for call in solver.call_args_list] == ["right", "left"]
+    np.testing.assert_allclose(paths["left"], [measured[:7], rest[:7]])
+    np.testing.assert_allclose(paths["right"], [measured[7:14], rest[7:14]])
+    assert task.q == q

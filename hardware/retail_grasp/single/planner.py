@@ -25,6 +25,8 @@ IDENTITY = np.eye(3)
 # This is the simulation endpoint only. Its initial joint state is not an entry trajectory.
 D415_OBSERVER = np.array([0.2836, -0.7569, 0.3997, 1.5028, -0.0468, -0.6946, -0.3661])
 LIFT_SPACING = 0.005
+RETURN_PLANNER = "RRTConnectFine"
+RETURN_SPACING = 0.003
 
 
 def b3_approach(task, reference):
@@ -378,7 +380,7 @@ class Planning:
         finally:
             self.update(self.req["scene"])
 
-    def observer_bypass(self, start, goal):
+    def observer_bypass(self, start, goal, *, spacing=LIFT_SPACING):
         """Try a shoulder detour on long left-arm lifts and returns, in either direction."""
         if abs(goal[3] - start[3]) < 0.8:
             return None
@@ -390,7 +392,7 @@ class Planning:
         if np.any(via < lo) or np.any(via > hi):
             return None
         path = np.array([start, via, goal])
-        if all(self.valid("left", q) for q in dense(path, spacing=LIFT_SPACING)):
+        if all(self.valid("left", q) for q in dense(path, spacing=spacing)):
             return path
         return None
 
@@ -401,13 +403,16 @@ class Planning:
         for key, q in (("start", start), ("goal", goal)):
             if not self.valid(side, q, bag):
                 raise ValueError(key + " collision " + self.failure)
+        returning = planner_id == RETURN_PLANNER
         if self.req.get("active") and not self.req.get("force_rrt"):
             direct = np.array([start, goal])
             spacing = LIFT_SPACING if side == "left" else 0.012
+            if returning:
+                spacing = RETURN_SPACING
             if all(self.valid(side, q, bag) for q in dense(direct, spacing=spacing)):
                 return direct
             if side == "left" and bag is None:
-                detour = self.observer_bypass(start, goal)
+                detour = self.observer_bypass(start, goal, spacing=spacing)
                 if detour is not None:
                     return detour
         query = GetMotionPlan.Request()
@@ -449,7 +454,7 @@ class Planning:
             raise ValueError("inconsistent path endpoints")
         path[0], path[-1] = start, goal
         # Keep shortcut checks dense for the narrow post-placement return.
-        spacing = 0.003 if planner_id == "RRTConnectFine" else 0.035
+        spacing = RETURN_SPACING if returning else 0.035
         if not all(self.valid(side, q, bag) for q in dense(path, spacing)):
             raise ValueError("interpolated collision " + self.failure)
         # Only remove knots when every replacement span passes the same dense collision test.

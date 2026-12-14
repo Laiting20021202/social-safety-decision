@@ -10,7 +10,7 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(HERE / "single"), str(HERE)]
-from planner import TIP, Planning, dense, pose
+from planner import RETURN_PLANNER, RETURN_SPACING, TIP, Planning, dense, pose
 
 from active.pouch import SHELF_RISES, corrected_grasp, pouch_bottom, pouch_hits_reference, pouch_hits_shelf, reference_bounds
 from route import ARM, FINGER, JOINTS
@@ -295,7 +295,7 @@ def hand_detour(task, q, cmd, bag):
         apply(CollisionObject(id=obj.id, operation=CollisionObject.REMOVE))
 
 
-def empty_wrist_return(task, start, goal):
+def empty_wrist_return(task, start, goal, *, planner_id=None):
     """Recheck the open-gripper aisle exit against today's stock and released pouch."""
     if task.req.get("grasp_test") and task.req["scene"].get("fixture") == "x9-b3-037":
         # Joint-space seeds from an accepted store return. The actual withdrawal
@@ -304,9 +304,9 @@ def empty_wrist_return(task, start, goal):
                          [.297781, 1.497844, -1.153936, 1.161994, .318533, .725672, .260692],
                          [.029807, .981160, -.539362, .668389, .152082, .390548, .051474],
                          goal])
-        if all(task.valid("right", p, None, .028) for p in dense(path, .003)):
+        if all(task.valid("right", p, None, .028) for p in dense(path, RETURN_SPACING)):
             return path
-    return planned_connection(task, "right", start, goal)
+    return planned_connection(task, "right", start, goal, planner_id=planner_id)
 
 
 def check_return(task, q, rest, placed):
@@ -328,11 +328,14 @@ def check_return(task, q, rest, placed):
         apply(box("forecast", (lo + hi) / 2, hi - lo + 0.020))
     try:
         task.q[FINGER] = 0.028
-        right = empty_wrist_return(task, q, np.array(rest[7:14]))
+        # The camera mount can graze the shelf between ordinary OMPL states.
+        # Use the fine return profile when creating both unloaded paths too.
+        planner_id = RETURN_PLANNER if task.req.get("grasp_test") is True else None
+        right = empty_wrist_return(task, q, np.array(rest[7:14]), planner_id=planner_id)
         task.q.update(zip(ARM["right"], right[-1]))
         task.update(task.req["scene"], lift_buffer=0.020)
         left = planned_connection(
-            task, "left", np.array([task.q[k] for k in ARM["left"]]), np.array(rest[:7])
+            task, "left", np.array([task.q[k] for k in ARM["left"]]), np.array(rest[:7]), planner_id=planner_id
         )
         return {"right": right.tolist(), "left": left.tolist()}
     finally:
@@ -899,7 +902,7 @@ def solve(task, cmd):
                             return {"strategy": "REPLAN", "path": candidate.tolist()}
                 raise ValueError("No checked observer connection: " + task.failure)
             task.req["force_rrt"] = bool(cmd.get("replan"))
-            planner_id = "RRTConnectFine" if return_replan else None
+            planner_id = RETURN_PLANNER if return_replan else None
             path = planned_connection(task, side, start, goal, carried, planner_id=planner_id)
             return {"strategy": "REPLAN", "path": path.tolist()}
         finally:
