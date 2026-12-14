@@ -12,9 +12,9 @@ Isaac 的 RViz 主場景保留最後一筆非空的 `/cod_grasp/cloud`，使用�
 
 ## 條件與觸發
 
-正式排程以左／右伸手、區內／區外、訪客來手 1×／2× 組成八組，每組十輪。每輪前往同一放置工位，OpenArm 固定使用 1.5× 的移動段設定。每八輪涵蓋全部組合，次序由固定亂數種子生成。工作站以量測起點與名義路點建構搬運段，驗證完整剩餘路段並保存每版掃掠的取樣及識別碼。
+正式排程以左／右伸手、區內／區外、訪客來手 1×／2× 組成八組，每組十輪。每輪前往同一放置工位，使用固定 1.5× 的搬運段設定。每八輪涵蓋全部組合，次序由固定亂數種子生成。工作站以量測起點與名義路點建構搬運段，驗證完整剩餘路段並保存每版掃掠的取樣及識別碼。
 
-倍率套用在夾指開度指令固定的示教移動段。1.5× 將原軌跡的名義時間、命令窗與緩衝煞停時間縮為原本的三分之二。接觸與入座段、開合夾爪依各自原有運動曲線執行。[移動段設定](../../hardware/retail_grasp/motion.py) · [軌跡與命令窗](../../hardware/retail_grasp/trajectory_profile.py)
+1.5× 倍率適用於 `carry_to_shelf` 中夾指開度指令固定的示教搬運軌跡，將名義時間、命令窗與緩衝煞停時間縮為原本的三分之二。取袋進場、夾取、抬升、放置及退回使用各自原有的運動曲線。[搬運段設定](../../hardware/retail_grasp/motion.py) · [軌跡與命令窗](../../hardware/retail_grasp/trajectory_profile.py)
 
 訪客在 Isaac 收到 `checked_carry` 且右爪 TCP 進入觸發窗後伸手。TCP 由即時掌位姿沿局部 z 軸偏移 80 mm 得出。正式 80 輪共用 **x ≥ 0.140 m、y = −0.233 ± 0.035 m、z = 0.378 ± 0.040 m**。切換前的 0.180 m 試跑保留原條件。用已封存的 1× 臂速回授比較達到兩個 x 門檻的實際經過時間，0.140 m 在所核對路段早約 6.22–6.60 秒。訪客出場時戳、觸發位置和掃掠識別碼保存在模擬日誌。Isaac 的手網格與物理接觸供事後驗證。
 
@@ -39,11 +39,11 @@ flowchart LR
         Sample["Workstation spline sampler / Bernstein velocity bounds"]
         MoveIt["Private MoveIt container / carry state validation"]
         Guard["F / padded box candidates and actual-cell 15-axis check"]
-        Motion["grasp_test.py / 1.5x fixed-finger transit, stop and resume"]
+        Motion["grasp_test.py / 1.5x carry_to_shelf, stop and resume"]
         Controller["Humble joint trajectory controllers"]
         Display["RViz / point cloud and boxes"]
         Bag["rosbag2 recorder / SQLite3 and zstd file splits"]
-        Output["Per-trial evidence and synchronized video"]
+        Output["Workstation SSD / raw bag, evidence and synchronized video"]
         Camera -->|"/camera/{camera1,fixed_left}/color/image_raw/compressed and camera_info"| Fold
         Plant -->|"/robot_joint_states"| Controller
         Controller -->|"/joint_states / measured joint states"| Fold
@@ -84,6 +84,8 @@ flowchart LR
 
 ## 原始資料
 
+正式原始資料保存在工作站第二顆 SSD 的 `/media/david/A208768808765B6D/OpenArm-Isaac-20261214`。Thor 提供推論。各輪 bag 位於 SSD 下的 `formal-80-carry15/<trial-id>/bag`，試次日誌與同曝光真值位於同輪的 `evidence`。前兩輪及 `pickup-check-carry15` 試跑已轉存並逐檔核對 SHA-256，驗證清單在 SSD 下的 `.migration/first-two-and-pilot.sha256`。確認該盤可寫入 SQLite 後，自第 3 輪起使用同一 runner 直接錄到該盤。較早的 Thor 封存依原試次目錄逐批遷回工作站。
+
 每輪的 `bag/` 包含原始 SQLite3 分卷與 `metadata.yaml`，使用 zstd 檔案壓縮。光學影像、辨識、判定及控制欄位可用其 ROS 時戳對齊。用 `ros2 bag info` 檢查實際出現在 bag 的 topic 與筆數，`evidence/run.json` 保留須有資料的 topic 中缺少哪些、訊息總數與是否退回。
 
 離線讀取器若遇 zstd 資料流提前結束，只接受完整解出的 SQLite 資料。必須同時滿足 SQLite 檔頭的頁數與頁大小相乘等於輸出位元組數、唯讀 `PRAGMA quick_check` 通過、`messages` 筆數與該分卷的 bag metadata 完全一致。右區外對照 `acceptance-02-right-outside-hand-1x` 的 `bag_5.db3.zstd` 符合這三項，共核對 15,475 筆。封存保留原始分卷，修好供 ROS 重播的副本另存。[分卷讀取與完整性檢查](isaac_hand_evidence.py)
@@ -99,7 +101,9 @@ flowchart LR
 
 `evidence/` 保留命令日誌及 `condition.json`，以及 Isaac 的 `preview-exposures.jsonl`、`hand-triangles.npy`、`physics.jsonl` 和 `sweep-<route_id>.npz`。掃掠檔保存逐格核對用的 `voxel_rotation`、`voxel_half` 與每個樣本的 `voxel_margin_m`。模擬日誌的 `visitor_enter`、`visitor_reach_target` 保留進入與到達時的物理步數及手中心真值。帶訪客手網格的曝光也保留 `physics_step`。物理日誌包括接觸、指尖位置、袋身表面樣點與夾指實測扭矩。共用控制介面的夾指回授提供位置，夾指的速度和 effort 欄位為零。
 
-工作站的 `outputs/isaac-hand-sweep-20261214/全部原始試次與失敗紀錄.csv` 保留早期各批的觸發位置、臂速、來手速度、停止和接觸狀態、完整取放結果及原始 bag 相對路徑。0.180 m 漏停輪列為失敗，連同其他已錄及中斷試次保留。新正式成功率以 `formal-80-arm15` 的 80 輪為分母，共用 0.140 m 門檻和 1.5× 臂速設定。[早期試次與失敗紀錄](https://drive.google.com/file/d/1J54sWZfYWQ9YtvJt5fvozfB_PFYLOnkr/view)
+工作站的 `outputs/isaac-hand-sweep-20261214/全部原始試次與失敗紀錄.csv` 保留早期各批的觸發位置、臂速、來手速度、停止和接觸狀態、完整取放結果及原始 bag 相對路徑。0.180 m 漏停輪列為失敗，連同其他已錄及中斷試次保留。新正式成功率以 `formal-80-carry15` 的 80 輪為分母，共用 0.140 m 門檻和搬運段 1.5× 的設定。工作站 SSD 是本批原始資料來源。Drive 已補傳一輪，後續上傳已暫停。[早期試次與失敗紀錄](https://drive.google.com/file/d/1J54sWZfYWQ9YtvJt5fvozfB_PFYLOnkr/view) · [已上傳的 Drive 副本](https://drive.google.com/drive/folders/1Hpa37bVATwicA2FN-X9FxgEjlTeShH4i)
+
+已清理 11 組非正式試跑的 Drive 重複副本，共 141 檔。移除前逐檔與 Thor 原始封存比對 SHA-256。可按 `outputs/isaac-hand-sweep-20261214/非正式試跑Drive清理清冊.json` 查每筆相對路徑及上傳檔的雜湊，SSD 下的副本為 `bundles/drive-cleanup-20261214.json`。
 
 ## 判讀方式
 
@@ -114,7 +118,7 @@ flowchart LR
 各輪原始 bag、`metrics.json` 和各批 runner 產生的 `trial-results.csv` 依來源版本封存。複核程式讀取 runner 表和各輪的 `metrics.json`，將現行判準輸出至另一份 CSV。[原臂速 1× 複核表](https://drive.google.com/file/d/1czox-94TZuJDh_kklWeBAlyczDkhMfnQ/view)
 
 ```bash
-archive=/path/to/formal-80-arm15
+archive=/path/to/formal-80-carry15
 python3 research/field_reliability/review_isaac_hand_trials.py \
   "$archive" "$archive/trial-results-reviewed.csv"
 ```
@@ -123,23 +127,34 @@ python3 research/field_reliability/review_isaac_hand_trials.py \
 
 ## 重跑與影片
 
-在已準備 ROS 2 Humble、Isaac Sim 4.5.0、Thor 權重、X9 素材和 RViz 的工作站，從實驗程式所在的 checkout 執行。設定 `site` 為含既有 X9 與手模型資產的工作區，`scratch` 和 `archive` 為可寫的試驗與原始資料目錄。影片擷取使用 X11 的 `xwininfo`、`xprop` 和 FFmpeg。離線判讀使用 `zstd`、OpenCV 與 Trimesh。[X9 資產與安裝](../../hardware/retail_grasp/sim3d/X9.md)
+在已準備 ROS 2 Humble、Isaac Sim 4.5.0、Thor 權重、X9 素材和 RViz 的工作站，從實驗程式所在的 checkout 執行。設定 `site` 為含既有 X9 與手模型資產的工作區，`scratch` 為可寫的試驗目錄，`archives` 指向工作站 SSD 上的封存根目錄。影片擷取使用 X11 的 `xwininfo`、`xprop` 和 FFmpeg。離線判讀使用 `zstd`、OpenCV 與 Trimesh。[X9 資產與安裝](../../hardware/retail_grasp/sim3d/X9.md)
 
 ```bash
 source /opt/ros/humble/setup.bash
 site=/path/to/site-workspace
 scratch=/path/to/local-trial-directory
-archive=/path/to/new-formal-80-archive
-python3 research/field_reliability/run_isaac_hand_trials.py formal \
-  --scratch "$scratch" --archive "$archive" --site "$site" --trigger-x-m .140 \
+archives=/path/to/archive-root
+pilot="$archives/pickup-check-carry15"
+archive="$archives/formal-80-carry15"
+runner=research/field_reliability/run_isaac_hand_trials.py
+python3 "$runner" pilot --only left-inside \
+  --scratch "$scratch/pickup-check-carry15" --archive "$pilot" --site "$site" \
+  --trigger-x-m .140 --arm-speed-scale 1.5
+```
+
+先查核供料試跑的 `feed_supplied` 事件、訪客觸發和搬運倍率回授，再跑正式首兩輪。供料試跑獨立封存。
+
+```bash
+python3 "$runner" formal \
+  --scratch "$scratch/formal-80-carry15" --archive "$archive" --site "$site" --trigger-x-m .140 \
   --arm-speed-scale 1.5 --first-pair-only
 ```
 
 先核對首輪左區內來手 2× 的接觸前停穩、第二輪左區外來手 1× 的定位與通行，以及兩輪的臂速回授和 bag。驗收後用同一封存路徑與來源版本移除 `--first-pair-only` 重跑指令。runner 讀取已封存的前兩輪，自第 3 輪接續，首兩輪計入 80 輪。
 
 ```bash
-python3 research/field_reliability/run_isaac_hand_trials.py formal \
-  --scratch "$scratch" --archive "$archive" --site "$site" --trigger-x-m .140 \
+python3 "$runner" formal \
+  --scratch "$scratch/formal-80-carry15" --archive "$archive" --site "$site" --trigger-x-m .140 \
   --arm-speed-scale 1.5
 ```
 
@@ -189,7 +204,7 @@ python3 research/field_reliability/isaac_hand_evidence.py "$trial/bag" "$trial/e
 
 此輪有 27 筆有效 3D 掃掠檢查。27 幀同曝光手框的體積 IoU 中位為 0.213。145 筆袋框對照 Isaac 袋身表面的中心誤差中位為 4.79 mm。這些量測適用於此輪的場景和視角。
 
-先前的區內診斷 bag，共 48 個原始分卷及 `metadata.yaml`，已逐檔核對 Drive 檔名與大小。其 F 細節留在工作站日誌，這輪屬診斷證據。[區內診斷原始 bag](https://drive.google.com/drive/folders/1QCTvtvuvQ5i-WnPIf8o7Pem8qAcXnxdZ)
+先前的區內診斷 bag 有 48 個原始分卷及 `metadata.yaml`。清理清冊將此輪記為 `Pilot 01 Inside 原始 rosbag2`，原封存相對路徑為 `diagnostics/pilot-reference.ID1b9Kct/bag`，來源根目錄為 Thor 的 `~/.local/state/openarm-isaac-hand-sweep-20261214`。對應的 Drive 副本已完成雜湊比對並清理，F 細節可查工作站日誌。
 
 ### 舊臂速批次的診斷資料
 
@@ -231,8 +246,21 @@ python3 research/field_reliability/isaac_hand_evidence.py "$trial/bag" "$trial/e
 
 Thor 主機於 21:08:42 重新啟動後回報 `GPU Recovery Action Reset`，主機 `cuInit` 回傳 100，容器內 CUDA 無法使用。第 5 輪右區內來手 1× 和已中斷的第 6 輪左區外來手 2× 原始 bag 均缺 `/cod_grasp/cloud`，第 6 輪也缺 `/cod_grasp/experiment`。兩筆依原條件保留在 `formal-80-early-trigger` 作為推論中斷紀錄。
 
-原臂速的準備封存 `formal-80-visible-scene` 以相對連結保留前四輪，並在 `trial-source-provenance.json` 保存其來源、runtime 與模型指紋。前四輪結果和兩個推論中斷嘗試均歸在原臂速批次。新批次從第 1 輪起計。
+原臂速的準備封存 `formal-80-visible-scene` 以相對連結保留前四輪，並在 `trial-source-provenance.json` 保存其來源、runtime 與模型指紋。前四輪結果和兩個推論中斷嘗試均歸在原臂速批次。
 
-### 正式臂速 1.5× 批次
+### 原多段加速 1.5× 批次
 
-Thor 於 21:40:49（台北時間）重啟，已在容器內成功建立 Torch CUDA 張量。新批次於 21:45 啟動，先跑正式排程的區內及區外首兩輪。首次啟動的分析器在讀取試次狀態前就核對臂速，已修正讀取順序。首輪沿用原始 bag，另保存錄製與重算的程式版本。這兩輪的正式結果待複核。工作站封存目錄為 `formal-80-arm15`。[臂速 1.5× 原始資料資料夾](https://drive.google.com/drive/folders/1s4Jn7P1KP2vcghtMZ9GTvjjnpPg0PR6R)
+Thor 於 21:40:49（台北時間）重啟，並在容器內成功建立 Torch CUDA 張量。21:45 啟動的 `formal-80-arm15` 將 1.5× 用於取袋進場在內的多段示教移動。該批留有八輪已判讀資料及第九輪的中斷紀錄。首輪分析器修正後沿用原始 bag 重算，錄製及重算版本均有紀錄。[多段加速批次的 Drive 副本](https://drive.google.com/drive/folders/1s4Jn7P1KP2vcghtMZ9GTvjjnpPg0PR6R)
+
+三輪在取袋時的 TCP 位置偏差為 5.31–5.96 mm，超過 Isaac 供袋所需的 4 mm 門檻。三輪皆無 `feed_supplied` 事件，空夾後因未量得持續接觸而在抬升前中止。原多段加速的八輪及中斷輪保留原結果，供後續分析。[Isaac 供袋觸發](../../hardware/retail_grasp/sim3d/grasp_device.py)
+
+### 正式搬運段 1.5× 批次
+
+正式資料從 `formal-80-carry15` 的第一輪起計，沿用 x = 0.140 m 與來手 1×／2×。單獨封存的 `pickup-check-carry15` 左區內來手 1× 試跑通過供料、訪客觸發和臂速核對，後續回待機位時因腕鏡與相鄰貨鉤的路徑碰撞檢查終止。
+
+| 正式輪次 | 手部判準 | 整輪取放退回 |
+|---|---|---|
+| 1，左區內來手 2× | 通過。F 停令後實測停穩，訪客接觸為零，停穩時手至最近指尖為 159.76 mm | 通過 |
+| 2，左區外來手 1× | 通過。6 幀同曝光 E 手框與真值相交，F 分離且綠燈時手臂在動。手部停令與訪客接觸均為零，一次獨立雙 RGB 觀測延遲列為註記 | 失敗。放袋時持袋與層板的路徑碰撞檢查中止 |
+
+前兩輪手部複核保存在本機封存的 `first-pair-qualification.json`。原 runner 的 `trial-results.csv` 保留舊判讀，正式統計採用複核表的手部判準及整輪結果。

@@ -15,7 +15,7 @@ from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from native import TOPICS, control_topic, report
 from route import FEEDBACK_GUARD, REST_ENCODER_BAND, REST_LIMIT_MARGIN, supported_arm_command
-from trajectory_profile import arm_window, Profile, ARM_SPEED, FINGER_SPEED, BRAKE, HORIZON, TRAVEL_STAGES, taught_arm_rate
+from trajectory_profile import arm_window, Profile, ARM_SPEED, FINGER_SPEED, BRAKE, HORIZON, taught_arm_rate
 from tracking import ToolProgress, tool_tolerance, TransitLag, TrackingProgress, ARM_TOL, MAX_LEAD, PAUSE_LEAD, TRANSIT_RATE, TRIM_STEP, EndpointCorrection
 from active.hand_pause import DIRECT_RIGHT, LiftEndpoint, hand_transit
 from active.hand_stop import LiftHold
@@ -536,7 +536,7 @@ class Player:
         if self.taught and not correcting and speed == ARM_SPEED:
             phase = self.node.stage.rsplit('/', 1)[-1]
             nominal_rate = taught_arm_rate(phase)
-            if trial is not None and phase in TRAVEL_STAGES:
+            if trial is not None and phase == 'carry_to_shelf':
                 requested_arm_scale = trial['arm_speed_scale']
         active = getattr(self, 'active', None)
         grasp_test = getattr(active, 'grasp_test', False) is True
