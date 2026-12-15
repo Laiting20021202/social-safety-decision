@@ -139,7 +139,7 @@ The diagram summarizes the research pipeline. Taught motion and IK provide candi
 
 ### Dual-view perception and motion checks
 
-Page 1 of the [editable draw.io file](results/motion_architecture/details/dual-view-perception.drawio) preserves the full A–F data flow and uses black text throughout. Panel E separates 2D recognition from fusion with the 3D points supplied by C. The experimental motion check compares the 3D hand box with the remaining swept volume of the arm, gripper and carried pouch.
+On page 1 of the [editable draw.io file](results/motion_architecture/details/dual-view-perception.drawio), A sends the same paired chest and left-wrist RGB images to B for cross-view feature extraction and to E for 2D hand detection and pouch print matching. E combines the recognition results with 3D points from C. F checks the 3D hand box against the remaining swept volume of the arm, gripper and carried pouch.
 
 The diagram highlights two contributions. **Teal (1)** marks reconstruction with temporal voxel memory, including the memory update in D and the 3D encoder and decoder that use it in E. **Orange (2)** marks the steps that combine 2D detections with 3D geometry to estimate hand and pouch bounding boxes. The underlying 2D detectors and the motion check remain gray.
 
@@ -147,7 +147,7 @@ The diagram highlights two contributions. **Teal (1)** marks reconstruction with
 
 Page 2 shows the five main functions and two separate hand entries. Page 3 lists the models and tools. Page 4, **Voxel network details**, collects the grid dimensions, channel counts and layer settings previously shown on page 1.
 
-Panel F shows the 3D view from the December 13 hardware test in RViz, with a red hand box and a blue pouch box (full screenshot on page 3). RGB detection triggered the recorded stop, so the screenshot does not verify the swept-volume check.
+Simulation trials tested the **Swept-Volume Check** shown in F. In the December 13 hardware test, RGB hand detection triggered the stop. The RViz view in F shows the hand box in red and the pouch box in blue (full screenshot on page 3).
 
 Use the [architecture review checklist](.agents/skills/system-architecture-review/SKILL.md) for every new or revised system diagram. [Hardware test data flow](#hardware-test-data-flow) · [Earlier diagram](results/motion_architecture/details/temporal-mast3r-perception.png)
 
