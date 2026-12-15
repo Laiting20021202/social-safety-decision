@@ -12,9 +12,10 @@ import numpy as np
 HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE / "single"))
 from active.client import curve_samples, planning
-from active.hand_pause import DIRECT_RIGHT, HAND_TRANSITS, hand_transit
+from active.hand_pause import DIRECT_RIGHT, HAND_TRANSITS, hand_transit, motion_state
 from active.lift import ObserverPathRejected
 from active.obstacle import ObservationWindow, Region
+from active.open_seam import PHASES as OPEN_SEAM_PHASES, observed_pouch_frame
 from active.pouch import CARRY_TRIM_FRACTIONS, SHELF_RISES, pouch_hits_reference, pouch_hits_shelf
 from active.recovery import align
 from kinematics import tip_error
@@ -39,9 +40,11 @@ FOLLOW_THROUGH = TRANSITS | {
     "lift",
     "inspect_pouch",
     "seat_on_shelf",
+    "press",
     "confirm_placement",
     "release_on_shelf",
     "withdraw_from_shelf",
+    "left_shelf_view", *OPEN_SEAM_PHASES,
 }
 
 
@@ -137,6 +140,8 @@ class Active:
         self.mock_validation_pending = False
         self.mock_validation_holds = {"right_approach", "natural_rest"}
         self.pouch_adjustment = None
+        self.jaw_plane = False
+        self.bottom_boxes = []
         self.registered_epoch = None
         self.selected = None
         self.descent_steps = None
@@ -536,6 +541,9 @@ class Active:
     def request(self, op, **details):
         if self.pouch_adjustment is not None:
             details["pouch_adjustment"] = self.pouch_adjustment
+            if self.jaw_plane:
+                details["jaw_plane"] = True
+        return_plan = op == "finish_seam" or (op == "connect" and details.get("return_replan") is True)
 
         def poll():
             previous = self.player.scene_resumes
@@ -578,8 +586,16 @@ class Active:
                 if np.max(abs(np.subtract(bounded, q))) > 0.0088:
                     raise ValueError("measured joints outside planning range")
                 try:
+                    if op == "transfer":
+                        motion_state(self.node, "planning")
                     started = time.monotonic()
                     command = dict(op=op, q=bounded, **details)
+                    if self.grasp_test and op == "validate" and self.phase in OPEN_SEAM_PHASES:
+                        row = self.node.current_pouch_track()
+                        frame, source = observed_pouch_frame(row, np.eye(4), time.time_ns())
+                        if source != "registered_release" and row["stamp_ns"] > getattr(self, "seam_observed_ns", 0):
+                            command["placed_observation"] = frame.tolist()
+                            self.seam_observed_ns = row["stamp_ns"]
                     if self.metric is not None:
                         # Keep the worker's current geometry stable for this
                         # transaction. Poll still services feedback and map expiry.
@@ -592,6 +608,9 @@ class Active:
                         command["rgb_obstacle"] = (
                             self.obstacle.box if self.obstacle else None
                         )
+                    if return_plan:
+                        report("return_plan_requested", op=op, phase=self.phase, scene_epoch=epoch,
+                               **{key: command[key] for key in ("q", "frame", "rest", "side", "goal") if key in command})
                     out = self.planner.request(command, poll)
                 except ValueError as exc:
                     # A rejected plan from a superseded scene has no authority either.
@@ -643,6 +662,9 @@ class Active:
                 solved_mm=out["final_descent"]["tip_error_mm"],
                 solved_deg=out["final_descent"]["tip_error_deg"],
             )
+        if return_plan:
+            report("return_plan_accepted", op=op, phase=self.phase, scene_epoch=epoch,
+                   paths=out["return_paths"] if op == "finish_seam" else out["path"])
         report(
             "active_plan",
             op=op,
@@ -663,7 +685,9 @@ class Active:
             self.sweep = None
         epoch = self.player.scene_resumes
         times = []
-        points = curve_samples(path, times=times)
+        guard = getattr(self.node, "hand_guard", None)
+        voxel_margins = [] if getattr(guard, "voxel_only_stop", False) is True else None
+        points = curve_samples(path, times=times, interpolation_margins=voxel_margins)
         if self.loaded and self.raised:
             # A view adjustment around a held pouch must leave every right
             # arm target fixed, including compensation and a resumed spline.
@@ -673,7 +697,6 @@ class Active:
         # Prepare the geometric broad phase on a separate thread while the
         # independent MoveIt process checks the exact same command samples.
         pending = None
-        guard = getattr(self.node, "hand_guard", None)
         if self.vision is not None and (
             self.transit or self.metric is not None or guard is not None
         ):
@@ -714,8 +737,26 @@ class Active:
             guard.route = self.sweep
             if self.sweep is not None:
                 self.sweep.times = np.asarray(times)
+                if voxel_margins is not None:
+                    self.sweep.voxel_margins = np.asarray(voxel_margins)
                 self.sweep.held_observer = (self.hold_observer and self.transit
                                              and self.phase in HAND_TRANSITS)
+                emit = vars(self.node).get("isaac_experiment_event")
+                if emit is not None and self.phase == "carry_to_shelf":
+                    import hashlib
+
+                    sampled = np.asarray(points)
+                    route_id = hashlib.sha256(sampled.tobytes()).hexdigest()
+                    self.sweep.experiment_id = route_id
+                    centers, rotations = self.sweep.parts
+                    np.savez(self.node.grasp_folder / f"sweep-{route_id}.npz",
+                             joints=sampled, optical=self.sweep.optical,
+                             centers=centers, rotations=rotations, half=self.sweep.half,
+                             voxel_rotation=self.sweep.voxel_rotation, voxel_half=self.sweep.voxel_half,
+                             voxel_margin_m=self.sweep.voxel_margins,
+                             components=self.sweep.components, seconds=self.sweep.times)
+                    emit("checked_carry", route_id=route_id, samples=len(sampled),
+                         duration_s=path.duration)
             # A new hand may enter while initial or replacement waypoints
             # are being validated. Treat a future collision as a pause here
             # too, before the first window, while preserving current vetoes.
@@ -799,7 +840,7 @@ class Active:
             op="hand_detour", q=bounded, goal=list(goal[7:14]), loaded=self.loaded,
             phase=self.phase, hand_bounds=guard.stable_hand["box"].tolist(),
             suffix=[list(q[7:14]) for q in suffix],
-            trim=list(player.trim[:-1]), pouch_adjustment=self.pouch_adjustment,
+            trim=list(player.trim[:-1]), pouch_adjustment=self.pouch_adjustment, jaw_plane=self.jaw_plane,
         ), poll, timeout=9)
         poll()
         if not admissible:
@@ -848,7 +889,7 @@ class Active:
             try:
                 self.planner.request(dict(
                     op="validate", q=bounded, phase=self.phase, loaded=self.loaded,
-                    raised=False, points=points, pouch_adjustment=self.pouch_adjustment,
+                    raised=False, points=points, pouch_adjustment=self.pouch_adjustment, jaw_plane=self.jaw_plane,
                 ), poll, timeout=7)
             except ValueError as exc:
                 if not str(exc).startswith(f"{self.phase} collision:"):
@@ -889,7 +930,7 @@ class Active:
         # Unloaded transits and non-hand scene changes may need a new connection.
         # Contact, lift, withdrawal and servo steps must retain all unissued
         # knots. Player rebuilds and collision-checks those from player.command.
-        left = self.phase in ("left_observe", "left_aim", "natural_rest")
+        left = self.phase in ("left_observe", "left_aim", "left_shelf_view", "natural_rest")
         transit = left or self.phase in (
             "taught_start",
             "carry_to_shelf",
@@ -926,18 +967,20 @@ class Active:
         side = "left" if left else "right"
         target = remaining[-1]
         goal = target[:7] if left else target[7:14]
+        returning = self.grasp_test and self.phase in ("return_wrist", "natural_rest")
+        options = {}
+        if returning:
+            options["return_replan"] = True
+        elif (self.phase == "carry_to_shelf" or self.obstacle is not None
+              or getattr(self.node, "hand_guard", None) is not None):
+            options["trim"] = self.player.trim[:-1]
         result = self.request(
             "connect",
             side=side,
             goal=list(goal),
             loaded=self.loaded,
-            replan=self.phase == "carry_to_shelf" and self.obstacle is None,
-            **(
-                {"trim": self.player.trim[:-1]}
-                if self.phase == "carry_to_shelf" or self.obstacle is not None
-                or getattr(self.node, "hand_guard", None) is not None
-                else {}
-            ),
+            replan=returning or (self.phase == "carry_to_shelf" and self.obstacle is None),
+            **options,
         )
         report(
             "active_resume",
@@ -1106,7 +1149,7 @@ class Active:
         pts = self.targets(side, path, width)
         if not pts:
             raise ValueError("empty active segment")
-        if precision == "seat":
+        if precision == "seat" and not (self.grasp_test and phase == "release_on_shelf"):
             self.node.precision_frames["seat"] = self.node.tip(pts[-1])
         if not self.node.mock and phase in ("left_observe", "left_aim") and not self.loaded:
             from active.lift import Lift
@@ -1164,6 +1207,21 @@ class Active:
         )
         report("reached", name=phase, packet=1, positions=actual)
         return actual
+
+    def move_return(self, phase, side, path, width=None):
+        try:
+            return self.move(phase, side, path[1:], width)
+        except ValueError as exc:
+            if not self.grasp_test or not str(exc).startswith(f"{phase} collision:"):
+                raise
+            reason = str(exc)
+        # The next spline was rejected before transmission. Reconnect from
+        # feedback in the scene that already includes the released pouch.
+        if side == "left":
+            self.player.settled(self.player.command, dwell=.25, hold_width=True)
+        result = self.request("connect", side=side, goal=list(path[-1]), replan=True, return_replan=True)
+        report("return_collision_replanned", phase=phase, side=side, reason=reason)
+        return self.move(phase, side, result["path"][1:], width)
 
     def connect(self, phase, side, goal, *, replan=False):
         result = self.request("connect", side=side, goal=list(goal), replan=replan)
@@ -1374,7 +1432,9 @@ class Active:
                 raise ValueError("left observer unavailable")
             self.move("left_observe", "left", view["path"][1:])
             observer = np.asarray(view["path"][-1])
-            if self.auto_shelf is not None:
+            if self.grasp_test and view.get("target") == "Full pouch and shelf view":
+                report("wrist_observation_coverage", left=observer.tolist(), **view["projection"])
+            elif self.auto_shelf is not None:
                 from active.vision import shelf_observer
 
                 observer = shelf_observer(observer)
@@ -1621,6 +1681,7 @@ class Active:
             q, velocity = p.monitor()
             if epoch != p.scene_resumes:
                 continue
+            fresh_print = adjustment is not None and not self.node.mock
             if adjustment is None and self.grasp_test:
                 # RGB trim is optional above the shelf. Opening still needs a fresh support check.
                 adjustment = self.pouch_adjustment or [0., 0., 0.]
@@ -1639,9 +1700,11 @@ class Active:
                 raise RuntimeError("lost grip during inspection")
             if self.vision is not None:
                 project = self.vision.project
-                project.bag = corrected_grasp(project.nominal, adjustment)
-                if hasattr(self.node, "show_grip"):
-                    self.node.show_grip(project.bag)
+                if fresh_print and self.grasp_test:
+                    self.jaw_plane = True
+                project.bag = corrected_grasp(project.nominal, adjustment, jaw_plane=getattr(self, "jaw_plane", False))
+                if fresh_print and hasattr(self.node, "show_grip"):
+                    self.node.show_grip(project.bag, rgb_corrected=True)
                 if self.auto_shelf is not None:
                     report("held_pouch_pose", capture_sha256=self.capture,
                            tip_from_pouch=project.bag.tolist())
@@ -1685,6 +1748,71 @@ class Active:
                     raise ReplanPlacement
                 return plan
 
+    def placement_camera(self, fallback, push=None):
+        phase = "held" if self.loaded else "placed"
+        frame, source = observed_pouch_frame(self.node.current_pouch_track(), fallback, time.time_ns(), phase)
+        chosen = self.request("placement_camera", frame=frame.tolist(), loaded=self.loaded, push=push)
+        report("wrist_placement_view", phase=phase, source=source, adjusted=bool(chosen["path"]),
+               before=chosen.get("before"), after=chosen.get("after"), target_count=chosen.get("target_count"))
+        if chosen["path"]:
+            self.move("left_shelf_view", "left", chosen["path"][1:], dwell=.30)
+        return bool(chosen["path"])
+
+    def reference_landing(self, plan):
+        from active.pouch import corrected_grasp
+
+        # The closing axis is fixed by the jaw. No image request or visual waypoint
+        # adjustment is needed between the example carry and the descent.
+        zero = [0., 0., 0.]
+        try:
+            landing = self.request("transfer", rest=self.rest, jaw_plane=True, pouch_adjustment=zero,
+                                   trim=list(self.player.trim[:-1]), bottom_boxes=self.bottom_boxes)
+        except ValueError as exc:
+            report("reference_landing_retained", reason=str(exc))
+            return plan
+        self.pouch_adjustment, self.jaw_plane = zero, True
+        if self.vision is not None:
+            self.vision.project.bag = corrected_grasp(self.vision.project.nominal, zero, jaw_plane=True)
+            self.node.show_grip(self.vision.project.bag)
+        self.move("carry_to_shelf", "right", landing["carry"][1:])
+        return landing
+
+    def press(self, plan):
+        from active.pouch import corrected_grasp
+
+        self.stage("press")
+        epoch = self.player.scene_resumes
+        offset, eyes = None, []
+        if self.vision is not None:
+            from grasp_tracks import held_adjustment
+            row = self.node.current_pouch_track() if hasattr(self.node, "current_pouch_track") else None
+            offset = held_adjustment(row, self.vision.project.nominal, time.time_ns())
+            if offset is not None:
+                eyes = row["eyes"]
+            else:
+                offset = self.vision.held_pouch(self.player, timeout=1.15)
+                eyes = ["chest"] if offset is not None else []
+        if self.player.scene_resumes != epoch:
+            offset = None
+        reserved = plan.get("reference_press")
+        answer = self.request("press", rest=self.rest, observed=offset,
+                              reference_end=reserved["path"][-1] if reserved else None)
+        if not answer["path"] and reserved:
+            report("use_reserved_press", reason=answer.get("rejected", []))
+            answer = {**{key: plan[key] for key in ("withdraw", "placed", "return_paths")}, **reserved}
+        source = answer["source"]
+        if source == "release_rgb":
+            self.pouch_adjustment, self.jaw_plane = offset, True
+            self.vision.project.bag = corrected_grasp(self.vision.project.nominal, offset, jaw_plane=True)
+            self.node.show_grip(self.vision.project.bag, rgb_corrected=True)
+        if answer["path"]:
+            self.move("press", "right", answer["path"][1:], precision="seat", dwell=.35)
+            plan = {**plan, **{key: answer[key] for key in ("withdraw", "placed", "return_paths")}}
+        report("shelf_press", source=source, displacement_mm=answer["displacement_mm"],
+               material_inward_mm=answer.get("material_inward_mm", 0.), observed=offset,
+               applied=offset if source == "release_rgb" else None, eyes=eyes)
+        return {**plan, "press_source": source}
+
     def transfer(self, *, preview=False, higher=False):
         # Re-solve from actual feedback once the pouch is lifted. An earlier
         # forecast has no authority to release or drive the controller.
@@ -1695,11 +1823,16 @@ class Active:
         attempt = 0
         while True:
             try:
+                if self.bottom_boxes:
+                    observed = [*self.auto_shelf.get("obstacles", []), *self.node.current_shelf_boxes()]
+                    self.bottom_boxes = [box for box in observed if any(
+                        np.max(np.abs(np.subtract(box, before))) < .02 for before in self.bottom_boxes)]
                 plan = self.request(
                     "transfer",
                     rest=self.rest,
                     preview=preview,
                     trim=list(self.player.trim[:-1]),
+                    **({"bottom_boxes": self.bottom_boxes} if self.grasp_test else {}),
                     **({"rise_m": rise} if rise else {}),
                 )
             except ValueError as exc:
@@ -1813,6 +1946,7 @@ class Active:
         self.move("lift", "right", [q[7:14] for q in self.pickup["lift"].targets])
         self.loaded = True
         if self.grasp_test:
+            self.placement_camera(self.node.tip(self.anchor) @ self.vision.project.bag)
             plan = self.transfer(preview=True)
             check_reference(plan)
         try:
@@ -1831,25 +1965,40 @@ class Active:
         while True:
             plan = self.carry_and_seat(plan)
             try:
+                if self.grasp_test:
+                    plan = self.press(plan)
                 self.release(plan)
                 break
             except PlacementUpdate as update:
                 from active.pouch import corrected_grasp
 
+                if update.obstacle is not None:
+                    self.bottom_boxes = [update.obstacle]
                 self.pouch_adjustment = update.offset
-                self.vision.project.bag = corrected_grasp(self.vision.project.nominal, update.offset)
-                if hasattr(self.node, "show_grip"):
-                    self.node.show_grip(self.vision.project.bag)
+                self.jaw_plane = self.jaw_plane or update.fresh_rgb
+                self.vision.project.bag = corrected_grasp(self.vision.project.nominal, update.offset,
+                                                         jaw_plane=self.jaw_plane)
+                if update.fresh_rgb and hasattr(self.node, "show_grip"):
+                    self.node.show_grip(self.vision.project.bag, rgb_corrected=True)
                 self.registered_epoch = p.scene_resumes
                 report("rechecking_measured_placement", adjustment=update.offset)
                 plan = self.transfer()
+        if self.grasp_test:
+            released = self.node.tip(self.anchor) @ self.vision.project.bag
         self.move("withdraw_from_shelf", "right", plan["withdraw"][1:])
-        self.request("placed", box=plan["placed"])
-        self.move("return_wrist", "right", plan["return_paths"]["right"][1:])
+        if self.grasp_test:
+            # The released pouch is a collision obstacle for the entire return.
+            frame, source = observed_pouch_frame(self.node.current_pouch_track(), released, time.time_ns())
+            plan = self.request("finish_seam", frame=frame.tolist(), rest=self.rest)
+            self.vision.released = np.array(plan["placed"])
+            report("placed_pouch_return_checked", source=source)
+        else:
+            self.request("placed", box=plan["placed"])
+        self.move_return("return_wrist", "right", plan["return_paths"]["right"], .028 if self.grasp_test else None)
         if self.vision:
             self.vision.require_wrist = False
             self.vision.watch_wrist = False
-        self.move("natural_rest", "left", plan["return_paths"]["left"][1:])
+        self.move_return("natural_rest", "left", plan["return_paths"]["left"])
 
     def carry_and_seat(self, plan):
         attempt = 0
@@ -1859,7 +2008,13 @@ class Active:
             try:
                 trim = tuple(self.player.trim[:-1]) if self.loaded else ()
                 self.move("carry_to_shelf", "right", plan["carry"][1:])
-                if self.loaded and self.registered_epoch != self.player.scene_resumes:
+                if self.loaded and self.grasp_test and self.pouch_adjustment is None:
+                    if "raised_crossing" in plan:
+                        self.player.trim[7:14] = [0.] * 7
+                    plan = self.reference_landing(plan)
+                    down = plan["final_descent"]["waypoints"][1:]
+                    self.descent_steps = len(down)
+                elif self.loaded and not self.grasp_test and self.registered_epoch != self.player.scene_resumes:
                     if "raised_crossing" in plan:
                         # The high transit ended. Register the pouch at the measured
                         # pose before solving the landing with its own reference.
@@ -1959,7 +2114,7 @@ class Active:
         actual = self.move(
             "release_on_shelf",
             "right",
-            [self.anchor[7:14]],
+            [actual[7:14] if self.grasp_test else self.anchor[7:14]],
             0.028,
             precision="seat",
             dwell=1.0,
@@ -1967,7 +2122,10 @@ class Active:
         if abs(actual[-1] - 0.028) > 0.0017:
             raise RuntimeError("opening not verified")
         if hasattr(self.node, "show_grip"):
-            self.node.show_grip(None)
+            if self.grasp_test and self.vision is not None:
+                self.node.show_grip(self.node.tip(actual) @ self.vision.project.bag, released=True)
+            else:
+                self.node.show_grip(None)
         self.node.fixture_width = None
         p.seated = False
         if self.vision:

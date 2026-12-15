@@ -645,18 +645,21 @@ class Cameras:
 
         if self.print_tracker is None:
             self.print_tracker = HeldPrint(
-                self.folder / "reference.jpg", self.initial_image, self.chest
+                self.folder / "reference.jpg", self.initial_image, self.chest, coarse=self.ros_only
             )
+        if self.ros_only:
+            tip = base_from_bag @ np.linalg.inv(self.project.nominal)
+            return self.print_tracker.grip_height(image, tip, self.project.nominal)
         return self.print_tracker.measure(image, base_from_bag, depth=self.ros_only)
 
-    def held_pouch(self, player):
+    def held_pouch(self, player, *, timeout=6.0):
         """Collect a stationary, post-stop burst without starving the interlocks."""
         from active.pouch import PrintOccluded, PrintWindow
         from native import report
 
         epoch = player.scene_resumes
         after = time.time_ns()
-        deadline = time.monotonic() + 6.0
+        deadline = time.monotonic() + timeout
         window, attempts = PrintWindow(), 0
         while time.monotonic() < deadline and attempts < 7:
             player.wait(0.025)
@@ -673,7 +676,7 @@ class Cameras:
                 stamp <= after
                 or not -25_000_000 <= age <= MAX_AGE_NS
                 or abs(player.last_stamp - stamp) > 150_000_000
-                or max(map(abs, velocity[:-1])) > 0.045
+                or not player.arm_stationary(velocity, .045)
             ):
                 continue
             after = stamp
@@ -696,7 +699,7 @@ class Cameras:
             if player.scene_resumes != epoch:
                 return None
             if (
-                max(map(abs, speed[:-1])) > 0.045
+                not player.arm_stationary(speed, .045)
                 or np.max(abs(np.subtract(q[:-1], actual[:-1]))) > 0.005
             ):
                 window = PrintWindow()

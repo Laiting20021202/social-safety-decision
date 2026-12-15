@@ -5,6 +5,7 @@ from types import SimpleNamespace as NS
 from unittest.mock import Mock, patch
 
 import numpy as np
+from scipy.spatial.transform import Rotation
 
 from active.background import chest_change
 from active.session import Active
@@ -63,6 +64,58 @@ class SweptVolume(unittest.TestCase):
             bag=pose(0.36, 0.0),
         )
         self.still = RouteSweep(self.project, self.chest, [at(0)], False)
+
+    def test_occupied_voxels_exclude_stationary_camera_and_empty_box_corners(self):
+        self.project.links.append(("openarm_left_hand", CORNERS * .025))
+        sweep = RouteSweep(self.project, self.chest, [at(0), at(.05), at(.12)], False)
+        camera = [[-460, -40, 950, -380, 40, 1050]]
+        self.assertEqual(sweep.metric_hit(camera, at(0), remaining=True)["component"], "openarm_left_hand")
+        self.assertIsNone(sweep.occupied_voxel_hit(camera, np.array([[-.42, 0, 1]]), at(0)))
+
+        region = [[15, -15, 950, 150, 150, 1050]]
+        self.assertIsNotNone(sweep.metric_hit(region, at(0), remaining=True))
+        self.assertIsNone(sweep.occupied_voxel_hit(region, np.array([[.08, .12, 1.]]), at(0)))
+        self.assertIsNone(sweep.occupied_voxel_hit(region, np.array([[.08, .055, 1.]]), at(0)))
+        self.assertEqual(sweep.occupied_voxel_hit(region, np.array([[.08, 0, 1.]]), at(0))["component"],
+                         "openarm_right_hand")
+
+    def test_voxel_prefilter_retains_grazing_cells_and_first_route_sample(self):
+        from sim3d.temporal_pair import VOXEL_M
+
+        sweep = RouteSweep(self.project, self.chest, [at(0), at(.10), at(.20)], False)
+        region = [[50, -60, 950, 250, 60, 1050]]
+        tangent = sweep.voxel_half[0, 1] + sweep.voxel_margins[1] + VOXEL_M / 2
+        cells = np.array([[.20, 0., 1.], [.10, tangent, 1.]])
+        hit = sweep.occupied_voxel_hit(region, cells, at(0))
+        self.assertEqual(hit["route_sample"], 1)
+        self.assertEqual(hit["voxel_center_m"], cells[1].tolist())
+        cells[1, 1] += 1e-6
+        self.assertEqual(sweep.occupied_voxel_hit(region, cells, at(0))["route_sample"], 2)
+
+    def test_occupied_voxel_uses_rotated_part_axes(self):
+        self.project.links = [("openarm_right_hand", CORNERS * [.125, .074, .112])]
+        frames = self.project.model.frames
+        rotation = Rotation.from_euler("xyz", [157.13, 75.56, 22.06], degrees=True).as_matrix()
+
+        def rotated_frames(q):
+            result = frames(q)
+            result["openarm_right_hand"][:3, :3] = rotation
+            return result
+
+        self.project.model.frames = rotated_frames
+        sweep = RouteSweep(self.project, self.chest, [at(0), at(.001)], False)
+        box = [[-103, 1, 1159, -49, 55, 1212]]
+        self.assertIsNotNone(sweep.metric_hit(box, at(0)))
+        self.assertIsNone(sweep.occupied_voxel_hit(box, np.array([[-.076, .0279, 1.1855]]), at(0)))
+
+    def test_occupied_voxel_meets_oriented_pouch_geometry(self):
+        self.project.bag[:3, :3] = Rotation.from_euler("z", 45, degrees=True).as_matrix()
+        sweep = RouteSweep(self.project, self.chest, [at(0), at(.001)], True)
+        box = [[330, -30, 970, 460, 100, 1030]]
+        self.assertEqual(sweep.metric_hit(box, at(0))["component"], "carried_pouch")
+        self.assertIsNone(sweep.occupied_voxel_hit(box, np.array([[.43, .07, 1.]]), at(0)))
+        hit = sweep.occupied_voxel_hit(box, np.array([[.36, 0., 1.]]), at(0))
+        self.assertEqual(hit["component"], "carried_pouch")
 
     def test_rotated_pouch_empty_corner_pauses_but_measured_overlap_still_latches(self):
         c = np.sqrt(.5)

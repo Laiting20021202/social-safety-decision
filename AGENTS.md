@@ -10,6 +10,7 @@
 
 - 修改程式、設定或技能前後使用 `git-safe-sync`。工作樹、衝突或歷史調查搭配 `git-advanced-workflows`。調整與安裝技能分別使用系統 `skill-creator`、`skill-installer`。切換工作類型時重新選用，已讀且未變的技能可沿用。
 - 找論文用 `paper-search`（腳本以 `uv run` 執行），設計基線、消融與評估用 `research-bible`。論文圖用 `codex-paper-figure-skill`，統計圖或 draw.io 用 `drawio-paper`，跨對話交接用 `session-handoff`。
+- OpenArm 實機流程改用 Isaac 測試時，一律套用 `openarm-sim-parity`。共用原工作站、Thor、RViz 與任務程式，只切換感測及致動端。
 - RGB-D 與合成資料依問題選 `isaac-camera`、`isaac-sim-sensor`、`spatial-reasoning`、`data-collection-sim`。ROS 2 模擬橋接用 `isaac-sim-ros2-bridge`。模型、關節與物理用 `urdf-mjcf-to-usd-conversion`、`usd-articulation`、`physics-simulation`。抓取與避障用 `manipulation-ik`、`motion-generation`。無視窗執行、渲染、排障、驗證各用對應的 `isaac-sim-*` 技能。
 - 研究入口見 [研究索引](research/README.md)。方法與重跑入口放在 `research/`，可核對的精選結果放在 `results/`，原始錄影、權重、建置產物留在既有忽略目錄。維持資料與重播程式的相對路徑。圖內的節點、群組、連線與圖例使用英文。
 
@@ -23,6 +24,10 @@
 ## 平台與實機
 
 [Dockerfile](Dockerfile) 固定 Isaac Sim 4.5.0，ROS 2 Humble 與 MoveIt。NVIDIA 技能來自 6.2，必須對照 4.5 API、擴充與 CLI。停臂模擬見 [Isaac Curl](hardware/isaac_curl/README.md)，避障與貨架研究使用該工作區已驗證的入口。
+
+每次 OpenArm 運作前，以[使用者指定的 A–F 原圖](results/motion_architecture/details/temporal-mast3r-runtime-reference.png)為本次 runtime 對齊依據，保留[原始指令與圖像 SHA](results/motion_architecture/details/temporal-mast3r-runtime-reference.json)，對照[當前實際接線](docs/ARCHITECTURE.md#新-nuc-實際接線與架構驗收)。逐輪記錄 A 的曝光／校正／FK、B–D 模型與因果記憶身分、E 的同曝光 hand voxels／3D boxes 和 pouch evidence，以及 F 的剩餘 arm／gripper／pouch route 版本、掃掠檢查與停止／續跑原因；RViz 須對齊該圖及指定 demo。F 是「E 的 3D hand box ＋ MoveIt 剩餘掃掠 → swept-volume check」，不得擅加整張 Temporal scene 必須送進 MoveIt、或新鮮雙 RGB 無手仍必須等待 Thor 的要求。陽性手的未知／過期 3D 仍須停止。缺少 F 接線證據時，不得把全 workspace AABB、直接 RGB 停臂或僅 RViz 顯示當作完成 A–F。圖稿不得為迎合程式而改動；缺口及下一步見[可靠度查核](research/field_reliability/README.md)。
+
+新 NUC 使用 `tidybot_openarm_new`、`openarm-dev-lab` 及 `/openarm_dev_lab`；其已選實驗 profile 為右臂 `can1`、左臂 `can2`，`can0` 屬底座。必須依當輪 live URDF、實際接線與控制程序重新核對，不得套用下方舊 NUC 的 `can0`／`can1` 對應或遷移容器的 domain 92 到實驗控制 domain 4。
 
 實機子任務先讀 `openarm-hardware` 和 `openarm-can-diagnostics`，在真正連 CAN 的主機／namespace 做本次唯讀預檢，保存介面、計數前後差、訂閱者、控制程序和 ROS 狀態。供電、介面、gateway 或控制器變動後重做。右臂 can0、左臂 can1，CAN-FD 仲裁 1 Mbit/s、資料 5 Mbit/s。NUC 常駐 openarm-dev 與貨架 RViz 使用 domain 4，舊 detour gateway 使用 88。以[實機啟動筆記](hardware/retail_grasp/NOTES.md)及當次紀錄為準。
 

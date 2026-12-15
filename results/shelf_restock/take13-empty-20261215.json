@@ -1,0 +1,355 @@
+{
+  "date": "2026-12-15",
+  "timezone": "Asia/Taipei",
+  "test": "Attended take13 empty-gripper diagnostic, base rate",
+  "outcome": "Stopped at supported_home. No left_observe, pickup, lift, placement or return on hardware.",
+  "physical_empty_cycles_completed": 0,
+  "original_left_shoulder_pause_verified_on_hardware": false,
+  "scope": {
+    "host_alias": "tidybot_openarm_new",
+    "host": "hrc631-NUC",
+    "container": "openarm-dev-lab",
+    "namespace": "/openarm_dev_lab",
+    "domain": 4,
+    "can": {
+      "left": "can2",
+      "right": "can1"
+    },
+    "runtime_reference": "results/motion_architecture/details/temporal-mast3r-runtime-reference.png",
+    "reference_sha256": "3f30c551dfaaec4b61a5973e14ec304a57ff244841cb2ce782798f1f4c62b2c1",
+    "runtime": {
+      "A": "No live camera pair. Live joint FK only when the controller is active.",
+      "B-D": "Direct drive at user request, perception and point clouds offline.",
+      "E": "No hand boxes or pouch observations. Empty gripper.",
+      "F": "Finite MoveIt-checked paths and controller observations only. No live 3D hand intersection check. Operator attending E-stop."
+    },
+    "recording_sha256": "1895ae88078ad293d320aec8dfcb17b4ad708ea02deff627272ab1f064e3df14"
+  },
+  "driver": {
+    "installed_sha256": {
+      "openarm.bimanual.launch.py": "518e4cf31f79162c710fd845f54cd36a3e00f72cb709a2b001819422ae77c4e5",
+      "libopenarm_hardware.so": "c491bd9176ff76101aced343ba2606e37cac25be6b4c59c5a5db4cb954b3a094"
+    },
+    "live_urdf_sha256": "cf60a4fab004b4fa89a3d7fb3047e2a16459753f1f86513d413abc826b3d58a8",
+    "plugin": "openarm_hardware/OpenArm_v10HW",
+    "observed_gravity_feedforward": {
+      "scale": 0.6,
+      "left_cap_nm": 2.0,
+      "right_cap_nm": 0.0
+    },
+    "right_feedforward_disabled": true,
+    "active_controllers": 5,
+    "note": "The cap applies to gravity feedforward only. No firmware zero write, motor gain change or URDF limit change.",
+    "observations": "Two invalid-parameter-data messages during configuration. FIFO scheduling was unavailable. Both gravity models initialized. Kernel log access denied."
+  },
+  "feedback": {
+    "first_status_query": {
+      "at": "2026-12-15T11:39:51.310+08:00",
+      "reply_count": 15,
+      "missing": [
+        "can2/0x18"
+      ],
+      "all_responders_disabled": true,
+      "left_j4_position_hex": "7fe7",
+      "left_j4_rad": -0.009346151,
+      "receipt_sha256": "7db3c88486d4a2a72a5c0165b2f66df95b92c85110916f2e117d45a0c470675b"
+    },
+    "after_gripper_repair": {
+      "at": "2026-12-15T11:43:24.402+08:00",
+      "reply_count": 16,
+      "missing": [],
+      "all_responders_disabled": true,
+      "left_j4_position_hex": "7fe7",
+      "left_j4_rad": -0.009346151,
+      "receipt_sha256": "2bcfb94c4bd0b046fcc89a130fdbdfc10c01a3dc7462802a382172be76c8efa7"
+    },
+    "before_local_restart": {
+      "at": "2026-12-15T11:57:09.963+08:00",
+      "reply_count": 16,
+      "missing": [],
+      "all_responders_disabled": true,
+      "left_j4_position_hex": "7fe9",
+      "left_j4_rad": -0.0085832,
+      "receipt_sha256": "f9f38813941c793d0b6b594be974a662acd9dd7680655edfd2619379f2593dc6"
+    },
+    "initial_workstation_stop": "stale joint feedback (source 0.254 s, received 0.024 s)",
+    "initial_nuc": {
+      "joint_states": {
+        "count": 954,
+        "span_s": 17.853,
+        "median_age_ms": 2.41,
+        "max_age_ms": 608.8,
+        "above_250_ms": 1
+      },
+      "left_jtc": {
+        "count": 719,
+        "span_s": 17.822,
+        "median_age_ms": 4.27,
+        "max_age_ms": 599.22,
+        "above_250_ms": 1
+      },
+      "right_jtc": {
+        "count": 710,
+        "span_s": 17.822,
+        "median_age_ms": 4.53,
+        "max_age_ms": 848.17,
+        "above_250_ms": 1
+      }
+    },
+    "concurrent_can_j1_only": {
+      "can2": {
+        "samples": 3600,
+        "max_gap_ms": 9.396
+      },
+      "can1": {
+        "samples": 3600,
+        "max_gap_ms": 9.555
+      }
+    },
+    "changed": "Explicit unicast Fast DDS peers and asynchronous publication on the driver. The attended motion loop ran inside the same NUC container.",
+    "later_nuc": {
+      "joint_states": {
+        "count": 2301,
+        "span_s": 23.0,
+        "median_age_ms": 0.51,
+        "max_age_ms": 4.21,
+        "above_250_ms": 0
+      },
+      "left_jtc": {
+        "count": 1428,
+        "span_s": 22.99,
+        "median_age_ms": 0.72,
+        "max_age_ms": 4.36,
+        "above_250_ms": 0
+      },
+      "right_jtc": {
+        "count": 1426,
+        "span_s": 22.989,
+        "median_age_ms": 0.95,
+        "max_age_ms": 4.5,
+        "above_250_ms": 0
+      }
+    },
+    "limits": "Separate stationary windows. These observations do not isolate a unique cause or establish worst-case delay in motion."
+  },
+  "left_j4": {
+    "interface": "can2",
+    "reply_id": "0x14",
+    "urdf_limits_rad": [
+      0.0,
+      2.443461
+    ],
+    "stage": "supported_home",
+    "samples": 125,
+    "elapsed_s": 5.52,
+    "start_rad": -0.008583199816891707,
+    "target_rad": 0.005,
+    "end_rad": -0.008201724269474298,
+    "encoder_tick_rad": 0.00038147554741741054,
+    "last_two_seconds_count": 45,
+    "last_two_seconds_distinct_positions": 1,
+    "final_feedback_effort_nm": 0.7042735042735018,
+    "raw_gravity_nm": -0.07147726339695737,
+    "modeled_feedforward_nm": -0.04288635803817442,
+    "tracking_sha256": "bee0c71a030fbc918923158b1dbbd096f07c818c8bfd5944d0ded981f23a9a8c",
+    "reason": "The supported correction did not bring the measured joint in range",
+    "after_supported_stop_queries": [
+      {
+        "at": "2026-12-15T12:07:05.637+08:00",
+        "reply_count": 16,
+        "missing": [],
+        "all_responders_disabled": true,
+        "left_j4_position_hex": "7fe9",
+        "left_j4_rad": -0.0085832,
+        "receipt_sha256": "b2707c1f30b748e29b57397ad7c4817c9e6218b43c9dcd008fcdc53bf47f4ec3"
+      },
+      {
+        "at": "2026-12-15T12:08:01.011+08:00",
+        "reply_count": 16,
+        "missing": [],
+        "all_responders_disabled": true,
+        "left_j4_position_hex": "7fe9",
+        "left_j4_rad": -0.0085832,
+        "receipt_sha256": "debcfc447fa031a52f6c94d6cd00bf4c8eafb6b4913eb09cf749fb306e65321e"
+      },
+      {
+        "at": "2026-12-15T12:10:05.915+08:00",
+        "reply_count": 16,
+        "missing": [],
+        "all_responders_disabled": true,
+        "left_j4_position_hex": "7fe9",
+        "left_j4_rad": -0.0085832,
+        "receipt_sha256": "474fd7128bff8edf6745578234465c246702ec9cc7bc1d0828e3bb0dab8d52be"
+      }
+    ],
+    "interpretation": "The last disabled position is one encoder count from the powered plateau. The raw reply is independent of ROS. A fixed pose cannot distinguish a calibration offset, support or friction, or a frozen position field."
+  },
+  "shutdown": {
+    "deactivated_at": "2026-12-15T12:06:05+08:00",
+    "both_driver_interfaces_deactivated": true,
+    "driver_running": false,
+    "container_running": true,
+    "lab_joint_publishers": 0,
+    "lab_controller_manager_services": 0,
+    "motor_power_isolated_by_software": false,
+    "pre_shutdown": {
+      "timestamp_utc": "2026-12-15T04:06:05.041307+00:00",
+      "assessment": "no_observed_link_fault",
+      "delta": {
+        "can1": {
+          "rx_packets": 2406,
+          "rx_errors": 0,
+          "rx_dropped": 0,
+          "tx_packets": 2400,
+          "tx_errors": 0,
+          "tx_dropped": 0
+        },
+        "can2": {
+          "rx_packets": 2400,
+          "rx_errors": 0,
+          "rx_dropped": 0,
+          "tx_packets": 2400,
+          "tx_errors": 0,
+          "tx_dropped": 0
+        }
+      },
+      "kernel_log_available": false,
+      "sha256": "f49e6ab8fea4ac232163a7799c2ff46f9b8e52439ebe4922dd49733325ba8fef"
+    },
+    "post_shutdown": {
+      "timestamp_utc": "2026-12-15T04:06:13.025141+00:00",
+      "assessment": "incomplete_evidence",
+      "delta": {
+        "can1": {
+          "rx_packets": 0,
+          "rx_errors": 0,
+          "rx_dropped": 0,
+          "tx_packets": 0,
+          "tx_errors": 0,
+          "tx_dropped": 0
+        },
+        "can2": {
+          "rx_packets": 0,
+          "rx_errors": 0,
+          "rx_dropped": 0,
+          "tx_packets": 0,
+          "tx_errors": 0,
+          "tx_dropped": 0
+        }
+      },
+      "kernel_log_available": false,
+      "sha256": "25f6d6f99cc753c851b4ccdb91392e3903a21438df99713fa244b37dda36ae02"
+    },
+    "after_disabled_queries": {
+      "timestamp_utc": "2026-12-15T04:16:25.423199+00:00",
+      "assessment": "incomplete_evidence",
+      "delta": {
+        "can1": {
+          "rx_packets": 0,
+          "rx_errors": 0,
+          "rx_dropped": 0,
+          "tx_packets": 0,
+          "tx_errors": 0,
+          "tx_dropped": 0
+        },
+        "can2": {
+          "rx_packets": 0,
+          "rx_errors": 0,
+          "rx_dropped": 0,
+          "tx_packets": 0,
+          "tx_errors": 0,
+          "tx_dropped": 0
+        }
+      },
+      "kernel_log_available": false,
+      "sha256": "4e9791ec4dbcbc8e95fc6b535fbbf8d707100c14f0550f40decf646ae3cf71e3"
+    },
+    "note": "No traffic is expected with the owner stopped. Idle counters alone cannot establish motor health."
+  },
+  "offline": {
+    "archived_joint_values": 72485,
+    "nominal_workstation": {
+      "moveit_requests": 18,
+      "samples_checked": 13888,
+      "log_sha256": "d9589508ad55162039ac2eac1c5359d760558a925c2fd417c01e6961bff9eca8"
+    },
+    "nominal_nuc": {
+      "moveit_requests": 18,
+      "samples_checked": 13888,
+      "log_sha256": "f0a2d624602b820c150d00be9639774d06b0f8567d570471560f26f350b21a60"
+    },
+    "nominal_model": "Recorded knots and simulated gripper openings checked with isolated MoveIt. No real actuator response.",
+    "shoulder_model": "A virtual actuator interpolates measured December 13 left arm residuals with model gravity along the first three left_observe waypoints. Each proposed path was validated by isolated MoveIt. No elbow friction or independent load measurement.",
+    "shoulder_input_sha256": "54ca979ba2b53e0d5ab94654b30e5b8da3bb43ef452a2ff6c4173733a75ecf49",
+    "shoulder_columns": [
+      "gravity_scale",
+      "left_cap_nm",
+      "left_observer_j2_tolerance_rad",
+      "waypoint_3_held",
+      "j2_absolute_error_rad_if_held",
+      "worst_left_absolute_error_rad_if_held",
+      "trims",
+      "moveit_states"
+    ],
+    "shoulder_trials": [
+      [0.0, 2.0, 0.015, false, null, null, 2, 5076],
+      [0.4, 2.0, 0.015, true, 0.0028064, 0.0085294, 5, 3449],
+      [0.4, 2.0, 0.018, true, 0.015588, 0.015588, 4, 3404],
+      [0.5, 2.0, 0.015, true, 0.0077923, 0.0091104, 4, 3400],
+      [0.5, 2.0, 0.018, true, 0.0077923, 0.0091104, 4, 3400],
+      [0.6, 2.0, 0.015, true, 0.0067706, 0.0102281, 4, 3398],
+      [0.6, 2.0, 0.018, true, 0.0067706, 0.0102281, 4, 3398],
+      [0.7, 2.0, 0.015, true, 0.0067706, 0.0120488, 4, 3395],
+      [0.7, 2.0, 0.018, true, 0.0067706, 0.0120488, 4, 3395],
+      [0.8, 2.0, 0.015, true, 0.0067706, 0.0139542, 4, 3388],
+      [0.8, 2.0, 0.018, true, 0.0067706, 0.0139542, 4, 3388],
+      [0.6, 1.8, 0.018, true, 0.0107706, 0.0107706, 4, 3398],
+      [0.7, 1.8, 0.018, true, 0.0107706, 0.0120488, 4, 3397]
+    ],
+    "no_gravity_control": "FixedSpanLag: Fixed path tracking lag at openarm_left_joint2: 0.06755 rad. Holding the last finite trajectory for measured revalidation",
+    "max_initial_reference_jump_rad": 0.0,
+    "test_environment": "ROS 2 Humble on workstation, archived description, localhost domain 218, MoveIt domain 191",
+    "command": "python3 -m pytest -q hardware/retail_grasp --ignore=hardware/retail_grasp/sim3d --ignore=hardware/retail_grasp/shoulder_view --tb=short",
+    "passed": 641,
+    "existing_warnings": 2,
+    "results_sha256": "eb1d5043093cab58a892ad5df2c4343c1913e52f70778c9de2d31a2b459c9c85"
+  },
+  "replay_policy": {
+    "empty_feedback_deadline_ms": 500,
+    "max_sample_age_used_ms": 250,
+    "can_max_age_ms": 250,
+    "empty_left_observe_j2_endpoint_rad": 0.018,
+    "ordinary_endpoint_rad": 0.015,
+    "supported_in_range_dwell_ms": 300,
+    "soft_lag_rad": 0.066,
+    "hard_lead_rad": 0.105,
+    "physical_scope": "The NUC attempt used raw CAN availability checks and a 500 ms deadline. No stale-sample wait occurred in that attempt. The matching sequence watchdog, per-axis shoulder tolerance, 300 ms recovery dwell and ROS versus CAN held position comparison were added after shutdown and tested offline only."
+  },
+  "next_check": "Compare identified physical J4 and feedback at independently measured supported poses using the V1 reference. Verify in-range feedback, support and complete path clearance before a supervised new trial.",
+  "private_evidence_sha256": {
+    "trial-motion.log": "ef45ab5aa52f828f881866b8e4583db60d2d02ffd8d445c1c3471164ec8df5b1",
+    "nuc-synchronized.log": "d5f798889b50fc73aedacfc09c8935d48fc9c3819f1fdb256d9a3a1632aa0208",
+    "can-synchronized.log": "9ddc79282ed64f30af220a616dd9292d3af3a690a29ee60d93a92db202c3048a",
+    "nuc-direct-jitter.log": "e360190f9742bb9d6ce169c1e2ae06a0686a2bb35bed131117a9c71315a84342",
+    "local-motion-1.log": "0b4d4a584f194ff0cd75d2bb447888fc1a01cb57aa02b92f16a9b4285393008a",
+    "verify-direct.txt": "bfb4f1857d3442f1dd49a744aed312005a910e5933a090d3ae3bdf2f3cdafc93",
+    "stop-direct-result.txt": "8b7351d82c5962dc2be9bad7d495f4d3f946c826dbf0729826a209394b661fad",
+    "confirmed-off-ros.txt": "6ce40c59fbfba8a0486844b8994dd7d4ae76300ada5439a7b885e1ac61e5865d",
+    "hold-audit.json": "499d04a370da94fee5efe13d855b8086f680d7fa1a2757c7a3ea65f0571eba80",
+    "can-direct.log": "8d0bcf1f1fd390ab2c6f087320243299615abff9da421b2a9caaaf1c1df78172",
+    "tune/focused.json": "fe94d8d02243752c6d2b8601726f8062481787ffa14e257729893a62b58f907d",
+    "tune/check_shoulder.py": "7bb179bbfa5b4a53a809931a5e07cb42e007d2b72dda89f078f699a7c021edd7"
+  },
+  "tested_code_sha256": {
+    "fixed-test": "af7ed157100c0d84ab243d9fe95bb885e7a0e640857be4e49895efca0cd2123a",
+    "fixed_dds.py": "14295371be522f167342df9897c054b47a44039e0ad3b8aca4973750f623b801",
+    "fixed_nuc.py": "94ec1bc8fab2f36c099de45248f8cfc366241390f5863c5da4d4602c479e8ba1",
+    "fixed_motion.py": "04396b43c09724046ae8d7540762c8f0b6129bf0485576d9a6f8d25f5b6b3943",
+    "fixed_isaac_motion.py": "05849aff2458631b1c0bd7272aa0c83ad70bc2b61a10d090223186a78ff66dca",
+    "native.py": "8cf1790e1cee9aadaf0e6a75c74b6068bcae3bc12e7a358cdafa87adfc5c0d73",
+    "motion.py": "f64339c02ec5577210fb64525029b82d447f36adad59ca5c678b02792cb1aa91",
+    "wire.py": "d7e0ef6ec86b37af48a605fa3a29993474bdcaf54b1b1d35e4fa85166a0e7ef2",
+    "test_fixed_stop.py": "63ca262120938d1ff52dbc24301c84695c4a64261d77323ab063afbade19b427",
+    "test_feedback_freshness.py": "f46e7fb5d9c6f9fb8227892c2ebe8e8043e7a6b91942a292c7398d7e677e8af5"
+  }
+}

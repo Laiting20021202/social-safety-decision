@@ -161,6 +161,7 @@ class HandStopTests(unittest.TestCase):
         task.player, task.transit, task.lift_guard = p, True, Lift(p.command)
         g.stop_only = g.auto_resume = True
         if workstation:
+            node.isaac_motion_state = Mock()
             g.grasp_test = task.grasp_test = True
             g.read_pair = lambda: json.loads(self.path.read_bytes())
             g.hand_status = Mock()
@@ -254,6 +255,8 @@ class HandStopTests(unittest.TestCase):
         self.assertFalse(g.paused or g.failed)
         if workstation:
             g.hand_status.assert_not_called()
+            transitions = [c.args[0] for c in node.isaac_motion_state.call_args_list]
+            self.assertEqual(transitions[-3:], ["rgb_hold", "rechecking", "issued"])
 
     def test_workstation_stale_pair_cannot_assert_or_clear_a_hand_threat(self):
         from active.hand_stop import LiftHold

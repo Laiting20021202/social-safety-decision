@@ -1,0 +1,16 @@
+{
+  "control_domain": 4,
+  "control_namespace": "/openarm_dev_lab",
+  "camera_domain": null,
+  "ros_container": "openarm-dev-lab",
+  "arm_can": {"left": "can2", "right": "can1"},
+  "camera_topics": {
+    "camera1": {"node": null, "prefix": null, "frame": null},
+    "fixed_left": {"node": null, "prefix": null, "frame": null}
+  },
+  "workspace_bounds_m": null,
+  "workcell": null,
+  "mount": null,
+  "hand_checkpoint": null,
+  "route": null
+}

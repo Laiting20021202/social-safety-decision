@@ -48,6 +48,37 @@ class DirectStart(unittest.TestCase):
                 Native.wait_direct_ready(node)
         node.pump.assert_not_called()
 
+    def test_namespaced_controller_binding_and_publishers_use_only_the_selected_robot(self):
+        namespace = '/openarm_dev_lab'
+        q = (0.,) * 15
+        peer = bytes(range(1, 17))
+        nodes = {'/joint_states': 'joint_state_broadcaster'}
+        nodes.update({topic: topic.split('/')[1] for topic in TOPICS.values()})
+        for side in ('left', 'right'):
+            controller = f'{side}_joint_trajectory_controller'
+            nodes[f'/{controller}/controller_state'] = controller
+
+        def endpoint(topic):
+            if not topic.startswith(namespace + '/'):
+                raise AssertionError(f'queried the root robot at {topic}')
+            return [NS(node_name=nodes[topic.removeprefix(namespace)], node_namespace=namespace,
+                       endpoint_gid=peer)]
+
+        node = NS(ros_only=True, mock=False, control_namespace=namespace, owners=Mock(), pump=Mock(),
+                  get_publishers_info_by_topic=endpoint, get_subscriptions_info_by_topic=endpoint,
+                  create_publisher=Mock())
+        node.ready = lambda: Native.ready(node)
+        node.direct_endpoint = lambda items, name, topic: Native.direct_endpoint(node, items, name, topic)
+        Native.wait_direct_ready(node)
+        motion.Player(node, q)
+        assert {call.args[1] for call in node.create_publisher.call_args_list} == {
+            namespace + topic for topic in TOPICS.values()
+        }
+        with self.assertRaisesRegex(RuntimeError, "Unexpected ROS endpoint"):
+            Native.direct_endpoint(node, [NS(node_name='joint_state_broadcaster', node_namespace='/',
+                                             endpoint_gid=peer)], 'joint_state_broadcaster',
+                                   namespace + '/joint_states')
+
     def planning(self, left, *, active=True, right=.02):
         request = dict(active=active, scene={}, joints=dict.fromkeys(NAMES, 0.))
         request['joints'].update({LEFT_FINGER:left, FINGER:right})

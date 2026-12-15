@@ -24,8 +24,10 @@ def generate_launch_description():
                         "ompl.planning_plugin": "ompl_interface/OMPLPlanner",
                         "ompl.request_adapters": "",
                         "ompl.planner_configs.RRTConnect.type": "geometric::RRTConnect",
-                        "ompl.left_arm.planner_configs": ["RRTConnect"],
-                        "ompl.right_arm.planner_configs": ["RRTConnect"],
+                        "ompl.planner_configs.RRTConnectFine.type": "geometric::RRTConnect",
+                        "ompl.planner_configs.RRTConnectFine.longest_valid_segment_fraction": 0.0004,
+                        "ompl.left_arm.planner_configs": ["RRTConnect", "RRTConnectFine"],
+                        "ompl.right_arm.planner_configs": ["RRTConnect", "RRTConnectFine"],
                         "allow_trajectory_execution": False,
                         # Humble lists these actions as default capabilities independently of the flag.
                         # https://github.com/moveit/moveit2/blob/humble/moveit_ros/move_group/src/move_group.cpp

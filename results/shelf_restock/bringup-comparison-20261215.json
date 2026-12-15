@@ -1,0 +1,426 @@
+{
+  "date": "2026-12-15",
+  "base_commit": "908afd43c6744d118f4191729e5ff1c878ced750",
+  "scope": "Offline launch comparison and opt-in take13 empty-gripper flow profile. No access to the lab NUC, deployment, physical trial, payload, cameras or live A–F validation.",
+  "sources": [
+    {
+      "repo": "LesterLiou/openarm-bringup",
+      "commit": "949f0394c0640b53dc296a56096709a316e24c72",
+      "git_blobs": {
+        "launch/arm.launch.py": "9aee3f37e48ecce41f6c7c28f42fe2c9062f2d15",
+        "Dockerfile": "56da1f117c989656879c9f37872326030bbe07ef",
+        "compose.yaml": "da5fac0ba72357e383ce6eadf8fead2b20463e5c",
+        "docs/INTEGRATION.md": "cbb7f88cdc4306c28afc1e27a1a5efcda62b951a",
+        "patches/start-at-measured-position.patch": "eb6b4acdb5ffeb6d7c67ed002fce3ec2769f101a"
+      }
+    },
+    {
+      "repo": "hrc-pme/openarm_dev",
+      "commit": "c5dd41c7c94e871e811b919c25d1a99c8113e272",
+      "git_blobs": {
+        "docker/openarm_v10_bimanual_moveit_controllers.yaml": "873bdff7185adfbf995397a18f400135362b4b17",
+        "ros2_ws/src/openarm_ros2/openarm_bimanual_moveit_config/config/moveit_controllers.yaml": "8cece8ae21912883248502ae133b561bb4458b89",
+        "ros2_ws/src/openarm_ros2/openarm_hardware/src/v10_simple_hardware.cpp": "69f305cfc14c0105019360a24cc5a8a9d4ba23f2",
+        "ros2_ws/src/openarm_description/config/arm/v10/control_gains.yaml": "b978acd2314823e9d4922bb1eee500a933f47c9b",
+        "ros2_ws/src/openarm_unity_teleop/openarm_unity_teleop/unity_adapter_node.py": "14581fbb51922a7f5a5fb956beecefca96d899c8"
+      }
+    }
+  ],
+  "reference": {
+    "entry": "arm.launch.py includes bimanual JTC and move_group. Pinned controller YAML provides position state. The image builds no Unity adapter.",
+    "activation": "Fresh stationary samples and measured initial positions before hold. Automatic home removed by the site patch.",
+    "manager_hz": 100,
+    "jtc_state_hz": 50,
+    "action_monitor_hz": 50,
+    "ros_domain_default": 44,
+    "arm_api": "FollowJointTrajectory",
+    "gripper_api": "GripperCommand",
+    "right_j2_kp_kd": [
+      50,
+      3.5
+    ],
+    "model_gravity_feedforward_in_pinned_position_path": false,
+    "unity_adapter_sha256_matches_lab_archive": "23285addb4f724c5a62e9033cfb17b4165e1721c2a31820d160215a441ec114a",
+    "actual_classmate_session_recorded": false
+  },
+  "lab_run": {
+    "source": "take13-right-empty-20261215.json",
+    "manager_hz": 100,
+    "jtc_state_hz": 100,
+    "action_monitor_hz": 20,
+    "ros_domain": 4,
+    "namespace": "/openarm_dev_lab",
+    "can_at_handover": {
+      "right": "can1",
+      "left": "can2"
+    },
+    "arm_api": "50 Hz finite JointTrajectory windows",
+    "gripper_api": "ForwardCommandController, independent CAN feedback",
+    "right_j2_kp_kd": [
+      50,
+      3.5
+    ],
+    "gravity_scale": 0.6,
+    "gravity_cap_each_nm": 2.0,
+    "actual_scheduler_delay_source_known": false
+  },
+  "profile": {
+    "mode": "--payload empty --on-nuc --empty-stream flow",
+    "selection": "Unchanged defaults. Right-only, left monitored, pickup and shelf targets retained. Rounded intermediate turns are checked before publication.",
+    "manipulator_limits": {
+      "outbound_cruise_rad_s": 0.0525,
+      "return_cruise_rad_s": 0.07,
+      "short_shelf_leg_rad_s": 0.035,
+      "acceleration_rad_s2": 0.014,
+      "jerk_rad_s3": 0.025,
+      "corner_offset_rad": 0.055,
+      "max_buffered_joint_reference_displacement_rad": 0.0175,
+      "physical_stop_distance_measured": false
+    },
+    "timing": "Sampled at 20 ms. The two transits exclude home, approach to pickup, gripper actuation, planning, measured settles and trims. Near stationary means every arm speed below 0.005 rad/s, excluding the first and last two seconds of each transit.",
+    "static_estimate": "301 samples per path. Absolute static gravity residual divided by joint Kp with 0.6 scale and 2 Nm cap. Excludes friction, inertia and contact.",
+    "summary": {
+      "fast-return": {
+        "transit_only_s": 190.416602222,
+        "near_stationary_s": 8.08
+      },
+      "flow": {
+        "transit_only_s": 144.2895917191,
+        "near_stationary_s": 0.0
+      },
+      "duration_reduction_percent": 24.2242587908
+    },
+    "curves": [
+      {
+        "leg": "outbound",
+        "mode": "fast-return",
+        "duration_s": 113.8514557093,
+        "max_joint_speed_at_turns_rad_s": [
+          0.0024415913,
+          0.0007875652
+        ],
+        "seconds_all_arm_speeds_below_0p005_excluding_first_and_last_2s": 4.84,
+        "max_abs_derivative_bounds_rad_s_s2_s3": [
+          0.0520029048,
+          0.0138050878,
+          0.0246658402
+        ],
+        "min_horizon_ms": 153.3333333333,
+        "max_tail_endpoint_delta_rad": 0.0172325305,
+        "max_static_j2_error_rad": 0.0351153963,
+        "max_static_error_any_axis_rad": 0.0420840592
+      },
+      {
+        "leg": "outbound",
+        "mode": "flow",
+        "duration_s": 75.6956795004,
+        "max_joint_speed_at_turns_rad_s": [
+          0.0129666029,
+          0.0135035269
+        ],
+        "seconds_all_arm_speeds_below_0p005_excluding_first_and_last_2s": 0.0,
+        "max_abs_derivative_bounds_rad_s_s2_s3": [
+          0.0525,
+          0.014,
+          0.025
+        ],
+        "min_horizon_ms": 153.3333333333,
+        "max_tail_endpoint_delta_rad": 0.0175,
+        "max_static_j2_error_rad": 0.0342550775,
+        "max_static_error_any_axis_rad": 0.0420840592
+      },
+      {
+        "leg": "return",
+        "mode": "fast-return",
+        "duration_s": 76.5651465127,
+        "max_joint_speed_at_turns_rad_s": [
+          0.0007009391,
+          0.0008724038
+        ],
+        "seconds_all_arm_speeds_below_0p005_excluding_first_and_last_2s": 3.24,
+        "max_abs_derivative_bounds_rad_s_s2_s3": [
+          0.1044948499,
+          0.0138050878,
+          0.0246658402
+        ],
+        "min_horizon_ms": 51.7290109624,
+        "max_tail_endpoint_delta_rad": 0.0173963353,
+        "max_static_j2_error_rad": 0.0351159685,
+        "max_static_error_any_axis_rad": 0.0468701431
+      },
+      {
+        "leg": "return",
+        "mode": "flow",
+        "duration_s": 68.5939122187,
+        "max_joint_speed_at_turns_rad_s": [
+          0.0135035269,
+          0.010797954
+        ],
+        "seconds_all_arm_speeds_below_0p005_excluding_first_and_last_2s": 0.0,
+        "max_abs_derivative_bounds_rad_s_s2_s3": [
+          0.07,
+          0.014,
+          0.025
+        ],
+        "min_horizon_ms": 135.0,
+        "max_tail_endpoint_delta_rad": 0.0175,
+        "max_static_j2_error_rad": 0.0342530232,
+        "max_static_error_any_axis_rad": 0.0468701431
+      }
+    ],
+    "nearest_old_return_pose": {
+      "previous_s": 33.5,
+      "flow_s": 29.42,
+      "max_joint_gap_rad": 0.0005199978,
+      "flow_speed_rad_s": 0.07
+    }
+  },
+  "moveit": {
+    "scene": "x9-b3-037, archived starts and supported JTC references. Each path includes the braking samples.",
+    "total_states": 58858,
+    "checks": [
+      {
+        "leg": "outbound",
+        "start": "measured",
+        "states": 15715,
+        "duration_s": 75.9383383228
+      },
+      {
+        "leg": "outbound",
+        "start": "reference",
+        "states": 15660,
+        "duration_s": 75.6956795004
+      },
+      {
+        "leg": "return",
+        "start": "measured",
+        "states": 13740,
+        "duration_s": 68.6720809953
+      },
+      {
+        "leg": "return",
+        "start": "reference",
+        "states": 13743,
+        "duration_s": 68.5939122187
+      }
+    ]
+  },
+  "jtc_probe": {
+    "environment": "Networkless Humble GenericSystem and right JTC 2.50.2. The lab used 2.53.1. Single-goal cases call the JTC action directly without MoveGroup. The site cases import only the pinned right JTC configuration. No motor plugin.",
+    "controller_yaml_sha256": "8b5b5a7ab17b48a6089fd0bcb12f68a502ab8d0938c142a34c51108adcb88a53",
+    "measurement": "The simulated client stalls once at the selected time. Reported command gaps omit rejected sends. Subscription counts do not prove application of every sample. Reference deltas use the nominal test point and subsequent sampled JTC references. Missing velocity in the reference position-only controller is null. All final mock positions remained constant over 250 ms.",
+    "cases": [
+      {
+        "case": "flow-peak",
+        "probe_args": "--flow --at 20 --delay-ms 100",
+        "result": "complete",
+        "goal_count": 0,
+        "topic_commands_sent_and_observed_each": 3414,
+        "feedback_samples": 4112,
+        "max_observed_reference_error_rad": 3.5567e-06,
+        "endpoint_gap_rad": 0.0,
+        "final_mock_speed_rad_s": 0.0,
+        "log_sha256": "1e3526bee39c0468f37d37732d07e3dd8c5db8359da7ec0d3aafebdd4bc06871",
+        "max_successful_send_gap_ms": 107.709982
+      },
+      {
+        "case": "flow-out",
+        "probe_args": "--flow --outbound --at 20 --delay-ms 100",
+        "result": "complete",
+        "goal_count": 0,
+        "topic_commands_sent_and_observed_each": 3766,
+        "feedback_samples": 4459,
+        "max_observed_reference_error_rad": 6.0565e-06,
+        "endpoint_gap_rad": 0.0,
+        "final_mock_speed_rad_s": 0.0,
+        "log_sha256": "c5d5f0b4e77fd6cd87a642c02a6c38d848a20b3ceba26b08fade052d3539255a",
+        "max_successful_send_gap_ms": 107.677278
+      },
+      {
+        "case": "flow-guard",
+        "probe_args": "--flow --at 20 --delay-ms 250",
+        "result": "braked",
+        "goal_count": 0,
+        "topic_commands_sent_and_observed_each": 1001,
+        "feedback_samples": 1215,
+        "max_observed_reference_error_rad": 2.4194e-06,
+        "endpoint_gap_rad": 1.4210130935,
+        "final_mock_speed_rad_s": 0.0,
+        "log_sha256": "294f0979ea8da41b3ccbb60439fb7c282fbee80ab9679d1384ce5a5ed8e386e7",
+        "max_successful_send_gap_ms": 26.233401,
+        "max_reference_delta_from_test_point_rad": 0.0175
+      },
+      {
+        "case": "flow-same",
+        "probe_args": "--flow --delay-ms 100",
+        "result": "complete",
+        "goal_count": 0,
+        "topic_commands_sent_and_observed_each": 3414,
+        "feedback_samples": 4055,
+        "max_observed_reference_error_rad": 4.3995e-06,
+        "endpoint_gap_rad": 0.0,
+        "final_mock_speed_rad_s": 0.0,
+        "log_sha256": "b9b3b9890f76c5f83e8b0b80922dbacfe3623d5ca9fe96f7029c54b1b10b0971",
+        "max_successful_send_gap_ms": 107.518713
+      },
+      {
+        "case": "old-stream",
+        "probe_args": "--delay-ms 100",
+        "result": "braked",
+        "goal_count": 0,
+        "topic_commands_sent_and_observed_each": 1676,
+        "feedback_samples": 2006,
+        "max_observed_reference_error_rad": 4.7899e-06,
+        "endpoint_gap_rad": 1.4206327089,
+        "final_mock_speed_rad_s": 0.0,
+        "log_sha256": "85b7d189dfa75e90e4d1cd29718505277e0664db38ecef09b98c5b3c28dab287",
+        "max_successful_send_gap_ms": 26.47933,
+        "max_reference_delta_from_test_point_rad": 0.0171356132
+      },
+      {
+        "case": "old-action",
+        "probe_args": "--one-goal --delay-ms 100",
+        "result": "complete",
+        "goal_count": 1,
+        "topic_commands_sent_and_observed_each": 0,
+        "feedback_samples": 4643,
+        "max_observed_reference_error_rad": 5.3346e-06,
+        "endpoint_gap_rad": 0.0,
+        "final_mock_speed_rad_s": 0.0,
+        "log_sha256": "8eb650049a41cae5d5c1e7e94ef78f108b5f6db50b0dd5c5169e4766732c8c81"
+      },
+      {
+        "case": "site-action",
+        "probe_args": "--one-goal --site-yaml /controllers.yaml --delay-ms 100",
+        "result": "complete",
+        "goal_count": 1,
+        "topic_commands_sent_and_observed_each": 0,
+        "feedback_samples": 2867,
+        "max_observed_reference_error_rad": 6.0473e-06,
+        "endpoint_gap_rad": 0.0,
+        "final_mock_speed_rad_s": null,
+        "log_sha256": "6571f7bbfdf51a36068d77866317df1cdcd47baf5f444ce751cf07547609387d"
+      },
+      {
+        "case": "site-late",
+        "probe_args": "--one-goal --site-yaml /controllers.yaml --cancel --delay-ms 250",
+        "result": "canceled",
+        "goal_count": 1,
+        "topic_commands_sent_and_observed_each": 0,
+        "feedback_samples": 1250,
+        "max_observed_reference_error_rad": 3.4171e-06,
+        "endpoint_gap_rad": 1.4206302905,
+        "final_mock_speed_rad_s": null,
+        "log_sha256": "77e47428068136695ffe5ab15ced75e9b7d782ae87f5887cf44689b8737c3bcc",
+        "max_reference_delta_from_test_point_rad": 0.0213224629,
+        "cancel_requested_at_s": 33.752246079
+      },
+      {
+        "case": "flow-matched",
+        "probe_args": "--flow --at 29.42 --delay-ms 100",
+        "result": "complete",
+        "goal_count": 0,
+        "topic_commands_sent_and_observed_each": 3414,
+        "feedback_samples": 4010,
+        "max_observed_reference_error_rad": 3.5295e-06,
+        "endpoint_gap_rad": 0.0,
+        "final_mock_speed_rad_s": 0.0,
+        "log_sha256": "4f04c450c9d2f2a1de3410ea9e151d883cdd8b002763e4bf080676c6150f7088",
+        "max_successful_send_gap_ms": 107.503495
+      },
+      {
+        "case": "flow-matched-stop",
+        "probe_args": "--flow --at 29.42 --delay-ms 250",
+        "result": "braked",
+        "goal_count": 0,
+        "topic_commands_sent_and_observed_each": 1472,
+        "feedback_samples": 1746,
+        "max_observed_reference_error_rad": 4.457e-06,
+        "endpoint_gap_rad": 1.4206321981,
+        "final_mock_speed_rad_s": 0.0,
+        "log_sha256": "345f7dc2ecd0195152c532354a4cb7e832a051f79b18c422a7618a753927340c",
+        "max_successful_send_gap_ms": 26.340756,
+        "max_reference_delta_from_test_point_rad": 0.0175
+      },
+      {
+        "case": "old-hold",
+        "probe_args": "--fixed-horizon --delay-ms 55",
+        "result": "braked",
+        "goal_count": 0,
+        "topic_commands_sent_and_observed_each": 1676,
+        "feedback_samples": 2012,
+        "max_observed_reference_error_rad": 3.288e-06,
+        "endpoint_gap_rad": 1.4206338156,
+        "final_mock_speed_rad_s": 0.0,
+        "log_sha256": "eaf85817c63d38d3682638741abe23576d12721362cd91fd763cd5f2bdd12eac",
+        "max_successful_send_gap_ms": 26.185562,
+        "max_reference_delta_from_test_point_rad": 0.0152198114
+      },
+      {
+        "case": "flow-control",
+        "probe_args": "--flow --at 29.42 --delay-ms 0",
+        "result": "complete",
+        "goal_count": 0,
+        "topic_commands_sent_and_observed_each": 3418,
+        "feedback_samples": 4102,
+        "max_observed_reference_error_rad": 3.413e-06,
+        "endpoint_gap_rad": 0.0,
+        "final_mock_speed_rad_s": 0.0,
+        "log_sha256": "8d86d9b06599891a8d36017e4d6958054346bf9d64ec2c0a121f18d70ff577b9",
+        "max_successful_send_gap_ms": 26.307079
+      }
+    ]
+  },
+  "separate_virtual_cycle": {
+    "scope": "The empty application runs from the archived supported pose with real isolated MoveIt and a virtual clock. The joint double adopts the last finite target immediately. The finger double clamps travel and reports zero torque. This does not measure physical settling or end-to-end duration.",
+    "status": "complete",
+    "arm_phases": [
+      "home_right",
+      "right_approach",
+      "lift_carry_press",
+      "withdraw_return"
+    ],
+    "gripper_phases": [
+      "open_for_pickup",
+      "grasp",
+      "release"
+    ],
+    "arm_messages": 7659,
+    "gripper_messages": 768,
+    "final_single_finger_m": 0.025637,
+    "max_park_rad": 0.0,
+    "planner_requests": 77
+  },
+  "verification": {
+    "retail_passed": 686,
+    "existing_warnings": 2,
+    "excluded": [
+      "sim3d",
+      "shoulder_view"
+    ],
+    "local_bundle_entries": 134,
+    "configuration_mismatches_rejected": 6,
+    "invalid_cli_invocations_rejected": 3,
+    "private_root": "openarm-take13-20261215-foBu1QYz",
+    "checksums_by_relative_path": {
+      "launch-comparison/cli-check.log": "fea6e6945c886aa0986fad005a69c11a791928eedef19f8e06bb4583a673ca46",
+      "launch-comparison/curve-stats.json": "ea5fd92a483941e3f6be98f042ad8a572bb4ddca6e24167642fa506c455cef70",
+      "launch-comparison/measure-curves.py": "eb7b6258cf202d3726d352488302e82135048e8b0d18569acd570441ca5b9beb",
+      "launch-comparison/checked-flow.py": "e9785886024895d14f19da31f9322bca891a2ccf016cc65dcf411f974ba7ade5",
+      "launch-comparison/checked-flow.log": "de649cca37b88293dddaf6be5509390ab9b6df57ba46807e0ee1bd72a8100d3b",
+      "launch-comparison/checked-paths.json": "830e68eebc1e595fb9888a158ed4ddd7528ccf3394e4476f4956dfc91b5d12d9",
+      "launch-comparison/mock-cycle.log": "00b61358fe6916742c2f26cd4893296fe4c3ee75794e958bfa34c212d977053e",
+      "launch-comparison/mock-cycle.py": "af2f1c9f03076a58eed976ec256e59bc68826423727be9b053e791d7d6db65ec",
+      "launch-comparison/local-bundle.log": "81fa2afa7f33119db8156ba2e7cb8deaaddb38376d48d7d15ca7a1bdd8686790",
+      "launch-comparison/retail-suite.log": "a20aa2d4baa7e97fd6cec7d4d6b4d95631ab9be685b60f7c5ac5116cdea378c5",
+      "bothff-launch.sh": "fe94c33bac015dae5bbb3148c0e09c6cbe29a3083c799bdb348a54f066bdc8ab",
+      "bringup-bothff.log": "bf10a0dd1773ce6231b03fac6514897c1b8f54e962ef6d59e2c059e099dfb6a1",
+      "j4-zero-pbwsQka4/held-pickup/checked.json": "b42fede99bc168ec64242b8023f25c12b6c5e850d74c49a808b469dc17717ed2",
+      "j4-zero-pbwsQka4/held-pickup/robot.srdf": "dba73d593eb3e8fd0f2a6eb3ffac360000e61fa38a8b6edb63fffef9e6755816",
+      "j4-zero-pbwsQka4/held-pickup/request.json": "d6fc8dc1d53728b953f5b5bcba1b6c83eaf5f4b55d62f05d59c931c568f77929",
+      "j4-zero-pbwsQka4/stream-pause/actual-start.json": "b093cffc1d2df9f82f4d83b517413d82130acda0af825d2c37ff3a75ff62ad92",
+      "j4-zero-pbwsQka4/return-stream/actual-start.json": "f4ebccb21b8c3065a26cdc4ebeb69f4325d8cdc9f3fb68aa434f9a40f18a71d4",
+      "j4-zero-pbwsQka4/return-stream/native.urdf": "0b520a6e3f58487b54811fb3f1b83c8fde9b5a3ad1151577c963152450fda5fb"
+    }
+  }
+}

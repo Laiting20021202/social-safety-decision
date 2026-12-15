@@ -20,6 +20,19 @@ AXES = np.array([v for v in product((-1, 0, 1), repeat=3) if v > (0, 0, 0)], flo
 AXES /= np.linalg.norm(AXES, axis=1)[:, None]
 
 
+def occupied_cells_overlap(points, cell_half, centers, rotations, half, interpolation):
+    """Test each cell against its candidate oriented part in the base frame."""
+    base_axes = np.broadcast_to(np.eye(3), rotations.shape)
+    part_axes = rotations.transpose(0, 2, 1)
+    cross = np.cross(base_axes[:, :, None], part_axes[:, None, :]).reshape(-1, 9, 3)
+    axes = np.concatenate((base_axes, part_axes, cross), axis=1)
+    extent = (abs(axes @ rotations) @ half[:, :, None])[..., 0]
+    extent += cell_half * abs(axes).sum(axis=2)
+    extent += interpolation[:, None] * np.linalg.norm(axes, axis=2)
+    distance = abs((axes @ (points-centers)[:, :, None])[..., 0])
+    return (distance <= extent + 1e-9).all(axis=1)
+
+
 def hand_planes(k, rect, shape):
     """Bound the observed palm and fingers separately from their swept image."""
     if shape is None:
@@ -66,10 +79,11 @@ class RouteSweep:
         self.optical = np.linalg.inv(np.asarray(chest["base_from_chest"], float))
         links = list(project.links)  # Includes the wrist camera hull.
         self.payload_corners = None
+        payload_half = np.array([0.020, 0.075, 0.100])
         if carrying:
             from active.vision import CORNERS
 
-            cuboid = CORNERS * [0.020, 0.075, 0.100]
+            cuboid = CORNERS * payload_half
             pose = project.bag.copy()
             self.payload_corners = cuboid @ pose[:3, :3].T
             links.append((SHELF["tip_link"], self.payload_corners + pose[:3, 3]))
@@ -84,6 +98,13 @@ class RouteSweep:
         lo = np.stack([np.min(v, axis=0) for _, v in links])
         hi = np.stack([np.max(v, axis=0) for _, v in links])
         self.center, self.half = (lo + hi) * 0.5, (hi - lo) * 0.5
+        self.voxel_half = self.half.copy()
+        self.voxel_rotation = np.repeat(np.eye(3)[None], len(links), axis=0)
+        if carrying:
+            # Keep the registered pouch orientation for the occupancy check.
+            # Its enclosing TCP-aligned box is suitable for the coarse filter.
+            self.voxel_half[-1] = payload_half
+            self.voxel_rotation[-1] = pose[:3, :3]
         poses = np.asarray(points, dtype=float)
         if (
             poses.ndim != 2
@@ -93,6 +114,7 @@ class RouteSweep:
         ):
             raise ValueError("missing validated arm profile")
         self.samples = len(poses)
+        self.voxel_margins = np.full(self.samples, SAMPLE_MARGIN)
         self.joints = poses[:, :14].copy()
         self.held_observer = False
         self.times = None
@@ -102,8 +124,9 @@ class RouteSweep:
         chunks = []
         parts = [self.optical_parts(q) for q in poses]
         self.parts = tuple(np.stack(values) for values in zip(*parts))
+        self.part_bounds = np.array([self.limits(*part) for part in parts])
         for i in range(0, len(poses), 24):
-            block = np.array([self.limits(*pair) for pair in parts[i : i + 25]])
+            block = self.part_bounds[i : i + 25]
             chunks.append(np.stack((block[:, 0].min(axis=0), block[:, 1].max(axis=0))))
         self.bounds = np.concatenate(chunks, axis=1)
         if not np.isfinite(self.bounds).all():
@@ -274,7 +297,7 @@ class RouteSweep:
             return "unknown wrist"
         for pose in poses:
             transform = np.linalg.inv(self.optical @ rigid(pose))
-            if feeding:
+            if feeding and view.get("source") != "surveyed_wrist_mount":
                 # An apparent separation with the jaws outside the wrist image cannot clear a visible hand.
                 centers, _ = self.optical_parts(q)
                 fingers = [i for i, n in enumerate(self.names) if n.startswith("openarm_right_") and "finger" in n]
@@ -462,11 +485,15 @@ class RouteSweep:
                 return True
         return False
 
-    def metric_hit(self, boxes, q):
+    def metric_hit(self, boxes, q, *, remaining=False):
         """3-D separating-axis test in the same frame as the checked profile."""
         from active.metric import bounds
 
-        lo, hi = np.concatenate((self.bounds, self.at(q)), axis=1)
+        planned = self.bounds
+        if remaining:
+            count = len(self.remaining_parts(q)[0])
+            planned = self.part_bounds[-count:].transpose(1, 0, 2, 3).reshape(2, -1, len(AXES))
+        lo, hi = np.concatenate((planned, self.at(q)), axis=1)
         if not np.isfinite([lo, hi]).all():
             raise ValueError("invalid measured sweep")
         axes = AXES @ self.optical[:3, :3]
@@ -480,8 +507,84 @@ class RouteSweep:
                 return {
                     "component": self.components[k % len(self.names)],
                     "box": index,
-                    "measured": k >= self.bounds.shape[1],
+                    "measured": k >= planned.shape[1],
                 }
+        return None
+
+    def occupied_voxel_hit(self, boxes, points, q):
+        """Confirm box overlaps with E occupancy and components in motion."""
+        from active.metric import bounds
+        from sim3d.temporal_pair import VOXEL_M
+
+        centers, rotations = self.remaining_parts(q)
+        translation = np.ptp(centers, axis=0).max(axis=1)
+        rotation = np.ptp(rotations, axis=0).max(axis=(1, 2))
+        moving = (translation > 1e-7) | (rotation > 1e-7)
+        if not moving.any() or points is None:
+            return None
+        indices = np.flatnonzero(moving)
+        planned = self.part_bounds[-len(centers):, :, moving, :].transpose(1, 0, 2, 3).reshape(2, -1, len(AXES))
+        measured_center, measured_rotation = self.optical_parts(q)
+        lo, hi = np.concatenate((planned, self.limits(measured_center, measured_rotation)[:, moving]), axis=1)
+        if not np.isfinite([lo, hi]).all():
+            raise ValueError("invalid measured sweep")
+        base = np.linalg.inv(self.optical)
+        part_centers = np.vstack((centers[:, moving].reshape(-1, 3), measured_center[moving]))
+        part_centers = part_centers @ base[:3, :3].T + base[:3, 3]
+        part_rotations = np.concatenate(
+            (rotations[:, moving].reshape(-1, 3, 3), measured_rotation[moving]))
+        margins = np.r_[np.repeat(self.voxel_margins[-len(centers):], len(indices)), np.zeros(len(indices))]
+        axes = AXES @ self.optical[:3, :3]
+        shift = AXES @ self.optical[:3, 3]
+        # A candidate can lie within the coarse guard margin without an
+        # actual occupied cell entering the route. Confirm the cell itself.
+        cell_half = VOXEL_M/2
+        cell_extent = abs(axes).sum(axis=1) * cell_half
+        projections = points @ axes.T + shift
+        for box_id, (lower, upper) in enumerate(bounds(boxes)):
+            mid = axes @ ((lower + upper)/2) + shift
+            # The box surrounds occupied cell centres. Include half a cell at
+            # its boundary so this broad filter cannot discard a valid hit.
+            extent = abs(axes) @ ((upper - lower)/2 + VOXEL_M/2)
+            broad = np.flatnonzero(((lo <= mid + extent) & (hi >= mid - extent)).all(axis=1))
+            in_box = ((points >= lower) & (points <= upper)).all(axis=1)
+            cells, projected = points[in_box], projections[in_box]
+            if not len(cells) or not len(broad):
+                continue
+            # Reject separated parts on the same three base axes as the exact
+            # test before allocating the part-by-voxel projection matrix.
+            parts = indices[broad % len(indices)]
+            orientation = base[:3, :3] @ part_rotations[broad] @ self.voxel_rotation[parts]
+            radius = (abs(orientation) @ self.voxel_half[parts, :, None])[..., 0]
+            # Round out beyond the final SAT tolerance at cell boundaries.
+            radius += margins[broad, None] + cell_half + 2e-9
+            centers_in_box = part_centers[broad]
+            keep = ((centers_in_box - radius <= cells.max(axis=0))
+                    & (centers_in_box + radius >= cells.min(axis=0))).all(axis=1)
+            broad = broad[keep]
+            radius = radius[keep]
+            for start in range(0, len(broad), 128):
+                candidates = broad[start:start+128]
+                separation = abs(cells[None] - part_centers[candidates, None])
+                box_rows, cell_rows = np.nonzero((separation <= radius[start:start+128, None]).all(axis=2))
+                if not len(box_rows):
+                    continue
+                targets = candidates[box_rows]
+                possible = ((projected[cell_rows] + cell_extent >= lo[targets]) &
+                            (projected[cell_rows] - cell_extent <= hi[targets])).all(axis=1)
+                if not possible.any():
+                    continue
+                targets, cell_rows = targets[possible], cell_rows[possible]
+                parts = indices[targets % len(indices)]
+                orientation = base[:3, :3] @ part_rotations[targets] @ self.voxel_rotation[parts]
+                confirmed = occupied_cells_overlap(cells[cell_rows], cell_half, part_centers[targets],
+                                                   orientation, self.voxel_half[parts], margins[targets])
+                if confirmed.any():
+                    first = int(confirmed.argmax())
+                    measured = bool(targets[first] >= planned.shape[1])
+                    sample = None if measured else self.samples - len(centers) + int(targets[first] // len(indices))
+                    return dict(component=self.components[parts[first]], box=box_id, measured=measured,
+                                route_sample=sample, voxel_center_m=cells[cell_rows[first]].tolist())
         return None
 
     def assess(self, change, q):

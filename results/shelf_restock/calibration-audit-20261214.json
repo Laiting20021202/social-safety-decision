@@ -1,0 +1,102 @@
+{
+  "accepted": false,
+  "purpose": "saved_calibration_reprojection_audit",
+  "independent_metrology": false,
+  "reason": "Reprojection alone cannot certify absolute metric/base accuracy",
+  "calibration_sha256": "11d968c289d2ced0b0446384fd26c670ec99e433f761e40129784953b8cd66fb",
+  "urdf_sha256": "e20aad16f1dcbe4d9c4280f0376738919f126c840099be2371453db358ce87e7",
+  "camera_info_sha256": "dee96247fbe5335a1253aa50f0d8f48113a9db02b31c7e7aa5b7bab7b9c8d06b",
+  "capture_manifest_sha256": "a438ca623917d82a2f600d0801f6842627791b98f84e6d2669fd4598493ec0ea",
+  "pairs": [
+    {
+      "index": 0,
+      "accepted": false,
+      "stamps_ns": [
+        1797157489575047541,
+        1797157489596887141,
+        1797157489600088318
+      ],
+      "images_sha256": [
+        "9125d592b12d6ac5d66a2b6c29066e4474a15a62d135e7cf4ade462c4dc15048",
+        "db90aa4b926066699e479891e8a59f85bc69f84f8931dcc1bcb5aec2360065b9"
+      ],
+      "timing_valid": false,
+      "failure": "Saved camera and encoder exposures do not align; geometry is diagnostic only",
+      "matches": 184,
+      "consistent": 0,
+      "epipolar_p90_px": 179.10783568934409
+    },
+    {
+      "index": 1,
+      "accepted": false,
+      "stamps_ns": [
+        1797157489641761653,
+        1797157489596887141,
+        1797157489610154900
+      ],
+      "images_sha256": [
+        "1e5a889598423f113518c593a763360928781b3e6369d1666bf65a336e6f4502",
+        "db90aa4b926066699e479891e8a59f85bc69f84f8931dcc1bcb5aec2360065b9"
+      ],
+      "timing_valid": false,
+      "failure": "Saved camera and encoder exposures do not align; geometry is diagnostic only",
+      "matches": 174,
+      "consistent": 0,
+      "epipolar_p90_px": 179.20383983526244
+    },
+    {
+      "index": 2,
+      "accepted": false,
+      "stamps_ns": [
+        1797157489708475764,
+        1797157489664081721,
+        1797157489690170926
+      ],
+      "images_sha256": [
+        "2d0934e4f8ea8d64afb4f6e8a6d768067ef86d4e25029bb30e4be03ee098c988",
+        "254b3af3a5f71be66b0512ef6267a1f276a28848c786e8c68425b31849fa5b28"
+      ],
+      "timing_valid": false,
+      "failure": "Saved camera and encoder exposures do not align; geometry is diagnostic only",
+      "matches": 165,
+      "consistent": 0,
+      "epipolar_p90_px": 177.6322207345362
+    },
+    {
+      "index": 3,
+      "accepted": false,
+      "stamps_ns": [
+        1797157489775189875,
+        1797157489731276301,
+        1797157489750151584
+      ],
+      "images_sha256": [
+        "fe0c53cd9f35c5f123890fd726d5f22020ca8bedab47f6f9173f7a3a3de61035",
+        "6c630d0f7509ab95ee713c640bb5127a1b04c16ed0eb20b2fc08a84caa53ccdb"
+      ],
+      "timing_valid": false,
+      "failure": "Saved camera and encoder exposures do not align; geometry is diagnostic only",
+      "matches": 179,
+      "consistent": 0,
+      "epipolar_p90_px": 177.95441491403983
+    },
+    {
+      "index": 4,
+      "accepted": false,
+      "stamps_ns": [
+        1797157489841903742,
+        1797157489798470881,
+        1797157489830136805
+      ],
+      "images_sha256": [
+        "332e8f1bc0c379d7fcf759423f6830323c03f820254166c0ac523bf4ffcafa1b",
+        "4d84d20fadbd9c6a6dbad9815cf97ed734fd50e175f2fe007878533a8e2c8148"
+      ],
+      "timing_valid": false,
+      "failure": "Saved camera and encoder exposures do not align; geometry is diagnostic only",
+      "matches": 181,
+      "consistent": 0,
+      "epipolar_p90_px": 182.7813544237806
+    }
+  ]
+}

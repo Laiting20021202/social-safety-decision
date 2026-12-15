@@ -25,6 +25,8 @@ def guarded_arm_rate(stage, loaded=False):
     if stage in ('taught_start','withdraw_from_shelf','clear_shelf','return_wrist',
                  'clear_before_home','return_to_start','natural_rest'):
         return 6.75 if not loaded else TRAVEL_RATE
+    if stage in ('lower_open_fingers', 'seat_lower_seam', 'release_lower_seam'):
+        return SEAT_RATE
     if stage == 'carry_to_shelf':
         return 5.8
     return taught_arm_rate(stage)
@@ -100,8 +102,12 @@ def retime_straight_spans(curve, limits):
 
 
 class Profile:
-    def __init__(self, start, targets, arm_speed=ARM_SPEED, finger_speed=FINGER_SPEED, rate=1., arm_rate=1., blend=False, stop_at_knots=False):
+    def __init__(self, start, targets, arm_speed=ARM_SPEED, finger_speed=FINGER_SPEED, rate=1., arm_rate=1.,
+                 blend=False, stop_at_knots=False, arm_time_scale=1.):
         poses = np.asarray((tuple(start), *targets), dtype=float)
+        if arm_time_scale != 1. and np.ptp(poses[:, -1]) > 1e-10:
+            raise ValueError("Arm transit time scaling requires a fixed finger command")
+        rate *= arm_time_scale
         delta = np.diff(poses, axis=0)
         ramp_rate = min(arm_rate, RAMP_RATE_LIMIT)
         limits = [np.r_[np.full(len(start)-1, arm * (arm_rate if order == 1 else ramp_rate**order)), finger]
@@ -146,7 +152,7 @@ class Profile:
         self.acceleration = self.velocity.derivative()
         # Increase refresh frequency with cruise speed and preserve the original
         # physical angular travel reserved for the buffered braking segment.
-        self.window_scale = max(1., arm_speed * arm_rate / (ARM_SPEED * CONTACT_RATE))
+        self.window_scale = max(1., arm_speed * arm_rate / (ARM_SPEED * CONTACT_RATE)) * arm_time_scale
         self.horizon = HORIZON / self.window_scale
         self.brake = BRAKE / self.window_scale
 
@@ -175,9 +181,9 @@ class Profile:
         t = float(np.clip(t, 0., self.duration))
         return self.curve(t), self.velocity(t), self.acceleration(t)
 
-    def window(self, elapsed):
+    def window(self, elapsed, *, horizon=None):
         start = max(0., elapsed - .08)
-        end = min(self.duration, elapsed + self.horizon)
+        end = min(self.duration, elapsed + (self.horizon if horizon is None else horizon))
         near_finish = self.duration - end <= self.brake/2
         until = self.duration if near_finish else end
         times = [start, *(k for k in self.curve.x[1:-1] if start < k < until), until]

@@ -5,17 +5,25 @@ import time
 import numpy as np
 
 from active.hand_stop import HandStop
+from active.open_seam import PHASES as OPEN_SEAM_PHASES
 
 
 HAND_TRANSITS = ("taught_start", "right_approach", "carry_to_shelf", "return_wrist")
 
 
-DIRECT_RIGHT = (*HAND_TRANSITS, "grasp", "lift", "seat_on_shelf", "release_on_shelf", "withdraw_from_shelf")
+DIRECT_RIGHT = (*HAND_TRANSITS, "grasp", "lift", "seat_on_shelf", "press", "release_on_shelf", "withdraw_from_shelf", *OPEN_SEAM_PHASES)
+
+
+def motion_state(node, state):
+    """Report why a trajectory is held, independently of the hand-stop Bool."""
+    publish = vars(node).get("isaac_motion_state")
+    if publish:
+        publish(state)
 
 
 def hand_transit(task, guard):
     return task.phase in HAND_TRANSITS or (
-        getattr(guard, "grasp_test", False) is True and task.phase in (*DIRECT_RIGHT, "natural_rest", "inspect_pouch", "confirm_placement")
+        getattr(guard, "grasp_test", False) is True and task.phase in (*DIRECT_RIGHT, "left_shelf_view", "natural_rest", "inspect_pouch", "confirm_placement")
     ) or (
         task.phase in ("left_observe", "left_aim")
         and guard.stop_only is True and guard.auto_resume is True
@@ -56,6 +64,11 @@ class LiftEndpoint:
             and np.max(np.abs(np.subtract(actual[:-1], self.anchor[:-1]))) <= .005
             and np.max(np.abs(np.subtract(actual[:-1], player.brake_pose))) <= MAX_LEAD
         )
+
+
+# A wrist rotating across the grasped item can hide chest landmarks for
+# more than a second. Require continuously clear exposures across that gap.
+VOXEL_CLEAR_NS = 1_800_000_000
 
 
 class Clearance:
@@ -99,6 +112,17 @@ class Clearance:
             return False
         if previous is not guard.stopped_pose or self.since is None:
             self.since = encoder_stamp
+        strict = getattr(guard, "voxel_gate", False) is True
+        if (strict and guard.voxel_only_stop and previous is guard.stopped_pose and guard.present
+                and blocked and not guard.conflict and not guard.stale):
+            # An inference gap cannot grant clearance or erase a verified sample.
+            return False
+        if strict and (previous is not guard.stopped_pose or blocked or
+                       (guard.present and not guard.voxel_only_stop)):
+            self.pairs = 0
+            self.since = encoder_stamp
+            self.last = tuple(guard.clearance_stamps)
+            return False
         if blocked:
             self.last = tuple(guard.clearance_stamps)
             return False
@@ -107,7 +131,13 @@ class Clearance:
         if (encoder_stamp < settled or min(guard.clearance_stamps) <= settled
                 or any(t <= old for t, old in zip(guard.clearance_stamps, self.last))):
             return False
-        self.last, self.pairs = tuple(guard.clearance_stamps), 1
+        self.last = tuple(guard.clearance_stamps)
+        self.pairs += 1
+        if strict:
+            # A repeated pair can never advance the count. An overlap or
+            # unresolved hand outlasts a short landmark dropout.
+            delay = VOXEL_CLEAR_NS if guard.voxel_hit or guard.voxel_seen else 250_000_000
+            return self.pairs >= 3 and min(self.last) - self.since >= delay
         return True
 
 
@@ -158,6 +188,7 @@ def wait_clear(task, player, guard, report, *, feedback=None):
     elif local and guard.feeding:
         print("給料暫停。等待腕鏡確認夾口路徑淨空，停穩後續走。", flush=True)
     elif gap:
+        motion_state(task.node, "rgb_hold")
         report("hand_image_gap_hold", phase=task.phase, gaps=guard.gaps)
         print("偵手影像延遲，停止送出。等待雙鏡恢復、路線淨空及停穩後重新驗路。", flush=True)
     elif guard.observer_pause is not None:
@@ -170,6 +201,11 @@ def wait_clear(task, player, guard, report, *, feedback=None):
             return True
         if not guard.present:
             return False
+        if getattr(guard, "voxel_gate", False) is True:
+            # The Isaac guard can revalidate its remaining swept volume with a
+            # visible, freshly localized hand outside it.
+            return not guard.voxel_only_stop or not guard.visible_clear(
+                guard.route if stationary else task.sweep)
         if endpoint is not None or guard.observer_pause is not None:
             return True
         return guard.auto_resume is True and not guard.visible_clear(guard.route if stationary else task.sweep)
@@ -239,6 +275,8 @@ def wait_clear(task, player, guard, report, *, feedback=None):
         if detour is None:
             if getattr(guard, "gaps", 0) != gaps or (local and guard.gap_hold and not gap):
                 gaps, gap = guard.gaps, guard.gap_hold
+                if gap:
+                    motion_state(task.node, "rgb_hold")
                 window.reset()
             if local and not gap and endpoint is None:
                 guard.check()
@@ -251,7 +289,11 @@ def wait_clear(task, player, guard, report, *, feedback=None):
                     if previous is not guard.stopped_pose:
                         window.reset()
                     blocked = blocked or guard.stopped_pose is None
+                strict_gap = local and gap and getattr(guard, "voxel_gate", False) is True
                 if not window.update(time.time_ns(), guard.clearance_stamps if local else guard.last, guard.sam_stamp, blocked):
+                    continue
+                if strict_gap and min(window.last) - window.since < (
+                        VOXEL_CLEAR_NS if guard.voxel_hit or guard.voxel_seen else 250_000_000):
                     continue
                 guard.check()
                 if obstructed() or getattr(guard, "gaps", 0) != gaps:
@@ -265,6 +307,8 @@ def wait_clear(task, player, guard, report, *, feedback=None):
         guard.observer_pause = None
         guard.stopped_pose = None
         guard.gap_hold = guard.paused = False
+        if getattr(guard, "voxel_only_stop", False):
+            guard.revalidating_hand_clear = guard.present
         guard.checked = None
         if not grasp_test:
             task.sweep = None
@@ -279,6 +323,7 @@ def wait_clear(task, player, guard, report, *, feedback=None):
         if guard.auto_resume is True:
             print(f"【淨空通過】{task.phase}　重新驗路，通過後按本段規劃速度續走。", flush=True)
         player.scene_resumes += 1
+        motion_state(task.node, "rechecking")
         report(
             "hand_route_recheck",
             phase=task.phase,
@@ -289,5 +334,7 @@ def wait_clear(task, player, guard, report, *, feedback=None):
             detour=detour is not None,
             epoch=player.scene_resumes,
         )
+        if getattr(guard, "voxel_gate", False) is True:
+            guard.voxel_hit = guard.voxel_seen = False
         return actual, velocity
     raise HandStop("Hand clearance not confirmed within 30 s")

@@ -11,7 +11,8 @@ TRANSIT_RATE = .75
 
 class TrackingProgress:
     """Check whether a joint with a moderate tracking error still follows its reference."""
-    def __init__(self, pause_lead=PAUSE_LEAD):
+    def __init__(self, pause_lead=PAUSE_LEAD, *, following_shoulder=False):
+        self.following_shoulder = following_shoulder
         self.pause_lead = pause_lead
         self.start = None
 
@@ -32,8 +33,24 @@ class TrackingProgress:
         # Give responsive motion a short interval to catch up. A static offset
         # still enters the ordinary bounded correction after half a second.
         progress = direction * (measured[index] - origin)
-        return (elapsed >= .12 and (progress < MIN_RESPONSE or error - first_error >= .012)
-                or elapsed >= .50 and error >= first_error - .004)
+        shoulder = self.following_shoulder and index == 8 and error < .078
+        required = MIN_RESPONSE
+        if shoulder:
+            from route import ENCODER_TICK
+            requested = direction * (desired[index] - origin) - first_error
+            # A slow command can advance less than .002 rad in 120 ms.
+            # Still require positive measured motion, even on a one-tick move.
+            if requested > 0:
+                required = min(required, max(ENCODER_TICK - 1e-10, .5 * requested))
+        if elapsed >= .12 and (progress < required or error - first_error >= .012):
+            return True
+        # On an empty right-arm stream, allow a steady shoulder offset only
+        # while fresh measurements show the joint is still following. Restart
+        # the response check frequently so old progress cannot hide a stall.
+        if shoulder and elapsed >= .12:
+            self.start = stamp, index, direction, measured[index], error
+            return False
+        return elapsed >= .50 and error >= first_error - .004
 
 
 class TransitLag:
@@ -74,11 +91,11 @@ class EndpointCorrection:
     def __init__(self):
         self.last = {}
 
-    def step(self, target, actual, prior, limits, precision=False):
+    def step(self, target, actual, prior, limits, precision=False, *, tolerance=None):
         after = list(prior)
         for i, (want, measured, (lower, upper)) in enumerate(zip(target[:-1], actual, limits)):
             err = want - measured
-            threshold = .004 if precision and i >= 7 else .016
+            threshold = tolerance if tolerance is not None else (.004 if precision and i >= 7 else .016)
             if abs(err) <= threshold:
                 continue
             direction = copysign(1., err)

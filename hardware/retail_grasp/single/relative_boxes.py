@@ -60,14 +60,14 @@ def held_track(pose, chest, annotation):
     return matches[0] if len(matches) == 1 else None
 
 
-def draw(markers, objects, *, held=None, track_id=None, stale=False):
+def draw(markers, objects, *, held=None, track_id=None, stale=False, held_size=HELD_SIZE):
     from geometry_msgs.msg import Point
     from route_view import wireframe
     from visualization_msgs.msg import Marker
 
     items = [o for o in objects if held is None or o[:2] != (0, track_id)]
     if held is not None:
-        items.append((2, 0, held[:3, 3], HELD_SIZE))
+        items.append((2, 0, held[:3, 3], held_size))
     for cls, track, center, size in items:
         rotation = held[:3, :3] if cls == 2 else np.eye(3)
         if cls == 2:

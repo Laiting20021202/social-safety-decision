@@ -1,0 +1,623 @@
+{
+  "run": "take4",
+  "scope": "Single isolated Isaac Sim run. Independent observer. No hardware motion or safety certification.",
+  "domain": 198,
+  "controller": {
+    "time": 1796982577.82,
+    "event": "hand_guard_enabled",
+    "mode": "voxel_sweep",
+    "head_sha256": "d90a218cabf525dab8f2e1efc09fed42b06d79af3a4a74e2887d866e42076ff9",
+    "fresh_ms": 450,
+    "preview": false
+  },
+  "application_sha256": "d146a0ec4ebaa882dd88533c65af84055d829ecc61042839218030eb173f5f5c",
+  "temporal": {
+    "rgb_model": [
+      "5cd7d82fd3ae0bc7058c99d88e7f47119803eee22cf3b75305e87ad1f01f5670"
+    ],
+    "hand_model": [
+      "d90a218cabf525dab8f2e1efc09fed42b06d79af3a4a74e2887d866e42076ff9"
+    ],
+    "runtime_module": "7fa93dc859ee47753ccb74b15d4c6fdcf9146df9e2904499f3f18487ea79ecb1",
+    "pairs": 12,
+    "boxed_pairs": 12,
+    "parallel": 12,
+    "memory_reuse": 11,
+    "metric_scale_no_fallback": 12,
+    "latency_ms_from_exposure_to_workstation": [
+      455.3,
+      549.1,
+      506.0,
+      519.5,
+      504.0,
+      519.3,
+      559.7,
+      425.0,
+      531.9,
+      501.0,
+      423.2,
+      526.4
+    ]
+  },
+  "hand": {
+    "distinct_exposures_with_3d_overlap": 10,
+    "fresh_overlaps": 2,
+    "fresh_overlap_at_guard_ms": [
+      438.8,
+      437.4
+    ],
+    "fresh_overlap_matches_observed_ros": 2,
+    "delayed_veto_only": 8,
+    "matched_to_thor_by_both_exposures": 10,
+    "hit_components": {
+      "openarm_left_left_finger": 2,
+      "wrist_camera": 8
+    },
+    "first_stop_s": 1796982723.137,
+    "first_overlap_s": 1796982726.138,
+    "first_release_s": 1796982737.196,
+    "stop_feedback": {
+      "positive_exposure_to_stop": 150.5,
+      "stop_to_four_samples_below_003_rad_s": 779.6,
+      "clear_rgb_to_resume": 3175.0,
+      "bool_hold": 14059.6,
+      "internal_releases": 0,
+      "clear_to_bool_release": 2025.0,
+      "delete_to_arm_resume": 2076.1
+    },
+    "outside_reach_stop_count": 0,
+    "display_sources": {
+      "Edge-estimate": 15,
+      "Hand-RGB-estimate": 30,
+      "Hand-Thor+RGB": 72,
+      "Hand-RGB-track": 5,
+      "Hand-Thor-3D": 1,
+      "Hand-Last-RGB": 1
+    },
+    "rviz_visible": 135,
+    "rviz_total": 135,
+    "rviz_missing": [],
+    "latest_capture": {
+      "samples": 124,
+      "median_center_error_mm": 23.81,
+      "max_center_error_mm": 347.98,
+      "max_undercoverage_mm": 256.17
+    },
+    "outside_reach_rgb_positive_pairs": 0,
+    "stop_intervals": [
+      {
+        "begin": 1796982723136438326,
+        "end": 1796982737196015200,
+        "duration_ms": 14059.6,
+        "during_reach": true
+      }
+    ],
+    "source_to_first_marker_ms": 92.9,
+    "last_positive_to_marker_deletion_ms": 1171.2,
+    "first_rgb_positive_to_first_marker_ms": -121.9,
+    "visiting_hand_positive_pairs": {
+      "positive": 102,
+      "total": 107,
+      "chest": 101,
+      "wrist": 2
+    },
+    "scope": "Outside-reach counts use the simulated visitor event interval. Visibility measures connected red segments in RViz only. Fresh overlap counts use exposure timestamps, independent of the display.",
+    "exposure_pairs_checked": 3779
+  },
+  "motion": {
+    "resume_events": [
+      {
+        "time": 1796982737.167,
+        "event": "active_plan",
+        "op": "refine",
+        "phase": "carry_to_shelf",
+        "checks": 2,
+        "elapsed_ms": 4.4,
+        "strategy": "DIRECT",
+        "carry_reference": null,
+        "carry_height": null,
+        "repaired_spans": [],
+        "slot": null
+      },
+      {
+        "time": 1796982737.167,
+        "event": "active_resume",
+        "phase": "carry_to_shelf",
+        "strategy": "REJOIN",
+        "unissued": 1,
+        "remaining": 1
+      },
+      {
+        "time": 1796982737.186,
+        "event": "active_plan",
+        "op": "validate",
+        "phase": "carry_to_shelf",
+        "checks": 4,
+        "elapsed_ms": 5.3,
+        "strategy": null,
+        "carry_reference": null,
+        "carry_height": null,
+        "repaired_spans": null,
+        "slot": null
+      }
+    ],
+    "checks_before_release": 4,
+    "visitor_contact_samples": 0,
+    "robot_store_contacts": [],
+    "waypoint_count": 22,
+    "requested_transfers": [
+      {
+        "phase": "left_shelf_view",
+        "target_m": [
+          0.29792441135576697,
+          -0.05277003951118092,
+          0.31404597949564117
+        ],
+        "checks": 5462
+      },
+      {
+        "phase": "carry_to_shelf",
+        "target_m": [
+          0.29292441135576697,
+          -0.05277003951118092,
+          0.31404597949564117
+        ],
+        "checks": 7971
+      }
+    ],
+    "returned_to_rest": true,
+    "support": {
+      "samples": 216,
+      "bottom_supported": 216,
+      "max_tilt_deg": 33.55,
+      "pouch_center_span_mm": [
+        0.002,
+        0.0,
+        0.003
+      ],
+      "finger_contacts": 0
+    },
+    "final_tilt_deg": 33.55,
+    "tracked_pouch_internal_empty": 0,
+    "estimated_center_error_mm": 3.93,
+    "recheck": [
+      {
+        "time": 1796982737.15,
+        "event": "hand_route_recheck",
+        "phase": "carry_to_shelf",
+        "clear_seconds": 1.811,
+        "pairs": 24,
+        "masks": 0,
+        "hand_outside_route": false,
+        "detour": false,
+        "epoch": 1
+      }
+    ],
+    "release_angle_samples": [
+      {
+        "name": "descent",
+        "stamp_ns": 1796982766678844888,
+        "center_mm": [
+          240.8,
+          -35.1,
+          378.0
+        ],
+        "seam_mm": [
+          237.6,
+          -24.8,
+          280.0
+        ],
+        "tilt_deg": 6.14,
+        "bottom_support": false
+      },
+      {
+        "name": "ready_to_open",
+        "stamp_ns": 1796982792045592020,
+        "center_mm": [
+          292.0,
+          -51.0,
+          320.7
+        ],
+        "seam_mm": [
+          287.0,
+          -50.3,
+          222.2
+        ],
+        "tilt_deg": 2.86,
+        "bottom_support": false
+      },
+      {
+        "name": "open",
+        "stamp_ns": 1796982800971792585,
+        "center_mm": [
+          306.7,
+          -61.4,
+          305.9
+        ],
+        "seam_mm": [
+          273.6,
+          -49.7,
+          213.7
+        ],
+        "tilt_deg": 20.62,
+        "bottom_support": true
+      },
+      {
+        "name": "withdrawn",
+        "stamp_ns": 1796982815492154885,
+        "center_mm": [
+          304.3,
+          -47.2,
+          295.0
+        ],
+        "seam_mm": [
+          248.4,
+          -44.9,
+          213.8
+        ],
+        "tilt_deg": 33.54,
+        "bottom_support": true
+      }
+    ],
+    "initial_scene_checks": 7818,
+    "registration_matches": 126,
+    "actual_joint_commands": 8700,
+    "cloud_observations": {
+      "chest": 2155,
+      "chest+wrist": 1447
+    },
+    "hand_transitions": [
+      {
+        "stage": "startup",
+        "time": 1796982577.822,
+        "stopped": false,
+        "chest": false,
+        "wrist": false
+      },
+      {
+        "stage": "bag1/carry_to_shelf",
+        "time": 1796982723.137,
+        "stopped": true,
+        "chest": true,
+        "wrist": false
+      },
+      {
+        "stage": "bag1/carry_to_shelf",
+        "time": 1796982737.196,
+        "stopped": false,
+        "chest": false,
+        "wrist": false
+      }
+    ],
+    "other_stops": [],
+    "observer_waypoint": "outboard",
+    "feed_offset_mm": 0.0,
+    "image_gap_holds": []
+  },
+  "limitations": [
+    "The first stop may precede a 3D hit. RGB estimates only affect the display.",
+    "Late associated boxes can only veto. They never authorize movement.",
+    "RViz visibility is not a measure of localization accuracy or complete hand coverage.",
+    "Physical hardware requires separate calibration, supervised testing and functioning drives."
+  ],
+  "shoulder_projection": {
+    "frame": "openarm_body_link0",
+    "eye_m": [
+      0.069,
+      0.155,
+      0.758
+    ],
+    "view_direction": [
+      0.424478,
+      -0.351606,
+      -0.834381
+    ],
+    "aim_m": [
+      0.302,
+      -0.038,
+      0.3
+    ],
+    "viewport_px": [
+      1447,
+      904
+    ],
+    "rviz_measured_focal_px": 683.306,
+    "camera_focal_px": 453.3333333333333,
+    "horizontal_field_of_view_deg": 93.27315408323344,
+    "eye_error_mm": 0.0,
+    "view_direction_error_deg": 1.6860678551682353e-05,
+    "normalized_focal_error": 3.0714889048821803e-07,
+    "crop_xywh": [
+      378,
+      117,
+      1447,
+      814
+    ],
+    "max_centered_crop_rounding_px": 0.5,
+    "scope": "Native RViz camera and 16:9 crop. Ray agreement does not establish depth or hand localization accuracy."
+  },
+  "checks": {
+    "controller_on": true,
+    "head_identity": true,
+    "pair_join": true,
+    "time_order": true,
+    "pause_and_recheck": true,
+    "no_visitor_contact": true,
+    "continuous_red_outline": true,
+    "support": true,
+    "complete": true,
+    "no_extra_rgb_positives": true,
+    "no_extra_stops": true,
+    "green_red_green": true,
+    "lamp_matches_ros": true
+  },
+  "asset_source_sha256": {
+    "AAA_anim.usd": "13b97f281ac47889ffd9877d4c5d093fca11567c85a027c7fb4ea0a42f8dd5d9",
+    "Kun_anim.usd": "91f69b88a3a4961a3c6837d3ebf9b77de7ba86eee6c6e5417e5ce7ffdba2bf24",
+    "Sheila_anim.usd": "e974eb64ea4947bce0c848f7de5b4341f979897baf39f6be9610c8a909b1db4d"
+  },
+  "platform": {
+    "simulation": "Isaac Sim 4.5.0",
+    "ros": "ROS 2 Humble",
+    "hardware": "No actuation. Earlier passive check found both buses ERROR-PASSIVE. No controller manager discovered on domain 4."
+  },
+  "tests": "314 passed, 2 warnings in 7.10s",
+  "run_date": "2026-12-11",
+  "other_trials": {
+    "take1": {
+      "returned_to_rest": true,
+      "extra_rgb_positive_pairs": 0,
+      "additional_stops": 1,
+      "image_gaps": [
+        "natural_rest"
+      ],
+      "fresh_overlaps": 4,
+      "delayed_overlaps": 7,
+      "final_tilt_deg": 35.95,
+      "lamp_in_frame": false,
+      "feed_offset_mm": 0.0
+    },
+    "take2": {
+      "returned_to_rest": true,
+      "extra_rgb_positive_pairs": 0,
+      "additional_stops": 1,
+      "image_gaps": [
+        "return_wrist"
+      ],
+      "fresh_overlaps": 0,
+      "delayed_overlaps": 3,
+      "final_tilt_deg": 19.3,
+      "lamp_in_frame": true,
+      "feed_offset_mm": 0.0
+    },
+    "take3": {
+      "returned_to_rest": true,
+      "extra_rgb_positive_pairs": 0,
+      "additional_stops": 1,
+      "image_gaps": [
+        "natural_rest"
+      ],
+      "fresh_overlaps": 2,
+      "delayed_overlaps": 11,
+      "final_tilt_deg": 35.05,
+      "lamp_in_frame": true,
+      "feed_offset_mm": 0.0
+    }
+  },
+  "status_lamp": {
+    "rviz.mp4": {
+      "center_px": [
+        443,
+        177
+      ],
+      "frames": 2679,
+      "counts": {
+        "green": 2518,
+        "red": 141,
+        "neutral_or_unknown": 20
+      },
+      "segments": [
+        [
+          "green",
+          1452
+        ],
+        [
+          "red",
+          141
+        ],
+        [
+          "green",
+          1066
+        ],
+        [
+          "neutral_or_unknown",
+          20
+        ]
+      ],
+      "has_green_red_green": true
+    },
+    "demo.mp4": {
+      "center_px": [
+        1010,
+        157
+      ],
+      "frames": 1843,
+      "counts": {
+        "green": 1553,
+        "red": 282,
+        "neutral_or_unknown": 8
+      },
+      "segments": [
+        [
+          "green",
+          729
+        ],
+        [
+          "red",
+          282
+        ],
+        [
+          "green",
+          824
+        ],
+        [
+          "neutral_or_unknown",
+          8
+        ]
+      ],
+      "has_green_red_green": true
+    },
+    "hand-review.mp4": {
+      "center_px": [
+        78,
+        207
+      ],
+      "frames": 622,
+      "counts": {
+        "green": 340,
+        "red": 282
+      },
+      "segments": [
+        [
+          "green",
+          86
+        ],
+        [
+          "red",
+          282
+        ],
+        [
+          "green",
+          254
+        ]
+      ],
+      "has_green_red_green": true
+    },
+    "ros_messages": [
+      {
+        "kind": "status_lamp",
+        "time_ns": 1796982565665416230,
+        "label": "WAIT\nt0-pose",
+        "rgb": [
+          0.550000011920929,
+          0.550000011920929,
+          0.550000011920929
+        ],
+        "position": [
+          0.2738114156616847,
+          0.1731079392327367,
+          0.6747898543191986
+        ]
+      },
+      {
+        "kind": "status_lamp",
+        "time_ns": 1796982565796184210,
+        "label": "WAIT",
+        "rgb": [
+          0.550000011920929,
+          0.550000011920929,
+          0.550000011920929
+        ],
+        "position": [
+          0.2738114156616847,
+          0.1731079392327367,
+          0.6747898543191986
+        ]
+      },
+      {
+        "kind": "status_lamp",
+        "time_ns": 1796982577846710583,
+        "label": "CLEAR",
+        "rgb": [
+          0.11999999731779099,
+          0.8500000238418579,
+          0.2800000011920929
+        ],
+        "position": [
+          0.2738114156616847,
+          0.1731079392327367,
+          0.6747898543191986
+        ]
+      },
+      {
+        "kind": "status_lamp",
+        "time_ns": 1796982723156201778,
+        "label": "STOP",
+        "rgb": [
+          1.0,
+          0.10000000149011612,
+          0.05999999865889549
+        ],
+        "position": [
+          0.2738114156616847,
+          0.1731079392327367,
+          0.6747898543191986
+        ]
+      },
+      {
+        "kind": "status_lamp",
+        "time_ns": 1796982737216300720,
+        "label": "CLEAR",
+        "rgb": [
+          0.11999999731779099,
+          0.8500000238418579,
+          0.2800000011920929
+        ],
+        "position": [
+          0.2738114156616847,
+          0.1731079392327367,
+          0.6747898543191986
+        ]
+      },
+      {
+        "kind": "status_lamp",
+        "time_ns": 1796982843835995519,
+        "label": "WAIT",
+        "rgb": [
+          0.550000011920929,
+          0.550000011920929,
+          0.550000011920929
+        ],
+        "position": [
+          0.2738114156616847,
+          0.1731079392327367,
+          0.6747898543191986
+        ]
+      }
+    ],
+    "observed_marker_minus_signal_ms": [
+      24.6,
+      19.8,
+      20.3
+    ]
+  },
+  "video": {
+    "OpenArm-Restocking.mp4": {
+      "sha256": "f503d9f769492b91557cf933d3138f42530700f17dff1f675d1761c7d9715dce",
+      "codec_name": "h264",
+      "width": 1920,
+      "height": 1080,
+      "r_frame_rate": "20/1",
+      "duration": "92.150000",
+      "nb_frames": "1843"
+    },
+    "Hand-Stop.mp4": {
+      "sha256": "6ae967daebaa13295cd6d5a5f51a5deaa3541e248345490b2ad31dc55abd2752",
+      "codec_name": "h264",
+      "width": 1920,
+      "height": 1080,
+      "r_frame_rate": "20/1",
+      "duration": "31.100000",
+      "nb_frames": "622"
+    },
+    "RViz.mp4": {
+      "sha256": "43a67eaa599484e85a62f97acd963e5f85a42ecddbe7e2a7be6697916ffddc53",
+      "codec_name": "h264",
+      "width": 1850,
+      "height": 1016,
+      "r_frame_rate": "10/1",
+      "duration": "267.900000",
+      "nb_frames": "2679"
+    }
+  }
+}

@@ -1,0 +1,111 @@
+{
+  "campaign": "formal-shared-openarm-retreat-tv2_djoi",
+  "conditions": {
+    "clear": 5,
+    "inside": 5,
+    "outside": 5
+  },
+  "feed_offsets_mm": [
+    0,
+    3,
+    -3,
+    6,
+    -6
+  ],
+  "clear": {
+    "physical_supported_placement": {
+      "count": 2,
+      "trials": 5,
+      "trial_ids": [
+        "01-clear",
+        "04-clear"
+      ]
+    },
+    "fresh_rgb_offset_correction": {
+      "count": 4,
+      "trials": 4,
+      "trial_ids": [
+        "02-clear",
+        "03-clear",
+        "04-clear",
+        "05-clear"
+      ]
+    },
+    "offset_correction_and_supported_placement": {
+      "count": 1,
+      "trials": 4,
+      "trial_ids": [
+        "04-clear"
+      ],
+      "passing_offset_mm": 6
+    },
+    "open_finger_inward_seating": {
+      "count": 1,
+      "trials": 5,
+      "trial_ids": [
+        "01-clear"
+      ],
+      "retained_bottom_band_advance_mm": 27.01
+    },
+    "reference_backing_alignment": {
+      "count": 0,
+      "trials": 5,
+      "trial_ids": []
+    },
+    "strict_combined_endpoint": {
+      "count": 0,
+      "trials": 5,
+      "trial_ids": []
+    },
+    "trials_with_false_hand_stop": {
+      "count": 1,
+      "trials": 5,
+      "trial_ids": [
+        "01-clear"
+      ],
+      "bool_true_events": 2
+    }
+  },
+  "inside": {
+    "passed_hand_endpoint": 5,
+    "trials": 5,
+    "resume_from_geometric_clearance_s": [
+      2.121,
+      2.628
+    ],
+    "visitor_contact_trials": 0
+  },
+  "outside": {
+    "passed_hand_endpoint": 5,
+    "trials": 5,
+    "hand_stop_during_visit_trials": 0,
+    "min_sweep_aabb_gap_mm_range": [
+      111.1,
+      112.7
+    ]
+  },
+  "all_trials": {
+    "application_cycles_completed": 13,
+    "trials": 15,
+    "post_push_rgb_tracking_updated_trials": 11,
+    "planner_terminations": [
+      {
+        "trial": "03-inside",
+        "stage": "bag1/seat_lower_seam",
+        "reason": "seat_lower_seam collision: openarm_right_hand/released_seating_pouch"
+      },
+      {
+        "trial": "05-outside",
+        "stage": "bag1/clear_shelf",
+        "reason": "no checked connection: ['interpolated collision openarm_right_right_finger/feed_edge', 'interpolated collision openarm_right_left_finger/backboard', 'interpolated collision openarm_right_right_finger/feed_edge', 'interpolated collision openarm_right_right_finger/shelf']"
+      }
+    ]
+  },
+  "protocol_scoring": {
+    "completion": "Placement requires verified opening, withdrawal, return and stable physical shelf support. Open-finger seating requires contact on the lower third after verified opening, retained material advance at least 20 mm. Score the final bottom-band center within 35 mm of the backing for reference alignment plus final absolute pouch yaw at most 6 deg. The separate stable-placement and open-finger seating endpoint uses at least 20 mm retained advance, with bottom gap and last-second drift at most 3 mm. Offset trials require a fresh image correction. Clear trials require no hand stops.",
+    "visitor_interval": "The rendered visitor enters for the calibrated in-workspace or distant reach and leaves the scene after withdrawing. Independent PhysX scoring uses the complete visible visit.",
+    "intrusion": "A visible intrusion overlaps the subsequent work path, Bool rises, measured arm holds, Bool clears and arm resumes without human contact.",
+    "outside": "Hand visible outside the work path, Bool stays false and arm moves. Log earlier or later unrelated holds separately.",
+    "cutoff": "After at least 30 seconds and three failed release bursts, or after 180 seconds without stage progression (660 s overall)."
+  }
+}

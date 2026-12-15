@@ -1,0 +1,377 @@
+{
+  "scope": "Archived seed 21 open-finger demonstration and an earlier P8 cross-check. Current post-open trial results are pending.",
+  "frame": "openarm_body_link0; positive x is inward on the shelf",
+  "sources": {
+    "reference_route": {
+      "path": "hardware/retail_grasp/taught-route.json",
+      "sha256": "0926909c56fe19d8b354d294bbb6b1a93aa8ce1b20f55fb591af9b396854f8c2",
+      "git_commit": "3d0bb65e1923ae04af39fa115d3991f7fb6280e0"
+    },
+    "reference_report": {
+      "path": "~/.local/state/openarm-soft-validation/shift-release-a/seed-21.json",
+      "sha256": "d8ba0e6246e8df93e6b7748c25dc8ffc318280d95ac30ec4cd745d71672ef61c"
+    },
+    "reference_outline_observations": {
+      "path": "~/.local/state/openarm-soft-validation/shift-release-a/seed-21-observations.json.gz",
+      "sha256": "11bcf5ec03d411b1e387cd87cc5216d5456844ec51f8640b9da867b3f32f06e1"
+    },
+    "p8_native_urdf_for_reference_fk": {
+      "path": "/dev/shm/openarm-formal-iiu1ouqs/formal-pouch-tracking-neec3iru/runs/direct-grasp-fax0639l/native.urdf",
+      "sha256": "43bc9de9b1da08edadbd9f959b31fdddf324e54d800bdbd0b2ee57d551ca3002"
+    },
+    "p8_application_log": {
+      "path": "/dev/shm/openarm-formal-iiu1ouqs/formal-pouch-tracking-neec3iru/trials/01-clear/app.log",
+      "sha256": "89258d9aa563b80b018ce52098658e13f1effabef99d04f8af3dd1b836737a3b"
+    },
+    "p8_physx_log": {
+      "path": "/dev/shm/openarm-formal-iiu1ouqs/formal-pouch-tracking-neec3iru/trials/01-clear/physics.jsonl",
+      "sha256": "fd78f432545dc8fbb4b81bfbeb9a8878989b2058afac4b0b4587fb4da4caaf68"
+    },
+    "derived_fk_and_p8_geometry": {
+      "path": "/dev/shm/openarm-taught-seam-2PbboMOF/seam.json",
+      "sha256": "2f1c81c5427f961f980187ce8e4284dec2646c5497fa30dcb160365b82c365e1"
+    },
+    "relative_target": {
+      "path": "/dev/shm/openarm-taught-seam-2PbboMOF/relative-target.json",
+      "sha256": "a76d32823de27f2ff93d673edc11dde5f728d21fef32a0a87946776c45a61b9e"
+    },
+    "bottom_weld_target": {
+      "path": "/dev/shm/openarm-taught-seam-2PbboMOF/weld-target.json",
+      "sha256": "373af911ff8f084d834370ce7d9b63a3121567a2a24b4e2053993b3d06b3d893"
+    },
+    "rgb_surface_fit": {
+      "path": "/dev/shm/openarm-taught-seam-2PbboMOF/surface-fit.json",
+      "sha256": "0b1faaac207d42e0627ee4d5c5a64cbbc3985db7be94734df2587f7573816980"
+    }
+  },
+  "archived_demo_bag_1": {
+    "reported_phase_samples": {
+      "open": {
+        "tip_reported_xyz_m": [
+          0.2854,
+          -0.1436,
+          0.1994
+        ],
+        "finger_positions_mm": [
+          28.0,
+          28.0
+        ],
+        "lower_band_center_xyz_m": [
+          0.28700000047683716,
+          -0.13650000095367432,
+          0.14339999854564667
+        ],
+        "pouch_center_xyz_m": [
+          0.30730000138282776,
+          -0.14499999582767487,
+          0.21199999749660492
+        ]
+      },
+      "withdraw": {
+        "tip_reported_xyz_m": [
+          0.2408,
+          -0.2087,
+          0.2829
+        ],
+        "finger_positions_mm": [
+          28.0,
+          28.0
+        ],
+        "lower_band_center_xyz_m": [
+          0.28600001335144043,
+          -0.1379999965429306,
+          0.1378999948501587
+        ],
+        "pouch_center_xyz_m": [
+          0.30559998750686646,
+          -0.15399999916553497,
+          0.2053000032901764
+        ]
+      },
+      "lower_open_fingers": {
+        "tip_reported_xyz_m": [
+          0.2486,
+          -0.1449,
+          0.168
+        ],
+        "finger_positions_mm": [
+          40.0,
+          40.0
+        ],
+        "lower_band_center_xyz_m": [
+          0.2879999876022339,
+          -0.13989999890327454,
+          0.13779999315738678
+        ],
+        "pouch_center_xyz_m": [
+          0.30970001220703125,
+          -0.15459999442100525,
+          0.20489999651908875
+        ]
+      },
+      "seat_lower_seam": {
+        "tip_reported_xyz_m": [
+          0.3305,
+          -0.1453,
+          0.1827
+        ],
+        "finger_positions_mm": [
+          40.0,
+          40.0
+        ],
+        "lower_band_center_xyz_m": [
+          0.35030001401901245,
+          -0.13779999315738678,
+          0.1387999951839447
+        ],
+        "pouch_center_xyz_m": [
+          0.3569999933242798,
+          -0.13760000467300415,
+          0.21050000190734863
+        ]
+      },
+      "release_lower_seam": {
+        "tip_reported_xyz_m": [
+          0.2489,
+          -0.145,
+          0.1675
+        ],
+        "finger_positions_mm": [
+          40.0,
+          40.0
+        ],
+        "lower_band_center_xyz_m": [
+          0.35199999809265137,
+          -0.13689999282360077,
+          0.13860000669956207
+        ],
+        "pouch_center_xyz_m": [
+          0.35760000348091125,
+          -0.13689999282360077,
+          0.21040000021457672
+        ]
+      },
+      "clear_shelf": {
+        "tip_reported_xyz_m": [
+          0.2496,
+          -0.1469,
+          0.3261
+        ],
+        "finger_positions_mm": [
+          40.0,
+          40.0
+        ],
+        "lower_band_center_xyz_m": [
+          0.35199999809265137,
+          -0.13689999282360077,
+          0.13860000669956207
+        ],
+        "pouch_center_xyz_m": [
+          0.35760000348091125,
+          -0.13689999282360077,
+          0.21040000021457672
+        ]
+      }
+    },
+    "millimetres_along_x": {
+      "fingertip": {
+        "phase": "seat_lower_seam",
+        "source": "OpenArm V10 FK on the start and end right-arm reference waypoints",
+        "before_xyz_mm": [
+          248.76,
+          -145.0,
+          167.66
+        ],
+        "after_xyz_mm": [
+          330.55,
+          -145.3,
+          182.74
+        ],
+        "delta_mm": [
+          81.79,
+          -0.3,
+          15.08
+        ]
+      },
+      "lower_band_center": {
+        "before_phase": "withdraw",
+        "after_phase": "release_lower_seam",
+        "report_field": "ends_m[0]",
+        "delta_x_mm": 66.0
+      },
+      "pouch_center": {
+        "before_phase": "withdraw",
+        "after_phase": "release_lower_seam",
+        "report_field": "packet_m",
+        "delta_x_mm": 52.0
+      }
+    }
+  },
+  "p8_crosscheck": {
+    "trial": "01-clear",
+    "closed_grip_plan_mm": 13.65,
+    "closed_grip_center_displacement_x_mm": 13.49,
+    "open_verified": {
+      "wall_s": 1796887487.207,
+      "finger_position_m": 0.027997847646474838
+    },
+    "stages_after_open": [
+      {
+        "phase": "withdraw_from_shelf",
+        "wall_s": 1796887487.214
+      },
+      {
+        "phase": "return_wrist",
+        "wall_s": 1796887503.953
+      },
+      {
+        "phase": "natural_rest",
+        "wall_s": 1796887515.274
+      }
+    ],
+    "post_open_lower_seam_stroke_observed": false,
+    "surface_yz_mm": [
+      -69,
+      153.43
+    ],
+    "surface_fit_by_exposure_and_pool": {
+      "1796887499136866964": {
+        "predict_x_mm": 252.38,
+        "dx_per_yz": [
+          1.001,
+          0.324
+        ],
+        "yaw_deg": -45.03,
+        "n": 41,
+        "support_yz_mm": [
+          [
+            -90.64,
+            134.99
+          ],
+          [
+            -48.0,
+            175.34
+          ]
+        ],
+        "is_interpolation": true,
+        "resid_x_p90_mm": 1.08,
+        "closest_sample_mm": 2.9
+      },
+      "1796887501371770781": {
+        "predict_x_mm": 252.4,
+        "dx_per_yz": [
+          0.981,
+          0.316
+        ],
+        "yaw_deg": -44.46,
+        "n": 34,
+        "support_yz_mm": [
+          [
+            -87.47,
+            136.9
+          ],
+          [
+            -47.96,
+            174.47
+          ]
+        ],
+        "is_interpolation": true,
+        "resid_x_p90_mm": 0.79,
+        "closest_sample_mm": 5.45
+      },
+      "1796887503607864734": {
+        "predict_x_mm": 252.26,
+        "dx_per_yz": [
+          0.988,
+          0.332
+        ],
+        "yaw_deg": -44.66,
+        "n": 39,
+        "support_yz_mm": [
+          [
+            -90.49,
+            138.1
+          ],
+          [
+            -47.89,
+            174.67
+          ]
+        ],
+        "is_interpolation": true,
+        "resid_x_p90_mm": 0.71,
+        "closest_sample_mm": 2.96
+      },
+      "1796887505823669743": {
+        "predict_x_mm": 251.99,
+        "dx_per_yz": [
+          1.007,
+          0.341
+        ],
+        "yaw_deg": -45.21,
+        "n": 41,
+        "support_yz_mm": [
+          [
+            -90.55,
+            133.87
+          ],
+          [
+            -48.07,
+            175.43
+          ]
+        ],
+        "is_interpolation": true,
+        "resid_x_p90_mm": 1.17,
+        "closest_sample_mm": 2.93
+      },
+      "pooled": {
+        "predict_x_mm": 252.37,
+        "dx_per_yz": [
+          0.991,
+          0.321
+        ],
+        "yaw_deg": -44.74,
+        "n": 58,
+        "support_yz_mm": [
+          [
+            -90.55,
+            133.87
+          ],
+          [
+            -47.68,
+            175.39
+          ]
+        ],
+        "is_interpolation": true,
+        "resid_x_p90_mm": 0.95,
+        "closest_sample_mm": 2.96
+      }
+    },
+    "surface_registration_at_yz": {
+      "p8_face_x": 252.37,
+      "old_relative_gap": 18.95,
+      "target_wrt_physical_front": 336.88,
+      "advance_after_orient_vecless_mm": 84.51,
+      "target_wrt_surveyed_front": 345.88
+    },
+    "bottom_weld_registration_at_y_mm": -69,
+    "bottom_weld_registration": {
+      "p8_xz_mm": [
+        239.37,
+        119.7
+      ],
+      "source_bottom_weld_x_mm": 350.91,
+      "source_weld_gap_mm": 16.86,
+      "registered_weld_x_mm": 338.98,
+      "registered_minus_current_x_mm": 99.61,
+      "four_frames_spread_xz_mm": [
+        0.24,
+        0.38
+      ]
+    },
+    "surveyed_occupied_front_x_mm": 364.83223530441785,
+    "p8_rear_pouch_box_front_x_mm": 355.8322353044178,
+    "registered_center_target_x_mm": 345.68,
+    "registered_lower_band_target_x_mm": 340.07,
+    "registration_scope": "Derived comparison targets at fixed shelf coordinates. No commanded travel or post-open physical displacement follows from these values."
+  }
+}

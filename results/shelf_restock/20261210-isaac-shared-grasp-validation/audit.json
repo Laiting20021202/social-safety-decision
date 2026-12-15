@@ -1,0 +1,183 @@
+{
+  "scope": "Read-only audit of the frozen shared workstation cohort in Isaac. Physical hardware actuation was not performed.",
+  "workstation_entry": "hardware/retail_grasp/grasp_test.py",
+  "ros_domain": 198,
+  "checksums": {
+    "application_sha256": "bb7b283f87ee46272702aabfac28a50b8dc37a96236797e45aaea5816719737c",
+    "rviz_sha256": "0116407cff6119c43ba7b0b1008078a07418032091b1d4e5c73bcc55391e833b",
+    "controller_yaml_sha256": "be72b4744050693d8a2750a2a34c1495f6974cab44b358f53f54470baae9b230",
+    "urdf_sha256": "43bc9de9b1da08edadbd9f959b31fdddf324e54d800bdbd0b2ee57d551ca3002",
+    "camera_rig_sha256": "2c3684e4229ba74df5d17de99e05e34bbfcd7166fe7ea9e87478b798b2da2d04",
+    "survey_sha256": "c9cdea5f55d71502e170f514d460393fd15a25121e7593a17d6e87c18261262a",
+    "pinned_hardware_controller_yaml_sha256": "be72b4744050693d8a2750a2a34c1495f6974cab44b358f53f54470baae9b230"
+  },
+  "frozen_file_count": 157,
+  "frozen_file_mismatches": [],
+  "matching_trial_device_records": 15,
+  "hardware_motion_executed": false,
+  "source_files": {
+    "summary": {
+      "path": "~/.local/state/openarm-guarded-grasp-artifacts/optimized-isaac-1210-qj3k5pss/final-cohort/summary.json",
+      "sha256": "73551a4db3aaffc9c18e7a48ba548dd750be4265d5a82207921a7522de688437"
+    },
+    "trials_csv": {
+      "path": "~/.local/state/openarm-guarded-grasp-artifacts/optimized-isaac-1210-qj3k5pss/final-cohort/trials.csv",
+      "sha256": "4923f9c73b4ecb8a98784e011816c52647af1ff9dca9c999ec1a3d8b1d11a155"
+    },
+    "protocol": {
+      "path": "~/.local/state/openarm-guarded-grasp-artifacts/optimized-isaac-1210-qj3k5pss/final-cohort/protocol.json",
+      "sha256": "0711b1897f68ce1d331d5ce466e1ee80da8c65d2f1964b69edd49a3f63fad0ac"
+    },
+    "scores": {
+      "path": "~/.local/state/openarm-guarded-grasp-artifacts/optimized-isaac-1210-qj3k5pss/final-cohort/scores.json",
+      "sha256": "6bd2849fa4a65a4cc392cfccf4a90b214036153e87c0dd33f65541d197f29523"
+    },
+    "parity": {
+      "path": "~/.local/state/openarm-guarded-grasp-artifacts/optimized-isaac-1210-qj3k5pss/final-parity-audit.json",
+      "sha256": "9c9c44980ec62731228269ddb8c3d4e0adf7005bf81ac5c4382053a5ab23caf2"
+    },
+    "rviz_expiration": {
+      "path": "~/.local/state/openarm-guarded-grasp-artifacts/optimized-isaac-1210-qj3k5pss/rviz-pouch-expiry-evidence.json",
+      "sha256": "ec3d111110f06779fde7e3eb37a0695058ab9eb67e54324bc75b127d9154114a"
+    },
+    "registered_release": {
+      "path": "~/.local/state/openarm-guarded-grasp-artifacts/optimized-isaac-1210-qj3k5pss/registered-release-vs-physical.json",
+      "sha256": "588c231b9d7c6902e98976dd00e0ae9a8d49b72b0b1e08cac905af3e3b0dcf79"
+    }
+  },
+  "local_raw_trial_receipts_directory": "~/.local/state/openarm-guarded-grasp-artifacts/optimized-isaac-1210-qj3k5pss/final-cohort/receipts",
+  "drive_recordings": {
+    "folder_url": "https://drive.google.com/drive/folders/1mV_tgeKPA_V1xGOSSMNU5pga7Yvnu2oJ",
+    "demonstration": {
+      "url": "https://drive.google.com/file/d/1-L477RrXMjF9ctOMutls3p-aqdeY-shf/view?usp=drivesdk",
+      "md5": "898f6307b61c2b23724f6459b309d6bd",
+      "bytes": 3169496
+    },
+    "individual_video_receipts": [
+      {
+        "trial": "01-clear",
+        "drive_id": "1fwY6DpTWOZZRk2hdbpEakfyqp9r7Fxrp",
+        "bytes": 8724645,
+        "md5": "85409b42f8a29b4a703e68d8eb734111"
+      },
+      {
+        "trial": "01-inside",
+        "drive_id": "1nSHWBFlgiqTVhfwCSwYsiRMg3JJO6GZa",
+        "bytes": 9177017,
+        "md5": "2547365ca405cd1d21c9c4ea7e88fafe"
+      },
+      {
+        "trial": "01-outside",
+        "drive_id": "1Uu_bD0QvzJbK2mKwA08asVm3PBu0H1j_",
+        "bytes": 8759620,
+        "md5": "f5f459a4282f3e9b13bf84e8d4941232"
+      },
+      {
+        "trial": "02-clear",
+        "drive_id": "1JLX_I3aU2usFPO3qRo-w0ODd5aSFZG4w",
+        "bytes": 10133584,
+        "md5": "db86b41ba3de7786b0a6e08c8c44676c"
+      },
+      {
+        "trial": "02-inside",
+        "drive_id": "1JI_7XWbFCTlqtiRtZ9QvRsPRUZUUc9El",
+        "bytes": 9891241,
+        "md5": "a1868e55c50d38e0b2b4e350cd77482e"
+      },
+      {
+        "trial": "02-outside",
+        "drive_id": "1mso_UDSJVBr4EixWJmt_mUXVgclx21dF",
+        "bytes": 9363291,
+        "md5": "2b38a890f16298527fac57a2baf963b0"
+      },
+      {
+        "trial": "03-clear",
+        "drive_id": "1zhRSkb-QvDTwVGHRcauThPVLfCYK8-Qh",
+        "bytes": 8787123,
+        "md5": "05b66f194dbeace5d64d41148e5c99f1"
+      },
+      {
+        "trial": "03-inside",
+        "drive_id": "1cCbABgQy2W9vLqeWj7kqp91GjT16snJ8",
+        "bytes": 6900820,
+        "md5": "33462054f59c414f2bdb47247cff683d"
+      },
+      {
+        "trial": "03-outside",
+        "drive_id": "113kQwF4a6u8Z6P35NKDakW4AzZlEIRyx",
+        "bytes": 9040467,
+        "md5": "30f5b7d6e8b38f8da44f37e618f59e36"
+      },
+      {
+        "trial": "04-clear",
+        "drive_id": "1WjQgSdcK3pFvFweBHpivn_IgRxyHJHOA",
+        "bytes": 8684120,
+        "md5": "dfb58b18deb6d3bfb3dba2a446d1669f"
+      },
+      {
+        "trial": "04-inside",
+        "drive_id": "16neSvpI55cFVhE8h-SNShOYQPKutKYt3",
+        "bytes": 9025133,
+        "md5": "21dd2a69a1b780aa99dfe2d764e723e3"
+      },
+      {
+        "trial": "04-outside",
+        "drive_id": "1sNBBohXrjO0P6gYLSXJ3oye9a-05_6T2",
+        "bytes": 9554185,
+        "md5": "4b5906d501d0d34f45149424b9d31dab"
+      },
+      {
+        "trial": "05-clear",
+        "drive_id": "1FyqgJFcx6qZEaIBtByjI0im3asl1DrLZ",
+        "bytes": 8941467,
+        "md5": "21270b2ee2b3ebbe54fad440fff0ffe1"
+      },
+      {
+        "trial": "05-inside",
+        "drive_id": "1suZMCrjqEQIvT37J1Xkn_xkaaKpvS6Rs",
+        "bytes": 8898770,
+        "md5": "a234eec4258f96c83e5f3bd46ac5d128"
+      },
+      {
+        "trial": "05-outside",
+        "drive_id": "1_62u4a7VVC2HfYBTYMqniKwhFKRrjGIK",
+        "bytes": 8125553,
+        "md5": "2bbec23599c338ae0f9c2fbeafd6464c"
+      }
+    ]
+  },
+  "rviz_3d_pouch_expiration": {
+    "trial_ids": [
+      "01-clear",
+      "01-inside",
+      "01-outside"
+    ],
+    "event_count": 77,
+    "last_pose_to_removal_s_range": [
+      2.004,
+      2.118
+    ]
+  },
+  "registered_release_checks": [
+    {
+      "trial": "01-clear",
+      "nearest_physics_sample_offset_s": 0.031,
+      "base_translation_error_xyz_mm": [
+        0.09,
+        -1.61,
+        0.04
+      ],
+      "base_translation_error_norm_mm": 1.61
+    },
+    {
+      "trial": "02-clear",
+      "nearest_physics_sample_offset_s": -0.041,
+      "base_translation_error_xyz_mm": [
+        0.05,
+        -1.63,
+        0.26
+      ],
+      "base_translation_error_norm_mm": 1.65
+    }
+  ]
+}

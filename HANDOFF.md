@@ -4,6 +4,27 @@
 
 ## Active Work
 
+### December 15 — take13 空夾停在左 J4 起始限位
+
+- [ ] 新 NUC 已停用雙臂。下次先在斷電且有支撐時，獨立量測左 J4 的物理零位、角度及可動範圍。這輪在 `supported_home` 要求 +0.005 rad，最後兩秒的 45 筆均為 −0.008202 rad。重上電後三次查詢皆為 16/16 未使能，J4 仍在負側。先釐清偏差，再於獲授權且淨空的 bringup 驗證能在界內靜止 300 ms，才接續左肩測試。空夾實機尚未走到 `left_observe`。[啟動條件及核對方式](hardware/retail_grasp/FIXED_NEW_NUC.md#empty-gripper-replay-on-the-new-nuc) · [本輪實機、離線及測試證據](results/shelf_restock/take13-empty-20261215.json)
+
+### December 14 — take13 左肩 J2 靜態到位
+
+- [ ] 新 NUC 空出且獲當輪現場授權後，先保存唯讀 CAN、控制器與 live URDF。在支撐與淨空下，以 `fixed-test motion --isaac-recording … --observer-waypoint 3` 比較同一空手姿態的基線與左臂補償，核對實測關節力矩、角度及獨立姿態。此模式只向左臂送軌跡，在 take13 的 `left_observe` 第 3/5 點停住並結束。驗收為各軸誤差 ≤0.015 rad、速度 ≤0.03 rad/s，連續 250 ms。離線重播前三個路點共微調四次，到原停點時 J2 誤差 0.00677 rad，七軸最大 0.01023 rad。本項尚待實機驗收。[重跑入口及現場條件](hardware/retail_grasp/FIXED_NEW_NUC.md#left-shoulder-hold-at-the-observation-waypoint) · [離線證據](results/shelf_restock/left-observer-gravity-20261214.json)
+
+### December 14 — New NUC tracking, geometry and architecture
+
+此輪沿用 [PR #33](https://github.com/Laiting20021202/social-safety-decision/pull/33)，已合入最新 main，保留原工作站混合修改。使用者確認問題發生於新 NUC 的 `openarm-dev-lab` 雙臂啟動路線；保存的 12 月 13 日 reach 紀錄僅供診斷，不是 12 月 14 日的新實測。[本批改動、研究來源與重跑入口](research/field_reliability/README.md)為接續入口。
+
+- [ ] **新 NUC 接線與部署驗收** — `tidybot_openarm_new` 當次 SSH 回覆 No route to host，未部署或動臂。恢復連線後先在該主機保存本次唯讀 CAN／控制器／ROS 預檢，再核對候選與 live 版本；舊 NUC 的預檢不能替代。
+- [ ] **實體雙鏡校正與點雲** — 先收合格的胸鏡到 base 與腕鏡到手部外參，保留獨立姿態及實測參考點；現存 preview 平移／腕鏡仍有 Isaac 初值。通過同曝光互相特徵及留出點檢核後，再驗證物理點位誤差與遮擋。
+- [ ] **依使用者 A–F 原圖完成 F** — 唯一指定依據為[未改動原圖](results/motion_architecture/details/temporal-mast3r-runtime-reference.png)及[原始指令／SHA](results/motion_architecture/details/temporal-mast3r-runtime-reference.json)。F 應將 E 的 3D hand box 與 MoveIt 的剩餘 arm／gripper／pouch sweep 一起檢查；新 NUC 的 `WorkspaceStop` 仍用整個 workspace AABB，`reach` 仍繞過 E–F。重用 `Guard.assess_voxel_hands`／`RouteSweep.metric_hit(remaining=True)`，並對齊原圖與 demo 的 RViz。先前要求整張 Temporal scene 進 MoveIt 的判讀已更正，不能沿用。
+- [ ] **實機追蹤與停距** — 離線修正已通過 52 項 focused／603 項 retail，以及另 41 項 geometry 測試（與 retail 重疊五項）；[精選驗證紀錄](results/shelf_restock/field-reliability-20261214.json)保留環境、原始 log SHA 與版本，並[重播拒絕五組不合格校正資料](results/shelf_restock/calibration-audit-20261214.json)。依本次現場支撐／淨空授權做空手低速及人手範圍內外的受控測試，記錄實測軌跡、停止距離和續跑。不得放大 .105 rad 上限或未量測即改增益；上述數字不代表實機通過。
+
+### Next session
+
+依[明日驗收順序](research/field_reliability/README.md#接續驗收順序)先完成新機唯讀盤點、實體校正與 F 剩餘路徑掃掠接線，保持 PR 草稿至實機驗收完成。`AGENTS.md` 已固定逐輪 A–F 來源及版本查核。新鮮雙 RGB 無手可清場；陽性手未知／過期 3D 仍停。先前額外加入的「無手也要新鮮 Thor 場景」門檻已撤回，這是依原圖更正判讀。
+
 ### Lab resident host-network access
 
 - Current resident: **`openarm-dev-lab`** / `7a3845b1b2c4`, image **`laiting-openarm-dev:lab`**, unchanged image ID `sha256:df229efe6a30...`. At the user's request it now uses host networking and `NET_RAW`, without `NET_ADMIN`, privileged mode, device mappings or bind mounts; its entrypoint remains `sleep infinity`, with `ROS_DOMAIN_ID=92` and `ROS_LOCALHOST_ONLY=1`. CAN interface configuration stays on the host and is not needed inside the container. Generic `restore.py` continues to create network-none containers. [Current configuration and passive commands](hardware/openarm_dev/README.md#current-stable-deployment-names) distinguish these two paths.

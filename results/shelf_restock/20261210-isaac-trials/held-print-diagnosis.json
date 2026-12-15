@@ -1,0 +1,359 @@
+{
+  "scope": "Offline read-only replay of formal Isaac 4.5.0 data, no controller or ground truth input to the application",
+  "inputs": {
+    "01-clear": "Unshifted no-hand trial",
+    "02-clear": "No-hand trial with +3 mm longitudinal feed offset"
+  },
+  "phase_errors": {
+    "01-clear": {
+      "supply": {
+        "stamp_ns": 1796879779416454564,
+        "center_distance_mm": 6.8,
+        "face_normal_deg": 29.4,
+        "chest_uv_fk": [
+          654.3,
+          595.7
+        ],
+        "chest_uv_truth": [
+          645.0,
+          586.2
+        ]
+      },
+      "package_contact": {
+        "stamp_ns": 1796879789734999808,
+        "center_distance_mm": 13.7,
+        "face_normal_deg": 31.1,
+        "chest_uv_fk": [
+          650.0,
+          597.2
+        ],
+        "chest_uv_truth": [
+          639.5,
+          579.6
+        ]
+      },
+      "first_print_reject": {
+        "stamp_ns": 1796879861576848204,
+        "center_distance_mm": 17.9,
+        "face_normal_deg": 28.1,
+        "chest_uv_fk": [
+          396.9,
+          206.7
+        ],
+        "chest_uv_truth": [
+          378.5,
+          198.7
+        ]
+      },
+      "last_print_reject": {
+        "stamp_ns": 1796879927399694508,
+        "center_distance_mm": 17.8,
+        "face_normal_deg": 28.3,
+        "chest_uv_fk": [
+          384.7,
+          230.1
+        ],
+        "chest_uv_truth": [
+          369.0,
+          222.5
+        ],
+        "fk_min_to_deck_mm": 3.96,
+        "sim_min_to_deck_mm": 2.45
+      }
+    },
+    "02-clear": {
+      "supply": {
+        "stamp_ns": 1796880622298392226,
+        "center_distance_mm": 7.7,
+        "face_normal_deg": 29.4,
+        "chest_uv_fk": [
+          654.3,
+          595.7
+        ],
+        "chest_uv_truth": [
+          641.4,
+          587.9
+        ]
+      },
+      "package_contact": {
+        "stamp_ns": 1796880632801000192,
+        "center_distance_mm": 13.1,
+        "face_normal_deg": 31.0,
+        "chest_uv_fk": [
+          650.0,
+          596.9
+        ],
+        "chest_uv_truth": [
+          636.0,
+          581.0
+        ]
+      },
+      "first_print_reject": {
+        "stamp_ns": 1796880702763289236,
+        "center_distance_mm": 14.3,
+        "face_normal_deg": 28.3,
+        "chest_uv_fk": [
+          396.9,
+          206.7
+        ],
+        "chest_uv_truth": [
+          382.3,
+          198.0
+        ]
+      },
+      "last_print_reject": {
+        "stamp_ns": 1796880770266950358,
+        "center_distance_mm": 14.3,
+        "face_normal_deg": 28.1,
+        "chest_uv_fk": [
+          384.7,
+          230.1
+        ],
+        "chest_uv_truth": [
+          372.4,
+          221.8
+        ],
+        "fk_min_to_deck_mm": 3.96,
+        "sim_min_to_deck_mm": 6.47
+      }
+    }
+  },
+  "chest_single_frame_ablation": {
+    "rgb_pair_count": 45,
+    "first_stamp_ns": 1796880734636414125,
+    "last_stamp_ns": 1796880770702963906,
+    "median_over_nonempty_template_scales": {
+      "FK": {
+        "before_range": 28.0,
+        "in_32mm": 19.0,
+        "ransac_inlier": 9.0
+      },
+      "feedangle": {
+        "before_range": 28.0,
+        "in_32mm": 19.0,
+        "ransac_inlier": 15.0
+      },
+      "oracle": {
+        "before_range": 28.0,
+        "in_32mm": 18.0,
+        "ransac_inlier": 16.0
+      }
+    },
+    "outcomes_last_scale_reason_if_all_fail": {
+      "FK": {
+        "no dominant held print": 40,
+        "too few matches near the predicted held pouch": 1,
+        "print features do not span both ends of the pouch": 4
+      },
+      "feedangle": {
+        "print features do not span both ends of the pouch": 42,
+        "too few matches near the predicted held pouch": 1,
+        "no dominant held print": 2
+      },
+      "oracle": {
+        "accepted": 6,
+        "print features do not span both ends of the pouch": 37,
+        "too few matches near the predicted held pouch": 1,
+        "no dominant held print": 1
+      }
+    },
+    "note": "Any one passing scale in one image is counted. The application additionally verifies burst, scale agreement, and support."
+  },
+  "independent_rgb_check": {
+    "sampled_paired_frames": 12,
+    "scales_examined": 36,
+    "plane_point_px_ransac": 2,
+    "shared_landmarks_passing_stereo_reprojection_both_2px_and_gripper_window_160mm": 0,
+    "selection": "Largest homography consensus of 3 scales per frame, IPPE branches in ascending reprojection error. Model uses the measured nominal printed face dimensions, constant -7mm face offset. Simulation midband is evaluation truth only.",
+    "branch_metrics": {
+      "lowest_reprojection": {
+        "reprojection_px": {
+          "min": 0.56,
+          "median": 0.64,
+          "max": 0.78
+        },
+        "center_distance_mm": {
+          "min": 4.0,
+          "median": 9.4,
+          "max": 11.0
+        },
+        "normal_error_deg": {
+          "min": 0.3,
+          "median": 2.15,
+          "max": 4.2
+        }
+      },
+      "other_candidate": {
+        "reprojection_px": {
+          "min": 1.63,
+          "median": 2.95,
+          "max": 3.47
+        },
+        "center_distance_mm": {
+          "min": 38.5,
+          "median": 54.3,
+          "max": 70.9
+        },
+        "normal_error_deg": {
+          "min": 99.5,
+          "median": 102.25,
+          "max": 104.9
+        }
+      }
+    }
+  },
+  "wrist_at_seat": {
+    "stamp_ns": 1796880744443788519,
+    "image_width_height": [
+      640,
+      360
+    ],
+    "fk_4corner_uv": [
+      [
+        404.7,
+        475.5
+      ],
+      [
+        330.7,
+        258.4
+      ],
+      [
+        299.7,
+        761.7
+      ],
+      [
+        148.8,
+        456.4
+      ]
+    ],
+    "sim_midband_rigid_face_4corner_uv": [
+      [
+        395.3,
+        504.7
+      ],
+      [
+        385.8,
+        289.4
+      ],
+      [
+        193.1,
+        698.6
+      ],
+      [
+        105.6,
+        452.6
+      ]
+    ],
+    "corner_order": "minus-Y lower, minus-Y upper, plus-Y lower, plus-Y upper",
+    "center_uv": [
+      286.6,
+      477.6
+    ],
+    "min_pitch_to_enter_vertical_fov_for_each_lower_corner_deg": [
+      13.9,
+      27.1
+    ],
+    "archived_views_reprojecting_the_same_seated_midband": {
+      "saved_planning_nodes": {
+        "evaluated": 3,
+        "both_inside": 0,
+        "both_at_least_4px_inside": 0,
+        "sim_truth_inside": 0,
+        "best_by_fk": {
+          "index": 2,
+          "fk_edge_clearance_px": -149.02,
+          "gt_edge_clearance_px": -100.62,
+          "fk_bbox_uvuv": [
+            199.4,
+            118.2,
+            409.9,
+            509.0
+          ],
+          "gt_bbox_uvuv": [
+            161.5,
+            143.1,
+            421.0,
+            460.6
+          ],
+          "q_left": [
+            0.2836,
+            -0.7569,
+            0.3997,
+            1.5028,
+            -0.0468,
+            -0.6946,
+            -0.3661
+          ]
+        }
+      },
+      "shelf_auto_search_candidates": {
+        "evaluated": 6,
+        "both_inside": 0,
+        "both_at_least_4px_inside": 0,
+        "sim_truth_inside": 0,
+        "best_by_fk": {
+          "index": 5,
+          "fk_edge_clearance_px": -269.51,
+          "gt_edge_clearance_px": -229.33,
+          "fk_bbox_uvuv": [
+            173.8,
+            206.0,
+            401.0,
+            629.5
+          ],
+          "gt_bbox_uvuv": [
+            134.1,
+            231.0,
+            393.2,
+            589.3
+          ],
+          "q_left": [
+            0.2836,
+            -0.8569,
+            0.3997,
+            1.6928,
+            -0.0468,
+            -0.6946,
+            -0.3661
+          ]
+        }
+      },
+      "observed_joint_samples": {
+        "evaluated": 5570,
+        "both_inside": 1,
+        "both_at_least_4px_inside": 0,
+        "sim_truth_inside": 11,
+        "best_by_fk": {
+          "index": 736,
+          "fk_edge_clearance_px": 2.75,
+          "gt_edge_clearance_px": 23.72,
+          "fk_bbox_uvuv": [
+            265.3,
+            2.8,
+            450.7,
+            355.7
+          ],
+          "gt_bbox_uvuv": [
+            230.2,
+            23.7,
+            485.6,
+            313.0
+          ],
+          "q_left": [
+            0.32384,
+            -0.7471,
+            0.36741,
+            1.38505,
+            -0.04423,
+            -0.63861,
+            -0.33552
+          ],
+          "stamp_ns": 1796880550325405004,
+          "before_final_view_s": 194.12,
+          "max_right_delta_rad_vs_seat": 1.57
+        }
+      }
+    },
+    "scope": "Image geometry only. Startup positions were sampled with the right arm away and prior to supply. The recorded startup MoveIt path does not validate a carrying re-aim motion. Nominal planar midband corners, not soft-body silhouette or occlusion proof."
+  }
+}

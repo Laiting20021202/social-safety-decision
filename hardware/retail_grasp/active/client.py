@@ -15,9 +15,15 @@ import numpy as np
 HERE = Path(__file__).resolve().parents[1]
 
 
-def stop(proc):
+def stop(proc, *, graceful=False):
     if proc.poll() is None:
-        os.killpg(proc.pid, signal.SIGINT)
+        if graceful:
+            # The worker reads EOF. The launcher forwards one SIGINT to its
+            # own child. Signaling the whole group here would interrupt both twice.
+            if proc.stdin is None:
+                proc.send_signal(signal.SIGINT)
+        else:
+            os.killpg(proc.pid, signal.SIGINT)
         try:
             proc.wait(timeout=4)
         except subprocess.TimeoutExpired:
@@ -65,7 +71,7 @@ class Planner:
 
 
 @contextmanager
-def planning(folder, poll, *, container=False):
+def planning(folder, poll, *, container=False, flow=False):
     env = dict(
         os.environ,
         ROS_LOCALHOST_ONLY="1",
@@ -101,9 +107,13 @@ def planning(folder, poll, *, container=False):
                 worker.stdin.close()
                 stop(worker)
             return
+        launch_env = env
+        if flow:
+            from fixed_moveit import planner_environment
+            launch_env = {**env, **planner_environment()}
         server = subprocess.Popen(
             ["ros2", "launch", str(HERE / "single/planning.launch.py")],
-            env=env,
+            env=launch_env,
             start_new_session=True,
             stdin=subprocess.DEVNULL,
             stdout=log,
@@ -126,15 +136,16 @@ def planning(folder, poll, *, container=False):
                 yield client
             finally:
                 worker.stdin.close()
-                stop(worker)
+                stop(worker, graceful=flow)
         finally:
-            stop(server)
+            stop(server, graceful=flow)
 
 
-def curve_samples(path, *, times=None):
+def curve_samples(path, *, times=None, interpolation_margins=None):
     # Bound the total angular excursion by the Bernstein velocity hull. Use
     # a separate limit for the two fingers driven by the one width command.
     samples = []
+    intervals = []
     for i, (a, b) in enumerate(zip(path.curve.x, path.curve.x[1:])):
         bounds = np.max(abs(path.velocity.c[:, i]), axis=0) * (b - a)
         n = max(1, int(np.ceil(max(sum(bounds[:-1]) / 0.012, bounds[-1] / 0.001))))
@@ -144,6 +155,12 @@ def curve_samples(path, *, times=None):
         samples.extend(path.curve(grid).tolist())
         if times is not None:
             times.extend(grid)
+        if interpolation_margins is not None:
+            # With a 2 m reach bound, the nearest of two adjacent samples
+            # covers at most half this interval's bounded excursion.
+            intervals.extend([(2 * sum(bounds[:-1]) + bounds[-1]) / (2 * n)] * n)
     if times is not None:
         times.append(path.duration)
+    if interpolation_margins is not None:
+        interpolation_margins.extend(np.maximum([0., *intervals], [*intervals, 0.]))
     return [*samples, path.curve(path.duration).tolist()]

@@ -108,6 +108,21 @@ class NativeTrackingTests(unittest.TestCase):
         assert not Profile(stops[0], stops[1:]).slow_after(.7)
         assert not Profile(stops[0], [stops[1], (.40, .20, .03)], stop_at_knots=True).slow_after(.7)
 
+    def test_isaac_arm_time_scale_preserves_path_and_brake_tail(self):
+        from trajectory_profile import Profile
+
+        start = (0., 0., .01)
+        targets = [(.32, .23, .01), (.05, .55, .01), (.44, .25, .01)]
+        original = Profile(start, targets, arm_rate=5.25, stop_at_knots=True)
+        fast = Profile(start, targets, arm_rate=5.25, stop_at_knots=True, arm_time_scale=1.5)
+        self.assertAlmostEqual(fast.duration * 1.5, original.duration)
+        self.assertAlmostEqual(fast.horizon * 1.5, original.horizon)
+        self.assertAlmostEqual(fast.brake * 1.5, original.brake)
+        np.testing.assert_allclose(fast.curve(original.knots/1.5), original.curve(original.knots))
+        np.testing.assert_allclose(fast.window(.2/1.5)[0][-1][1], original.window(.2)[0][-1][1])
+        with self.assertRaisesRegex(ValueError, "fixed finger"):
+            Profile(start, [(.32, .23, .02)], arm_time_scale=1.5)
+
     def test_grasp_observer_accepts_recorded_residual_without_trim(self):
         actual = [0.] * 15
         actual[1] = -.5933852140077835
@@ -120,6 +135,67 @@ class NativeTrackingTests(unittest.TestCase):
         player.follow = Mock()
         with patch("motion.time.monotonic", side_effect=lambda: plant.clock.t):
             self.assertEqual(player.settled(tuple(target), dwell=.25), tuple(actual))
+        player.follow.assert_not_called()
+
+    def test_newly_planned_unloaded_return_uses_feedback_without_carry_trim(self):
+        start = np.r_[np.zeros(14), .028]
+        plant = Plant(start, np.zeros(15))
+        player = Player(plant, tuple(start))
+        player.active = NS(grasp_test=True, phase="return_wrist")
+        player.trim[7:14] = [.015] * 7
+        observed = []
+
+        def follow(targets):
+            observed.append(player.trimmed(targets[0]))
+
+        goals = [start.copy(), start.copy()]
+        goals[0][7], goals[1][7] = .08, .16
+        with patch.object(player, "follow", side_effect=follow), patch.object(
+                player, "monitor", return_value=(tuple(start), tuple(np.zeros(15)))):
+            player.follow_grasp_waypoints(goals, "right")
+        np.testing.assert_allclose(observed, goals)
+        np.testing.assert_allclose(player.trim[7:14], 0.)
+
+    def test_left_return_keeps_the_complete_planned_curve_without_knot_trim(self):
+        measured = tuple(np.r_[np.linspace(-.07, .06, 14), .028])
+        player = Player(Plant(measured, np.zeros(15)), (*([.18] * 14), .028))
+        validate = Mock(side_effect=ValueError("natural_rest collision: shelf/wrist_camera"))
+        player.active = NS(grasp_test=True, phase="natural_rest", validate=validate)
+        player.trim = [.017] * 15
+        player.monitor = Mock(return_value=(measured, (0.,) * 15))
+        path = [(*([left] * 7), *([.18] * 7), .028) for left in (.10, .04, .00)]
+
+        with self.assertRaisesRegex(ValueError, "shelf/wrist_camera"):
+            player.follow_grasp_waypoints(path, "left")
+
+        self.assertEqual(player.trim, [0.] * 15)
+        validate.assert_called_once()
+        profile = validate.call_args.args[0]
+        np.testing.assert_allclose(profile.curve(profile.knots),
+                                   [measured, *((*knot[:7], *measured[7:]) for knot in path)])
+
+    def test_release_opens_at_measured_arm_pose_without_press_trim(self):
+        from active.shelf_stop import RecheckRelease
+
+        measured = tuple(np.r_[np.linspace(-.07, .06, 14), .010])
+        goal = (*measured[:7], *([.18] * 7), .028)
+        player = Player(Plant(measured, np.zeros(15)), (*goal[:-1], .010))
+        player.active = NS(grasp_test=True, phase="release_on_shelf")
+        player.trim[7:14] = [-.017] * 7
+        player.monitor = Mock(return_value=(measured, (0.,) * 15))
+        player.at_pose = Mock(return_value=True)
+        player.follow = Mock()
+
+        player.follow_grasp_waypoints([goal], "right")
+
+        self.assertEqual(player.command, measured)
+        player.follow.assert_called_once_with([(*measured[:-1], .028)])
+        self.assertEqual(player.trim[:14], [0.] * 14)
+
+        player.follow.reset_mock()
+        player.at_pose.return_value = False
+        with self.assertRaises(RecheckRelease):
+            player.follow_grasp_waypoints([goal], "right")
         player.follow.assert_not_called()
 
     def test_grasp_waypoints_use_encoder_start_and_carry_trim_to_next_command(self):
@@ -471,3 +547,23 @@ class NativeTrackingTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+def test_measured_dwell_resolves_small_latched_velocity_and_rejects_real_motion():
+    from types import SimpleNamespace
+    from motion import Player
+
+    moving = [0.] * 15
+    moving[12] = .076
+    pose = [0.] * 14
+    player = Player.__new__(Player)
+    player.active = SimpleNamespace(grasp_test=True)
+    player.last_stamp = 400_000_000
+    player.arm_samples = [(i*50_000_000, pose.copy()) for i in range(9)]
+    assert player.arm_stationary(moving, .045)
+    moving[12] = .31
+    assert player.arm_stationary(moving, .045)
+    player.arm_samples[4][1][12] = .002
+    assert not player.arm_stationary(moving, .045)
+    player.arm_samples = player.arm_samples[-3:]
+    assert not player.arm_stationary(moving, .045)

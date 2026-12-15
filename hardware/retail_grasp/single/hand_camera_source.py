@@ -19,7 +19,7 @@ from ros_domains import joint_subscription
 from route import JOINTS, LEFT_FINGER
 
 
-def view(name, rgb, info):
+def view(name, rgb, info, *, serials=CAMERAS):
     expected = name + "_color_optical_frame"
     if rgb.header.frame_id != expected or info.header.frame_id != expected:
         raise ValueError(f"Wrong optical frame for {name}")
@@ -27,7 +27,7 @@ def view(name, rgb, info):
         raise ValueError(f"Unexpected RGB encoding for {name}")
     return {
         "topic_camera": name,
-        "serial": CAMERAS[name],
+        "serial": serials[name],
         "stamp_ns": ns(rgb),
         "info_stamp_ns": ns(info),
         "frame_id": expected,

@@ -18,7 +18,72 @@ Isaac Sim、相機驅動與 OpenArm 驅動提供 ROS 2 I/O。控制容器依相�
 
 這份圖稿依開發中研究版本整理，並非下方 ROS 2 套件介面已全部部署的宣告。圖片來自不同時間的紀錄，原生 Temporal 端到端實機驗收仍待完成；固定提交來源、圖稿重生方式與驗證範圍見[研究說明](../research/motion_architecture/README.md)。
 
+此歷史共用運動圖不取代下節使用者指定的 A–F runtime 原圖；本次停止判斷與資料方向以該原圖為準。
+
 [模組詳細架構](../results/motion_architecture/details/README.md)進一步分解兩部分：[RBF、IK 與 MoveIt](../research/motion_architecture/details/motion.md)區分示教擬合、數值求解與碰撞規劃；[Temporal 模型](../research/motion_architecture/details/temporal.md)區分預訓練 pointmap 幾何、適配特徵、因果體素記憶與三尺度 3D CNN。記憶不回饋至 MASt3R Transformer，體素類別須與幾何支持共同形成碰撞盒。訓練參數、資料分割與來源快照見[詳細文件索引](../research/motion_architecture/details/README.md)。
+
+## 新 NUC 實際接線與架構驗收
+
+本次 runtime 唯一指定依據是使用者早上提供、要求「系統要與此圖完全對齊，rviz也要跟demo video一樣」的 [A–F 原圖](../results/motion_architecture/details/temporal-mast3r-runtime-reference.png)。[來源指令、thread 與 SHA](../results/motion_architecture/details/temporal-mast3r-runtime-reference.json)已保存；原圖沒有改動。上方運動總圖和歷史模型圖可作背景，不能取代這張指定圖或增加它未定義的必要流程。
+
+| 圖中階段 | 應核對的實際資料 |
+|---|---|
+| A · Calibrated RGB pair | 胸鏡與左腕鏡同曝光、內參、校正身分；腕鏡位姿來自曝光時刻 FK。圖示兩張胸鏡影格可作深度 fallback，不能直接代替陽性手部的合格 3D。 |
+| B · MASt3R backbone | 共享 ViT、雙 decoder 與 cross-attention；original tail 提供幾何、adapted tail 提供特徵。 |
+| C · Geometry and features | Pointmap／confidence 與 stereo baseline 定公制深度，K／T 投影到 base；特徵經 projector 和 voxel lift。新增雙鏡留出點稽核屬 A／C 品質檢查。 |
+| D · Voxel memory | 當前幾何／影像特徵與前一時刻 H／G 融合；保留曝光、順序、記憶 reuse／reset 身分。 |
+| E · Recognition and 3D U-Net | 同曝光 MediaPipe regions、C 點位的兩張 support maps 與 12 通道 decoder features 供 hand voxel head；pouch print、C 表面與可選 pouch probability 供袋體證據。 |
+| F · 3D boxes and checks | E 的 hand voxels 形成 base-frame 3D hand box，與 **MoveIt 的剩餘 arm／gripper／pouch sweep** 一起進 swept-volume check。手框、袋框及 FK 追蹤在 RViz 呈現並對齊指定 demo。 |
+
+先前把 F 解讀為「整張 Temporal 場景必須送進 MoveIt」，以及因此要求「新鮮雙 RGB 無手仍須等新 Thor 場景」，均超出原圖，已更正。完整而新鮮的雙 RGB 無手證據可以清場；陽性手的 3D 未定位、過期或不一致時仍須停止。
+
+真正的新 NUC 缺口是 `WorkspaceStop` 以整個 workspace AABB 判交集，沒有使用當前剩餘路線的掃掠；`fixed-test reach` 直接以任一鏡看見手就停，繞過 E–F。現成 [Guard.assess_voxel_hands](../hardware/retail_grasp/active/hand_stop.py) 與 [RouteSweep.metric_hit(remaining=True)](../hardware/retail_grasp/active/sweep.py)可作 F 接線入口，尚未完成該新 NUC 路線的驗收。每輪記錄 E box／voxel 身分、曝光／校正／FK、剩餘 route 版本、sweep 判定及實際停止／續跑原因。[方法與驗收](../research/field_reliability/README.md)
+
+```mermaid
+flowchart LR
+    subgraph NUC["New NUC / openarm-dev-lab and camera container"]
+        Cameras["A / chest D435 and wrist D415 / profile camera domain"]
+        Relay["fixed_camera.py / serial and CameraInfo verification"]
+        Driver["V10 ros2_control / domain 4 / openarm_dev_lab"]
+        Cameras -->|"/camera/{camera1,fixed_left}/color/image_raw/compressed and color/camera_info"| Relay
+    end
+    subgraph Thor["Jetson Thor / isolated inference container"]
+        Model["B-C-D / Temporal MASt3R / metric points, features and causal memory"]
+        Hand["E / same-exposure supported hand voxels and pouch evidence"]
+        Model -->|"C points, confidence and decoder features"| Hand
+    end
+    subgraph Station["Workstation / ROS 2 Humble"]
+        Pair["A-C / grasp_cloud.py / matched RGB, K, T, FK and stereo audit"]
+        Boxes["F input / base-frame 3D hand boxes"]
+        Guard["Current WorkspaceStop / whole workspace AABB"]
+        Missing["PENDING F / remaining-route swept-volume check"]
+        Motion["fixed_motion.py / measured fixed-route playback"]
+        RViz["RViz / hand and pouch boxes / demo-matching view"]
+        Pair -->|"Accepted E voxels and original exposure identity"| Boxes
+        Boxes -->|"Current AABB hand check"| Guard
+        Guard -->|"/cod_grasp/hand_stop and /cod_grasp/fixed_guard"| Motion
+        Boxes -.->|"Required E-to-F hand-box connection"| Missing
+        Missing -.->|"Required route-specific stop or clear"| Motion
+        Boxes -->|"/cod_grasp/recognition / hand markers"| RViz
+        Pair -->|"/cod_grasp/cloud and pouch evidence with gripper FK"| RViz
+    end
+    subgraph Planner["Workstation / private MoveIt container / loopback domain 191"]
+        MoveIt["MoveIt / checked remaining arm, gripper and pouch route"]
+    end
+    Relay -->|"SSH / original JPEG and CameraInfo"| Pair
+    Driver -->|"/openarm_dev_lab/joint_states"| Pair
+    Driver -->|"Joint and controller feedback"| Motion
+    Pair -->|"SSH / paired RGB, K, T and same-exposure q"| Model
+    Model -->|"Metric pointmaps and features / SSH"| Pair
+    Hand -->|"Same-exposure E cells, boxes and unresolved detections / SSH"| Pair
+    Motion -->|"JSON stdin / fixed_validate / measured remaining waypoints"| MoveIt
+    MoveIt -->|"JSON stdout / state-validity result"| Motion
+    MoveIt -.->|"Required remaining arm, gripper and pouch sweep"| Missing
+    Motion -->|"/openarm_dev_lab/{left,right}_joint_trajectory_controller/joint_trajectory"| Driver
+    Motion -->|"/openarm_dev_lab/right_gripper_controller/commands"| Driver
+```
+
+虛線標記新 NUC 尚待接妥的 F 資料方向，並非修改使用者原圖。此圖不要求將整張 Temporal scene 傳進 MoveIt。新機在本次查核時 SSH 不可達，沒有部署候選或動臂；實體外參、F 接線、RViz 對齊、停距及恢復仍須實機驗收。
 
 ## ROS 2 套件分工
 

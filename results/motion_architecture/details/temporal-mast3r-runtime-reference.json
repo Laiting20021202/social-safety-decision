@@ -1,0 +1,25 @@
+{
+  "status": "user_supplied_runtime_reference",
+  "source_thread_id": "01a26d94-7c4d-7690-89b5-ee6ffce813d7",
+  "source_attachment": "codex-clipboard-dfbec732-5732-4c61-a012-16cca03284f5.png",
+  "instruction": "記得系統要與此圖完全對齊，rviz也要跟demo video一樣",
+  "image": "temporal-mast3r-runtime-reference.png",
+  "sha256": "3f30c551dfaaec4b61a5973e14ec304a57ff244841cb2ce782798f1f4c62b2c1",
+  "required_flow": [
+    "A: calibrated chest and left-wrist RGB exposures; wrist pose from FK",
+    "B: shared MASt3R per-view geometry and feature branches",
+    "C: metric depth with stereo baseline and calibrated K/T; voxel lift",
+    "D: causal geometry and feature voxel memory",
+    "E: hand regions + C points + decoder features -> hand voxels; printed pouch evidence and FK tracking",
+    "F: 3D hand box + MoveIt remaining arm/gripper/pouch sweep -> swept-volume check; 3D markers to RViz"
+  ],
+  "not_required_by_this_figure": [
+    "Publishing the entire Temporal scene as a MoveIt planning scene",
+    "Waiting for a new Thor scene when fresh paired RGB has no hand evidence"
+  ],
+  "known_new_nuc_gap": "WorkspaceStop checks a whole workspace AABB and reach uses a direct RGB gate; neither is the F remaining-route swept-volume check",
+  "reusable_F_implementation": [
+    "hardware/retail_grasp/active/hand_stop.py: Guard.assess_voxel_hands",
+    "hardware/retail_grasp/active/sweep.py: RouteSweep.metric_hit(remaining=True)"
+  ]
+}

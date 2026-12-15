@@ -45,9 +45,9 @@ def native_config():
 
 
 @contextmanager
-def controllers(out):
+def controllers(out, *, workstation=False):
     if (
-        os.environ.get("ROS_DOMAIN_ID") != "197"
+        os.environ.get("ROS_DOMAIN_ID") != ("198" if workstation else "197")
         or os.environ.get("ROS_LOCALHOST_ONLY") != "1"
     ):
         raise RuntimeError("Refusing a non-simulation controller domain")
@@ -65,6 +65,8 @@ def controllers(out):
             state = ET.SubElement(joint, "state_interface", name="position")
             ET.SubElement(state, "param", name="initial_value").text = str(float(q))
             ET.SubElement(joint, "state_interface", name="velocity")
+            if workstation:
+                ET.SubElement(joint, "state_interface", name="effort")
     native = out / "model/openarm_v10_bimanual_controllers.yaml"
     native.write_bytes(native_config())
     config = yaml.safe_load(native.read_bytes())
@@ -79,7 +81,7 @@ def controllers(out):
             {
                 "controller_manager": {
                     "ros__parameters": {
-                        "use_sim_time": True,
+                        "use_sim_time": not workstation,
                         "robot_description": ET.tostring(robot, encoding="unicode")
                     }
                 }
@@ -101,8 +103,9 @@ def controllers(out):
             stderr=subprocess.STDOUT,
         )
         try:
+            broadcasters = ["joint_state_broadcaster"] if workstation else []
             subprocess.run(
-                [directory / "spawner", *joints, "--activate-as-group"],
+                [directory / "spawner", *broadcasters, *joints, "--activate-as-group"],
                 timeout=35,
                 check=True,
                 stdout=log,

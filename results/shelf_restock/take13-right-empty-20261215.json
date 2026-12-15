@@ -1,0 +1,216 @@
+{
+  "scope": "One physically attended right-arm empty-gripper trial using a modified take13 route and private staged executors. No package or live hand detection.",
+  "outcome": "Pickup location, shelf location, empty finger motion and final right park verified across separately checked continuations. The original uninterrupted take13 replay was not exercised.",
+  "runtime": {
+    "container": "openarm-dev-lab",
+    "control_domain": 4,
+    "namespace": "/openarm_dev_lab",
+    "can": {
+      "left": "can2",
+      "right": "can1"
+    },
+    "gravity": {
+      "scale": 0.6,
+      "right_cap_nm": 2.0,
+      "left_cap_nm": 2.0
+    },
+    "private_runner_base_commit": "8ca0c2310ebae2a68f1a7aa3f26e9f575670ca4a",
+    "source_archive_sha256": "1895ae88078ad293d320aec8dfcb17b4ad708ea02deff627272ab1f064e3df14",
+    "initial_modified_route_sha256": "89c0bb108442189972a1f721a3d698c6d388f54af41f6da7bde8af2df9ef36d8",
+    "a_f_reference_sha256": "3f30c551dfaaec4b61a5973e14ec304a57ff244841cb2ce782798f1f4c62b2c1",
+    "live_perception": false,
+    "left_arm": "held and monitored",
+    "greatest_recorded_left_joint_change_from_start_rad": 0.0007629510948348184
+  },
+  "endpoints": {
+    "pickup": {
+      "max_joint_error_rad": 0.011569085221637423,
+      "encoder_fk_tip_m": [
+        0.05580579481318231,
+        -0.24527088233144145,
+        0.12323108137246869
+      ],
+      "distance_to_design_anchor_m": 0.004030093112077298
+    },
+    "shelf_press": {
+      "max_joint_error_rad": 0.014026972313495145,
+      "encoder_fk_tip_m": [
+        0.27902485924979376,
+        -0.08873249311163348,
+        0.29920294303029865
+      ],
+      "distance_to_design_anchor_m": 0.006703423833717109
+    },
+    "external_tcp_measurement": false
+  },
+  "gripper": {
+    "unit": "m, right single-finger joint",
+    "pickup_open_target": 0.0225,
+    "pickup_open_measured": 0.021229595065309255,
+    "pickup_end_of_close": 0.0019634770822954885,
+    "verified_empty_relief": {
+      "target": 0.002,
+      "measured": 0.001995533850986027,
+      "samples": 43,
+      "peak_abs_shaft_torque_nm": 0.012210012210012167
+    },
+    "at_shelf": {
+      "original_target": 0.028,
+      "measured_before_relief": 0.02563740076025838,
+      "relieved_target": 0.0257,
+      "verified_measured": 0.02558931560722258,
+      "samples": 42,
+      "peak_abs_shaft_torque_nm": 0.0219780219780219
+    }
+  },
+  "interruptions": [
+    {
+      "stage": "pickup",
+      "observation": "Original empty-pinch check stopped at 1.96 mm per finger. The next stage verified a 2 mm low-torque hold."
+    },
+    {
+      "stage": "carry",
+      "right_j2_gap_rad": 0.06660339039445673,
+      "continuation_pre_shelf_j2_rad": 0.82
+    },
+    {
+      "stage": "shelf approach",
+      "observation": "Left hold changed"
+    },
+    {
+      "stage": "shelf opening",
+      "observation": "Opening stopped at 25.64 mm against the original 28 mm request. Revalidated the unloaded open hold."
+    },
+    {
+      "stage": "return at tripled speed cap",
+      "observation": "Trajectory refresh missed. Holding last finite trajectory"
+    }
+  ],
+  "return": {
+    "base_speed_cap_rad_s": 0.035,
+    "first_return_cap_rad_s": 0.105,
+    "first_return_peak_recorded_jtc_reference_velocity_rad_s": 0.10184053788865784,
+    "remaining_return_cap_rad_s": 0.0525,
+    "remaining_return_peak_recorded_jtc_reference_velocity_rad_s": 0.05175649318033744,
+    "remaining_transit_profile_s": 70.44076951439578,
+    "final_j2_trim_count": 1,
+    "final_park_max_joint_error_rad": 0.012509828249361553,
+    "final_single_finger_m": 0.02558931560722258,
+    "completion_local": "2026-12-15T13:32:40.883+08:00"
+  },
+  "software": {
+    "reusable_implementation": "Finite 20 ms right-JTC windows follow a checked spline with a fixed gripper opening, standard acceleration/jerk limits and a local brake. Each allowed brake tail is checked in MoveIt. The private executors select the route, revalidation and staged continuations.",
+    "focused_tests": "python3 -m pytest -q hardware/retail_grasp/test_fixed_stream.py",
+    "focused_tests_passed": 13,
+    "existing_warnings": 2,
+    "source_sha256": {
+      "fixed_stream.py": "fd18331ededbca25f5afb50833177710e76893b670961b83939c755c2c0b031f",
+      "fixed_motion.py": "9a371d56d561ab7686b511709e9b43bcf0a67e895d38986841f62265f0ae3753",
+      "tracking.py": "b4357bc0eb61494397a33341bac004b98e1d4fdd1d9f0c791b711133819c5823",
+      "test_fixed_stream.py": "d470e1704b01a097167b8ebe1d17a9392c27f01c6f71941afca54acf9a64c6ce"
+    },
+    "reported_continuous_moveit_checks": [
+      {
+        "source": "stream-once.log",
+        "direction": "outbound",
+        "sampled_states": 38945
+      },
+      {
+        "source": "shelf-suffix.log",
+        "direction": "outbound",
+        "sampled_states": 8220
+      },
+      {
+        "source": "finish-shelf.log",
+        "direction": "outbound",
+        "sampled_states": 2120
+      },
+      {
+        "source": "finish-shelf.log",
+        "direction": "return",
+        "sampled_states": 33091
+      },
+      {
+        "source": "park-empty.log",
+        "direction": "return",
+        "sampled_states": 33091
+      },
+      {
+        "source": "last-home.log",
+        "direction": "return",
+        "sampled_states": 29633
+      }
+    ],
+    "final_retail_suite_passed": 666,
+    "right_j2_tracking": "During a gridded empty right-arm transit, reevaluate every 120 ms. Continue below 0.078 rad only while the joint makes at least 0.002 rad of progress in the demanded direction and lag growth stays below 0.012 rad. The 0.105 rad hard limit remains."
+  },
+  "evidence_sha256": {
+    "private_run_directory": {
+      "nuc-pose-final-park.txt": "fc6ead1b3beebd300dbcdd352841275d9da489e1cf535dfb4df881644f03f4d7",
+      "can-final-park.log": "4df1cb4f1d9e6739dbbe9cce517dfaaab5d0413dc032193f027c16e2eb453ee8",
+      "stop-bothff-result.txt": "57f95cd7e2b03f74bd29e6fd0e3e9033072b5fe4d60765c259b3fe40002549ed",
+      "can-handover-shutdown.log": "7cb0fa9ca6315d84b497617758d7b110ec3be71d7800fdbd991a3eeccdd9759d",
+      "handover-docker.txt": "d98c9a65dc2bf2e9e1f9c090ae4236291423484d506c63931c1ae082a9fcec76",
+      "handover-final.txt": "877868727a1554ae869ababda22054f554854d165e9dd37765e9d9d4750176b4"
+    },
+    "private_calibration_subdirectory": {
+      "right-once.log": "e0d8ba66a3268f589bc180a136465af7b33edd9c6faf13b78bc369fd720c2165",
+      "relieve-only.log": "6230987ad5a119ebbfc976f30329efc834ad08efd8e30d0d3e1ccefa666266a3",
+      "stream-once.log": "3fbd45b7914dc9a58cca7a2e9538b522670ab52979cf4a396cd47b8eb4cebbb5",
+      "shelf-suffix.log": "7f049072250fea61ec1f095ac32bb7838d44b2b5d7cf184803efae1db8954f21",
+      "finish-shelf.log": "3e16d1d4a7c11ae8f6298e3efcb307ab20fd2df11f097ccbcf61d18be76733fb",
+      "park-empty.log": "5e4cacf60c811a90d9d405167398659352a01b3ee1c43dae726035f222db8f15",
+      "last-home.log": "c6665de5e49431b52dfc4dcdaede3c9de57d7a46118737c3568437055ae4f3d5",
+      "scope-once.json": "3d050e171671b9d8f6bd093d567e312afba6ce7e18abc38a661dd0c637e2e345",
+      "scope-continue.json": "db0c17ddbe886492917182e79f38f3dca42820f6735876738bc88f36ac00952b",
+      "scope-stream.json": "a240a46fbe603319f08854c7c3ddf7f45c953e866871ddeff00ebdaa2856df4c",
+      "scope-suffix.json": "cd80802c70907bd38ce5f66be37855a12c907b7d58905efa83017189d6e0240f",
+      "scope-finish-shelf.json": "e9bc893e8f11e74822d309cb890517bd9cabe2a393320fa55d55a1b492c85cf1",
+      "scope-park-empty.json": "a3cdaf6d4d237e557745d4b92f0211e9fa9560a226ddbb60481f4f7ceaa3f264",
+      "scope-last-home.json": "25f2290a8ca626284e50ff86fb0a32ac972c63f672ed742af3d4c95d054bf138",
+      "held-pickup/tracking.jsonl": "43d24ea4a7afc646fcb3dba57f1e4012351a604abd5222e41ee57874a06a2f6b",
+      "finger-relief/tracking.jsonl": "f30c16d5d70bd46a0000a326ec68e4c4e8298a4bb9487739a6207e9fe843cd26",
+      "stream-pause/tracking.jsonl": "d384b48717c8f9bf302a040659699f370b59c2462368a3acd4f5444e6d4af86b",
+      "shoulder-suffix/tracking.jsonl": "deafeaf562dc5bd93598f817567fe8b3bc194ad971e5fd908363010f3083c163",
+      "shelf-press/tracking.jsonl": "d3107e17582cac17de2b5b9c9eeb805fcb60191b7db6dfd546834706e65efab9",
+      "return-stream/tracking.jsonl": "66a3aed04ac30b6454ee9d5e0b430eed7cdafaa235b25f29ae8351258120ab26",
+      "final-park/tracking.jsonl": "634537b795ef50091c75b23030f9b405ca460f22ef6a71841c6dcaabfcf017f0",
+      "held-pickup/checked.json": "b42fede99bc168ec64242b8023f25c12b6c5e850d74c49a808b469dc17717ed2",
+      "finger-relief/checked-remainder.json": "85d41e302d011410fea3242ab3214e07c79cdef3d444b65aa75b2f42cb47b013",
+      "stream-pause/stream-checked.json": "fccc98138c32e8b5df24b50da5ad46fca86410be1eb6a182edccdea2244fbf86",
+      "shoulder-suffix/right-checked.json": "3ea6439dee3bdf8b9863708de00c12a1e0f2606cade635b3fd999775ec2d8bde",
+      "shelf-press/press-checked.json": "587a0a958c220307dcf92869fe83494395ba2c77906b90b8fb8398430776509d",
+      "return-stream/return-checked.json": "66fb767a94323234e132a028d273638a461b79179e7058e1b34446084861152f",
+      "final-park/park-checked.json": "37baf0431558167bbebcb120f82b5451990b4050ca68693be839f7b8cae2e1ef",
+      "held-pickup/one-empty.json": "89c0bb108442189972a1f721a3d698c6d388f54af41f6da7bde8af2df9ef36d8",
+      "stream-pause/verified-window.json": "48c6b2eb7d7ec4d9b95945b2e4d0fd671a29f9b6e56112d19e2403c86faedac3",
+      "retail-tests-return.log": "242d95e9182bcd3e4c86d49d0b974aabb31592ee28b9f62827279b3b5a37ec3b",
+      "passive-1797312767940876146.json": "e95a3b6f784f31a552400d64b058b1d4171c610df355906b8a205faeb70f22e5",
+      "passive-1797312921888484563.json": "fbff89609c6847444b7089dff535d25b643409de87dc33e7752bfa59a7f53944",
+      "retail-final.log": "37d7449381025b0c22153cb3cf512a8ba4a7b757cf3fd73e3698301e35c793ca"
+    }
+  },
+  "pre_shutdown_park_readback": {
+    "joint_channels": 16,
+    "samples_per_joint": 301,
+    "maximum_peak_to_peak_position": 0.0,
+    "reply_channels": 16,
+    "enabled_replies_per_channel": 300,
+    "passive_link_assessment": "no_observed_link_fault"
+  },
+  "handover": {
+    "date": "2026-12-15",
+    "timezone": "Asia/Taipei",
+    "driver_clean_shutdown_local": "13:34:24",
+    "last_can_state_code": 0,
+    "disabled_motor_channels": 16,
+    "container": "openarm-dev-lab",
+    "container_stopped_local": "13:35:10",
+    "running": false,
+    "restart_policy": "no",
+    "exit_code": 137,
+    "oom_killed": false,
+    "stop_detail": "The control node exited cleanly before Docker stopped the container. Only the idle sleep process and ROS CLI daemon remained at timeout. Other containers were left in place. Hardware work paused at handover.",
+    "final_passive_link_assessment": "incomplete_evidence (no further bus traffic after shutdown, kernel log inaccessible)"
+  }
+}

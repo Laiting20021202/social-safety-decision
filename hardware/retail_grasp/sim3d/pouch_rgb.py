@@ -5,7 +5,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 
-def solve_print(local, pixels, intrinsics, camera, center, rotation):
+def solve_print(local, pixels, intrinsics, camera, center, rotation, *, max_shift=.050, max_angle=37.):
     """Reject spurious planar fits and poses far from the tracked shelf pouch."""
     local = np.asarray(local, dtype=np.float64)
     pixels = np.asarray(pixels, dtype=np.float64)
@@ -37,7 +37,7 @@ def solve_print(local, pixels, intrinsics, camera, center, rotation):
     found, facing = T @ t.ravel() + p, T @ optical
     shift = np.linalg.norm(found - center)
     angle = Rotation.from_matrix(rotation.T @ facing).magnitude()
-    if rms > 1.9 or shift > 0.050 or angle > np.deg2rad(37):
+    if rms > 1.9 or shift > max_shift or angle > np.deg2rad(max_angle):
         return None
     return found, facing, len(keep), rms
 

@@ -1,0 +1,257 @@
+{
+  "scope": "Independent pilot, offline RGB replay, and offline wrist projection checks. Formal trials are pending.",
+  "formal_trials_planned": 15,
+  "pilot": {
+    "source": "/dev/shm/openarm-formal-iiu1ouqs/pilot-chest-push-zz15ulr3/scores.json",
+    "source_sha256": "bf381022bb265e19fd1fdd64e9b3259c867dc7a45d46866c2afe90c348071f9f",
+    "application_run": "direct-grasp-vze4d_xu",
+    "device_run": "isaac-grasp-j2eqjzc5",
+    "ros_domain": 198,
+    "application_sha256": "a0acf8ddb5591fc76d42e0a5027643066650388022db80ef52346de8544b1fd5",
+    "condition": "clear",
+    "feed_offset_mm": -3,
+    "wall_s": 280.1,
+    "grasp": true,
+    "lifted": true,
+    "opened": true,
+    "returned": true,
+    "stops_total": 0,
+    "placed": true,
+    "press_source": "checked_seat",
+    "commanded_inward_mm": 0.0,
+    "actual_inward_mm": 0.0,
+    "inward_push_verified": false,
+    "deck_contact_after_open": true,
+    "supported_after_withdrawal": true,
+    "final_bottom_gap_mm": -0.01,
+    "final_vertical_span_mm": 195.5,
+    "final_drift_mm": 0.0
+  },
+  "rviz_cloud_source_changes": {
+    "source": "User journal, openarm-grasp-rviz-isaac.service, rviz_cloud_source events",
+    "events": [
+      {
+        "time": 1796886650.473,
+        "event": "rviz_cloud_source",
+        "source": "chest",
+        "stamp_ns": 1796886648831705404,
+        "points": 1308,
+        "phase": "pilot"
+      },
+      {
+        "time": 1796886674.377,
+        "event": "rviz_cloud_source",
+        "source": "chest+wrist",
+        "stamp_ns": 1796886673556325594,
+        "points": 2369,
+        "phase": "pilot"
+      },
+      {
+        "time": 1796886886.185,
+        "event": "rviz_cloud_source",
+        "source": "chest",
+        "stamp_ns": 1796886885585563345,
+        "points": 1465,
+        "phase": "pilot"
+      },
+      {
+        "time": 1796886992.122,
+        "event": "rviz_cloud_source",
+        "source": "chest+wrist",
+        "stamp_ns": 1796886991446710276,
+        "points": 2275,
+        "phase": "viewer_after_pilot"
+      }
+    ]
+  },
+  "fixed_chest_replay": {
+    "source": "/home/david/.local/state/openarm-guarded-grasp-artifacts/formal-isaac-1210-ltwlb54h/optimization/check_chest.log",
+    "source_sha256": "efe23885f42a849f2d10333849515ff668724cd542b345b57b592eb793e92ae8",
+    "frames": [
+      {
+        "chest_stamp_ns": 1796884820489752042,
+        "input_interval_s": 0.8412070660000001,
+        "metric_scale_accepted": true,
+        "points": 1306,
+        "shelf_anchors": 55
+      },
+      {
+        "chest_stamp_ns": 1796884821326559259,
+        "input_interval_s": 0.836807217,
+        "metric_scale_accepted": true,
+        "points": 1303,
+        "shelf_anchors": 53
+      },
+      {
+        "chest_stamp_ns": 1796884822132174961,
+        "input_interval_s": 0.8056157020000001,
+        "metric_scale_accepted": true,
+        "points": 1292,
+        "shelf_anchors": 57
+      },
+      {
+        "chest_stamp_ns": 1796884828736873274,
+        "input_interval_s": 0.807051053,
+        "metric_scale_accepted": true,
+        "points": 1280,
+        "shelf_anchors": 53
+      },
+      {
+        "chest_stamp_ns": 1796884836980867872,
+        "input_interval_s": 0.808622798,
+        "metric_scale_accepted": false,
+        "reason": "RGB scale failed independent reprojection check"
+      }
+    ]
+  },
+  "wrist_projection_crosscheck": {
+    "scope": "Offline visibility and occlusion calculations for candidate camera poses on two separate pilot trajectories.",
+    "source": "/dev/shm/openarm-wrist-coverage-nIn63i0w/fixture-occlusion-crosscheck.json",
+    "source_sha256": "35875f32f9d0d3aa6fa43fd6b2f71843b0f48ba8879228470eb8a3feea9d4395",
+    "by_pilot_and_mount": {
+      "pilot-dwell-fcljjijb": {
+        "press": {
+          "raw": {
+            "visible_corners": 14,
+            "tested_corners": 20,
+            "minimum_end_margin_px": -58.3
+          },
+          "thor": {
+            "visible_corners": 8,
+            "tested_corners": 20,
+            "minimum_end_margin_px": -91.5
+          }
+        },
+        "A": {
+          "raw": {
+            "visible_corners": 20,
+            "tested_corners": 20,
+            "minimum_end_margin_px": 23.3
+          },
+          "thor": {
+            "visible_corners": 20,
+            "tested_corners": 20,
+            "minimum_end_margin_px": 4.8
+          }
+        },
+        "B": {
+          "raw": {
+            "visible_corners": 20,
+            "tested_corners": 20,
+            "minimum_end_margin_px": 31.7
+          },
+          "thor": {
+            "visible_corners": 20,
+            "tested_corners": 20,
+            "minimum_end_margin_px": 11.1
+          }
+        }
+      },
+      "pilot-press-ip7qo579": {
+        "press": {
+          "raw": {
+            "visible_corners": 11,
+            "tested_corners": 16,
+            "minimum_end_margin_px": -64.8
+          },
+          "thor": {
+            "visible_corners": 7,
+            "tested_corners": 16,
+            "minimum_end_margin_px": -91.5
+          }
+        },
+        "A": {
+          "raw": {
+            "visible_corners": 16,
+            "tested_corners": 16,
+            "minimum_end_margin_px": 20.3
+          },
+          "thor": {
+            "visible_corners": 16,
+            "tested_corners": 16,
+            "minimum_end_margin_px": 2.5
+          }
+        },
+        "B": {
+          "raw": {
+            "visible_corners": 16,
+            "tested_corners": 16,
+            "minimum_end_margin_px": 31.2
+          },
+          "thor": {
+            "visible_corners": 16,
+            "tested_corners": 16,
+            "minimum_end_margin_px": 10.8
+          }
+        }
+      }
+    }
+  },
+  "push_acceptance": {
+    "minimum_measured_inward_pouch_center_mm": 3,
+    "minimum_fraction_of_commanded_pouch_center_displacement": 0.5,
+    "after_open_and_withdrawal": [
+      "upright",
+      "physical shelf contact"
+    ],
+    "measurement_window": "Earlier closed-grip press, from press stage start to reached press before opening",
+    "post_release_bottom_push_status": "Pending separate verification"
+  },
+  "registered_push_pilot": {
+    "scope": "P7 closed-grip press and subsequent shelf support, outside the planned fifteen-trial set.",
+    "source": "/dev/shm/openarm-formal-iiu1ouqs/pilot-registered-press-ioi73r0p/scores.json",
+    "source_sha256": "b9dd2e801730eca93a80d984f0850c3617bfa8834a8749c7fe0fa4e04c9217e8",
+    "application_run": "direct-grasp-htfevcg3",
+    "device_run": "isaac-grasp-c2p589w8",
+    "ros_domain": 198,
+    "application_sha256": "a0acf8ddb5591fc76d42e0a5027643066650388022db80ef52346de8544b1fd5",
+    "condition": "clear",
+    "feed_offset_mm": -3,
+    "grasp": true,
+    "lifted": true,
+    "opened": true,
+    "returned": true,
+    "stops_total": 0,
+    "placed": true,
+    "press_source": "release_rgb",
+    "press_trim_mm": [
+      14.49,
+      -2.07
+    ],
+    "commanded_inward_mm": 14.07,
+    "actual_inward_mm": 13.92,
+    "inward_push_verified": true,
+    "placement_and_push": true,
+    "deck_contact_after_open": true,
+    "supported_after_withdrawal": true,
+    "final_bottom_gap_mm": -0.08,
+    "final_vertical_span_mm": 191.2,
+    "final_drift_mm": 0.0,
+    "cloud_frames_at_rest": 5,
+    "measured_fraction_of_commanded_inward_displacement": 0.9893,
+    "press_start_unix_s": 1796887160.797,
+    "press_reached_unix_s": 1796887167.129,
+    "release_command_event_unix_s": 1796887167.138,
+    "opening_verified_unix_s": 1796887176.141,
+    "inward_displacement_reference": "Physical pouch center during closed-grip press",
+    "post_release_bottom_push_measured": false
+  },
+  "tracking_closed_grip_pilot": {
+    "scope": "P8 measurement window for the earlier closed-grip press. Post-release bottom travel remains to be measured.",
+    "source": "/dev/shm/openarm-formal-iiu1ouqs/formal-pouch-tracking-neec3iru/scores.json",
+    "source_sha256": "c5c785b7cbbe04a0425c6529db218d745dc56929c628109040d26a9d209c81a4",
+    "application_run": "direct-grasp-fax0639l",
+    "device_run": "isaac-grasp-lpgwni76",
+    "feed_offset_mm": 0,
+    "commanded_inward_mm": 13.65,
+    "actual_inward_mm": 13.49,
+    "press_start_unix_s": 1796887470.106,
+    "press_reached_unix_s": 1796887476.89,
+    "release_command_event_unix_s": 1796887476.901,
+    "opening_verified_unix_s": 1796887487.207,
+    "deck_contact_after_open": true,
+    "supported_after_withdrawal": true,
+    "returned": true,
+    "post_release_bottom_push_measured": false
+  }
+}
