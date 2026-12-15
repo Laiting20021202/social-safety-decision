@@ -25,8 +25,10 @@ RGB = tuple(f"/camera/{eye}/color/image_raw/compressed" for eye in EYES)
 DETECTIONS = "/cod_grasp/detections"
 EXPERIMENT = "/cod_grasp/experiment"
 JOINTS = "/joint_states"
+COMMANDS = "/robot_joint_commands"
 HAND_STOP = "/cod_grasp/hand_stop"
 RVIZ_STATUS = "/cod_grasp/status"
+ARM_NAMES = [f"openarm_{side}_joint{i}" for side in ("left", "right") for i in range(1, 8)]
 
 
 def metadata(bag):
@@ -107,9 +109,9 @@ def read_experiment(bag):
     for topic, received, data in messages(bag, (EXPERIMENT, DETECTIONS, JOINTS, HAND_STOP, RVIZ_STATUS)):
         if topic == JOINTS:
             msg = deserialize_message(data, JointState)
-            values = [v for n, v in zip(msg.name, msg.velocity) if n.startswith("openarm_") and "finger" not in n]
-            if len(values) == 14:
-                joint.append((stamp(msg), max(abs(v) for v in values)))
+            velocities = dict(zip(msg.name, msg.velocity))
+            values = [abs(velocities.get(name, np.nan)) for name in ARM_NAMES]
+            joint.append((stamp(msg), max(values) if np.isfinite(values).all() else np.nan))
         elif topic == HAND_STOP:
             stopped.append((received, deserialize_message(data, Bool).data))
         elif topic == RVIZ_STATUS:
@@ -124,7 +126,63 @@ def read_experiment(bag):
     return trace, detections, joint, stopped, lights
 
 
-def green_motion_at(times, joint, stopped, lights):
+def position_streams(bag, start=0, end=2**63-1):
+    """Keep controller targets and measured positions on their original clocks."""
+    streams = {COMMANDS: [], JOINTS: []}
+    for topic, _, data in messages(bag, streams, start=start, end=end):
+        msg = deserialize_message(data, JointState)
+        q = dict(zip(msg.name, msg.position))
+        if all(name in q for name in ARM_NAMES):
+            streams[topic].append((stamp(msg), [q[name] for name in ARM_NAMES]))
+    result = []
+    for records in streams.values():
+        stamps = np.asarray([t for t, _ in records], dtype=np.int64)
+        if np.any(np.diff(stamps) < 0):
+            raise ValueError("Nonmonotonic position stream, cannot certify motion")
+        result.append((stamps, np.asarray([q for _, q in records])))
+    return result
+
+
+def arm_progress(streams, t, *, right_only=True):
+    """Require a fresh, continuous 200 ms interval and same-joint advancement."""
+    changes = []
+    for stamps, poses in streams:
+        first, end = np.searchsorted(stamps, [t - 200_000_000, t], side="right")
+        if (end - first < 2 or t - stamps[end - 1] > 45_000_000
+                or stamps[first] - (t - 200_000_000) > 45_000_000
+                or np.max(np.diff(stamps[first:end])) > 45_000_000):
+            return None
+        delta = poses[end - 1] - poses[first]
+        if not np.isfinite(delta).all():
+            return None
+        changes.append(delta[7:] if right_only else delta)
+    target, actual = changes
+    return bool(np.any((abs(target) >= .001) & (abs(actual) >= .001) & (target * actual > 0)))
+
+
+def motion_events(app):
+    """Read the issued window transition when present, with a legacy log fallback."""
+    explicit = any(row["event"] == "motion_state" for row in app)
+    legacy = {"tracking_catch_up": "tracking_hold", "hand_image_gap_hold": "rgb_hold",
+              "hand_route_hold": "checking", "hand_route_recheck": "rechecking", "active_path": "issued"}
+    times, states = [], []
+    for row in app:
+        state = row.get("state") if row["event"] == "motion_state" else None
+        if not explicit:
+            state = legacy.get(row["event"])
+        if state:
+            times.append(round(row["time"] * 1e9))
+            states.append(state)
+    return times, states
+
+
+def motion_at(events, t):
+    times, states = events
+    index = bisect_right(times, t) - 1
+    return states[index] if index >= 0 else None
+
+
+def green_motion_at(times, joint, stopped, lights, *, streams, events):
     joint_time = [t for t, _ in joint]
     stopped_time = [t for t, _ in stopped]
     lights_time = [t for t, _ in lights]
@@ -134,7 +192,8 @@ def green_motion_at(times, joint, stopped, lights):
         si = bisect_right(stopped_time, t)-1
         li = bisect_right(lights_time, t)-1
         if (min(ji, si, li) >= 0 and not stopped[si][1] and lights[li][1]
-                and t-joint[ji][0] < 100_000_000 and joint[ji][1] > .03):
+                and t-joint[ji][0] < 100_000_000 and np.isfinite(joint[ji][1]) and joint[ji][1] > .03
+                and motion_at(events, t) == "issued" and arm_progress(streams, t)):
             moving[t] = joint[ji][1]
     return moving
 
@@ -160,7 +219,7 @@ def stopped_at(feedback, commanded, cleared, maximum=.03, settle_ns=100_000_000)
     for t, speed in feedback:
         if not commanded <= t < cleared:
             continue
-        if speed > maximum:
+        if not np.isfinite(speed) or speed > maximum:
             first = previous = None
             continue
         if previous is None or t-previous > 45_000_000:
@@ -258,6 +317,8 @@ def summarize(bag, evidence):
     positive = next((row for row in observed if row.get("hands") or row.get("wrist_boxes")), None)
     cameras = {eye: sum(bool(row.get(key)) for row in observed)
                for eye, key in zip(EYES, ("hands", "wrist_boxes"))}
+    paired_hands = sum(bool(row.get("camera_pair_valid") and row.get("hands") and row.get("wrist_boxes"))
+                       for row in observed)
     both_eye_sources = {tuple(packet["stamps"]) for row in observed
                         if (packet := row.get("hand_voxels"))
                         and all(packet.get("image_boxes", [[], []]))}
@@ -298,7 +359,8 @@ def summarize(bag, evidence):
                           and t0 is not None and e["stamp_ns"] < t0), None)
     arm_timing = None
     if carry_profile is not None:
-        speeds = [velocity for t, velocity in joint if carry_profile["stamp_ns"] <= t <= t0]
+        speeds = [velocity for t, velocity in joint
+                  if carry_profile["stamp_ns"] <= t <= t0 and np.isfinite(velocity)]
         arm_timing = dict(arm_speed_scale=carry_profile["arm_speed_scale"],
                           velocity_limit_rad_s=carry_profile["velocity_limit_rad_s"],
                           planned_duration_s=carry_profile["planned_duration_s"],
@@ -336,13 +398,16 @@ def summarize(bag, evidence):
                          and t0 is not None and e["time"]*1e9 > t0 for e in app_events)
     gap_holds = [e for e in app_events if e.get("event") == "hand_image_gap_hold"
                  and t0 is not None and t0 <= e["time"]*1e9 <= t1]
-    clear_times = [row["stamp_ns"] for row in checked if not row["hit"]]
-    moving = green_motion_at(clear_times + [row["received_ns"] for row in detections], joint, stopped, lights)
+    clear_times = [row["stamp_ns"] for row in checked if not row["hit"] and not row.get("blocked")
+                   and 0 <= row["decision_ns"] - min(row["source_ns"]) <= 450_000_000]
+    streams = position_streams(bag, start=max(0, (t0 or 0) - 300_000_000), end=t1)
+    moving = green_motion_at(clear_times + [row["received_ns"] for row in observed], joint, stopped, lights,
+                             streams=streams, events=motion_events(app_events))
     clear_moving = [t for t in clear_times if t in moving]
     triangles = plant / "hand-triangles.npy"
     overlap = hand_overlap(detections, hand, np.load(triangles)) if hand and triangles.exists() else []
     localized = {r["exposure_ns"] for r in overlap if r["volume_iou"] > 0}
-    localized_moving_clear = [r for r in checked if not r["hit"] and r["stamp_ns"] in moving
+    localized_moving_clear = [r for r in checked if r["stamp_ns"] in clear_times and r["stamp_ns"] in moving
                               and min(r["source_ns"]) in localized]
     both_eye_clear = [r for r in localized_moving_clear if tuple(r["source_ns"]) in both_eye_sources]
     outcome = None
@@ -351,7 +416,11 @@ def summarize(bag, evidence):
                    else bool(localized_moving_clear and not command and not gap_holds and carry_complete and not contact))
         if "hand_speed_scale" in status:
             outcome = outcome and bool(hand_approach and hand_approach["timing_verified"]) and speed_verified
+    interrupted_carry = any(e["event"] in ("hand_route_hold", "tracking_catch_up", "hand_image_gap_hold")
+                            and t0 is not None and t0 <= e["time"]*1e9 < t1 for e in app_events)
     return dict(**status, visitor=visit, hand_approach=hand_approach, arm_timing=arm_timing,
+                interrupted_during_visit=interrupted_carry,
+                hand_stop_assertions=sum(active for _, active in stopped),
                 arm_speed_verified=speed_verified, first_visible_ns=visible,
                 first_detection_ns=detected, first_fresh_check_ns=decided, first_hit=hit, first_clear=clear,
                 first_stop_command=command, settled_ns=settled, mesh_to_fingertip=closest, contacts=sorted(contact),
@@ -362,6 +431,7 @@ def summarize(bag, evidence):
                 localized_3d_green_with_motion=len(localized_moving_clear),
                 localized_clear_example=next(iter(both_eye_clear or localized_moving_clear), None),
                 rgb_positive_packets_during_visit=cameras, dual_rgb_localized_clear=len(both_eye_clear),
+                dual_rgb_positive_packets=paired_hands,
                 first_moving_clear_ns=clear_moving[0] if clear_moving else None,
                 image_gap_holds=gap_holds, geometric_stop=geometric_stop, carry_complete=carry_complete,
                 latency_ms=dict(visible_to_detection=delay(visible, detected),
@@ -370,6 +440,25 @@ def summarize(bag, evidence):
                                 if geometric_stop else None,
                                 stop_to_settle=delay(command["stamp_ns"], settled) if command else None),
                 valid_3d_checks=len(checked), endpoint_passed=outcome)
+
+
+def video_status(phase, command, settled, state, progress, complete):
+    """The hand-stop Bool and the arm's measured motion answer different questions."""
+    if command:
+        return ("HAND STOP / HELD" if settled else "HAND STOP / BRAKING"), (37, 45, 180)
+    if complete:
+        return "COMPLETE", (90, 111, 0)
+    reasons = {"rgb_hold": "RGB HOLD", "tracking_hold": "TRACKING HOLD", "planning": "MOVEIT PLANNING",
+               "checking": "OBSERVATION HOLD", "rechecking": "ROUTE RECHECK"}
+    if state in reasons:
+        return reasons[state], (0, 92, 176)
+    if progress is None:
+        return "NO MOTION DATA", (0, 92, 176)
+    if progress:
+        return "MOVING", (90, 111, 0)
+    if phase in ("grasp", "release_on_shelf"):
+        return "GRIPPER PHASE", (101, 85, 66)
+    return "LOW MOTION", (101, 85, 66)
 
 
 def video(bag, evidence, destination):
@@ -414,9 +503,22 @@ def video(bag, evidence, destination):
                          f"Chest and wrist counts {[len(keys[k]) for k in RGB]}, "
                          f"shoulder and aisle counts {[len(shot) for shot in shots]}")
     shot_times = [[t for t, _ in stream] for stream in shots]
-    events = [e for e in app if e["event"] in ("stage", "grasp_test_hand_stop", "cycle_complete")]
-    stage = "Grip the pouch"
-    paused = False
+    events = [e for e in app if e["event"] in ("stage", "cycle_complete")]
+    phase = "grasp"
+    trajectory = motion_events(app)
+    # Earlier recordings logged transfer duration at the return of the MoveIt call.
+    transfers = [(e["time"] - e["elapsed_ms"]/1000, e["time"]) for e in app
+                 if e["event"] == "active_plan" and e.get("op") == "transfer" and e.get("elapsed_ms")]
+    positions = position_streams(bag, int((start - 1) * 1e9), int((end + 1) * 1e9))
+    _, _, feedback, stops, _ = read_experiment(bag)
+    if not stops or stops[0][0] > start * 1e9:
+        raise ValueError("Hand stop topic does not cover the beginning of the video")
+    stop_times = [t for t, _ in stops]
+    settled = {}
+    for index, (sent, active) in enumerate(stops):
+        if active:
+            cleared = next((t for t, on in stops[index+1:] if not on), 2**63-1)
+            settled[index] = stopped_at(feedback, sent, cleared)
     command = ["ffmpeg", "-n", "-loglevel", "error", "-f", "rawvideo", "-pixel_format", "bgr24",
                "-video_size", "1920x1080", "-framerate", "10", "-i", "-", "-an", "-c:v", "libx264",
                "-preset", "veryfast", "-threads", "2", "-crf", "19", "-pix_fmt", "yuv420p",
@@ -431,13 +533,17 @@ def video(bag, evidence, destination):
             ns = int(t*1e9)
             while k+1 < len(events) and events[k+1]["time"] <= t:
                 k += 1
-                event = events[k]
-                if event["event"] == "grasp_test_hand_stop":
-                    paused = event["stopped"]
-                else:
-                    stage = {"carry_to_shelf": "Carry to the shelf",
-                             "natural_rest": "Return both arms to rest"}.get(
-                        event.get("name"), event.get("name", "Cycle complete").replace("_", " ").capitalize())
+                phase = events[k].get("name", "cycle_complete")
+            stage = {"carry_to_shelf": "Carry to the shelf", "grasp": "Grip the pouch",
+                     "natural_rest": "Return both arms to rest"}.get(phase, phase.replace("_", " ").capitalize())
+            last_stop = bisect_right(stop_times, ns) - 1
+            is_still = settled.get(last_stop) is not None and ns >= settled[last_stop] + 100_000_000
+            state = motion_at(trajectory, ns)
+            if state in (None, "issued") and any(a <= t < b for a, b in transfers):
+                state = "planning"
+            status, status_color = video_status(
+                phase, stops[last_stop][1], is_still, state,
+                arm_progress(positions, ns, right_only=False), t >= complete)
             while i < int((t-base)*rviz_fps):
                 ok, current = source.read()
                 if not ok:
@@ -455,8 +561,10 @@ def video(bag, evidence, destination):
 
             label("OpenArm", 20, 39, 1.05, (99, 108, 0))
             label(stage, 234, 39, .95)
-            label("STOP" if paused else "COMPLETE" if t >= complete else "RUNNING", 1170, 39,
-                  .85, (37, 45, 180) if paused else (90, 111, 0))
+            condition = {"inside": "In path", "outside": "Outside path"}.get(settings.get("condition"))
+            if condition:
+                label(condition, 784, 39, .78)
+            label(status, 1080, 39, .78, status_color)
             label("1x PLAYBACK", 1458, 39, .65)
             label(f"T+{t-start:06.1f} s", 1685, 39, .65)
             cv2.line(screen, (20, 61), (20+int(1880*j/total), 61), (90, 111, 0), 3)

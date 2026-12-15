@@ -12,7 +12,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE / "single"))
 from active.client import curve_samples, planning
-from active.hand_pause import DIRECT_RIGHT, HAND_TRANSITS, hand_transit
+from active.hand_pause import DIRECT_RIGHT, HAND_TRANSITS, hand_transit, motion_state
 from active.lift import ObserverPathRejected
 from active.obstacle import ObservationWindow, Region
 from active.open_seam import PHASES as OPEN_SEAM_PHASES, observed_pouch_frame
@@ -586,6 +586,8 @@ class Active:
                 if np.max(abs(np.subtract(bounded, q))) > 0.0088:
                     raise ValueError("measured joints outside planning range")
                 try:
+                    if op == "transfer":
+                        motion_state(self.node, "planning")
                     started = time.monotonic()
                     command = dict(op=op, q=bounded, **details)
                     if self.grasp_test and op == "validate" and self.phase in OPEN_SEAM_PHASES:

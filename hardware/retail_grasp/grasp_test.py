@@ -540,7 +540,7 @@ def view(*, fixed=None, read_only=False):
         semantic = WorkcellBoxes(robot.model, temporal.joints, chest_pose, wrist_mount, tracker)
         temporal.tracker = tracker
         node.create_subscription(MarkerArray, HELD_TOPIC, semantic.grip, LATCHED)
-        state = {"stopped": None, "stop_detail": None}
+        state = {"stopped": None, "stop_detail": None, "motion": None}
 
         def read_bool(msg):
             state["stopped"] = msg.data
@@ -549,6 +549,8 @@ def view(*, fixed=None, read_only=False):
             detail = json.loads(msg.data)
             if detail["event"] == "stop":
                 state["stop_detail"] = detail
+            elif detail["event"] == "motion_state":
+                state["motion"] = detail["state"]
 
         if fixed is not None:
             from fixed_stop import CONFIRM_CLEAR, HAND_INSIDE, HAND_UNRESOLVED, WorkspaceStop
@@ -680,12 +682,23 @@ def view(*, fixed=None, read_only=False):
                         marker.text = "Pouch / depth survey"
         while rclpy.ok() and window.poll() is None:
             time.sleep(.025)
-            current = state["stopped"] if node.count_publishers(STOP_TOPIC) else None
+            connected = node.count_publishers(STOP_TOPIC) > 0
+            current = state["stopped"] if connected else None
             status = {None: "WAITING FOR TEST", False: "HAND CLEAR", True: "HAND STOP"}[current]
             if current is False and (watch.result is None or time.time_ns() - watch.result["stamps"][1] > FRESH_NS):
                 status = "WAITING FOR HAND RGB"
                 current = None
             badge_text = {None: "WAIT", False: "CLEAR", True: "STOP"}[current]
+            motion_hold = None
+            if fixed is None and current is not True and connected:
+                motion_hold = {
+                    "rgb_hold": "RGB HOLD",
+                    "tracking_hold": "TRACK HOLD",
+                    "rechecking": "RECHECK",
+                    "planning": "PLANNING",
+                }.get(state["motion"])
+                if motion_hold:
+                    status = badge_text = motion_hold
             if (fixed is None and isaac_io() and current is True and (hold := state["stop_detail"])
                     and hold["stopped"] and not hold["fresh_3d"]):
                 status, badge_text = "OBSERVATION HOLD", "HOLD"
@@ -720,7 +733,7 @@ def view(*, fixed=None, read_only=False):
                     badge.text = badge_text
                     if source != "live joints":
                         badge.text += "\n" + source.replace(" ", "-")
-                    place_marker(badge, 124, 40, 25)
+                    place_marker(badge, 158 if motion_hold else 124, 40, 25)
                 if read_only:
                     badge.text = {None: "WAIT", False: "CLEAR", True: "STOP"}[current]
                     caption = labels("NEW NUC / VIEW ONLY", []).markers[0]
@@ -736,6 +749,8 @@ def view(*, fixed=None, read_only=False):
                 light.color.r, light.color.g, light.color.b = {
                     None: (.55, .55, .55), True: (1., .10, .06), False: (.12, .85, .28)
                 }[current]
+                if motion_hold:
+                    light.color.r, light.color.g, light.color.b = (1., .55, .03)
                 marker.markers.append(light)
                 if keep_last_scene_cloud:
                     notice = labels(scene_note.replace("LAST MAP", "STALE THOR"), []).markers[0]
@@ -1135,17 +1150,22 @@ def run(preview):
         guard.voxel_gate = bool(checkpoint()) and not display_only()
         guard.voxel_only_stop = guard.voxel_gate and isaac_io()
         trial = os.environ.get("OPENARM_ISAAC_HAND_TRIAL") if isaac_io() else None
-        if trial:
-            if not guard.voxel_gate:
-                raise RuntimeError("The Isaac hand trial requires the live Stage E guard")
-            node.isaac_hand_trial = json.loads(Path(trial).read_text())
+        if isaac_io():
             telemetry = node.create_publisher(String, EXPERIMENT_TOPIC, 10)
 
             def experiment_event(event, **detail):
                 packet = dict(event=event, phase=getattr(node, "stage", "startup"),
                               stamp_ns=time.time_ns(), **detail)
                 telemetry.publish(String(data=json.dumps(packet, allow_nan=False)))
+                if event == "motion_state":
+                    report(event, state=detail["state"])
 
+            node.isaac_motion_state = lambda state: experiment_event("motion_state", state=state)
+
+        if trial:
+            if not guard.voxel_gate:
+                raise RuntimeError("The Isaac hand trial requires the live Stage E guard")
+            node.isaac_hand_trial = json.loads(Path(trial).read_text())
             node.isaac_experiment_event = experiment_event
             experiment_event("configuration", **node.isaac_hand_trial)
 

@@ -549,14 +549,32 @@ class RouteSweep:
             broad = np.flatnonzero(((lo <= mid + extent) & (hi >= mid - extent)).all(axis=1))
             in_box = ((points >= lower) & (points <= upper)).all(axis=1)
             cells, projected = points[in_box], projections[in_box]
+            if not len(cells) or not len(broad):
+                continue
+            # Reject separated parts on the same three base axes as the exact
+            # test before allocating the part-by-voxel projection matrix.
+            parts = indices[broad % len(indices)]
+            orientation = base[:3, :3] @ part_rotations[broad] @ self.voxel_rotation[parts]
+            radius = (abs(orientation) @ self.voxel_half[parts, :, None])[..., 0]
+            # Round out beyond the final SAT tolerance at cell boundaries.
+            radius += margins[broad, None] + cell_half + 2e-9
+            centers_in_box = part_centers[broad]
+            keep = ((centers_in_box - radius <= cells.max(axis=0))
+                    & (centers_in_box + radius >= cells.min(axis=0))).all(axis=1)
+            broad = broad[keep]
+            radius = radius[keep]
             for start in range(0, len(broad), 128):
                 candidates = broad[start:start+128]
-                possible = ((projected[None] + cell_extent >= lo[candidates, None]) &
-                            (projected[None] - cell_extent <= hi[candidates, None])).all(axis=2)
-                box_rows, cell_rows = np.nonzero(possible)
+                separation = abs(cells[None] - part_centers[candidates, None])
+                box_rows, cell_rows = np.nonzero((separation <= radius[start:start+128, None]).all(axis=2))
                 if not len(box_rows):
                     continue
                 targets = candidates[box_rows]
+                possible = ((projected[cell_rows] + cell_extent >= lo[targets]) &
+                            (projected[cell_rows] - cell_extent <= hi[targets])).all(axis=1)
+                if not possible.any():
+                    continue
+                targets, cell_rows = targets[possible], cell_rows[possible]
                 parts = indices[targets % len(indices)]
                 orientation = base[:3, :3] @ part_rotations[targets] @ self.voxel_rotation[parts]
                 confirmed = occupied_cells_overlap(cells[cell_rows], cell_half, part_centers[targets],

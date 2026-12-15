@@ -17,7 +17,7 @@ from native import TOPICS, control_topic, report
 from route import FEEDBACK_GUARD, REST_ENCODER_BAND, REST_LIMIT_MARGIN, supported_arm_command
 from trajectory_profile import arm_window, Profile, ARM_SPEED, FINGER_SPEED, BRAKE, HORIZON, taught_arm_rate
 from tracking import ToolProgress, tool_tolerance, TransitLag, TrackingProgress, ARM_TOL, MAX_LEAD, PAUSE_LEAD, TRANSIT_RATE, TRIM_STEP, EndpointCorrection
-from active.hand_pause import DIRECT_RIGHT, LiftEndpoint, hand_transit
+from active.hand_pause import DIRECT_RIGHT, LiftEndpoint, hand_transit, motion_state
 from active.hand_stop import LiftHold
 from active.open_seam import PHASES as OPEN_SEAM_PHASES
 from grip import Grip, GripContactLost, LOAD_BAND, MAX_WIDTH, TAKEUP_BUDGET, PRELOAD, FIRM_LEAD, MAX_CLOSING_SHAFT, CLOSE_SPEED
@@ -703,6 +703,7 @@ class Player:
                          and tool.drifting(time.monotonic(), self.last_stamp, self.node.tip, actual, desired))
                 catch_up = (not grasp_test and lead > MAX_LEAD) or lagging or drift
                 if covered is not None and (expired or (t < path.duration and catch_up)):
+                    motion_state(self.node, "tracking_hold")
                     # Both JTCs already have the same finite braking tail. Let it
                     # finish before starting a new spline with zero derivatives.
                     finish = path.duration if covered == path.duration else covered + path.brake
@@ -773,7 +774,10 @@ class Player:
                         previous_polling = guard.polling_transit
                         guard.polling_transit = True
                     try:
+                        first_window = covered is None
                         covered = self.send_window(path, t, origin)
+                        if first_window:
+                            motion_state(self.node, "issued")
                     except LiftHold:
                         if not resume_guarded:
                             raise

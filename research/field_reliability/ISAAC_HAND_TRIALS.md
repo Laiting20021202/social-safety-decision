@@ -2,7 +2,7 @@
 
 在 X9 貨架場景用 OpenArm V10 完成取袋、上架與退回。胸鏡與左腕鏡以同一回授時戳發布 RGB，工作站使用對應校正與曝光時刻的關節 FK，交由 Thor 產生 E 模組的手部體素與 3D 手框。F 以 MoveIt 驗證過的剩餘手臂、夾爪與持袋掃掠判定是否相交。[使用者指定的 A–F 資料流](../../results/motion_architecture/details/temporal-mast3r-runtime-reference.png)
 
-修正版的 `voxel_only_stop` 只在 Isaac 的 E 模組 voxel profile 啟用。F 先用新鮮 E 的 3D 手框篩選可能相交的部件，再以同一觀測中實際占用的 12.5 mm 體素格做 15 軸分離檢查。逐格確認使用半邊長 6.25 mm 的原始體素、會移動的手臂及夾爪部件定向包圍盒、依配準姿態建立的袋體定向包圍盒與路徑取樣裕量。額外 20 mm 的手框擴張保留於候選初篩及沿用的原判定。Isaac 的手部停令以實際占用格確認相交為準。相機健康且手部尚無確認交集時，胸鏡或左腕的單眼 2D 偵測維持綠燈及執行中的動作。相機配對失效、時序失步及既有控制故障仍可暫停。實機沿用原有保護判定。[Isaac 模式選擇](../../hardware/retail_grasp/grasp_test.py) · [手部判定](../../hardware/retail_grasp/active/hand_stop.py) · [掃掠檢查](../../hardware/retail_grasp/active/sweep.py)
+修正版的 `voxel_only_stop` 只在 Isaac 的 E 模組 voxel profile 啟用。F 先用新鮮 E 的 3D 手框篩選部件，再以機座座標的三個軸排除必然與占用格分離的候選。其餘候選沿用完整的 15 軸分離軸測試（SAT）確認相交。逐格確認使用半邊長 6.25 mm 的原始體素、會移動的手臂及夾爪部件定向包圍盒、依配準姿態建立的袋體定向包圍盒與路徑取樣裕量。額外 20 mm 的手框擴張保留於候選初篩及沿用的原判定。Isaac 的手部停令以實際占用格確認相交為準。相機健康且手部尚無確認交集時，單鏡 2D 偵測保留為觀測證據。相機配對失效、時序失步及既有控制故障可暫停發送軌跡。[Isaac 模式選擇](../../hardware/retail_grasp/grasp_test.py) · [手部判定](../../hardware/retail_grasp/active/hand_stop.py) · [掃掠檢查](../../hardware/retail_grasp/active/sweep.py)
 
 正式版以 Bernstein 速度係數的凸包給出每個取樣間隔的位移上界。採用 2 m 的部件可達長度上界和夾指開度變化換算空間位移，再取最近樣本一側的半段上界。同一樣本取前後間隔較大值，最多 12.5 mm。這筆裕量用於已規劃路徑的逐格確認。當下量測姿態直接檢查，內插裕量為零。[軌跡取樣與上界](../../hardware/retail_grasp/active/client.py) · [逐格檢查](../../hardware/retail_grasp/active/sweep.py)
 
@@ -38,12 +38,13 @@ flowchart LR
         Scene["Workstation scene assembly and RViz publisher"]
         Sample["Workstation spline sampler / Bernstein velocity bounds"]
         MoveIt["Private MoveIt container / carry state validation"]
-        Guard["F / padded box candidates and actual-cell 15-axis check"]
+        Guard["F / box and 3-axis filters, then exact 15-axis SAT"]
         Motion["grasp_test.py / 1.5x carry_to_shelf, stop and resume"]
         Controller["Humble joint trajectory controllers"]
         Display["RViz / point cloud and boxes"]
         Bag["rosbag2 recorder / native SQLite3 splits"]
-        Output["Workstation SSD / raw bag, evidence and synchronized video"]
+        Output["Workstation SSD / raw bag and evidence"]
+        Video["Five-pane replay / commanded and measured motion"]
         Camera -->|"/camera/{camera1,fixed_left}/color/image_raw/compressed and camera_info"| Fold
         Plant -->|"/robot_joint_states"| Controller
         Controller -->|"/joint_states / measured joint states"| Fold
@@ -64,16 +65,18 @@ flowchart LR
         Fold -->|"Observation fault or timing gap"| Motion
         Motion -->|"/{left,right}_joint_trajectory_controller/joint_trajectory and /right_gripper_controller/commands"| Controller
         Motion -->|"/cod_grasp/experiment / checked_carry"| Visitor
-        Motion -->|"/cod_grasp/hand_stop"| Scene
+        Motion -->|"/cod_grasp/hand_stop / Bool"| Scene
+        Motion -->|"/cod_grasp/experiment / motion_state"| Scene
         Camera -->|"Stamped RGB and intrinsics"| Bag
         Hand -->|"/cod_grasp/detections"| Bag
-        Motion -->|"/cod_grasp/hand_stop and /cod_grasp/experiment / arm_profile"| Bag
-        Motion -->|"app.log / return inputs, returned waypoints and rejected profile evidence"| Output
+        Motion -->|"/cod_grasp/hand_stop and /cod_grasp/experiment / motion_state and arm_profile"| Bag
+        Motion -->|"app.log / motion_state and return evidence"| Output
         Guard -->|"Route samples, pouch OBB and nearest-sample margins"| Output
         Controller -->|"/joint_states, /robot_joint_commands and controller_state"| Bag
         Display -->|"Window capture"| Output
         Truth -->|"Timestamped evidence files"| Output
         Bag -->|"Raw splits and metadata.yaml"| Output
+        Output -->|"Hand-stop Bool, joint commands, feedback, app.log and camera recordings"| Video
     end
     subgraph Thor["Jetson Thor / GPU inference container"]
         Estimator["B-D / Temporal MASt3R and voxel memory"]
@@ -89,7 +92,7 @@ flowchart LR
 
 ## 原始資料
 
-正式原始資料只保存在工作站第二顆 SSD 的 `/media/david/A208768808765B6D/OpenArm-Isaac-20261214`，Thor 提供推論。v4 正式輪錄至 `formal-80-moveit-fixed-v4/<trial-id>/bag`，補測另存 `formal-80-moveit-fixed-v4-supplements/<trial-id>/bag`。試次日誌與同曝光真值位於同輪的 `evidence`。原 `formal-80-carry15` 前兩輪及供料試跑轉存後逐檔通過 SHA-256 核對，清單在 `.migration/first-two-and-pilot.sha256`。其後直接錄至 SSD。較早的 Thor 封存亦已逐檔核對 SHA-256 並搬回，來源副本清除紀錄在 `.migration/earlier-thor-removal.json`，核對清單在 `.migration/earlier-archive.sha256`。
+正式原始資料只保存在工作站第二顆 SSD 的封存根目錄，Thor 提供推論。此根目錄在下方指令以 `archives` 表示。v4 正式輪錄至 `formal-80-moveit-fixed-v4/<trial-id>/bag`，補測另存 `formal-80-moveit-fixed-v4-supplements/<trial-id>/bag`。試次日誌與同曝光真值位於同輪的 `evidence`。原 `formal-80-carry15` 前兩輪及供料試跑轉存後逐檔通過 SHA-256 核對，清單在 `.migration/first-two-and-pilot.sha256`。其後直接錄至 SSD。較早的 Thor 封存亦已逐檔核對 SHA-256 並搬回，來源副本清除紀錄在 `.migration/earlier-thor-removal.json`，核對清單在 `.migration/earlier-archive.sha256`。
 
 每輪的 `bag/` 包含原始 SQLite3 分卷與 `metadata.yaml`。第 10 輪起直接錄製未壓縮的原生 `.db3` 分卷，錄製方式與本機寫入測試保存在 `.migration/native-recording-mode.json`。光學影像、辨識、判定及控制欄位可用 ROS 時戳對齊。`ros2 bag info` 列出實際 topic 與筆數，`evidence/run.json` 保留缺少的必要 topic、訊息總數與是否退回。
 
@@ -102,7 +105,7 @@ flowchart LR
 | 原始雙鏡 JPEG、曝光與內參 | `/camera/{camera1,fixed_left}/color/image_raw/compressed`、`/camera/{camera1,fixed_left}/color/camera_info` |
 | 手部 2D 偵測與 E 模組 3D 證據 | `/cod_grasp/detections` 內的雙鏡偵測、曝光時戳、`hand_voxels` 或 `hand_veto`。Isaac 的占用核對讀取 `hand_voxels.voxel_centers_m` |
 | F 判定與停令 | `/cod_grasp/experiment` 內的 `checked_carry`、`hand_sweep`、`stop`。掃掠事件記錄占用格數，F 相交停令引用原始 3D 曝光 `source_ns`、剩餘路徑 `route_id`、相交元件及 `decision_ns`。確認相交時也保留 `voxel_center_m` 與 `route_sample`，若命中當下量測姿態則以 `measured` 標記。布林訊號由 `/cod_grasp/hand_stop` 發布 |
-| 臂速與命令窗 | `/cod_grasp/experiment` 的 `arm_profile` 事件保存適用倍率、計畫速度上限、時長、命令窗及緩衝煞停時間 |
+| 臂速與指令狀態 | `/cod_grasp/experiment` 的 `arm_profile` 事件保存倍率、速度上限、時長、命令窗及緩衝煞停時間，`motion_state` 事件保存控制器的等待、規劃、重驗及已送出狀態 |
 | 控制命令、關節回授、控制器狀態 | `/robot_joint_commands`、`/joint_states`、`/{left,right}_joint_trajectory_controller/controller_state` |
 | 顯示與袋體追蹤 | `/cod_grasp/{cloud,fixture_cloud,pouch_cloud,tracked_pouch,held_pouch,recognition,status}`。錄製器也訂閱 `/tf` 與 `/tf_static` |
 
@@ -118,7 +121,7 @@ flowchart LR
 - `arm_timing` 對照訪客出場前的 `carry_to_shelf` 軌跡和實測回授，保存計畫時長、到觸發點的經過時間、關節速度樣本數、峰值及第 95 百分位。1.5× 批次要求記錄的臂速設定吻合，且實測峰值超過 0.03 rad/s。
 - 區內核對第一筆停令引用的 F 相交、原始曝光、命中手框與剩餘路徑版本。比較命中 E 手框在同曝光與 PhysX 真手網格的體積 IoU，並以原掃掠關節樣本的 SHA-256 核對路徑。合格須有重疊證據且在接觸前由實測關節確認停穩。`first_visitor_contact_sample_ns` 記錄第一筆 PhysX 訪客接觸取樣。
 - 區外通過要求來手速度核驗通過、搬運段完成、零手部誤停令、零訪客接觸，並有至少一筆 `localized_3d_green_with_motion`。該樣本需同時有新鮮 E、F 判定分離、綠燈與關節實測運動，且 F 引用的原始曝光中，E 手框與 Isaac 手網格的體積 IoU 大於零。雙 RGB 觀測延遲引發的保護暫停記入 `observation_gap_holds` 與 `observation_note`。其餘手部判準滿足時，這類暫停保留區外通過。複核表分別列出手部判準與整輪取放退回，兩項通過才計為整輪成功。[量測程式](isaac_hand_evidence.py) · [離線複核程式](review_isaac_hand_trials.py)
-- `exclusive_2d` 逐鏡統計健康相機配對中只有一鏡偵測到手且缺少新鮮 3D 的記錄。其中 `green_with_motion` 要求 `/cod_grasp/hand_stop` 為 false、RViz 狀態球為綠色，以及 100 ms 內的回授至少一個臂關節速度絕對值超過 0.03 rad/s。報表保留整輪計數與一筆範例。
+- `exclusive_2d` 逐鏡統計健康相機配對中只有一鏡偵測到手且缺少新鮮 3D 的記錄。`green_with_motion` 與區外 3D 清場樣本都用下節的命令及回授條件核對運動。報表保留整輪計數與一筆範例。
 - 停穩使用 14 個臂關節量測，速度絕對值皆 ≤ 0.03 rad/s 且持續至少 100 ms。自動時序保留模擬深度可見性、辨識接收、首筆新鮮 3D 掃掠檢查、發停令與停穩。首次 RGB 入鏡另以原始曝光複核。停穩間隙使用時間最接近的手網格，並保留網格與停穩的時間差。
 - 手框與網格在 12.5 mm 體素網格比較體積 IoU 和手部覆蓋率。包裝框以新鮮視覺觀測對照鄰近時刻的 Isaac 袋身表面，報告中心誤差及框的各軸漏包與外擴。夾取與避碰是否可用仍要將誤差與抓取容許差、實際淨空比較。
 
@@ -158,6 +161,20 @@ python3 research/field_reliability/isaac_intervention_study.py "$formal" \
 
 v2 的 `修正後正式結果/RGB延遲複核/` 保留 `review-rgb-onset.py`、各鏡曝光清單、索引圖和人工 `rgb-review-index.csv`。可用 `review-rgb-onset.py <trial> <review-dir>/<trial-id>` 取出單輪原始影格，依索引記錄最後未見、首見及首次匹配的影格。再以 `summarize-reviewed-rgb.py <review-dir> <cohort-archive>` 產生 `逐輪複核延遲.csv` 和 `RGB複核延遲報告.md`。v4 的人工複核在 `正式80輪最終結果/RGB延遲複核/` 另存，原始取樣與自動深度可見性時戳各自保留。
 
+## 影片狀態與運動證據
+
+`/cod_grasp/hand_stop` 的 Bool 記錄手部停令狀態。區內的幾何停臂由 `/cod_grasp/experiment` 的 `stop` 核對，將停令的原始曝光、命中格及路線與同輪 `hand_sweep` 配對。工作站的 `grasp_test.py` 透過同一 topic 發布 `motion_state` JSON 事件，含 `phase`、`stamp_ns` 與 `state`，並同步寫入 `evidence/app.log`。RViz 綠燈表示手部守衛清場。軌跡等待、規劃和重驗用琥珀色標記。
+
+| `motion_state.state` | 控制狀態 | 影片標示 |
+|---|---|---|
+| `tracking_hold` | 軌跡追蹤落後、漂移或命令窗到期，等待已送出的煞停尾段完成 | `TRACKING HOLD` |
+| `rgb_hold` | 雙 RGB 配對延遲或失步，等待新鮮觀測及淨空 | `RGB HOLD` |
+| `planning` | 搬運 `transfer` 正由 MoveIt 規劃 | `MOVEIT PLANNING` |
+| `rechecking` | 停等後重新查核量測姿勢與剩餘路徑 | `ROUTE RECHECK` |
+| `issued` | 工作站控制程式已成功送出新軌跡的第一個命令窗 | 依命令與量測顯示運動或低動作 |
+
+五窗重播以手部 Bool 為優先。手部停令有效時，先顯示 `HAND STOP / BRAKING`，直到 14 個臂關節的有限速度都不超過 0.03 rad/s、持續至少 100 ms 且回授間隔不超過 45 ms，才顯示 `HAND STOP / HELD`。在送行時段，`MOVING` 需要 `/robot_joint_commands` 與 `/joint_states` 在最近 200 ms 皆有連續資料，並在同一關節量得同向、各至少 0.001 rad 的變化。資料不足顯示 `NO MOTION DATA`。試驗的區外綠燈續行另外要求 `issued`、手部 Bool 為 false、綠燈及新鮮速度回授大於 0.03 rad/s，且同向位移出現在右臂搬運關節。早期錄影以保存的追蹤、相機等待、規劃耗時與重驗日誌對齊影片。[影片及運動驗證程式](isaac_hand_evidence.py)
+
 ## 重跑與影片
 
 在已準備 ROS 2 Humble、Isaac Sim 4.5.0、Thor 權重、X9 素材和 RViz 的工作站，從實驗程式所在的 checkout 執行。設定 `site` 為含既有 X9 與手模型資產的工作區，`scratch` 為可寫的試驗目錄，`archives` 指向工作站 SSD 上的封存根目錄。影片擷取使用 X11 的 `xwininfo`、`xprop` 和 FFmpeg。離線判讀使用 `zstd`、OpenCV 與 Trimesh。[X9 資產與安裝](../../hardware/retail_grasp/sim3d/X9.md)
@@ -195,10 +212,13 @@ python3 "$runner" formal \
 
 要重現第 10 輪起的原生 SQLite 格式，在試驗程序中將 `OPENARM_UNCOMPRESSED_BAG_ARCHIVE` 設為本地封存根目錄，並將 SSD 上的 `.migration/ros2-native-recorder.py` 以 `ros2` 名稱放在 `PATH` 的 ROS 2 CLI 前面。該包裝器為指定封存下的錄製移除檔案壓縮選項。
 
-由 v4 正式複核表另選一輪手部判準與整輪任務皆通過，且保存側肩、走道與 RViz 原始錄影的試次，將下方 `trial` 指向該輪。輸出維持原有時間軸，從夾起至退回以 1× 播放，停等照錄，並標示手速與臂速。上方是左肩和 RViz，下方是走道、胸鏡和左腕。2D 方框按同曝光對齊，從 320 × 180 的偵測座標縮放到各自 JPEG 的像素尺寸後再繪製。
+正式錄製分別為左區內、左區外的來手 1× 收集影片候選。同一類會持續錄製，直到找到具 RViz 錄影、bag 完整、介入與取放退回均達標的試次。區內影片要求 F 停令、量測停穩及零訪客接觸。區外影片要求同曝光定位、F 分離與實測運動，以及兩鏡同一配對皆有 2D 手框的紀錄。區外候選還要求全輪零手部停令及來手期間無軌跡或觀測停等。雙鏡 2D 與同一筆 E 共同定位分開計數。[正式錄製候選篩選](run_isaac_hand_trials.py)
+
+各選一輪並確認側肩、走道與 RViz 的原始錄影，將下方 `trial` 指向該輪，再各自輸出影片。輸出維持原有時間軸，從夾起至退回以 1× 播放，停等照錄，並標示手速、臂速與運動狀態。上方是左肩和 RViz，下方是走道、胸鏡和左腕。2D 方框按同曝光對齊，從 320 × 180 的偵測座標縮放到各自 JPEG 的像素尺寸後再繪製。
 
 ```bash
-trial="$archive/formal-01-left-outside-hand-1x"
+trial="$archive/<trial-id>"
+video="$trial/five-pane-demo.mp4"
 bag="$trial/bag"
 if [ -d "$trial/bag-playback" ]; then
   bag="$trial/bag-playback"
@@ -206,7 +226,7 @@ fi
 ros2 bag info "$bag"
 python3 research/field_reliability/isaac_hand_evidence.py "$bag" "$trial/evidence"
 python3 research/field_reliability/isaac_hand_evidence.py "$bag" "$trial/evidence" \
-  --video "$trial/left-outside.mp4"
+  --video "$video"
 ```
 
 ## 版本與試跑證據
@@ -341,7 +361,7 @@ python3 "$archives/MoveIt 修正驗證/moveit_release_probe.py" \
 
 ```bash
 source /opt/ros/humble/setup.bash
-archives=/media/david/A208768808765B6D/OpenArm-Isaac-20261214
+archives=/path/to/workstation-ssd/OpenArm-Isaac-20261214
 export PYTHONPATH="$PWD/hardware/retail_grasp:$PWD/research/field_reliability${PYTHONPATH:+:$PYTHONPATH}"
 probe="$archives/MoveIt 修正驗證/replay-return-price-rail-fine.py"
 tag="$(date +%Y%m%d-%H%M%S)"
@@ -359,7 +379,7 @@ v1 試跑在 `moveit-fix-isaac-validation`。其中左區外來手 1× 錄得 99
 
 ```bash
 source /opt/ros/humble/setup.bash
-archives=/media/david/A208768808765B6D/OpenArm-Isaac-20261214
+archives=/path/to/workstation-ssd/OpenArm-Isaac-20261214
 checkout=/path/to/checkout-matching-replay-source
 probe="$archives/MoveIt 修正驗證/replay-finish-seam-left-return.py"
 trial="$archives/formal-80-moveit-fixed/formal-01-left-inside-hand-1x"
@@ -383,7 +403,7 @@ v3 已通過 271 項回歸測試。`moveit-fix-isaac-initial-return` 的三輪�
 
 ```bash
 source /opt/ros/humble/setup.bash
-archives=/media/david/A208768808765B6D/OpenArm-Isaac-20261214
+archives=/path/to/workstation-ssd/OpenArm-Isaac-20261214
 checkout=/path/to/checkout-matching-replay-source
 probe="$archives/MoveIt 修正驗證/replay-natural-rest-profile.py"
 candidates="$archives/MoveIt 修正驗證/natural-rest-profile-v3.json"
@@ -394,3 +414,11 @@ python3 "$probe" --checkout "$checkout" --trial "$trial" \
 ```
 
 v4 已通過 272 項回歸測試。`moveit-fix-isaac-executed-return` 三輪完成取袋、上架、退回，訪客接觸為零。兩輪左區內來手 1× 在接觸前停穩，最近指尖距真手 155.67 與 152.61 mm。左區外來手 2× 有 10 筆同曝光雙鏡辨識、E 定位和 F 分離的綠燈移動紀錄，手部停令為零。三輪左臂整段回程分別通過 598、1,004、649 個樣點的驗碰。第二輪有一條待送的右臂曲線被價牌軌檢查拒絕，從實測關節重規劃後完成退回。原始 bag 分別有 106,733、112,830、108,563 筆訊息，三輪各 18 個非空 topic，所有原生 SQLite 分卷已核對完整性及訊息數。
+
+### 兩種影片情境補錄與複核
+
+兩段獨立補錄均保存完整取袋、上架與退回。區外原判讀有 31 筆同曝光 E 定位、F 分離及運動，加入連續命令與量測的驗證後有 25 筆。雙鏡同配對 2D 偵測共 3 筆，同一筆雙鏡 E 共同定位的分離運動樣本為 0 筆。手部停令及觀測等待均為零。區內的 F 停令命中持袋掃掠，從手部停令至實測停穩為 1,509.18 ms，訪客接觸為零。
+
+原正式第 15 輪的狀態複核顯示，T+54.437 s 進入軌跡追蹤等待，T+54.721 s 起等待雙 RGB。T+68.815 s 開始重驗路徑，至 T+69.989 s 才再次量得右臂命令變化。相機等待至重驗共 14.094 s，等待期間右臂目標固定，全輪手部停令為零。
+
+補錄影片、原始資料和事後稽核存放於本機 SSD。兩段補錄各自列證，正式 80 次的分母依原排程計算，事後複核沿用原試次識別碼。這批狀態、錄影及掃掠篩選更新通過 195 項回歸測試。

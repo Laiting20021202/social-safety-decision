@@ -14,6 +14,13 @@ HAND_TRANSITS = ("taught_start", "right_approach", "carry_to_shelf", "return_wri
 DIRECT_RIGHT = (*HAND_TRANSITS, "grasp", "lift", "seat_on_shelf", "press", "release_on_shelf", "withdraw_from_shelf", *OPEN_SEAM_PHASES)
 
 
+def motion_state(node, state):
+    """Report why a trajectory is held, independently of the hand-stop Bool."""
+    publish = vars(node).get("isaac_motion_state")
+    if publish:
+        publish(state)
+
+
 def hand_transit(task, guard):
     return task.phase in HAND_TRANSITS or (
         getattr(guard, "grasp_test", False) is True and task.phase in (*DIRECT_RIGHT, "left_shelf_view", "natural_rest", "inspect_pouch", "confirm_placement")
@@ -181,6 +188,7 @@ def wait_clear(task, player, guard, report, *, feedback=None):
     elif local and guard.feeding:
         print("給料暫停。等待腕鏡確認夾口路徑淨空，停穩後續走。", flush=True)
     elif gap:
+        motion_state(task.node, "rgb_hold")
         report("hand_image_gap_hold", phase=task.phase, gaps=guard.gaps)
         print("偵手影像延遲，停止送出。等待雙鏡恢復、路線淨空及停穩後重新驗路。", flush=True)
     elif guard.observer_pause is not None:
@@ -267,6 +275,8 @@ def wait_clear(task, player, guard, report, *, feedback=None):
         if detour is None:
             if getattr(guard, "gaps", 0) != gaps or (local and guard.gap_hold and not gap):
                 gaps, gap = guard.gaps, guard.gap_hold
+                if gap:
+                    motion_state(task.node, "rgb_hold")
                 window.reset()
             if local and not gap and endpoint is None:
                 guard.check()
@@ -313,6 +323,7 @@ def wait_clear(task, player, guard, report, *, feedback=None):
         if guard.auto_resume is True:
             print(f"【淨空通過】{task.phase}　重新驗路，通過後按本段規劃速度續走。", flush=True)
         player.scene_resumes += 1
+        motion_state(task.node, "rechecking")
         report(
             "hand_route_recheck",
             phase=task.phase,

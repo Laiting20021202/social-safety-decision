@@ -79,6 +79,19 @@ class SweptVolume(unittest.TestCase):
         self.assertEqual(sweep.occupied_voxel_hit(region, np.array([[.08, 0, 1.]]), at(0))["component"],
                          "openarm_right_hand")
 
+    def test_voxel_prefilter_retains_grazing_cells_and_first_route_sample(self):
+        from sim3d.temporal_pair import VOXEL_M
+
+        sweep = RouteSweep(self.project, self.chest, [at(0), at(.10), at(.20)], False)
+        region = [[50, -60, 950, 250, 60, 1050]]
+        tangent = sweep.voxel_half[0, 1] + sweep.voxel_margins[1] + VOXEL_M / 2
+        cells = np.array([[.20, 0., 1.], [.10, tangent, 1.]])
+        hit = sweep.occupied_voxel_hit(region, cells, at(0))
+        self.assertEqual(hit["route_sample"], 1)
+        self.assertEqual(hit["voxel_center_m"], cells[1].tolist())
+        cells[1, 1] += 1e-6
+        self.assertEqual(sweep.occupied_voxel_hit(region, cells, at(0))["route_sample"], 2)
+
     def test_occupied_voxel_uses_rotated_part_axes(self):
         self.project.links = [("openarm_right_hand", CORNERS * [.125, .074, .112])]
         frames = self.project.model.frames

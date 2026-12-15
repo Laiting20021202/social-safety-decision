@@ -16,7 +16,6 @@ import time
 
 from yaml import safe_load
 from isaac_hand_evidence import summarize
-from review_isaac_hand_trials import hand_endpoint
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -164,6 +163,24 @@ def schedule(phase):
     return [(number, *cell) for number, group in enumerate(orders, 1) for cell in group]
 
 
+def demo_ready(row, archive, condition):
+    """Only retire a camera capture after a complete, unambiguous demonstration."""
+    if not (row.get("condition") == condition and row.get("video") and row.get("completed")
+            and row.get("endpoint_passed") and not row.get("missing_topics")):
+        return False
+    evidence = archive / row["id"] / "evidence"
+    rviz = evidence / "rviz.mp4"
+    plant = next(evidence.glob("isaac-grasp-*"), None)
+    if (not rviz.is_file() or not rviz.stat().st_size or plant is None
+            or not all(any((plant / name).glob("*.jpg")) for name in ("shoulder", "overview"))):
+        return False
+    if condition == "inside":
+        return bool(row.get("geometric_stop") and row.get("settled_ns") is not None
+                    and row.get("hand_stop_assertions") and not row.get("contacts"))
+    return bool(row.get("localized_3d_green_with_motion") and row.get("dual_rgb_positive_packets")
+                and row.get("hand_stop_assertions") == 0 and row.get("interrupted_during_visit") is False)
+
+
 def score_run(archived):
     result = archived / "metrics.json"
     if result.is_file():
@@ -288,11 +305,8 @@ def main():
         local, archived = args.scratch / name, args.archive / name
         if not (archived / "evidence/run.json").is_file():
             record_video = args.video
-            if (side, condition, speed) == ("left", "outside", 1.):
-                record_video = not any(row["video"] and row["completed"] and hand_endpoint(row)
-                                       and row.get("dual_rgb_localized_clear")
-                                       and (archive / row["id"] / "evidence/rviz.mp4").is_file()
-                                       for row in scores)
+            if args.phase == "formal" and side == "left" and speed == 1.:
+                record_video = not any(demo_ready(row, archive, condition) for row in scores)
             outcome = run_one(dict(id=name, side=side, condition=condition,
                                    hand_speed_scale=speed, arm_speed_scale=args.arm_speed_scale,
                                    trigger_x_m=args.trigger_x_m, video=record_video), local, archived, args.site)
