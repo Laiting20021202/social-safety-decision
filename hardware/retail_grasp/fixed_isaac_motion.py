@@ -579,7 +579,7 @@ def main():
                        help="Run one recorded cycle with a pouch (default) or verify an empty pinch")
     parser.add_argument("--on-nuc", action="store_true",
                         help="Keep the attended empty cycle and feedback loop in the lab container")
-    parser.add_argument("--empty-stream", choices=("steady", "fast-return"),
+    parser.add_argument("--empty-stream", choices=("steady", "fast-return", "flow"),
                         help="Use the right-only, camera-free take13 empty transfer on the lab NUC")
     parser.add_argument("--arm-rate", type=float, default=1.,
                         help="Transit velocity cap multiplier from 1 to 5. Acceleration and jerk retain their base limits.")

@@ -25,7 +25,7 @@ from tracking import PAUSE_LEAD
 from trajectory_profile import FINGER_SPEED
 
 ARCHIVE = "1895ae88078ad293d320aec8dfcb17b4ad708ea02deff627272ab1f064e3df14"
-MODES = ("steady", "fast-return")
+MODES = ("steady", "fast-return", "flow")
 # December 15 empty trial in x9-b3-037. J2 at the shelf approach was reduced
 # from 0.950 to 0.820 rad. The same waypoint is used for the withdrawal.
 PICK = (
@@ -91,7 +91,7 @@ def transit(config, start, *, returning, mode):
     require(mode in MODES, "Unknown empty transfer mode")
     route = (APPROACH, LIFT, config.right_park) if returning else (LIFT, APPROACH, SHELF)
     targets = [(*start[:7], *q, start[-1]) for q in route]
-    return RightTransit(start, targets, config.limits, returning=returning and mode == "fast-return")
+    return RightTransit(start, targets, config.limits, returning=returning and mode != "steady", flow=mode == "flow")
 
 
 class EmptyTransfer(RecordedDrive):

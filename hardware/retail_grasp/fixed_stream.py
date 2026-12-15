@@ -3,18 +3,20 @@ import math
 import time
 
 import numpy as np
+from scipy.interpolate import BPoly
 
 from active.client import curve_samples
 from active.hand_stop import LiftHold
 from fixed_motion import FixedSpanLag
 from native import report
-from trajectory_profile import arm_window
+from trajectory_profile import arm_window, straight_cruise
 from trajectory_profile import ARM_ACCEL, ARM_JERK, ARM_SPEED, BRAKE, HORIZON, Profile, derivative_bound
 
 UPDATE = .020
 TURN = .055
 SPEED = 1.5 * ARM_SPEED
 RETURN_SPEED = 3 * ARM_SPEED
+FLOW_RETURN_SPEED = 2 * ARM_SPEED
 MAX_TRAVEL = ARM_SPEED * (HORIZON + BRAKE / 2)
 
 
@@ -33,16 +35,65 @@ def through_points(poses):
         yield b
 
 
+def cruise_through_turns(poses, speed, returning):
+    """Blend the two internal corners of the empty transfer. Both endpoints stay exact."""
+    delta = np.diff(poses, axis=0)
+    length = np.max(abs(delta), axis=1)
+    if len(length) != 3 or np.any(length <= 2 * TURN):
+        raise ValueError("Expected three empty transfer spans with room for both turns")
+    directions = delta / length[:, None]
+    # The bend connects straight runs at distance TURN on either side of the
+    # waypoint. Cubic smoothstep in velocity integrates to their midpoint
+    # velocity times T, with peak acceleration 1.5*|dv|/T and jerk 6*|dv|/T².
+    # Here T = 2*TURN/rate and |dv| = rate*change.
+    change = np.maximum(1e-12, np.max(abs(np.diff(directions, axis=0)), axis=1))
+    turn_speed = np.minimum(np.sqrt(2 * TURN * ARM_ACCEL / (1.5 * change)),
+                            np.cbrt((2 * TURN)**2 * ARM_JERK / (6 * change)))
+    rates = np.r_[0., np.minimum(ARM_SPEED, turn_speed), 0.]
+    times, knots, data = [0.], [0.], []
+    zero = np.zeros_like(poses[0])
+    data.append((poses[0], zero, zero))
+    for i, unit in enumerate(directions):
+        start, end = poses[i:i+2]
+        if i:
+            start = start + TURN * unit
+            half = TURN / rates[i]
+            knots.extend((times[-1] + half, times[-1] + 2 * half))
+            times.append(knots[-1])
+            data.append((start, rates[i] * unit, zero))
+        if i < 2:
+            end = end - TURN * unit
+        # Retain the base speed on the short leg immediately beside the shelf.
+        cap = ARM_SPEED if i == (0 if returning else 2) else speed
+        limits = [np.full_like(unit, x) for x in (cap, ARM_ACCEL, ARM_JERK)]
+        part = straight_cruise(start, end, rates[i:i+2, None] * unit, limits, np.inf)
+        if part is None:
+            raise ValueError("Insufficient straight travel for the checked cruise")
+        times.extend(times[-1] + part.x[1:])
+        data.extend((q, v, zero) for q, v in zip(part(part.x[1:]), part.derivative()(part.x[1:]), strict=True))
+        knots.append(times[-1])
+    return BPoly.from_derivatives(times, data), np.asarray(knots)
+
+
 class RightTransit(Profile):
     """A fixed finger opening and a single time origin until the next measured stop."""
 
-    def __init__(self, start, targets, limits, *, returning=False):
+    def __init__(self, start, targets, limits, *, returning=False, flow=False):
         poses = np.asarray([start, *targets], dtype=float)
         if (len(poses) < 3 or poses.shape[1:] != (15,) or not np.isfinite(poses).all()
                 or np.any(poses[:, :7] != poses[0, :7]) or np.any(poses[:, -1] != poses[0, -1])):
             raise ValueError("Expected a right-only transit at constant opening")
         speed = RETURN_SPEED if returning else SPEED
-        super().__init__(poses[0], list(through_points(poses)), arm_speed=speed, blend=True)
+        if flow:
+            speed = FLOW_RETURN_SPEED if returning else SPEED
+            self.curve, self.knots = cruise_through_turns(poses, speed, returning)
+            self.duration = float(self.knots[-1])
+            self.velocity = self.curve.derivative()
+            self.acceleration = self.velocity.derivative()
+            self.brake = BRAKE
+            self.stop_at_knots = False
+        else:
+            super().__init__(poses[0], list(through_points(poses)), arm_speed=speed, blend=True)
         if returning:
             self.brake = .230
         # Keep the previous maximum buffered angular travel, including the brake.

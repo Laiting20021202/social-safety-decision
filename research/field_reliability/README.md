@@ -22,12 +22,16 @@
 ```bash
 K=/path/to/private/j4-trial
 run_probe() {
+  local -a site_mount=()
+  if [[ -n "${SITE_YAML:-}" ]]; then
+    site_mount=(-v "$SITE_YAML:/controllers.yaml:ro")
+  fi
   docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges \
     --user "$(id -u):$(id -g)" -e HOME=/tmp -e ROS_DOMAIN_ID=189 -e ROS_LOCALHOST_ONLY=1 \
     -e OPENBLAS_NUM_THREADS=1 -e OMP_NUM_THREADS=1 \
     -v "$PWD/hardware/retail_grasp:/task:ro" -v "$PWD/hardware/hand_guided:/guide:ro" \
     -v "$PWD/.agents/skills/openarm-can-diagnostics/scripts:/can_tools:ro" \
-    -v "$K/return-stream:/case:ro" \
+    -v "$K/${CASE_DIR:-return-stream}:/case:ro" "${site_mount[@]}" \
     -v "$PWD/research/field_reliability/probe_empty_return.py:/probe.py:ro" \
     --entrypoint bash laiting-isaac-verified-control:humble /opt/right-curl/app/env.sh bash -ec \
     'export PYTHONPATH="/task:/task/single:/guide:/can_tools:${PYTHONPATH:-}"
@@ -38,6 +42,37 @@ run_probe --delay-ms 0
 run_probe --delay-ms 55 --fixed-horizon
 run_probe --delay-ms 55
 run_probe --delay-ms 100
+```
+
+### 站點單一軌跡與 flow 模式比較
+
+同一台工作站的 Humble JTC 2.50.2 在 localhost domain 189 分別接收有限軌跡串流、單一 `FollowJointTrajectory` goal，以及採用站點 YAML 的單一 goal。後者只載入固定版本的右臂控制器設定，未執行站點 MoveIt、Unity 或實機驅動。站點的控制器管理器為 100 Hz，右 JTC 以 50 Hz 回報位置。該設定未發布速度，因此用最後 250 ms 的位置變化量查核是否停穩。[站點右臂設定](https://github.com/hrc-pme/openarm_dev/blob/c5dd41c7c94e871e811b919c25d1a99c8113e272/docker/openarm_v10_bimanual_moveit_controllers.yaml) · [啟動與 Unity 差異](../../hardware/retail_grasp/FIXED_NEW_NUC.md#optional-right-arm-empty-transfer)
+
+| 在 mock 注入的延遲 | 相同軌跡或姿態的結果 |
+|---|---|
+| 100 ms，原 `fast-return` 的 33.50 s | 有限串流逾期而停。同一軌跡的一次性 goal 在探針設定和站點 YAML 兩組均抵達 park。 |
+| 100 ms，`flow` 的 29.42 s | 這是與原曲線 33.50 s 最接近的規劃姿態，最大單軸差 0.000520 rad。串流完成回程。另在去程與回程各自的 20 s 注入，兩段分別抵達貨架及 park。 |
+| 250 ms，對應姿態 | 原曲線在 33.50 s 測試點後延遲取消站點單一 goal，JTC 參考最多前移 0.02132 rad。`flow` 在 29.42 s 失去更新後按有限軌跡煞停，參考最多前移 0.01750 rad。兩組最後 250 ms 的模擬位置均無變化。 |
+
+從封存的承重參考起算，舊／新去程為 113.851／75.696 s，回程為 76.565／68.594 s。各段去除首尾兩秒後，七軸速度均低於 0.005 rad/s 的規劃時間由去程 4.84 s、回程 3.24 s 各降到零。右 J2 的模型峰值靜態誤差從約 0.0351 降至 0.0343 rad。這些時間及角度差來自曲線比較，當日實機漏窗原因與機械停距仍未量得。
+
+四組 MoveIt 檢查涵蓋 58,858 個狀態。另從取物前的停姿執行完整 `execute_empty()`，以虛擬關節與夾爪回授配合真正的離線 MoveIt，經 77 次規劃請求完成夾取、放開及回到 park。JTC 注入試驗獨立執行。執行套件核對 134 個項目，六組錯誤的 CAN 或重力設定及三組不支援的 CLI 組合均遭拒絕。本批 retail 測試通過 686 項，另有兩個既有警告。[逐組數值與證據](../../results/shelf_restock/bringup-comparison-20261215.json)
+
+沿用上方 `run_probe`，指定站點 YAML 的本機絕對路徑。其 Git blob 為 `873bdff7185adfbf995397a18f400135362b4b17`，探針會核對 SHA-256。去程改掛 `stream-pause` 的實測起點，回程使用預設的 `return-stream`。兩者均唯讀。
+
+```bash
+controller_yaml=/path/to/pinned/openarm_v10_bimanual_moveit_controllers.yaml
+run_probe --delay-ms 100
+run_probe --one-goal --delay-ms 100
+SITE_YAML="$controller_yaml" run_probe --one-goal --site-yaml /controllers.yaml --delay-ms 100
+SITE_YAML="$controller_yaml" run_probe --one-goal --site-yaml /controllers.yaml --delay-ms 250 --cancel
+for delay in 0 100 250; do
+  run_probe --flow --at 29.42 --delay-ms "$delay"
+done
+run_probe --flow --at 33.5 --delay-ms 100
+run_probe --flow --at 20 --delay-ms 100
+run_probe --flow --at 20 --delay-ms 250
+CASE_DIR=stream-pause run_probe --flow --outbound --at 20 --delay-ms 100
 ```
 
 ## 左肩 J2 在觀察點暫停

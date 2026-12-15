@@ -1,16 +1,18 @@
 """No sockets or controller launch. Exercise the empty-transfer guards on a virtual clock."""
 
 import time
+import threading
 from types import SimpleNamespace as NS
 from unittest.mock import Mock
 
 import numpy as np
 import pytest
 from fixed_empty import CLOSED, OPEN, PICK, SHELF, EmptyTransfer, transit, verify_route
-from fixed_motion import CheckedPublisher, FixedSpanLag, FixedWaypointLag
-from fixed_stream import MAX_TRAVEL, UPDATE, StationaryLeft
+from fixed_motion import CheckedPublisher, FixedSpanLag, FixedWaypointLag, TrackingWriter
+from fixed_stream import MAX_TRAVEL, TURN, UPDATE, StationaryLeft
 from route import ENCODER_TICK, FINGER, JOINTS, LEFT_FINGER
 from tracking import TrackingProgress
+from trajectory_profile import ARM_ACCEL, ARM_JERK, derivative_bound
 
 # December 15 withdrawal and the stationary JTC reference observed after its last window.
 START = (
@@ -144,8 +146,10 @@ def fixture(monkeypatch, *, arm=PARK, width=0.0002):
     return drive, state, clock
 
 
-def test_complete_empty_order_with_no_waypoint_stops(monkeypatch):
+@pytest.mark.parametrize("mode", ["fast-return", "flow"])
+def test_complete_empty_order_with_no_waypoint_stops(monkeypatch, mode):
     drive, state, _ = fixture(monkeypatch)
+    drive.mode = mode
     drive.execute_empty()
     np.testing.assert_allclose(state.q[7:14], PARK, atol=1e-12)
     assert state.q[-1] == pytest.approx(0.025637)
@@ -209,3 +213,69 @@ def test_foreign_archive_is_rejected(tmp_path):
     archive.write_bytes(b"")
     with pytest.raises(RuntimeError, match="selected take13"):
         verify_route(config(), archive, "steady")
+
+
+@pytest.mark.parametrize("returning", [False, True])
+def test_flow_preserves_endpoints_and_braking_budget_while_blending_turns(returning):
+    from fixed_empty import APPROACH, LIFT
+
+    start = (*([0.] * 7), *(START if returning else PICK), OPEN if returning else CLOSED)
+    end = (*start[:7], *(PARK if returning else SHELF), start[-1])
+    path = transit(config(), start, returning=returning, mode="flow")
+    previous = transit(config(), start, returning=returning, mode="fast-return")
+    assert path.duration < previous.duration
+    assert min(path.lookahead) >= .135 - 1e-12
+    np.testing.assert_allclose(path.curve([0., path.duration]), [start, end], atol=1e-12)
+    np.testing.assert_allclose(path.velocity([0., path.duration]), 0., atol=1e-12)
+    for order, limit in enumerate((.070 if returning else .0525, ARM_ACCEL, ARM_JERK), 1):
+        assert max(derivative_bound(path.curve.derivative(order))) <= limit + 1e-10
+    corners = [APPROACH, LIFT] if returning else [LIFT, APPROACH]
+    for t, q in zip(path.knots[[2, 5]], corners, strict=True):
+        assert max(abs(path.curve(t)[7:14] - q)) < TURN
+        assert max(abs(path.velocity(t))) > .01
+    for order in (0, 1, 2):
+        curve = path.curve.derivative(order)
+        times = path.curve.x[1:-1]
+        np.testing.assert_allclose(curve(times - 1e-8), curve(times + 1e-8), atol=2e-9)
+    stops = np.minimum(path.grid + path.lookahead + path.brake / 2, path.duration)
+    assert np.max(abs(path.curve(stops) - path.curve(path.grid))) <= MAX_TRAVEL + 1e-10
+    for _, points in path.sample_batches():
+        np.testing.assert_allclose(points[:, :7], 0., atol=1e-12)
+        np.testing.assert_allclose(points[:, -1], start[-1], atol=1e-12)
+
+
+def test_flow_rejects_too_short_straight_span():
+    from fixed_empty import APPROACH
+    start = (*([0.] * 7), *APPROACH, OPEN)
+    with pytest.raises(ValueError, match="room for both turns"):
+        transit(config(), start, returning=True, mode="flow")
+
+
+def test_tracking_disk_wait_cannot_block_refresh_or_drop_a_record():
+    ready, release = threading.Event(), threading.Event()
+    written = []
+
+    def slow_io(line):
+        ready.set()
+        assert release.wait(timeout=3)
+        written.append(line)
+
+    trace = TrackingWriter(NS(write=slow_io))
+    try:
+        trace.write(0)
+        assert ready.wait(timeout=2)
+        for line in range(1, 128):
+            trace.write(line)
+        with pytest.raises(RuntimeError, match="backlog"):
+            trace.write(128)
+    finally:
+        release.set()
+        trace.close()
+    assert written == list(range(128))
+
+
+def test_tracking_reports_last_io_failure():
+    trace = TrackingWriter(NS(write=Mock(side_effect=OSError("write failed"))))
+    trace.write("last")
+    with pytest.raises(OSError, match="write failed"):
+        trace.close()

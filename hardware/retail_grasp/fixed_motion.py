@@ -1,6 +1,8 @@
 """JTC playback of fixed hardware waypoints with an independent hand-stop lease."""
 
 import argparse
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 import hashlib
 import json
@@ -129,6 +131,27 @@ class CheckedPublisher:
         if before_send is not None:
             before_send()
         self.publisher.publish(message)
+
+
+class TrackingWriter:
+    """Keep disk waits outside the empty transfer loop without discarding records."""
+
+    def __init__(self, stream):
+        self.stream = stream
+        self.pending = deque()
+        self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="arm-trace")
+
+    def write(self, line):
+        while self.pending and self.pending[0].done():
+            self.pending.popleft().result()
+        if len(self.pending) >= 128:
+            raise RuntimeError("Tracking output backlog exceeded 128 records")
+        self.pending.append(self.worker.submit(self.stream.write, line))
+
+    def close(self):
+        self.worker.shutdown(wait=True)
+        for result in self.pending:
+            result.result()
 
 
 class Interlock:
@@ -689,7 +712,11 @@ def controller_session(config, interlock_factory, folder, *, operator=None):
             _, q, _ = node.state(startup_deadline=time.monotonic()+5, require_pair=True)
             node.existing_hold(q, buses=config.buses, previous_right_hold=getattr(config, "previous_right_hold", None))
             node.limits = config.limits
-            node.record_tracking(stack.enter_context((folder / "tracking.jsonl").open("x", buffering=1)))
+            trace = stack.enter_context((folder / "tracking.jsonl").open("x", buffering=1))
+            if on_nuc and getattr(config, "empty_stream", None) == "flow":
+                trace = TrackingWriter(trace)
+                stack.callback(trace.close)
+            node.record_tracking(trace)
             left_finger = dict(zip(node.last[1].name, node.last[1].position))[LEFT_FINGER]
             request = {**config.request, "active": True, "joints": dict(zip(JOINTS, q)) | {LEFT_FINGER: left_finger}}
             (folder / "request.json").write_text(json.dumps(request, allow_nan=False))

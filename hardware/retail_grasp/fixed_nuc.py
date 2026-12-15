@@ -106,6 +106,7 @@ def run(mode=None):
     if mode is not None:
         from fixed_empty import EmptyTransfer, verify_route
         verify_route(config, folder/"validation.zip", mode)
+        config.empty_stream = mode
     if os.getenv("ROS_DOMAIN_ID") != str(config.control_domain) or os.getenv("ROS_LOCALHOST_ONLY") != "0":
         raise RuntimeError("Wrong New NUC ROS graph")
     with closing(Wire(buses=motor_names(config.buses))) as wire:
