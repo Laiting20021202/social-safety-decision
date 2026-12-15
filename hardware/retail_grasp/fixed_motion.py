@@ -28,9 +28,9 @@ from fixed_stop import STOP_AGE_NS, StopLease, fresh_pair
 from motion import FINGER_TOL, PERIOD, Player, TrackingLag, errors
 from trajectory_profile import ARM_SPEED, BRAKE, FINGER_SPEED, HORIZON
 from native import BROADCAST, CLAIMS, TYPE, Native, report
-from route import ARM, FINGER, JOINTS, LEFT_FINGER, PINCH, REST_ENCODER_BAND, SHELF
+from route import ARM, ENCODER_TICK, FINGER, JOINTS, LEFT_FINGER, PINCH, REST_ENCODER_BAND, SHELF
 from single.planner import dense
-from tracking import EndpointCorrection, MAX_LEAD, TrackingProgress
+from tracking import EndpointCorrection, MAX_LEAD, PAUSE_LEAD, TrackingProgress
 from trajectory_profile import Profile as Trajectory, arm_window
 from wire import checked, decode
 
@@ -121,11 +121,13 @@ class CheckedPublisher:
     def __init__(self, publisher, interlock):
         self.publisher, self.interlock = publisher, interlock
 
-    def publish(self, message):
+    def publish(self, message, *, before_send=None):
         revision = getattr(self.interlock, "revision", 0)
         self.interlock.check()
         if revision != getattr(self.interlock, "revision", 0):
             raise LiftHold("Rebuild the command from the measured hold")
+        if before_send is not None:
+            before_send()
         self.publisher.publish(message)
 
 
@@ -287,6 +289,7 @@ def straight_waypoints(start, targets):
 
 class Drive:
     resume_approach = False
+    early_trim = False
     at_endpoint = staticmethod(stationary)
 
     def __init__(self, node, config, planner, interlock, q, *, right_only=False, arm_sides=("left", "right")):
@@ -328,6 +331,7 @@ class Drive:
     def endpoint(self, target, *, finger=False):
         stop_at = time.monotonic() + 3.
         first = None
+        stable = previous = anchor = None
         epoch = self.player.scene_resumes
         while time.monotonic() < stop_at:
             q, v = self.poll()
@@ -339,8 +343,23 @@ class Drive:
                     first = stamp
                 if stamp - first >= 250_000_000:
                     return
+                stable = None
             else:
                 first = None
+                # An empty right-arm endpoint can be motionless outside tolerance.
+                # Hand it to the existing checked trim, never count it as reached.
+                if (self.early_trim and not finger and max(map(abs, v[:-1])) <= SPEED_TOL
+                        and PARK_TOL < errors(q, target)[0] < PAUSE_LEAD
+                        and abs(q[-1]-target[-1]) <= FINGER_TOL):
+                    stamp = self.player.feedback_stamp
+                    if (stable is None or not 0 <= stamp - previous <= 80_000_000
+                            or errors(q, anchor)[0] > 2 * ENCODER_TICK):
+                        stable, anchor = stamp, tuple(q)
+                    previous = stamp
+                    if stamp - stable >= 500_000_000:
+                        break
+                else:
+                    stable = None
             self.node.pump(.022)
         q, v = self.poll()
         if epoch != self.player.scene_resumes:
@@ -432,18 +451,32 @@ class Drive:
 
     def follow_profile(self, side, path, goal, *, settle_at=None, period=PERIOD, grid=False):
         epoch = self.player.scene_resumes
+        publisher = self.player.arm[side]
+        stream = None
+        if grid:
+            from fixed_stream import PreparedStream, UPDATE
+            if period != UPDATE or side != "right":
+                raise ValueError("Expected the checked 20 ms right-arm stream")
+            stream = PreparedStream(self, path)
         origin = self.node.get_clock().now().nanoseconds
         next_send = 0.
         covered = None
         response = TrackingProgress(following_shoulder=(
-            grid and side == "right" and getattr(self.node, "empty_cycle", False) is True
+            grid and getattr(self.node, "empty_cycle", False) is True
         ))
         while True:
+            if stream:
+                stream.begin_poll()
             self.node.pump(min(.015, period / 4))
+            if stream:
+                stream.end_pump()
             actual, _ = self.poll()
+            if stream:
+                stream.end_poll()
             if epoch != self.player.scene_resumes:
                 raise LiftHold("Continue the fixed span from the measured hold")
-            elapsed = (self.node.get_clock().now().nanoseconds - origin) * 1e-9
+            elapsed_ns = self.node.get_clock().now().nanoseconds - origin
+            elapsed = elapsed_ns * 1e-9
             desired = path.sample(elapsed)[0]
             error = errors(actual, desired)[0]
             if (error > MAX_LEAD or covered is not None
@@ -454,17 +487,20 @@ class Drive:
                        error_rad=error, feedback_stamp_ns=self.player.feedback_stamp)
                 raise FixedSpanLag(f"Fixed path tracking lag at {JOINTS[axis]}: {error:.5f} rad. "
                                    "Holding the last finite trajectory for measured revalidation")
-            if covered is not None and covered < path.duration and elapsed >= covered:
+            if stream:
+                covered = stream.update(origin, elapsed_ns, publisher)
+            elif covered is not None and covered < path.duration and elapsed >= covered:
                 raise FixedSpanLag("Trajectory refresh missed. Holding last finite trajectory")
-            if elapsed >= next_send and covered != path.duration:
-                scheduled = int(elapsed / period) * period if grid else elapsed
-                window, covered = path.window(scheduled)
+            elif elapsed >= next_send and covered != path.duration:
+                window, covered = path.window(elapsed)
                 if covered <= elapsed:
                     raise FixedSpanLag("Next trajectory window expired before publication")
-                self.player.arm[side].publish(arm_window(window, origin, side))
-                next_send = scheduled + period
+                publisher.publish(arm_window(window, origin, side))
+                next_send = elapsed + period
             if elapsed >= path.duration:
                 break
+        if stream:
+            stream.report()
         self.player.command = goal
         self.endpoint(goal if settle_at is None else settle_at)
 

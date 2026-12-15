@@ -1,0 +1,181 @@
+{
+  "date": "2026-12-15",
+  "scope": "Workstation offline checks of an opt-in empty right-arm transfer after handover. No NUC deployment, actuation or physical remeasurement.",
+  "baseline_commit": "6d198ffcab688114f62808ac6273a8a77b347409",
+  "previous_physical_handover": "take13-right-empty-20261215.json",
+  "selection": {
+    "required_options": "--payload empty --on-nuc --empty-stream steady|fast-return",
+    "default_without_empty_stream": "archived take13 recorded replay",
+    "required_archive_sha256": "1895ae88078ad293d320aec8dfcb17b4ad708ea02deff627272ab1f064e3df14",
+    "left": "supported near home and monitored",
+    "payload": "empty",
+    "live_hand_detection": false,
+    "gravity_scale_both": 0.6,
+    "gravity_cap_nm_each": 2.0,
+    "outbound_cap_rad_s": 0.0525,
+    "return_cap_rad_s": {
+      "steady": 0.0525,
+      "fast-return": 0.105
+    },
+    "max_future_joint_reference_travel_rad": 0.0175,
+    "physical_stopping_distance_measured": false
+  },
+  "moveit": {
+    "scene": "Recorded robot and shelf. Measured and held-reference starts, including finite braking paths. Both modes share the outbound profile.",
+    "total_states": 117672,
+    "checks": [
+      {
+        "leg": "steady_outbound",
+        "start": "measured",
+        "states": 18938,
+        "planned_duration_s": 114.225616
+      },
+      {
+        "leg": "steady_outbound",
+        "start": "reference",
+        "states": 18824,
+        "planned_duration_s": 113.851456
+      },
+      {
+        "leg": "steady_return",
+        "start": "measured",
+        "states": 23396,
+        "planned_duration_s": 118.931764
+      },
+      {
+        "leg": "steady_return",
+        "start": "reference",
+        "states": 23431,
+        "planned_duration_s": 118.868704
+      },
+      {
+        "leg": "fast-return_return",
+        "start": "measured",
+        "states": 16521,
+        "planned_duration_s": 76.628206
+      },
+      {
+        "leg": "fast-return_return",
+        "start": "reference",
+        "states": 16562,
+        "planned_duration_s": 76.565147
+      }
+    ]
+  },
+  "right_j2_gravity_model": {
+    "model": "Static URDF gravity residual after limited feedforward, divided by position gain. Excludes inertia, friction and contact.",
+    "historical_pause_reference_minus_encoder_rad": 0.066513336,
+    "historical_pause_estimated_static_error_rad": 0.03734674,
+    "historical_pause_requested_advance_in_120ms_rad": 0.000581052,
+    "samples_per_outbound_profile": 301,
+    "previous_approach_rad": 0.949992335,
+    "revised_approach_rad": 0.82,
+    "previous_outbound_peak_estimated_j2_error_rad": 0.053616013,
+    "revised_outbound_peak_estimated_j2_error_rad": 0.035115396,
+    "revised_outbound_peak_estimated_error_any_arm_joint_rad": 0.042084059
+  },
+  "return_controller_probe": {
+    "hardware_plugin": "mock_components/GenericSystem",
+    "test_controller": "ROS 2 Humble joint_trajectory_controller 2.50.2 at 100 Hz",
+    "previous_nuc_controller_version": "2.53.1",
+    "domain": 189,
+    "network": "loopback only",
+    "isolation": "The fixed-horizon comparison uses the same revised code and changes only lookahead. Delays were injected once around 33.5 s into the mock fast return.",
+    "measurement": "Send gaps include successful publications only. For a missed refresh the rejected interval is excluded. Park error and final speed use mock controller feedback.",
+    "runs": [
+      {
+        "log": "run-final-clean.log",
+        "sha256": "5b14b0a1305805fa894467b1839946e1c9592a3fe4ce1782d23bdab0e6348b8e",
+        "window": "adaptive",
+        "injected_delay_ms": 0,
+        "injected_at_s": null,
+        "result": "reached_park",
+        "sent_and_observed_commands_each": 3816,
+        "max_between_successful_sends_ms": 26.354277,
+        "final_mock_park_error_rad": 0.0,
+        "final_mock_feedback_speed_rad_s": 0.0
+      },
+      {
+        "log": "run-final-old55.log",
+        "sha256": "2adf6be1c096d1a678c1746bd98c118a43ec0375afc275541199ab14e6733c3e",
+        "window": "fixed_51.7_ms",
+        "injected_delay_ms": 55,
+        "injected_at_s": 33.501848,
+        "result": "missed_refresh_held_last_finite_trajectory",
+        "sent_and_observed_commands_each": 1676,
+        "max_between_successful_sends_ms": 26.234463,
+        "final_mock_park_error_rad": 1.420633816,
+        "final_mock_feedback_speed_rad_s": 0.0
+      },
+      {
+        "log": "run-final-rev55.log",
+        "sha256": "5ccac8fbb323a2213eac70b697188781e4d7f3090ed5a087656eddacbf2eb59e",
+        "window": "adaptive",
+        "injected_delay_ms": 55,
+        "injected_at_s": 33.504045,
+        "result": "reached_park",
+        "sent_and_observed_commands_each": 3814,
+        "max_between_successful_sends_ms": 62.633317,
+        "final_mock_park_error_rad": 0.0,
+        "final_mock_feedback_speed_rad_s": 0.0
+      },
+      {
+        "log": "run-final-guard100.log",
+        "sha256": "f7888e6131c880896ebb380fca38bc735cdcca9ebf4ce2558820a8860ec60068",
+        "window": "adaptive",
+        "injected_delay_ms": 100,
+        "injected_at_s": 33.505162,
+        "result": "missed_refresh_held_last_finite_trajectory",
+        "sent_and_observed_commands_each": 1676,
+        "max_between_successful_sends_ms": 26.491301,
+        "final_mock_park_error_rad": 1.420632709,
+        "final_mock_feedback_speed_rad_s": 0.0
+      }
+    ],
+    "physical_missed_refresh_cause_identified": false
+  },
+  "verification": {
+    "offline_cli_modes_read_archive_and_checked_joint_values_each": 72485,
+    "local_bundle_unique_entries": 134,
+    "on_nuc_with_package_rejected": true,
+    "retail_pytest": {
+      "passed": 680,
+      "warnings": 2,
+      "excluded": [
+        "sim3d",
+        "shoulder_view"
+      ]
+    },
+    "reproduction": "../../research/field_reliability/README.md#12-月-15-日空夾回程的隔離-jtc-重播",
+    "source_sha256": {
+      "hardware/retail_grasp/fixed_empty.py": "1d9642fd44ac5acdaa906976202d54144a13f6ee24ef5a91e452b5aeac7f77ce",
+      "hardware/retail_grasp/fixed_stream.py": "58ab4040d94ff183d8a0f13ea3dcb6b439be94df5fba8fdea3f23c59fe171e69",
+      "hardware/retail_grasp/fixed_motion.py": "8d2e848d57d249fb487f7920266a1b8a04da85532e66475c6d3539c24fa2f7c2",
+      "hardware/retail_grasp/tracking.py": "4f800bca93e3421e7dedc6c63d8cdb25b0db4bf18bd61521867536a81812e0f0",
+      "research/field_reliability/probe_empty_return.py": "137dc45cc82f54a424f828baf96a3727386285a7a45b8e9926a100f44eb3e3b7"
+    }
+  },
+  "private_evidence": {
+    "root": "openarm-take13-20261215-foBu1QYz",
+    "log_directory": "afternoon-offline",
+    "sha256_by_relative_path": {
+      "afternoon-offline/checked-paths.json": "610f926afcdfda1d11ec194cca78c7647b00198bc1f1e74b48b1bf48f3b8068a",
+      "afternoon-offline/verify-moveit.log": "235cfdd3c039304266f4ec3e40a6d5d0a0a1110412ed69e9d85cb31af48578c1",
+      "afternoon-offline/verify-moveit.py": "b2a2ea887f272caa17033c4d90cf592a5d200d03dc2bc1306d0b2f55c999155d",
+      "afternoon-offline/gravity-estimate.log": "992b08061d7bccad95d174810699705d8744891e345912dc8646d3ea8357703f",
+      "afternoon-offline/estimate.py": "02211a91ef16d64cd92644c169390d865ca3bfe5bfb7b16188de0954425a7c27",
+      "afternoon-offline/probe-reproduction.txt": "a8f2184c38567d214ee84cef16d77bc72a50eb8d01073e757740cc104ab5a7a8",
+      "afternoon-offline/both-modes-final.log": "7f84d113ad3bc683a4c329f31538dd3ab44040a1f69dc1e771d92c03017b3f22",
+      "afternoon-offline/packaging-check.log": "2eb66781ac1e060d5417b46935a2ef6f96dbb91f3f40f460f890b7d56f390e02",
+      "afternoon-offline/rejected-package.log": "fa8a288a5d0d6b604b6b5dbb505e1a4040319189f0c777549118ad71fca88fa9",
+      "afternoon-offline/final-tests.log": "50b16a6d40c48c1adc85f4c485da01a7f716d1f9a891970ed780ed390c385aca",
+      "j4-zero-pbwsQka4/return-stream/native.urdf": "0b520a6e3f58487b54811fb3f1b83c8fde9b5a3ad1151577c963152450fda5fb",
+      "j4-zero-pbwsQka4/return-stream/actual-start.json": "f4ebccb21b8c3065a26cdc4ebeb69f4325d8cdc9f3fb68aa434f9a40f18a71d4",
+      "j4-zero-pbwsQka4/stream-pause/actual-start.json": "b093cffc1d2df9f82f4d83b517413d82130acda0af825d2c37ff3a75ff62ad92",
+      "j4-zero-pbwsQka4/stream-pause/tracking.jsonl": "d384b48717c8f9bf302a040659699f370b59c2462368a3acd4f5444e6d4af86b",
+      "j4-zero-pbwsQka4/held-pickup/request.json": "d6fc8dc1d53728b953f5b5bcba1b6c83eaf5f4b55d62f05d59c931c568f77929",
+      "j4-zero-pbwsQka4/held-pickup/robot.srdf": "dba73d593eb3e8fd0f2a6eb3ffac360000e61fa38a8b6edb63fffef9e6755816",
+      "j4-zero-pbwsQka4/held-pickup/checked.json": "b42fede99bc168ec64242b8023f25c12b6c5e850d74c49a808b469dc17717ed2"
+    }
+  }
+}

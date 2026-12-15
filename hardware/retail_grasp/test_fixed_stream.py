@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from scipy.interpolate import BPoly
 
-from fixed_motion import Drive, FixedSpanLag
+from fixed_motion import CheckedPublisher, Drive, FixedSpanLag
 from fixed_stream import RightTransit, SPEED, UPDATE
 from trajectory_profile import ARM_SPEED, HORIZON, BRAKE
 
@@ -68,7 +68,7 @@ def test_stream_publishes_checked_windows_and_settles_only_at_end(fault):
         tick[0] += .3 if fault == "overdue" and tick[0] > .04 else dt
     clock = NS(now=lambda: NS(nanoseconds=round(tick[0]*1e9)))
     drive.node = NS(stage='test', pump=pump, get_clock=lambda: clock)
-    drive.player = NS(scene_resumes=0, arm={'right':NS(publish=sent)},feedback_stamp=1000)
+    drive.player = NS(scene_resumes=0, arm={'right':CheckedPublisher(NS(publish=sent), NS(check=lambda: None))},feedback_stamp=1000)
     def poll():
         q = p.sample(tick[0])[0]
         if fault == "lead":

@@ -84,13 +84,28 @@ One attended trial followed a modified take13 route through pickup, shelf and re
 
 At the operator handover, both hardware interfaces deactivated and the controller exited cleanly at 13:34:24. The last CAN replies from all 16 drives reported disabled. At 13:35:10 Docker stopped `openarm-dev-lab` with restart policy `no`. Only the idle sleep process and ROS CLI daemon remained when Docker's timeout ended in SIGKILL (exit 137, OOM false). Other containers remained in place. Hardware testing paused at handover. [Shutdown and final readback](../../results/shelf_restock/take13-right-empty-20261215.json).
 
-The reusable trajectory code checks a spline between measured stops and the finite braking path that each 20 ms command window can leave behind. On an empty right-arm stream, J2 may continue below 0.078 rad of lag while 120 ms checks confirm at least 0.002 rad of forward progress with less than 0.012 rad of additional lag. The 0.105 rad hard limit still applies. The private runner selected the physical route and its continuations. The full retail suite passed 666 tests with two existing warnings. The 13 focused tests exercise interpolation, joint and braking limits, missed windows, right-shoulder tracking and left-arm hold detection. Run it from the checkout root on ROS 2 Humble. [Trajectory code](fixed_stream.py) · [Offline tests](test_fixed_stream.py) · [Measured trace and test results](../../results/shelf_restock/take13-right-empty-20261215.json).
+The private runner checked the spline and the finite braking path for each 20 ms command window. Its right J2 tracking check required at least 0.002 rad of measured progress per 120 ms while lag was below 0.078 rad, with less than 0.012 rad of additional lag. The hard limit was 0.105 rad. That revision passed 666 retail tests with two existing warnings. Its 13 focused tests covered interpolation, joint and braking limits, missed windows, right-shoulder tracking and left-arm hold detection. Run the focused tests from the checkout root on ROS 2 Humble. [Trajectory code](fixed_stream.py) · [Offline tests](test_fixed_stream.py) · [Measured trace and test results](../../results/shelf_restock/take13-right-empty-20261215.json).
 
 ```bash
 source /opt/ros/humble/setup.bash
 export PYTHONPATH="$PWD/hardware/retail_grasp:$PWD/hardware/retail_grasp/single:$PWD/hardware/hand_guided:$PWD/.agents/skills/openarm-can-diagnostics/scripts:${PYTHONPATH:-}"
 python3 -m pytest -q hardware/retail_grasp/test_fixed_stream.py
 ```
+
+### Optional right-arm empty transfer
+
+The usual `--payload empty --on-nuc` command selects the archived replay. Add one of the following explicit modes to check the modified right-only route offline. Both commands read the original take13 validation ZIP, check its hash and joint limits, and sample the nominal splines and braking paths locally.
+
+```bash
+./hardware/retail_grasp/fixed-test motion --isaac-recording /path/to/validation.zip --payload empty --on-nuc --empty-stream steady --check
+./hardware/retail_grasp/fixed-test motion --isaac-recording /path/to/validation.zip --payload empty --on-nuc --empty-stream fast-return --check
+```
+
+Both modes hold the left arm at its supported near-home pose. The right arm moves from park to pickup, closes the empty gripper, then travels through lift and shelf approach to the shelf. After opening the gripper, it withdraws through the same approach and lift to park. The outbound transfer cap is 0.0525 rad/s. The return cap is 0.0525 rad/s in `steady` and 0.105 rad/s in `fast-return`. In the unloaded static model, moving the right J2 shelf approach from 0.950 to 0.820 rad reduced the estimated peak J2 error on the outbound leg from 0.05362 to 0.03512 rad. At the earlier physical carry pause the measured J2 lag was 0.06651 rad, while the static model predicted 0.03735 rad. Friction, contact and inertial loads remain unmeasured. [Trajectory and gripper implementation](fixed_empty.py) · [Offline measurements](../../results/shelf_restock/empty-stream-offline-20261215.json).
+
+For a moving right J2 with 0.066–0.078 rad of lag, the software checks progress every 120 ms. A positive requested advance requires at least half that advance in the commanded direction, bounded between one encoder tick and 0.002 rad. An increase in lag of 0.012 rad or a 0.105 rad error stops the stream. A stationary endpoint outside 0.015 rad but below 0.066 rad can enter a MoveIt-checked correction after 500 ms of stable, advancing feedback. Arrival still requires 250 ms within tolerance. The stream checks each finite braking path and adjusts its refresh deadline to local velocity. Its 0.0175 rad limit bounds future reference travel per joint. Physical stopping distance remains unmeasured.
+
+The empty gripper holds 2.0 mm closed or 25.7 mm open. Each transition requires at least 15 distinct CAN readings spanning 0.50 s, position within 0.5 mm of target, CAN and ROS widths within 0.2 mm, and absolute shaft torque below 0.10 Nm. The stream continues monitoring the hold. A physical run requires the operator to return the machine explicitly, both arms supported, a cleared workcell, and the previously verified driver and controllers already running with gravity scale 0.6 and 2.0 Nm caps on both arms. The launcher requires an attended SSH heartbeat and never starts the driver. The camera-free route has no live A–F hand check. The afternoon validation ran offline after both arms were disabled and the lab container was stopped. [Startup and DDS checks](#empty-gripper-replay-on-the-new-nuc) · [Controller probe and reproduction](../../research/field_reliability/README.md#12-月-15-日空夾回程的隔離-jtc-重播).
 
 ### Left shoulder hold at the observation waypoint
 
@@ -222,6 +237,7 @@ flowchart LR
             Driver["OpenArm V10 controllers / openarm_dev_lab"]
             Readback["Read-only cod_fixed_controller_readback"]
             NucReplay["fixed_nuc.py / optional base-speed empty replay"]
+            EmptyTransfer["fixed_empty.EmptyTransfer / steady or fast-return / right arm and empty gripper"]
             RightTrial["Private right-only empty trial / fixed_stream.RightTransit"]
             NucWire["Passive candump / right can1 and left can2"]
             NucHold["RecordedDrive / already reached left observation waypoint"]
@@ -234,6 +250,10 @@ flowchart LR
             NucReplay -->|"/openarm_dev_lab/{left,right}_joint_trajectory_controller/joint_trajectory and /openarm_dev_lab/right_gripper_controller/commands"| Driver
             NucReplay <-->|"stdin/stdout recorded_validate"| NucWorker
             NucWorker <-->|"/apply_planning_scene and /check_state_validity"| NucMoveIt
+            NucWire -->|"Positions on both buses and right gripper shaft torque"| EmptyTransfer
+            Driver -->|"/openarm_dev_lab/joint_states and /openarm_dev_lab/{left,right}_joint_trajectory_controller/controller_state"| EmptyTransfer
+            EmptyTransfer -->|"/openarm_dev_lab/right_joint_trajectory_controller/joint_trajectory and /openarm_dev_lab/right_gripper_controller/commands"| Driver
+            EmptyTransfer <-->|"stdin/stdout recorded_validate / measured start, held reference and finite stops"| NucWorker
             NucWire -->|"Fresh motor feedback on can1 and can2"| RightTrial
             Driver -->|"/openarm_dev_lab/joint_states and /openarm_dev_lab/{left,right}_joint_trajectory_controller/controller_state"| RightTrial
             RightTrial -->|"/openarm_dev_lab/right_joint_trajectory_controller/joint_trajectory and /openarm_dev_lab/right_gripper_controller/commands"| Driver
@@ -300,6 +320,7 @@ flowchart LR
     Driver -->|"Guarded profile mode / DDS domain 4 joint_states"| Pair
     Driver -->|"Read-only DDS domain 4 joint_states"| JointBridge
     NucLaunch -->|"SSH / verified bundle and 150 ms operator heartbeat"| NucReplay
+    NucLaunch -->|"SSH / explicit --empty-stream selection and same heartbeat"| EmptyTransfer
     RightTerminal -->|"SSH / scoped trial and operator heartbeat"| RightTrial
     Readback -->|"SSH confirms source DDS participant"| JointBridge
     Relay -->|"SSH physical RGB and exact CameraInfo / either-eye hand blocks reach refresh"| Reach

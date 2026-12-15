@@ -4,7 +4,7 @@ app="$(cd -- "$(dirname -- "$0")" && pwd)"
 top="$(cd "$app/../.." && pwd)"
 usage() {
     echo "Usage: fixed-test {motion|perception|together} --profile /path/to/new-nuc.json [--check]" >&2
-    echo "       fixed-test motion --isaac-recording /path/to/validation.zip [--arm-rate 1..5] [--payload package|empty | --observer-waypoint N] [--on-nuc] [--check]" >&2
+    echo "       fixed-test motion --isaac-recording /path/to/validation.zip [--arm-rate 1..5] [--payload package|empty | --observer-waypoint N] [--on-nuc [--empty-stream steady|fast-return]] [--check]" >&2
     echo "       fixed-test reach --workcell /path/to/survey [--cycles N]" >&2
     exit 2
 }

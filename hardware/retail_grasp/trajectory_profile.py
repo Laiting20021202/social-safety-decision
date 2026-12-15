@@ -181,9 +181,9 @@ class Profile:
         t = float(np.clip(t, 0., self.duration))
         return self.curve(t), self.velocity(t), self.acceleration(t)
 
-    def window(self, elapsed):
+    def window(self, elapsed, *, horizon=None):
         start = max(0., elapsed - .08)
-        end = min(self.duration, elapsed + self.horizon)
+        end = min(self.duration, elapsed + (self.horizon if horizon is None else horizon))
         near_finish = self.duration - end <= self.brake/2
         until = self.duration if near_finish else end
         times = [start, *(k for k in self.curve.x[1:-1] if start < k < until), until]

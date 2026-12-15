@@ -33,12 +33,21 @@ class TrackingProgress:
         # Give responsive motion a short interval to catch up. A static offset
         # still enters the ordinary bounded correction after half a second.
         progress = direction * (measured[index] - origin)
-        if elapsed >= .12 and (progress < MIN_RESPONSE or error - first_error >= .012):
+        shoulder = self.following_shoulder and index == 8 and error < .078
+        required = MIN_RESPONSE
+        if shoulder:
+            from route import ENCODER_TICK
+            requested = direction * (desired[index] - origin) - first_error
+            # A slow command can advance less than .002 rad in 120 ms.
+            # Still require positive measured motion, even on a one-tick move.
+            if requested > 0:
+                required = min(required, max(ENCODER_TICK - 1e-10, .5 * requested))
+        if elapsed >= .12 and (progress < required or error - first_error >= .012):
             return True
         # On an empty right-arm stream, allow a steady shoulder offset only
         # while fresh measurements show the joint is still following. Restart
         # the response check frequently so old progress cannot hide a stall.
-        if self.following_shoulder and index == 8 and elapsed >= .12 and error < .078:
+        if shoulder and elapsed >= .12:
             self.start = stamp, index, direction, measured[index], error
             return False
         return elapsed >= .50 and error >= first_error - .004

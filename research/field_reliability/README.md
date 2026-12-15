@@ -4,6 +4,42 @@
 
 [精選驗證紀錄](../../results/shelf_restock/field-reliability-20261214.json)保留本批程式 SHA、測試環境、原始 log SHA、未部署狀態及架構缺口；[校正逐對結果](../../results/shelf_restock/calibration-audit-20261214.json)另保留原始影像、校正與 URDF 的 SHA。原始測試 log 留在工作站忽略目錄 `~/.local/state/openarm-field-reliability-20261214-evidence/`。
 
+## 12 月 15 日空夾回程的隔離 JTC 重播
+
+較早的實機空夾試跑在 3× 回程漏掉命令更新，最後以 1.5× 上限分段完成並卸力交接。下午在工作站用封存的貨架起姿、右 JTC 承重參考與 URDF，將右臂驅動換成 ROS 2 Humble 的 `mock_components/GenericSystem`，在只有 loopback 的 domain 189 重播 76.565 秒的回程。工作站 JTC 為 2.50.2，NUC 為 2.53.1。每個延遲案例在軌跡約 33.5 秒處人工阻塞送出執行緒一次。固定視窗對照只將前視時間設回 51.7 ms，其餘程式相同。[當時的實機回程](../../results/shelf_restock/take13-right-empty-20261215.json) · [本批輸入、原始輸出 SHA 與實測數值](../../results/shelf_restock/empty-stream-offline-20261215.json)
+
+| 前視時間 | 注入延遲 | 隔離控制器的結果 |
+|---|---:|---|
+| 依速度調整 | 0 ms | 到達 park，送出與訂閱均為 3,816 筆 |
+| 固定 51.7 ms | 55 ms | 視窗逾期，停止更新，最後有限軌跡停在離 park 1.421 rad 處 |
+| 依速度調整 | 55 ms | 最大實際送出間隔 62.63 ms，到達 park，送出與訂閱均為 3,814 筆 |
+| 依速度調整 | 100 ms | 視窗逾期，停止更新，最後有限軌跡停在離 park 1.421 rad 處 |
+
+兩個完成案例的最終模擬回授與 park 目標差為零，四組最終右臂回授速度均為零。此比較驗證軟體遇到時序擾動時的反應，實機漏窗的延遲來源與機械停距仍待量測。另用封存的 MoveIt 場景分別檢查兩種起點（實測、承重參考）的共同去程及兩種回程，六組合計 117,672 個狀態，含每個命令視窗的有限煞停尾段。排除 `sim3d` 與 `shoulder_view` 的 retail 測試通過 680 項，另有兩個既有警告。[空夾模式、負載估算與使用條件](../../hardware/retail_grasp/FIXED_NEW_NUC.md#optional-right-arm-empty-transfer)
+
+從專案根目錄執行下列四組本機探針。`K` 指向私有的 J4 試驗資料目錄，須包含 `return-stream/native.urdf` 與 `return-stream/actual-start.json`。使用現有的 Humble 測試映像，讓容器只讀取封存輸入與程式。每次輸出一行 `PROBE` JSON，記錄發布與接收數、最大送出間隔、模擬回授離 park 的誤差及停止時速度。[探針原始碼](probe_empty_return.py)
+
+```bash
+K=/path/to/private/j4-trial
+run_probe() {
+  docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges \
+    --user "$(id -u):$(id -g)" -e HOME=/tmp -e ROS_DOMAIN_ID=189 -e ROS_LOCALHOST_ONLY=1 \
+    -e OPENBLAS_NUM_THREADS=1 -e OMP_NUM_THREADS=1 \
+    -v "$PWD/hardware/retail_grasp:/task:ro" -v "$PWD/hardware/hand_guided:/guide:ro" \
+    -v "$PWD/.agents/skills/openarm-can-diagnostics/scripts:/can_tools:ro" \
+    -v "$K/return-stream:/case:ro" \
+    -v "$PWD/research/field_reliability/probe_empty_return.py:/probe.py:ro" \
+    --entrypoint bash laiting-isaac-verified-control:humble /opt/right-curl/app/env.sh bash -ec \
+    'export PYTHONPATH="/task:/task/single:/guide:/can_tools:${PYTHONPATH:-}"
+     export ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=189
+     exec python3 -u /probe.py "$@"' bash "$@"
+}
+run_probe --delay-ms 0
+run_probe --delay-ms 55 --fixed-horizon
+run_probe --delay-ms 55
+run_probe --delay-ms 100
+```
+
 ## 左肩 J2 在觀察點暫停
 
 12 月 13 日的 `left_observe` 第 3 點留下 73 筆連續靜止樣本。以下命令從原始紀錄區分控制器參考、編碼器位置、模型重力與實測扭矩，舊紀錄缺少的扭矩會保留為 `null`。取樣證據、兩個姿態的封存 KDL 交叉檢查、三個路點的 MoveIt 重播與輸入 SHA 見[左肩重力稽核](../../results/shelf_restock/left-observer-gravity-20261214.json)。

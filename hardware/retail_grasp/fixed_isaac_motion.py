@@ -236,23 +236,27 @@ class RecordedDrive(Drive):
 
     def observer_reference(self, pose):
         """Read the stationary JTC position that is currently supporting the left arm."""
-        controller = CONTROLLER["left"]
+        return RecordedDrive.hold_reference(self, pose, "left")
+
+    def hold_reference(self, pose, side):
+        controller = CONTROLLER[side]
         topic = control_topic(self.node, f"/{controller}/controller_state")
         self.node.direct_endpoint(self.node.get_publishers_info_by_topic(topic), controller, topic)
         _, state = feedback_sample(self.node.controller_states[controller],
                                    self.node.get_clock().now().nanoseconds, topic, remote=True)
         names, ref = list(state.joint_names), state.reference
-        if (sorted(names) != sorted(ARM["left"])
+        if (sorted(names) != sorted(ARM[side])
                 or any(len(v) != 7 or not all(map(math.isfinite, v))
                        for v in (ref.positions, ref.velocities, state.feedback.positions))
                 or max(map(abs, ref.velocities)) > .001):
-            raise RuntimeError("Left observer controller has no stationary seven-joint reference")
-        order = [names.index(name) for name in ARM["left"]]
-        if any(abs(state.feedback.positions[j] - pose[i]) > REST_ENCODER_BAND for i, j in enumerate(order)):
-            raise RuntimeError("Left observer controller and encoders disagree at the hold")
-        start = (*(ref.positions[j] for j in order), *pose[7:])
+            raise RuntimeError(f"{side} controller has no stationary seven-joint reference")
+        offset = 0 if side == "left" else 7
+        order = [names.index(name) for name in ARM[side]]
+        if any(abs(state.feedback.positions[j] - pose[i+offset]) > REST_ENCODER_BAND for i, j in enumerate(order)):
+            raise RuntimeError(f"{side} controller and encoders disagree at the hold")
+        start = (*pose[:offset], *(ref.positions[j] for j in order), *pose[offset+7:])
         if errors(pose, start)[0] >= MAX_LEAD:
-            raise RuntimeError("Left observer holding reference exceeds the feedback lead limit")
+            raise RuntimeError(f"{side} holding reference exceeds the feedback lead limit")
         return start
 
     def observer_start(self, pose, command, expected=None):
@@ -298,7 +302,7 @@ class RecordedDrive(Drive):
                        reference_rad=start[1], feedback_stamp_ns=self.player.feedback_stamp)
                 return True
         try:
-            super().span(side, start, goal, arm_speed=cap)
+            self.play_segment(side, start, goal, arm_speed=cap)
             return False
         except FixedWaypointLag as exc:
             if phase == "supported_home":
@@ -306,6 +310,9 @@ class RecordedDrive(Drive):
             lag = exc
 
         return self.correct_endpoint(side, goal, phase, lag)
+
+    def play_segment(self, side, start, goal, **kwargs):
+        super().span(side, start, goal, **kwargs)
 
     def correct_endpoint(self, side, goal, phase, lag):
         observer = side == "left" and phase == "left_observe"
@@ -345,7 +352,7 @@ class RecordedDrive(Drive):
                            for i in axes})
             self.player.command = begin
             try:
-                super().span(side, begin, command, settle_at=goal)
+                self.play_segment(side, begin, command, settle_at=goal)
                 return True
             except FixedWaypointLag as exc:
                 lag = exc
@@ -572,6 +579,8 @@ def main():
                        help="Run one recorded cycle with a pouch (default) or verify an empty pinch")
     parser.add_argument("--on-nuc", action="store_true",
                         help="Keep the attended empty cycle and feedback loop in the lab container")
+    parser.add_argument("--empty-stream", choices=("steady", "fast-return"),
+                        help="Use the right-only, camera-free take13 empty transfer on the lab NUC")
     parser.add_argument("--arm-rate", type=float, default=1.,
                         help="Transit velocity cap multiplier from 1 to 5. Acceleration and jerk retain their base limits.")
     args = parser.parse_args()
@@ -581,13 +590,28 @@ def main():
         parser.error("--observer-waypoint uses the base transit rate")
     if args.on_nuc and (args.payload != "empty" or args.arm_rate != 1.):
         parser.error("--on-nuc requires --payload empty at base speed")
+    if args.empty_stream and not args.on_nuc:
+        parser.error("--empty-stream requires --on-nuc --payload empty")
     config = Recording(args.isaac_recording)
     config.verify_robot(config.recorded_urdf, physical=False)
+    if args.empty_stream:
+        from fixed_empty import verify_route
+        verify_route(config, args.isaac_recording, args.empty_stream)
+        config.empty_stream = args.empty_stream
     observer_route = config.phases["left_observe"][1]
     if args.observer_waypoint is not None and not 1 <= args.observer_waypoint <= len(observer_route):
         parser.error(f"--observer-waypoint must be between 1 and {len(observer_route)}")
     if args.check:
         print(f"Take13 limits checked for {config.reference_count:,} recorded joint samples.")
+        if args.empty_stream:
+            from fixed_empty import CLOSED, OPEN, PICK, SHELF, transit
+            print("Right only, empty, left held, no vision. Archive and offline bounds only.")
+            for returning, arm, finger in [(False, PICK, CLOSED), (True, SHELF, OPEN)]:
+                q = (*config.left[config.home_left], *arm, finger)
+                leg = transit(config, q, returning=returning, mode=args.empty_stream)
+                print("return" if returning else "outbound", round(leg.duration, 3), "s nominal,",
+                      sum(len(points) for _, points in leg.sample_batches()), "states including finite stops")
+            return
         print("Recorded arm waypoints:", {phase: len(path) for phase, (_, path) in config.phases.items()})
         print(f"Transit velocity cap: {ARM_SPEED * args.arm_rate:.3f} rad/s")
         if args.observer_waypoint is not None:

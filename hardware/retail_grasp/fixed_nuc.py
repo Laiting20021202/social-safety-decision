@@ -72,6 +72,10 @@ export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
 export PYTHONPATH="$PWD/hardware/retail_grasp:$PWD/hardware/retail_grasp/single:$PWD/hardware/hand_guided:${PYTHONPATH:-}"
 if [[ -n "${FASTRTPS_DEFAULT_PROFILES_FILE:-}" ]]; then test -s "$FASTRTPS_DEFAULT_PROFILES_FILE"; fi
 exec flock --nonblock --no-fork /tmp/openarm-dev-lab-fixed-motion.lock python3 -u hardware/retail_grasp/fixed_nuc.py"""
+    if mode := getattr(config, "empty_stream", None):
+        from fixed_empty import verify_route
+        verify_route(config, archive, mode)
+        command += " " + shlex.quote(mode)
     remote = shlex.join([*docker, config.container, "bash", "-c", command])
     with subprocess.Popen([*ssh, remote], stdin=subprocess.PIPE, bufsize=0) as proc:
         try:
@@ -91,7 +95,7 @@ exec flock --nonblock --no-fork /tmp/openarm-dev-lab-fixed-motion.lock python3 -
             raise RuntimeError(f"NUC replay stopped. Evidence in {dest}")
 
 
-def run():
+def run(mode=None):
     from fixed_isaac_motion import ObstacleTopic, RecordedDrive, Recording
     from host import require_heartbeat
 
@@ -99,6 +103,9 @@ def run():
     (folder/"run-started").touch(exist_ok=False)
     config = Recording(folder/"validation.zip")
     config.verify_robot(config.recorded_urdf, physical=False)
+    if mode is not None:
+        from fixed_empty import EmptyTransfer, verify_route
+        verify_route(config, folder/"validation.zip", mode)
     if os.getenv("ROS_DOMAIN_ID") != str(config.control_domain) or os.getenv("ROS_LOCALHOST_ONLY") != "0":
         raise RuntimeError("Wrong New NUC ROS graph")
     with closing(Wire(buses=motor_names(config.buses))) as wire:
@@ -118,6 +125,12 @@ def run():
             msg = node.last[1]
             left = dict(zip(msg.name, msg.position))[LEFT_FINGER]
             verify_hold(dict(zip(JOINTS, actual)) | {LEFT_FINGER: left}, wire.current(enabled=True))
+            if mode is not None:
+                verify_route(config, folder/"validation.zip", mode, live_xml=node.xml)
+                drive = EmptyTransfer(node, config, planner, stop, actual, wire=wire, mode=mode)
+                stop.player = drive.player
+                drive.execute_empty()
+                return
             drive = RecordedDrive(node, config, planner, stop, actual)
             stop.player = drive.player
             report("recorded_motion_enabled", topic=OBSTACLE_TOPIC, executor="openarm-dev-lab")
@@ -126,7 +139,9 @@ def run():
 
 if __name__ == "__main__":
     try:
-        run()
+        if len(sys.argv) > 2:
+            raise ValueError("Expected at most one transfer mode")
+        run(sys.argv[1] if len(sys.argv) == 2 else None)
     except (KeyboardInterrupt, RuntimeError, ValueError, OSError, KeyError, subprocess.SubprocessError) as exc:
         report("fixed_motion_stopped", reason=str(exc) or "operator interrupted")
         raise SystemExit(1) from None

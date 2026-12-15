@@ -212,6 +212,7 @@ class Native(Node):
         self.wire = None if mock or ros_only else Wire()
         self.check_driver = check_driver
         self.controller_states = {c: deque(maxlen=32 if ros_only else 1) for c in CONTROLLER.values()}
+        self.tracking_callback = None
         self.stage = 'startup'
         self.startup_pose = None
         self.start_wire_stamps = ()
@@ -231,8 +232,7 @@ class Native(Node):
         for c in CONTROLLER.values():
             if check_driver or ros_only:
                 self.create_subscription(JointTrajectoryControllerState, control_topic(self, f'/{c}/controller_state'),
-                                         lambda msg, c=c: self.controller_states[c].append(
-                                             (time.monotonic() if ros_only else None, msg)),
+                                         lambda msg, c=c: self._controller_state(c, msg),
                                          qos_profile_sensor_data)
             self.create_subscription(GoalStatusArray, control_topic(self, f'/{c}/follow_joint_trajectory/_action/status'),
                                      lambda msg, c=c: self.goals.update({c: msg}), qos_profile_action_status_default)
@@ -267,6 +267,11 @@ class Native(Node):
         self.reader.destroy_node()
         super().destroy_node()
 
+    def _controller_state(self, controller, msg):
+        self.controller_states[controller].append((time.monotonic() if self.ros_only else None, msg))
+        if self.tracking_callback is not None:
+            self.tracking_callback("right" if controller == CONTROLLER["right"] else "left", msg)
+
     def record_tracking(self, stream):
         last = {}
         def record(side, msg):
@@ -292,6 +297,10 @@ class Native(Node):
             if side == 'right' and self.stage.rsplit('/', 1)[-1] in ('startup', 'supported_rest_recovery', 'taught_start'):
                 row['right_elbow_joint_state'] = elbow_telemetry(self.last, stamp)
             stream.write(json.dumps(row, separators=(',',':')) + '\n')
+        if self.ros_only:
+            # Reuse the JTC feedback subscription on the motion executor.
+            self.tracking_callback = record
+            return
         for side in SIDES:
             self.create_subscription(JointTrajectoryControllerState, control_topic(self, f'/{CONTROLLER[side]}/controller_state'),
                                      lambda msg, s=side: record(s, msg), qos_profile_sensor_data)
