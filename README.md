@@ -137,13 +137,17 @@ The diagram summarizes the research pipeline. Taught motion and IK provide candi
 | Demonstrations, weights, and camera setup | [Dual RGB-D demonstrations](hardware/hand_guided/README.md) · [Three-pouch model and deformable-pouch scene](results/three_bag_imitation/README.md) · [Camera extrinsics study](research/camera_extrinsics/README.md) |
 | Literature | [PDF versions, checksums, and BibTeX](參考資料/README.md) |
 
-### Temporal MASt3R perception
+### Dual-view perception and motion checks
 
-The research pipeline combines chest and wrist RGB images with voxel memory to estimate 3D hand and pouch boxes in the robot base frame. For the current test setup, see the [hardware test data flow](#hardware-test-data-flow).
+The [editable draw.io file](results/motion_architecture/details/dual-view-perception.drawio) opens on the full A–F architecture. It traces chest and wrist RGB images through reconstruction and voxel fusion to hand and pouch localization. The experimental motion check compares the 3D hand box with the remaining swept volume of the arm, gripper and carried pouch.
 
-[![Temporal MASt3R architecture showing how dual-view features, voxel memory, hand detection, and pouch matching produce 3D boxes](results/motion_architecture/details/temporal-mast3r-perception.png)](results/motion_architecture/details/temporal-mast3r-perception.png?raw=true)
+The diagram highlights two contributions. **Teal (1)** marks reconstruction with temporal voxel memory, including the memory update in D and the 3D encoder and decoder that use it in E. **Orange (2)** marks the steps that combine 2D detections with 3D geometry to estimate hand and pouch bounding boxes. The underlying 2D detectors and the motion check remain gray.
 
-Open the full-size PNG in draw.io to edit the diagram.
+[![A–F data flow with temporal reconstruction in teal and 3D hand and pouch box estimation from 2D detections in orange](results/motion_architecture/details/dual-view-perception.png)](results/motion_architecture/details/dual-view-perception.png?raw=true)
+
+Page 2 shows the five main functions. Page 3 lists the models and tools. The physical photo and interface capture show separate hand entries on December 13. RGB detection triggered the recorded stop, so these images do not establish that the swept-volume check ran on hardware.
+
+Use the [architecture review checklist](.agents/skills/system-architecture-review/SKILL.md) for every new or revised system diagram. [Hardware test data flow](#hardware-test-data-flow) · [Earlier diagram](results/motion_architecture/details/temporal-mast3r-perception.png)
 
 ## Build and earlier experiments
 
