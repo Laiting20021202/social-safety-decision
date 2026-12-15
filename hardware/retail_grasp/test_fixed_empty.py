@@ -150,6 +150,19 @@ def fixture(monkeypatch, *, arm=PARK, width=0.0002):
 def test_complete_empty_order_with_no_waypoint_stops(monkeypatch, mode):
     drive, state, _ = fixture(monkeypatch)
     drive.mode = mode
+    if mode == "flow":
+        drive.player.arm.clear()
+
+        def execute(drive, path, *, transit):
+            from fixed_moveit import whole_trajectory
+
+            if transit:
+                drive.verify_stream_start()
+            state.arm.append(drive.node.stage)
+            final = whole_trajectory(path).points[-1]
+            state.q = (*state.q[:7], *final.positions, state.q[-1])
+
+        drive.execution = NS(execute=execute)
     drive.execute_empty()
     np.testing.assert_allclose(state.q[7:14], PARK, atol=1e-12)
     assert state.q[-1] == pytest.approx(0.025637)
@@ -160,6 +173,19 @@ def test_complete_empty_order_with_no_waypoint_stops(monkeypatch, mode):
         "withdraw_return",
     ]
     assert all(0.0002 <= value <= 0.028 for _, value in state.finger)
+    if mode == "flow":
+        assert len(state.arm) == 3
+
+
+def test_flow_does_not_grasp_or_fall_back_after_a_moveit_failure(monkeypatch):
+    drive, state, _ = fixture(monkeypatch)
+    drive.mode = "flow"
+    drive.execution = NS(execute=Mock(side_effect=RuntimeError("MoveIt canceled")))
+    with pytest.raises(RuntimeError, match="MoveIt canceled"):
+        drive.execute_empty()
+    drive.execution.execute.assert_called_once()
+    assert not state.arm
+    assert {phase for phase, _ in state.finger} == {"open_for_pickup"}
 
 
 @pytest.mark.parametrize("fault", ["force", "frozen", "interlock", "moved"])

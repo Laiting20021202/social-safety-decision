@@ -98,11 +98,12 @@ class EmptyTransfer(RecordedDrive):
     early_trim = True
 
     def __init__(self, node, config, planner, stop, pose, *, wire, mode):
-        super().__init__(node, config, planner, stop, pose, right_only=True)
+        sides = () if mode == "flow" else ("right",)
+        super().__init__(node, config, planner, stop, pose, arm_sides=sides)
         self.mode, self.wire = mode, wire
         self.gripper_hold = None
         self.left_guard = StationaryLeft(pose, self.left_finger)
-        require(list(self.player.arm) == ["right"] and self.player.finger is None, "Unexpected command interfaces")
+        require(tuple(self.player.arm) == sides and self.player.finger is None, "Unexpected command interfaces")
         pub = node.create_publisher(Float64MultiArray, control_topic(node, TOPICS["gripper"]), 1)
         self.player.finger = CheckedPublisher(pub, stop)
         self.node.empty_cycle = True
@@ -163,6 +164,15 @@ class EmptyTransfer(RecordedDrive):
         _, width, _, torque = self.check_start(pose, held)
         require(abs(width - target) <= 0.0005 and abs(torque) < 0.10, "Empty finger hold changed")
 
+    def follow_profile(self, side, path, goal, *, settle_at=None, grid=False, **kwargs):
+        if self.mode != "flow":
+            return super().follow_profile(side, path, goal, settle_at=settle_at, grid=grid, **kwargs)
+        require(side == "right" and getattr(self, "execution", None) is not None,
+                "Flow requires the scoped right-arm MoveIt executor")
+        self.execution.execute(self, path, transit=grid)
+        self.player.command = goal
+        self.endpoint(goal if settle_at is None else settle_at)
+
     def stream(self, *, returning):
         self.node.stage = "withdraw_return" if returning else "lift_carry_press"
         q, v = self.poll()
@@ -186,7 +196,7 @@ class EmptyTransfer(RecordedDrive):
             stage=self.node.stage,
             states=total,
             duration_s=leg.duration,
-            min_horizon_ms=float(1000 * min(leg.lookahead)),
+            **({"dispatch": "moveit"} if self.mode == "flow" else {"min_horizon_ms": float(1000 * min(leg.lookahead))}),
             knots=leg.knots.tolist(),
         )
         self.player.command = held

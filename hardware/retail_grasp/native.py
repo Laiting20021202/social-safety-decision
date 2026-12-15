@@ -345,9 +345,14 @@ class Native(Node):
                       if (p.node_name, p.node_namespace) != (self.get_name(), '/')]
             if others:
                 raise RuntimeError(f'{topic} already has command publishers {others}')
+        own = getattr(self, "flow_goal", None)
         for c, msg in self.goals.items():
-            if any(s.status in (GoalStatus.STATUS_ACCEPTED, GoalStatus.STATUS_EXECUTING,
-                                GoalStatus.STATUS_CANCELING) for s in msg.status_list):
+            for s in msg.status_list:
+                if s.status not in (GoalStatus.STATUS_ACCEPTED, GoalStatus.STATUS_EXECUTING, GoalStatus.STATUS_CANCELING):
+                    continue
+                if (own is not None and c == CONTROLLER["right"] and bytes(s.goal_info.goal_id.uuid) == own
+                        and s.status != GoalStatus.STATUS_CANCELING):
+                    continue
                 raise RuntimeError('existing trajectory action on ' + c)
 
     def publish_encoders(self):

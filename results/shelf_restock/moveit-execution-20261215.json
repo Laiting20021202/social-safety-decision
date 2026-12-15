@@ -1,0 +1,222 @@
+{
+  "date": "2026-12-15",
+  "base_commit": "116e20b35d320c267fc204c2477056f98401d73f",
+  "scope": "Offline take13 empty flow only. Right-arm action transport changed. Existing path, timing, gripper gates, caps, gains, gravity, ROS domain and CAN assignments retained. No NUC session, physical actuation, payload, perception or A–F validation.",
+  "interface": "One ExecuteTrajectory per checked right-arm segment. A separate process checks the full message and sends one FollowJointTrajectory to the right JTC. Gripper transitions and checked corrections keep their own measured boundaries.",
+  "environment": {
+    "image": "laiting-isaac-verified-control:humble",
+    "image_id": "sha256:3576ded7a5f1df2f1aa79f192a4ea617c12b840806a691232f1a60cba6a05086",
+    "ros": "Humble",
+    "moveit": "2.5.9",
+    "joint_trajectory_controller": "2.50.2",
+    "hardware": "Two mock_components/GenericSystem systems, five controllers at 100 Hz. Mock wire reads the same joint states and returns zero shaft effort.",
+    "network": "none, loopback only",
+    "mock_control_domain": 189,
+    "planning_only_domain": 191
+  },
+  "cases": [
+    {
+      "arguments": "--cycle",
+      "scenario": "cycle",
+      "jtc_goals": 4,
+      "endpoint_gap": 0.0,
+      "final_width_m": 0.0257,
+      "sweep_requests": 77,
+      "raw_topic_publishers": 0,
+      "clean_shutdown": true,
+      "gripper_holds": [
+        {
+          "phase": "grasp",
+          "width_m": 0.002,
+          "samples": 46
+        },
+        {
+          "phase": "release",
+          "width_m": 0.0257,
+          "samples": 46
+        }
+      ],
+      "sweep_samples": 31298,
+      "elapsed_s": 227.968,
+      "goals": [
+        {
+          "phase": "home_right",
+          "points": 2,
+          "duration_s": 4.230882583935962,
+          "trajectory_sha256": "efe9ac5292c49fed5294b24d0a7318aa65c5586984dba7c1a46885c35a4712b5"
+        },
+        {
+          "phase": "right_approach",
+          "points": 4,
+          "duration_s": 45.87226776542269,
+          "trajectory_sha256": "28caa5a4f5049a794ebe3488c21c4eccb04e0fdb3a13f55a0ae6ad46a7f6956c"
+        },
+        {
+          "phase": "lift_carry_press",
+          "points": 12,
+          "duration_s": 75.72890381011521,
+          "trajectory_sha256": "94230bd844168ad4f8551ca2736550d0aa03f49f21fc065c3cd97f4df4d90197"
+        },
+        {
+          "phase": "withdraw_return",
+          "points": 12,
+          "duration_s": 68.59391221868057,
+          "trajectory_sha256": "529b97e6b1b1bc2080cdf56eb7fafaacbe1799cdf2c69cd616570fd989e92bd0"
+        }
+      ],
+      "log_sha256": "aa4ad5aa941c7be43eccbbceb3ff186635fd9666380421fea33febf3a057b74a"
+    },
+    {
+      "arguments": "--outbound --scenario complete",
+      "scenario": "complete",
+      "duration": 75.69567950043259,
+      "points": 12,
+      "raw_topic_publishers": 0,
+      "jtc_goals": 1,
+      "status": 4,
+      "endpoint_gap": 0.0,
+      "stop": null,
+      "injected": false,
+      "goals": [
+        {
+          "phase": "mock_moveit",
+          "points": 12,
+          "duration_s": 75.69567950043259,
+          "trajectory_sha256": "b1df044025c769285bcdb4d2691d30569c5e7a16b0136de5320776bc2c63c94f"
+        }
+      ],
+      "log_sha256": "625ea0405ca64f0bc40b8750486bfa78026edf3a1f6f4c62714e34917dd19440"
+    },
+    {
+      "arguments": "--scenario delay --after 29.42",
+      "scenario": "delay",
+      "duration": 68.59391221868057,
+      "points": 12,
+      "raw_topic_publishers": 0,
+      "jtc_goals": 1,
+      "status": 4,
+      "endpoint_gap": 0.0,
+      "stop": null,
+      "injected": true,
+      "goals": [
+        {
+          "phase": "mock_moveit",
+          "points": 12,
+          "duration_s": 68.59391221868057,
+          "trajectory_sha256": "b8f22601713552b0c07cdc969516857add65fbe7576fa0868b4fc437d6337576"
+        }
+      ],
+      "log_sha256": "03893fe2226c04dc5727085444411d033f8c7763b4ec40ef03039ebdd47d52d0"
+    },
+    {
+      "arguments": "--short --scenario obstacle",
+      "scenario": "obstacle",
+      "duration": 3.914867641168863,
+      "points": 2,
+      "raw_topic_publishers": 0,
+      "jtc_goals": 1,
+      "status": 5,
+      "endpoint_gap": 0.022335528196599647,
+      "injected": true,
+      "confirmed_standstill_s": 0.25,
+      "goals": [
+        {
+          "phase": "mock_moveit",
+          "points": 2,
+          "duration_s": 3.914867641168863,
+          "trajectory_sha256": "6de5fb294995bdb26eff3c435ec45f5b2ebfe9a84aaf0c8a0b894875d64edfb0"
+        }
+      ],
+      "log_sha256": "bc0a6c4731dd4046bc9f43b8186bdf1e7d3b97381e8f8e76712694ef58a293f0"
+    },
+    {
+      "arguments": "--short --scenario stall",
+      "scenario": "stall",
+      "duration": 3.914867641168863,
+      "points": 2,
+      "raw_topic_publishers": 0,
+      "jtc_goals": 1,
+      "status": 5,
+      "endpoint_gap": 0.02145023193732709,
+      "injected": true,
+      "confirmed_standstill_s": 0.25,
+      "goals": [
+        {
+          "phase": "mock_moveit",
+          "points": 2,
+          "duration_s": 3.914867641168863,
+          "trajectory_sha256": "6de5fb294995bdb26eff3c435ec45f5b2ebfe9a84aaf0c8a0b894875d64edfb0"
+        }
+      ],
+      "log_sha256": "f74f4232f3544858428e0c323645bffc645d06374944545be24c70d61a3200a8"
+    },
+    {
+      "arguments": "--short --scenario disconnect",
+      "scenario": "disconnect",
+      "duration": 3.914867641168863,
+      "points": 2,
+      "raw_topic_publishers": 0,
+      "jtc_goals": 1,
+      "status": 5,
+      "endpoint_gap": 0.022335491761091536,
+      "injected": true,
+      "confirmed_standstill_s": 0.25,
+      "goals": [
+        {
+          "phase": "mock_moveit",
+          "points": 2,
+          "duration_s": 3.914867641168863,
+          "trajectory_sha256": "6de5fb294995bdb26eff3c435ec45f5b2ebfe9a84aaf0c8a0b894875d64edfb0"
+        }
+      ],
+      "log_sha256": "70af6ad95aac5af09448f26b2257ab3a5cc1ff57a435e3b88f981aeb6b798dc8"
+    }
+  ],
+  "interpretation": [
+    "One 100 ms delay was injected in the supervising process 29.42 s into the return. Status 4 denotes SUCCEEDED. Status 5 denotes CANCELED.",
+    "The three separate short tests set the obstacle input, stalled the parent for 300 ms or closed its local supervision socket. The guard renews a 135 ms lease and retries cancellation while awaiting a terminal result. It cannot bound physical stopping distance or survive simultaneous loss of both processes and their controller link.",
+    "GenericSystem has ideal tracking. The physical driver and its own controller limits, actual stop travel, sag and gripper load remain untested. The previous 0.0175 rad finite-window budget cannot be applied to a full goal.",
+    "On this image, the standalone validation move_group could crash when unloading plugins at shutdown. The scoped flow launch retains its plugins and gives the planner worker EOF and the launcher one SIGINT. Three isolated planner shutdown checks and the full cycle exited cleanly."
+  ],
+  "regression": {
+    "command": "python3 -m pytest -q -p no:cacheprovider hardware/retail_grasp --ignore=hardware/retail_grasp/sim3d --ignore=hardware/retail_grasp/shoulder_view --tb=short",
+    "passed": 697,
+    "warnings": 2,
+    "isolated_tmp": true,
+    "archive_checks": [
+      "steady",
+      "fast-return",
+      "flow"
+    ],
+    "bundle_entries": 136
+  },
+  "reproduction": {
+    "cwd": "Repository root",
+    "inputs": "Set ARCHIVE to the original validation.zip, SRDF to robot.srdf and CHECKED_START to the held-pickup checked.json. CASE is the archived stream-pause directory for --outbound and return-stream for the other cases. Each contains native.urdf and actual-start.json. Supply the arguments of one case as shell positional parameters.",
+    "private_input_sha256": {
+      "ARCHIVE": "1895ae88078ad293d320aec8dfcb17b4ad708ea02deff627272ab1f064e3df14",
+      "SRDF": "dba73d593eb3e8fd0f2a6eb3ffac360000e61fa38a8b6edb63fffef9e6755816",
+      "CHECKED_START": "b42fede99bc168ec64242b8023f25c12b6c5e850d74c49a808b469dc17717ed2",
+      "native.urdf": "0b520a6e3f58487b54811fb3f1b83c8fde9b5a3ad1151577c963152450fda5fb",
+      "return-stream/actual-start.json": "f4ebccb21b8c3065a26cdc4ebeb69f4325d8cdc9f3fb68aa434f9a40f18a71d4",
+      "stream-pause/actual-start.json": "b093cffc1d2df9f82f4d83b517413d82130acda0af825d2c37ff3a75ff62ad92"
+    },
+    "command": "docker run --rm --read-only --tmpfs /tmp:rw,exec,size=256m,mode=1777 --init --network none --cap-drop ALL --security-opt no-new-privileges --user \"$(id -u):$(id -g)\" -e HOME=/tmp -e ROS_DOMAIN_ID=189 -e ROS_LOCALHOST_ONLY=1 -e OPENBLAS_NUM_THREADS=1 -e OMP_NUM_THREADS=1 -v \"$PWD/hardware/retail_grasp:/workspace/hardware/retail_grasp:ro\" -v \"$PWD/hardware/hand_guided:/workspace/hardware/hand_guided:ro\" -v \"$PWD/.agents/skills/openarm-can-diagnostics/scripts:/can_tools:ro\" -v \"$CASE:/case:ro\" -v \"$PWD/research/field_reliability/probe_moveit_transfer.py:/probe.py:ro\" -v \"$SRDF:/robot.srdf:ro\" -v \"$ARCHIVE:/validation.zip:ro\" -v \"$CHECKED_START:/start.json:ro\" --entrypoint bash laiting-isaac-verified-control:humble /opt/right-curl/app/env.sh bash -ec 'export PYTHONPATH=/workspace/hardware/retail_grasp:/workspace/hardware/retail_grasp/single:/workspace/hardware/hand_guided:/can_tools:${PYTHONPATH:-};export ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=189; python3 -u /probe.py \"$@\"' bash \"$@\""
+  },
+  "source_sha256": {
+    "hardware/retail_grasp/fixed_empty.py": "2a2e497014ac5755a6c397542f09cdc6333a284a6da949cf3f0a9a25ed491285",
+    "hardware/retail_grasp/fixed_moveit.py": "f87e37a6c751213635929bb9963a0145f8a61cff90ab294be696a7735c74a005",
+    "hardware/retail_grasp/fixed_moveit_guard.py": "8f9557a18df4bd2b360b0860c13e68d89b843f45ca4be45819e79cdfbbebaf07",
+    "hardware/retail_grasp/fixed_nuc.py": "614bcfdc28b474e6a72ab404a83916234b804916b7936d52ec3d0e904e5927e4",
+    "hardware/retail_grasp/fixed_motion.py": "aff4ce9d10d9092d8847611ee6fb55a43e62a98e3d0fe50cd88199f6e0144a8a",
+    "hardware/retail_grasp/fixed_isaac_motion.py": "fdd0bf4e6700c5526cb53bce91f1764d48ddf56c889775b64d32e5feca8af70a",
+    "hardware/retail_grasp/native.py": "de1227b964575d7edd70fa0086531eb076b9195751caebf2ff2e6ff41ecc630a",
+    "hardware/retail_grasp/active/client.py": "c7f9bad4d455c78d69791cd6e023edc839035fab64fc32cf437c3d7e5eddb388",
+    "research/field_reliability/probe_moveit_transfer.py": "609159bc5ffc87391077156cc0b45a1765603a97f7de4c077529126249fe8a06"
+  },
+  "references": [
+    "https://github.com/moveit/moveit2/blob/2.5.10/moveit_ros/move_group/src/default_capabilities/execute_trajectory_action_capability.cpp",
+    "https://github.com/moveit/moveit2/blob/2.5.10/moveit_ros/planning/trajectory_execution_manager/src/trajectory_execution_manager.cpp",
+    "https://github.com/ros-controls/ros2_controllers/blob/2.53.1/joint_trajectory_controller/src/joint_trajectory_controller.cpp"
+  ]
+}

@@ -19,7 +19,7 @@ The [saved physical calibration audit](../../results/shelf_restock/calibration-a
 Run on the workstation with ROS 2 Humble and the project Python environment.
 
 ```text
-./hardware/retail_grasp/fixed-test motion --isaac-recording /path/to/validation.zip [--arm-rate 1..5] [--payload package|empty | --observer-waypoint N] [--on-nuc] [--check]
+./hardware/retail_grasp/fixed-test motion --isaac-recording /path/to/validation.zip [--arm-rate 1..5] [--payload package|empty | --observer-waypoint N] [--on-nuc [--empty-stream steady|fast-return|flow]] [--check]
 ```
 
 Use the validation ZIP from the [take13 Isaac run](../../results/shelf_restock/retail-voxel-sync-20261211.json). With `--check`, the launcher reads the archive, validates the controller references and gripper openings against the archived URDF and exits before contacting ROS or the New NUC. The source is the live controller reference stream in `take13/direct-grasp-oxz79evf/tracking.jsonl`. It retains enough waypoints to stay within one encoder count of the recorded joint path. The archive supplies the static fixture and SRDF, the held-pouch pose and the recorded correction used to reconstruct the release pose.
@@ -34,11 +34,11 @@ Recorded replay's optional `--arm-rate` ranges from 1 to 5 and defaults to 1. It
 ./hardware/retail_grasp/fixed-test motion --isaac-recording /path/to/validation.zip --check --arm-rate 5
 ```
 
-`/cod_grasp/obstacle_stop` is a separate transient-local `std_msgs/msg/Bool` input. Replay starts clear when no publisher is present. A `true` stops refreshing the finite trajectory windows, allowing the buffered brake to settle and the controllers to hold. An explicit `false` allows replay to continue after measured standstill. It discards stale commands and revalidates the correction or remaining path from live joints. When enabled separately, the profile-based perception process sends this topic when it confirms a hand inside the work area and clears it after a valid clear result. The profile-based `together` mode uses the hand-clear lease described below.
+`/cod_grasp/obstacle_stop` is a separate transient-local `std_msgs/msg/Bool` input. Replay starts clear when no publisher is present. On the default recorded replay, a `true` stops refreshing finite trajectory windows. An explicit `false` permits that replay to discard stale commands, revalidate the remaining path from measured standstill and continue. During an active `flow` MoveIt goal, a `true` cancels the segment and ends the run. A subsequent `flow` run requires the normal supported start and a fresh path check. When enabled separately, the profile-based perception process sends this topic when it confirms a hand inside the work area and clears it after a valid clear result. The profile-based `together` mode uses the hand-clear lease described below.
 
 ### Empty-gripper replay on the New NUC
 
-The workstation runs recorded motion and private MoveIt by default. `--payload empty` follows the archived route, verifies an empty pinch, opens the gripper at the shelf and returns. Adding `--on-nuc` runs the feedback loop with the existing JTCs in `openarm-dev-lab`, ROS domain 4, namespace `/openarm_dev_lab`. MoveIt runs there on localhost domain 191. The workstation stages the checked archive and sends an SSH heartbeat every 150 ms. This mode requires base speed (0.035 rad/s), a cleared route and an attending operator. The camera-free replay has no live A–F hand protection. [Data flow](#data-flow-and-stop-behavior).
+The workstation runs recorded motion and private MoveIt by default. `--payload empty` follows the archived route, verifies an empty pinch, opens the gripper at the shelf and returns. Adding `--on-nuc` runs the feedback loop with the existing JTCs in `openarm-dev-lab`, ROS domain 4, namespace `/openarm_dev_lab`. Route validation runs there on localhost MoveIt domain 191. The optional whole-goal executor for `flow` runs on control domain 4. The workstation stages the checked archive and sends an SSH heartbeat every 150 ms. This mode requires base speed (0.035 rad/s), a cleared route and an attending operator. The camera-free replay has no live A–F hand protection. [Data flow](#data-flow-and-stop-behavior).
 
 **Prepare the archive and DDS profiles.** On the workstation, the first command checks the archive offline. For a direct SSH connection, the client and server fields of `SSH_CONNECTION` provide the workstation and NUC addresses for that session. Keep the paired profiles private and regenerate them if an address changes.
 
@@ -96,9 +96,9 @@ python3 -m pytest -q hardware/retail_grasp/test_fixed_stream.py
 
 The comparison site runs ROS domain 44, resolves the CAN interfaces automatically and applies a build-time patch that starts each arm at a fresh, stationary measured pose. Its launch starts a 100 Hz controller manager with the arm JTCs and MoveIt. MoveIt submits each planned trajectory to `/{left,right}_joint_trajectory_controller/follow_joint_trajectory`. The site's separate Unity adapter publishes smoothed, rate-limited targets at 50 Hz to the forward position controllers, with a default Ready tolerance of 0.10 rad. The adapter matches our archived source. The specified launch starts no Unity node, and the classmate's session parameters are unknown. [Site launch](https://github.com/LesterLiou/openarm-bringup/blob/949f0394c0640b53dc296a56096709a316e24c72/launch/arm.launch.py#L45-L69) · [Image and controller configuration](https://github.com/LesterLiou/openarm-bringup/blob/949f0394c0640b53dc296a56096709a316e24c72/Dockerfile#L20-L35) · [Site interfaces](https://github.com/LesterLiou/openarm-bringup/blob/949f0394c0640b53dc296a56096709a316e24c72/docs/INTEGRATION.md#L19-L40) · [Measured-position startup patch](https://github.com/LesterLiou/openarm-bringup/blob/949f0394c0640b53dc296a56096709a316e24c72/patches/start-at-measured-position.patch) · [Pinned JTC YAML](https://github.com/hrc-pme/openarm_dev/blob/c5dd41c7c94e871e811b919c25d1a99c8113e272/docker/openarm_v10_bimanual_moveit_controllers.yaml) · [Unity adapter](https://github.com/hrc-pme/openarm_dev/blob/c5dd41c7c94e871e811b919c25d1a99c8113e272/ros2_ws/src/openarm_unity_teleop/openarm_unity_teleop/unity_adapter_node.py).
 
-Our empty replay uses the New NUC's existing domain 4 driver, right `can1` and left `can2`. Both setups use right J2 gains Kp 50 and Kd 3.5. The comparison site's pinned position driver passes the commanded torque to the motors. The New NUC profile already adds model-based gravity feedforward at scale 0.6 with a 2.0 Nm cap per joint. This revision changes the commanded path and refresh timing. [Pinned hardware implementation](https://github.com/hrc-pme/openarm_dev/blob/c5dd41c7c94e871e811b919c25d1a99c8113e272/ros2_ws/src/openarm_ros2/openarm_hardware/src/v10_simple_hardware.cpp) · [Pinned joint gains](https://github.com/hrc-pme/openarm_dev/blob/c5dd41c7c94e871e811b919c25d1a99c8113e272/ros2_ws/src/openarm_description/config/arm/v10/control_gains.yaml).
+Our empty replay uses the New NUC's existing domain 4 driver, right `can1` and left `can2`. Both setups use right J2 gains Kp 50 and Kd 3.5. The comparison site's pinned position driver passes the commanded torque to the motors. The New NUC profile already adds model-based gravity feedforward at scale 0.6 with a 2.0 Nm cap per joint. The optional right-arm routes use the New NUC driver and its existing gains. [Pinned hardware implementation](https://github.com/hrc-pme/openarm_dev/blob/c5dd41c7c94e871e811b919c25d1a99c8113e272/ros2_ws/src/openarm_ros2/openarm_hardware/src/v10_simple_hardware.cpp) · [Pinned joint gains](https://github.com/hrc-pme/openarm_dev/blob/c5dd41c7c94e871e811b919c25d1a99c8113e272/ros2_ws/src/openarm_description/config/arm/v10/control_gains.yaml).
 
-The usual `--payload empty --on-nuc` command selects the archived replay. Select one of these modes explicitly to check the modified right-only route. Each command verifies the original take13 ZIP, joint limits and finite braking paths offline.
+The usual `--payload empty --on-nuc` command selects the archived replay. Each command below verifies the original take13 ZIP and samples the nominal route offline. The `flow` check also reports the number of timed points in each complete MoveIt goal.
 
 ```bash
 ./hardware/retail_grasp/fixed-test motion --isaac-recording /path/to/validation.zip --payload empty --on-nuc --empty-stream steady --check
@@ -108,11 +108,13 @@ The usual `--payload empty --on-nuc` command selects the archived replay. Select
 
 All modes hold the left arm near home. The right arm moves from park to pickup, closes the empty gripper, and travels through lift and shelf approach to the shelf. It opens the gripper, then withdraws through the approach and lift to park. The outbound transfer cap is 0.0525 rad/s. Return caps are 0.0525 rad/s for `steady`, 0.105 rad/s for `fast-return` and 0.070 rad/s for `flow`. The lower-load 0.820 rad shelf approach is common to all three. At the earlier physical carry pause the measured J2 lag was 0.06651 rad, while the unloaded static model predicted 0.03735 rad. [Trajectory and gripper implementation](fixed_empty.py) · [Earlier gravity and tracking measurements](../../results/shelf_restock/empty-stream-offline-20261215.json).
 
-`flow` rounds each internal turn over 0.055 rad on either side of the waypoint, limits the short segment next to the shelf to 0.035 rad/s, and checks finite braking paths on a 20 ms grid. Its shortest lookahead is 135 ms on return. Tracking records are written by a separate thread. A backlog of 128 pending records stops the run. From the saved supporting references, `fast-return` and `flow` plan the outbound leg in 113.851 and 75.696 s respectively, and the return in 76.565 and 68.594 s. The local CLI uses a nominal pickup and reports 75.729 s outbound. These are planned times. Both transfer endpoints and the gripper actions still require measured holds. [Flow and single-action experiments](../../research/field_reliability/README.md#站點單一軌跡與-flow-模式比較) · [Offline comparison](../../results/shelf_restock/bringup-comparison-20261215.json).
+`flow` rounds its two internal turns over 0.055 rad on either side of each waypoint and caps the short shelf segment at 0.035 rad/s. The surveyed route is checked first from the encoders and supporting joint trajectory controller (JTC) reference. A separate MoveIt `move_group` on control domain 4 receives one `ExecuteTrajectory` goal per right-arm segment. The guard verifies the trajectory fingerprint and forwards it to the existing right JTC as one `FollowJointTrajectory` goal. This applies to the move to park when needed, the pickup approach, each transfer, and any checked arm correction. Both actions must report success before the measured endpoint check. The outbound and return goals each contain 12 timed points and take a planned 75.696 s and 68.594 s from the archived supporting references. The local CLI uses a nominal pickup and reports 75.729 s outbound. Pickup, gripper close, shelf arrival, gripper open and park remain distinct feedback gates. [MoveIt execution](fixed_moveit.py) · [Offline execution and cancellation evidence](../../results/shelf_restock/moveit-execution-20261215.json).
 
-For a moving right J2 with 0.066–0.078 rad of lag, the software checks progress every 120 ms. A positive requested advance requires at least half that advance in the commanded direction, bounded between one encoder tick and 0.002 rad. An increase in lag of 0.012 rad or a 0.105 rad error stops the stream. A stationary endpoint outside 0.015 rad but below 0.066 rad can enter a MoveIt-checked correction after 500 ms of stable, advancing feedback. Arrival still requires 250 ms within tolerance. The stream checks each finite braking path and adjusts its refresh deadline to local velocity. Its 0.0175 rad limit bounds future reference travel per joint. Physical stopping distance remains unmeasured.
+During an active `flow` goal the motion process sends a local heartbeat about every 20 ms. Loss of that process or expiry of its 135 ms deadline causes an independent guard to request cancellation of the identified right JTC goal. It retries every 100 ms while the controller goal is pending cancellation. An obstacle signal or tracking fault also cancels the goal. While running, the motion process checks for a terminal JTC status and 250 ms of fresh joint feedback at or below 0.03 rad/s. If it cannot confirm standstill within two seconds, it records that the operator must check. Resumption requires a new check from measured rest. The outgoing action is already buffered in the JTC, so travel before a stop depends on cancellation and actuator response. The 0.0175 rad future-reference bound belongs to the earlier 20 ms `flow` stream. Physical stop time and travel for the complete-goal mode remain unmeasured. [Independent cancellation guard](fixed_moveit_guard.py) · [Historical streamed-flow comparison](../../results/shelf_restock/bringup-comparison-20261215.json).
 
-The empty gripper holds 2.0 mm closed or 25.7 mm open. Each transition requires at least 15 distinct CAN readings spanning 0.50 s, position within 0.5 mm of target, CAN and ROS widths within 0.2 mm, and absolute shaft torque below 0.10 Nm. The stream continues monitoring the hold. A physical run requires the operator to return the machine explicitly, both arms supported, a cleared workcell, and the previously verified driver and controllers already running with gravity scale 0.6 and 2.0 Nm caps on both arms. The launcher requires an attended SSH heartbeat and never starts the driver. The camera-free route has no live A–F hand check. The afternoon validation ran offline after both arms were disabled and the lab container was stopped. [Startup and DDS checks](#empty-gripper-replay-on-the-new-nuc) · [Controller probe and reproduction](../../research/field_reliability/README.md#12-月-15-日空夾回程的隔離-jtc-重播).
+For a moving right J2 with 0.066–0.078 rad of lag, the software checks progress every 120 ms. A positive requested advance requires at least half that advance in the commanded direction, bounded between one encoder tick and 0.002 rad. An increase in lag of 0.012 rad or a 0.105 rad error stops the motion. A stationary endpoint outside 0.015 rad but below 0.066 rad can enter a MoveIt-checked correction after 500 ms of stable, advancing feedback. Arrival still requires 250 ms within tolerance. `steady` and `fast-return` continue sending finite windows with checked braking paths and a 0.0175 rad future-reference travel bound per joint.
+
+The empty gripper holds 2.0 mm closed or 25.7 mm open. Each transition requires at least 15 distinct CAN readings spanning 0.50 s, position within 0.5 mm of target, CAN and ROS widths within 0.2 mm, and absolute shaft torque below 0.10 Nm. The motion process continues monitoring the gripper hold during arm travel. A physical run requires the operator to return the machine explicitly, both arms supported, a cleared workcell, and the previously verified driver and controllers already running with gravity scale 0.6 and 2.0 Nm caps on both arms. The launcher requires an attended SSH heartbeat and never starts the driver. The camera-free route has no live A–F hand check. The afternoon validation ran offline after both arms were disabled and the lab container was stopped. [Startup and DDS checks](#empty-gripper-replay-on-the-new-nuc) · [MoveIt execution probe and reproduction](../../research/field_reliability/README.md#flow-右臂整段-moveit-執行).
 
 ### Left shoulder hold at the observation waypoint
 
@@ -240,32 +242,44 @@ flowchart LR
             Cameras["Physical chest D435 and wrist D415 / RGB 640x480 at 15 Hz"]
             Relay["Read-only cod_fixed_camera_reader / camera_container"]
         end
+        subgraph RouteCheck["openarm-dev-lab / localhost route validation / domain 191"]
+            NucWorker["active/worker.py"]
+            NucMoveIt["Route validation move_group"]
+            NucWorker <-->|"/apply_planning_scene and /check_state_validity"| NucMoveIt
+        end
         subgraph Control["openarm-dev-lab / existing operator-started control / Humble domain 4"]
             Driver["OpenArm V10 controllers / openarm_dev_lab"]
             Readback["Read-only cod_fixed_controller_readback"]
             NucReplay["fixed_nuc.py / optional base-speed empty replay"]
-            EmptyTransfer["fixed_empty.EmptyTransfer / steady, fast-return or flow / right arm and empty gripper"]
+            EmptyTransfer["fixed_empty.EmptyTransfer / right arm and measured empty gripper"]
+            FlowMoveIt["flow only / private execution move_group / control domain 4"]
+            FlowGuard["flow only / independent checked_right action server"]
             RightTrial["Private right-only empty trial / fixed_stream.RightTransit"]
             NucWire["Passive candump / right can1 and left can2"]
             NucHold["RecordedDrive / already reached left observation waypoint"]
-            NucWorker["active/worker.py / localhost domain 191"]
-            NucMoveIt["move_group / localhost domain 191"]
             NucWire -->|"Startup before command publishers / 16 fresh enabled replies within 250 ms"| NucReplay
             NucReplay -->|"MoveIt-checked measured pose and supporting JTC reference"| NucHold
             NucHold -->|"250 ms measured dwell and same reference / advance waypoint"| NucReplay
             Driver -->|"/openarm_dev_lab/joint_states and /openarm_dev_lab/{left,right}_joint_trajectory_controller/controller_state"| NucReplay
             NucReplay -->|"/openarm_dev_lab/{left,right}_joint_trajectory_controller/joint_trajectory and /openarm_dev_lab/right_gripper_controller/commands"| Driver
-            NucReplay <-->|"stdin/stdout recorded_validate"| NucWorker
-            NucWorker <-->|"/apply_planning_scene and /check_state_validity"| NucMoveIt
             NucWire -->|"Positions on both buses and right gripper shaft torque"| EmptyTransfer
             Driver -->|"/openarm_dev_lab/joint_states and /openarm_dev_lab/{left,right}_joint_trajectory_controller/controller_state"| EmptyTransfer
-            EmptyTransfer -->|"/openarm_dev_lab/right_joint_trajectory_controller/joint_trajectory and /openarm_dev_lab/right_gripper_controller/commands"| Driver
-            EmptyTransfer <-->|"stdin/stdout recorded_validate / measured start, held reference and finite stops on the 20 ms grid"| NucWorker
+            EmptyTransfer -->|"steady and fast-return / /openarm_dev_lab/right_joint_trajectory_controller/joint_trajectory"| Driver
+            EmptyTransfer -->|"all empty modes / /openarm_dev_lab/right_gripper_controller/commands"| Driver
+            Driver -->|"/openarm_dev_lab/joint_states"| FlowMoveIt
+            EmptyTransfer <-->|"/openarm_dev_lab/flow_UUID/execute_trajectory / segment goal and result"| FlowMoveIt
+            EmptyTransfer -->|"/openarm_dev_lab/flow_UUID/trajectory_execution_event / stop"| FlowMoveIt
+            FlowMoveIt <-->|"/openarm_dev_lab/flow_UUID/checked_right/follow_joint_trajectory / goal and result"| FlowGuard
+            EmptyTransfer <-->|"Local socket / hash, UUID and heartbeat to guard / status and result to motion"| FlowGuard
+            FlowGuard <-->|"/openarm_dev_lab/right_joint_trajectory_controller/follow_joint_trajectory / goal, cancel and result"| Driver
+            EmptyTransfer -->|"Stop only / /openarm_dev_lab/right_joint_trajectory_controller/follow_joint_trajectory/_action/cancel_goal"| Driver
             NucWire -->|"Fresh motor feedback on can1 and can2"| RightTrial
             Driver -->|"/openarm_dev_lab/joint_states and /openarm_dev_lab/{left,right}_joint_trajectory_controller/controller_state"| RightTrial
             RightTrial -->|"/openarm_dev_lab/right_joint_trajectory_controller/joint_trajectory and /openarm_dev_lab/right_gripper_controller/commands"| Driver
-            RightTrial <-->|"stdin/stdout recorded_validate / remaining route and brake tails"| NucWorker
         end
+        NucReplay <-->|"stdin/stdout recorded_validate"| NucWorker
+        EmptyTransfer <-->|"stdin/stdout recorded_validate / measured start, supporting reference and swept route"| NucWorker
+        RightTrial <-->|"stdin/stdout recorded_validate / remaining route and brake tails"| NucWorker
         Cameras -->|"Camera prefix with /color/image_raw/compressed and /color/camera_info"| Relay
         Relay <-->|"Camera node get_parameters for serial_no"| Cameras
         Readback <-->|"/openarm_dev_lab/controller_manager/list_controllers"| Driver

@@ -130,7 +130,13 @@ def run(mode=None):
                 verify_route(config, folder/"validation.zip", mode, live_xml=node.xml)
                 drive = EmptyTransfer(node, config, planner, stop, actual, wire=wire, mode=mode)
                 stop.player = drive.player
-                drive.execute_empty()
+                if mode == "flow":
+                    from fixed_moveit import MoveItExecution
+                    with closing(MoveItExecution(node, folder)) as drive.execution:
+                        drive.execution.start(drive.poll)
+                        drive.execute_empty()
+                else:
+                    drive.execute_empty()
                 return
             drive = RecordedDrive(node, config, planner, stop, actual)
             stop.player = drive.player

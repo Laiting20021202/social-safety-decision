@@ -158,6 +158,8 @@ class ObstacleTopic:
         self.node.pump(.001)
         if not self.pending:
             return
+        if getattr(self.node, "flow_goal", None) is not None:
+            raise RuntimeError("Obstacle hold during a MoveIt trajectory. Cancel and revalidate from rest")
         report("fixed_obstacle_pause", stage=self.node.stage)
         brake_until = time.monotonic() + HORIZON + BRAKE
         while True:
@@ -606,9 +608,17 @@ def main():
         if args.empty_stream:
             from fixed_empty import CLOSED, OPEN, PICK, SHELF, transit
             print("Right only, empty, left held, no vision. Archive and offline bounds only.")
+            if args.empty_stream == "flow":
+                print("MoveIt ExecuteTrajectory, one complete goal per arm segment. Gripper feedback gates retained.")
             for returning, arm, finger in [(False, PICK, CLOSED), (True, SHELF, OPEN)]:
                 q = (*config.left[config.home_left], *arm, finger)
                 leg = transit(config, q, returning=returning, mode=args.empty_stream)
+                if args.empty_stream == "flow":
+                    from fixed_moveit import whole_trajectory
+                    print("return" if returning else "outbound", round(leg.duration, 3), "s nominal,",
+                          len(whole_trajectory(leg).points), "timed points in one MoveIt goal,",
+                          sum(len(points) for _, points in leg.sample_batches()), "offline sweep states")
+                    continue
                 print("return" if returning else "outbound", round(leg.duration, 3), "s nominal,",
                       sum(len(points) for _, points in leg.sample_batches()), "states including finite stops")
             return

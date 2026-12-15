@@ -713,7 +713,8 @@ def controller_session(config, interlock_factory, folder, *, operator=None):
             node.existing_hold(q, buses=config.buses, previous_right_hold=getattr(config, "previous_right_hold", None))
             node.limits = config.limits
             trace = stack.enter_context((folder / "tracking.jsonl").open("x", buffering=1))
-            if on_nuc and getattr(config, "empty_stream", None) == "flow":
+            flow = on_nuc and getattr(config, "empty_stream", None) == "flow"
+            if flow:
                 trace = TrackingWriter(trace)
                 stack.callback(trace.close)
             node.record_tracking(trace)
@@ -722,7 +723,7 @@ def controller_session(config, interlock_factory, folder, *, operator=None):
             (folder / "request.json").write_text(json.dumps(request, allow_nan=False))
             (folder / "native.urdf").write_text(node.xml)
             (folder / "robot.srdf").write_bytes(config.srdf)
-            planner = stack.enter_context(planning(folder, lambda: node.pump(.015), container=not on_nuc))
+            planner = stack.enter_context(planning(folder, lambda: node.pump(.015), container=not on_nuc, flow=flow))
             if on_nuc:
                 operator()
             yield node, planner, stop, q

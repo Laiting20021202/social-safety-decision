@@ -4,6 +4,16 @@
 
 [精選驗證紀錄](../../results/shelf_restock/field-reliability-20261214.json)保留本批程式 SHA、測試環境、原始 log SHA、未部署狀態及架構缺口；[校正逐對結果](../../results/shelf_restock/calibration-audit-20261214.json)另保留原始影像、校正與 URDF 的 SHA。原始測試 log 留在工作站忽略目錄 `~/.local/state/openarm-field-reliability-20261214-evidence/`。
 
+## flow 右臂整段 MoveIt 執行
+
+`--payload empty --on-nuc --empty-stream flow` 的右臂現在把每個已檢查的完整運動段送給 MoveIt `ExecuteTrajectory`，再由獨立程序核對軌跡並交給現有右 JTC 的 `FollowJointTrajectory`。貨架去、回程各一個 goal，中間保留夾爪開合及到位回授。左臂維持原持位，右夾爪仍走自己的直接位置命令、寬度及扭矩檢查。`steady`、`fast-return` 沿用原有限視窗。[實機手冊與資料流](../../hardware/retail_grasp/FIXED_NEW_NUC.md#optional-right-arm-empty-transfer)
+
+離線探針在只有 loopback 的 domain 189 啟動 MoveIt、Humble JTC 與 `GenericSystem`。從封存承重參考開始，去程與回程各送出一個 12 點目標，右臂原始軌跡 topic 的命令發布者都為零。兩段都到達模擬終點，回程另通過一次 100 ms 人工延遲。完整空夾測試從取物前停姿出發，以 77 次掃掠檢查和四個右臂 goal 回到 park，模擬關節終點誤差為零。模擬夾爪在 2.0 mm 及 25.7 mm 兩處各通過持位檢查，模型回報的扭矩固定為零。
+
+早期整輪測試在 park 後關閉規劃器時，Humble MoveIt 2.5.9 因插件卸載次序出現 SIGSEGV，獨立啟動舊規劃器也重現。`flow` 的規劃／執行程序現在將相應插件保留至程序結束。關閉規劃器時，先讓 worker 讀到 EOF，再由 launcher 轉送一次 SIGINT。三次獨立關閉測試與完整空夾循環均正常退出。排除 `sim3d`、`shoulder_view` 的 retail 回歸測試通過 697 項，另有兩個既有警告。
+
+三次短行程探針分別注入障礙、讓動作程序停頓 300 ms、切斷監督通道，右 JTC 各自回報取消，並取得 250 ms 新鮮靜止回授。135 ms 是獨立程序開始請求取消的監督期限。舊串流的 0.0175 rad 參考位移界只適用於當時的有限軌跡，整段執行的實機停距仍待量測。[探針](probe_moveit_transfer.py) · [逐案結果、環境與重跑命令](../../results/shelf_restock/moveit-execution-20261215.json)
+
 ## 12 月 15 日空夾回程的隔離 JTC 重播
 
 較早的實機空夾試跑在 3× 回程漏掉命令更新，最後以 1.5× 上限分段完成並卸力交接。下午在工作站用封存的貨架起姿、右 JTC 承重參考與 URDF，將右臂驅動換成 ROS 2 Humble 的 `mock_components/GenericSystem`，在只有 loopback 的 domain 189 重播 76.565 秒的回程。工作站 JTC 為 2.50.2，NUC 為 2.53.1。每個延遲案例在軌跡約 33.5 秒處人工阻塞送出執行緒一次。固定視窗對照只將前視時間設回 51.7 ms，其餘程式相同。[當時的實機回程](../../results/shelf_restock/take13-right-empty-20261215.json) · [本批輸入、原始輸出 SHA 與實測數值](../../results/shelf_restock/empty-stream-offline-20261215.json)
@@ -45,6 +55,8 @@ run_probe --delay-ms 100
 ```
 
 ### 站點單一軌跡與 flow 模式比較
+
+下列是改用 MoveIt 整段執行前的比較。`run_probe --flow` 重播當時 20 ms 更新一次的有限串流，保留為時序對照。現行執行與取消結果見[整段 MoveIt 驗證](#flow-右臂整段-moveit-執行)。
 
 同一台工作站的 Humble JTC 2.50.2 在 localhost domain 189 分別接收有限軌跡串流、單一 `FollowJointTrajectory` goal，以及採用站點 YAML 的單一 goal。後者只載入固定版本的右臂控制器設定，未執行站點 MoveIt、Unity 或實機驅動。站點的控制器管理器為 100 Hz，右 JTC 以 50 Hz 回報位置。該設定未發布速度，因此用最後 250 ms 的位置變化量查核是否停穩。[站點右臂設定](https://github.com/hrc-pme/openarm_dev/blob/c5dd41c7c94e871e811b919c25d1a99c8113e272/docker/openarm_v10_bimanual_moveit_controllers.yaml) · [啟動與 Unity 差異](../../hardware/retail_grasp/FIXED_NEW_NUC.md#optional-right-arm-empty-transfer)
 
