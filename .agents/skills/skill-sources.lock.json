@@ -39,7 +39,8 @@
   ],
   "local_skills": [
     "git-safe-sync",
-    "openarm-can-diagnostics"
+    "openarm-can-diagnostics",
+    "system-architecture-review"
   ],
   "not_installed": [
     {
