@@ -147,6 +147,8 @@ The diagram highlights two contributions. **Teal (1)** marks reconstruction with
 
 Page 2 shows the five main functions and two separate hand entries. Page 3 lists the models and tools. Page 4, **Voxel network details**, collects the grid dimensions, channel counts and layer settings previously shown on page 1.
 
+Panels A–F align in three columns on page 1, where all labels are at least 40 draw.io units. Editable text on all four pages uses Times New Roman. Make the font available to draw.io before exporting to prevent font substitution.
+
 Simulation trials tested the **Swept-Volume Check** shown in F. In the December 13 hardware test, RGB hand detection triggered the stop. The RViz view in F shows the hand box in red and the pouch box in blue (full screenshot on page 3).
 
 Use the [architecture review checklist](.agents/skills/system-architecture-review/SKILL.md) for every new or revised system diagram. [Hardware test data flow](#hardware-test-data-flow) · [Earlier diagram](results/motion_architecture/details/temporal-mast3r-perception.png)
