@@ -21,7 +21,7 @@ from fixed_motion import Drive, FINGER_TOL, PARK_TOL, SPEED_TOL, FixedSpanLag, F
 from fixed_profile import CONTROL_NAMESPACE, OBSTACLE_TOPIC
 from geometry import rigid
 from motion import errors
-from native import control_topic, feedback_sample, report
+from native import EMPTY_FEEDBACK_TIMEOUT, control_topic, feedback_sample, report
 from route import ARM, CONTROLLER, ENCODER_TICK, JOINTS, LEFT_FINGER, PINCH, REST_ENCODER_BAND, SHELF, active_rest_target, joint_limits
 from single.planner import Planning, dense
 from tracking import EndpointCorrection, MAX_LEAD
@@ -35,6 +35,7 @@ PHASES = (
 )
 TRANSITS = frozenset(("home_right", "home_left", "left_observe", "taught_start",
                       "left_shelf_view", "carry_to_shelf", "return_wrist", "natural_rest"))
+EMPTY_OBSERVER_J2_TOL = .018
 
 
 def recorded_knots(positions):
@@ -176,6 +177,20 @@ class RecordedDrive(Drive):
     arm_rate = 1.
     observer_rest = None
 
+    def empty_observer(self):
+        return self.node.stage == "left_observe" and getattr(self.node, "empty_cycle", False) is True
+
+    def shoulder_settled(self, q, target):
+        lo, hi = self.config.limits[1]
+        return lo <= q[1] <= hi and abs(q[1] - target[1]) <= EMPTY_OBSERVER_J2_TOL
+
+    def at_endpoint(self, q, v, target):
+        if self.empty_observer():
+            return (self.shoulder_settled(q, target)
+                    and all(abs(q[i] - target[i]) <= PARK_TOL for i in range(14) if i != 1)
+                    and max(map(abs, v[:-1])) <= SPEED_TOL)
+        return stationary(q, v, target)
+
     def poll(self):
         q, v = super().poll()
         if self.observer_rest is not None:
@@ -263,7 +278,7 @@ class RecordedDrive(Drive):
         observer = side == "left" and phase == "left_observe"
         if observer:
             pose, speed = self.poll()
-            if not stationary(pose, speed, start) or abs(pose[-1] - start[-1]) > FINGER_TOL:
+            if not self.at_endpoint(pose, speed, start) or abs(pose[-1] - start[-1]) > FINGER_TOL:
                 raise RuntimeError("Left observer span has no measured stationary start")
             start = self.observer_start(pose, goal)
         try:
@@ -285,7 +300,10 @@ class RecordedDrive(Drive):
             nominal = tuple(want if i in active else pose[i] for i, want in enumerate(goal))
             if any(abs(a - b) > PARK_TOL for i, (a, b) in enumerate(zip(pose[:-1], goal[:-1])) if i not in active):
                 raise lag
-            updated = correction.step(nominal, pose, offsets, self.config.limits, tolerance=PARK_TOL)
+            trim_goal = nominal
+            if self.empty_observer() and self.shoulder_settled(pose, nominal):
+                trim_goal = (nominal[0], pose[1], *nominal[2:])
+            updated = correction.step(trim_goal, pose, offsets, self.config.limits, tolerance=PARK_TOL)
             axes = [i for i in active if updated[i] != offsets[i]]
             if not axes:
                 raise lag
@@ -367,13 +385,13 @@ class RecordedDrive(Drive):
                 if corrected:
                     break
 
-    def opening(self, opening, phase, *, checked=False):
+    def opening(self, opening, phase, *, checked=False, loaded=False):
         while True:
             revision = self.interlock.revision
             q, _ = self.poll()
             self.player.command = (*q[:-1], max(q[-1], self.config.limits[-1][0]))
             self.validate(np.linspace(q, (*q[:-1], opening), 24), phase,
-                          loaded=phase == "release", placed=self.placed)
+                          loaded=loaded, placed=self.placed)
             current, speed = self.poll()
             if revision != self.interlock.revision:
                 continue
@@ -423,24 +441,37 @@ class RecordedDrive(Drive):
             except LiftHold:
                 continue
             deadline = time.monotonic() + 3.
+            within_since = None
+            axes = [i for i in changed if i in range(*arm.indices(14))]
             while time.monotonic() < deadline:
-                measured, _ = self.poll()
-                if all(lower[i] <= measured[i] <= upper[i] for i in changed if i in range(*arm.indices(14))):
-                    break
+                measured, v = self.poll()
+                if all(lower[i] <= measured[i] <= upper[i] for i in axes) and max(map(abs, v[:-1])) <= SPEED_TOL:
+                    stamp = self.player.feedback_stamp
+                    if within_since is None:
+                        within_since = stamp
+                    if stamp - within_since >= 300_000_000:
+                        break
+                else:
+                    within_since = None
                 self.node.pump(.025)
             else:
-                raise RuntimeError("The supported correction did not bring the measured joint in range")
+                detail = ", ".join(
+                    f"{JOINTS[i]} measured {measured[i]:+.6f}, target {command_goal[i]:+.6f}, "
+                    f"allowed [{lower[i]:.6f}, {upper[i]:.6f}] rad"
+                    for i in axes)
+                raise RuntimeError("Supported correction did not settle inside limits for 300 ms. " + detail)
 
-    def release(self, withdrawal):
+    def release(self, withdrawal, *, carrying):
         while True:
             q, _ = self.poll()
             revision = self.interlock.revision
-            frames = self.model.frames(dict(zip(JOINTS, q)) | {LEFT_FINGER: self.left_finger})
-            tool = np.linalg.solve(frames["openarm_body_link0"], frames[SHELF["tip_link"]])
-            pouch = tool @ self.config.release_pouch
-            center = pouch[:3, 3]
-            half = np.abs(pouch[:3, :3]) @ [.020, .075, .100] + .010
-            self.config.placed_pouch = [(center - half).tolist(), (center + half).tolist()]
+            if carrying:
+                frames = self.model.frames(dict(zip(JOINTS, q)) | {LEFT_FINGER: self.left_finger})
+                tool = np.linalg.solve(frames["openarm_body_link0"], frames[SHELF["tip_link"]])
+                pouch = tool @ self.config.release_pouch
+                center = pouch[:3, 3]
+                half = np.abs(pouch[:3, :3]) @ [.020, .075, .100] + .010
+                self.config.placed_pouch = [(center - half).tolist(), (center + half).tolist()]
             opening = (*q[:-1], self.config.release_m)
             retreat = [opening, *((*q[:7], *right, opening[-1]) for right in withdrawal)]
             self.validate(dense(np.asarray(retreat), .005), "withdraw_from_shelf")
@@ -449,12 +480,13 @@ class RecordedDrive(Drive):
             left_return = self.config.phases["natural_rest"][1]
             back = [retreat[-1], *((*q[:7], *right, opening[-1]) for right in right_return),
                     *((*left, *right_return[-1], opening[-1]) for left in left_return)]
-            self.validate(dense(np.asarray(back), .005), "return_after_release", placed=True)
+            self.validate(dense(np.asarray(back), .005), "return_after_release", placed=carrying)
             if revision == self.interlock.revision:
                 break
-        self.opening(self.config.release_m, "release")
-        self.placed = True
-        self.mark_grip(self.poll()[0])
+        self.opening(self.config.release_m, "release", loaded=carrying)
+        if carrying:
+            self.placed = True
+            self.mark_grip(self.poll()[0])
 
     def execute_observer(self, waypoint):
         rest, speed = self.poll()
@@ -473,7 +505,11 @@ class RecordedDrive(Drive):
         report("left_observer_trial_complete", waypoint=waypoint, target_rad=goal[:7], measured_rad=actual[:7],
                max_error_rad=errors(actual, goal)[0], feedback_stamp_ns=self.player.feedback_stamp)
 
-    def execute(self):
+    def execute(self, payload="package"):
+        carrying = payload == "package"
+        self.node.empty_cycle = payload == "empty"
+        report("recorded_cycle_start", payload=payload, feedback_timeout_ms=(
+            round(1000 * EMPTY_FEEDBACK_TIMEOUT) if self.node.empty_cycle else 250))
         self.correct_start()
         self.move("right", [self.config.right_park], "home_right")
         self.move("left", [self.config.left[self.config.home_left]], "home_left")
@@ -493,20 +529,29 @@ class RecordedDrive(Drive):
                             raise RuntimeError("Pickup pose changed during gripper validation")
                         break
                 self.player.packet = 1
-                self.player.close_at_pickup("package")
-                self.mark_grip()
+                self.player.close_at_pickup(payload)
+                if carrying:
+                    self.mark_grip()
+                else:
+                    self.endpoint((*current[:-1], PINCH), finger=True)
+                    report("recorded_empty_pinch", measured_m=self.node.finger_sample[1])
             if phase == "withdraw_from_shelf":
-                self.release(path)
+                self.release(path, carrying=carrying)
             self.move(side, path, phase)
-        report("fixed_place_complete")
+        report("fixed_place_complete" if carrying else "recorded_empty_cycle_complete")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--isaac-recording", required=True, type=Path)
     parser.add_argument("--check", action="store_true", help="Check the recorded inputs without publishing commands")
-    parser.add_argument("--observer-waypoint", type=int, metavar="N",
-                        help="Run only the left observation route through waypoint N (one-based) and hold")
+    trial = parser.add_mutually_exclusive_group()
+    trial.add_argument("--observer-waypoint", type=int, metavar="N",
+                       help="Run only the left observation route through waypoint N (one-based) and hold")
+    trial.add_argument("--payload", choices=("package", "empty"), default="package",
+                       help="Run one recorded cycle with a pouch (default) or verify an empty pinch")
+    parser.add_argument("--on-nuc", action="store_true",
+                        help="Keep the attended empty cycle and feedback loop in the lab container")
     parser.add_argument("--arm-rate", type=float, default=1.,
                         help="Transit velocity cap multiplier from 1 to 5. Acceleration and jerk retain their base limits.")
     args = parser.parse_args()
@@ -514,6 +559,8 @@ def main():
         parser.error("--arm-rate must be between 1 and 5")
     if args.observer_waypoint is not None and args.arm_rate != 1.:
         parser.error("--observer-waypoint uses the base transit rate")
+    if args.on_nuc and (args.payload != "empty" or args.arm_rate != 1.):
+        parser.error("--on-nuc requires --payload empty at base speed")
     config = Recording(args.isaac_recording)
     config.verify_robot(config.recorded_urdf, physical=False)
     observer_route = config.phases["left_observe"][1]
@@ -526,6 +573,12 @@ def main():
         if args.observer_waypoint is not None:
             print(f"Left arm only, hold at left_observe waypoint {args.observer_waypoint}:",
                   observer_route[args.observer_waypoint-1])
+        elif args.payload == "empty":
+            print("One empty-gripper cycle with measured closure, shelf opening and return.")
+        return
+    if args.on_nuc:
+        from fixed_nuc import launch
+        launch(config, args.isaac_recording)
         return
     with live_session(config, ObstacleTopic) as (node, planner, stop, q):
         drive = RecordedDrive(node, config, planner, stop, q,
@@ -536,7 +589,7 @@ def main():
         if args.observer_waypoint is not None:
             drive.execute_observer(args.observer_waypoint)
         else:
-            drive.execute()
+            drive.execute(args.payload)
 
 
 if __name__ == "__main__":

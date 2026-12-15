@@ -2,7 +2,7 @@
 
 The attended workflow places one pouch on the surveyed physical shelf. The left arm holds a named observation pose and the right arm follows recorded joint waypoints. The workstation reads live joint feedback, checks the route with private MoveIt and sends commands to the New NUC's existing ROS 2 Humble controllers. The workstation and Thor also run the paired-camera hand and point-cloud pipeline used for the [December 11 Isaac demo](sim3d/X9.md). The pouch overlay combines print evidence and gripper forward kinematics for inspection. It does not steer this fixed route.
 
-The user restored the New NUC bringup after the earlier feedback outage. **OpenArm New NUC live** again receives physical camera and joint input; the left arm stays in its existing observation pose for the independent empty right-arm reach test below. The profile-based `together` motion workflow remains draft. Absolute chest translation, wrist extrinsics and equal camera height are not qualified, and an empty-scene cycle does not establish real-hand protection or full pick-and-place acceptance.
+During the December 13 preview, the user restored the New NUC bringup. **OpenArm New NUC live** received physical camera and joint input and the left arm stayed at its observation pose for the independent empty right-arm reach test. The [December 15 empty-gripper trial](#empty-gripper-replay-on-the-new-nuc) ended with both arm drivers stopped. The profile-based `together` motion workflow remains draft. Absolute chest translation, wrist extrinsics and equal camera height are not qualified, and an empty-scene cycle does not establish real-hand protection or full pick-and-place acceptance.
 
 ## December 14 reliability revision
 
@@ -19,14 +19,14 @@ The [saved physical calibration audit](../../results/shelf_restock/calibration-a
 Run on the workstation with ROS 2 Humble and the project Python environment.
 
 ```text
-./hardware/retail_grasp/fixed-test motion --isaac-recording /path/to/validation.zip [--arm-rate 1..5] [--check]
+./hardware/retail_grasp/fixed-test motion --isaac-recording /path/to/validation.zip [--arm-rate 1..5] [--payload package|empty | --observer-waypoint N] [--on-nuc] [--check]
 ```
 
 Use the validation ZIP from the [take13 Isaac run](../../results/shelf_restock/retail-voxel-sync-20261211.json). With `--check`, the launcher reads the archive, validates the controller references and gripper openings against the archived URDF and exits before contacting ROS or the New NUC. The source is the live controller reference stream in `take13/direct-grasp-oxz79evf/tracking.jsonl`. It retains enough waypoints to stay within one encoder count of the recorded joint path. The archive supplies the static fixture and SRDF, the held-pouch pose and the recorded correction used to reconstruct the release pose.
 
 The attended live command without `--check` performs the passive CAN preflight and checks the existing controller preload and hold, controller claims and live URDF on the New NUC. It uses the live model for limits and isolated MoveIt validation. At a supported, stationary start, it can make a checked inward correction for a small measured overrun, with every commanded target inside its joint limits. It then runs HOME, the recorded start and approach, grasp, lift, placement and return automatically. This mode uses live joints and gripper feedback without camera input. Align the physical pouch and shelf with the archived geometry and confirm clearance along the full route before starting.
 
-If a recorded arm waypoint finishes outside the 0.015 rad measured tolerance, replay can use up to three corrections within the live joint limits. At `left_observe`, the first trajectory point of each span and trim comes from the fresh, stationary reference of the verified left joint trajectory controller (JTC). MoveIt checks the path from the measured pose and the path from the supporting reference to the proposed command. Replay verifies the hold again after planning. The endpoint requires measured joint errors within 0.015 rad and speeds at or below 0.03 rad/s for 250 ms of advancing encoder time. [Left shoulder evidence and setup](#left-shoulder-hold-at-the-observation-waypoint).
+If a recorded arm waypoint finishes outside its measured tolerance, replay can use up to three corrections within the live joint limits. At `left_observe`, each span and trim starts at the fresh, stationary reference of the verified left joint trajectory controller (JTC). MoveIt checks paths from both the measured pose and the supporting reference, and replay verifies the hold again after planning. The endpoint requires joint errors within 0.015 rad and speeds ≤0.03 rad/s for 250 ms of advancing encoder time. During a `--payload empty` cycle, only left J2 at `left_observe` uses 0.018 rad and must also be inside its live limits. The separate `--observer-waypoint` trial keeps 0.015 rad on all joints. [Left shoulder evidence](#left-shoulder-hold-at-the-observation-waypoint).
 
 Recorded replay's optional `--arm-rate` ranges from 1 to 5 and defaults to 1. It changes selected transit velocity caps up to 0.175 rad/s while retaining nominal acceleration/jerk bounds and contact/gripper rates. A dynamic following fault first lets the finite buffered trajectory brake, then rechecks the remaining route from measured joints. At most two transit recoveries reduce the velocity cap to at most 1× and then lower; continued divergence stops. This is not a guarantee of fivefold physical speed. The actual archive passed the offline check below for all 72,485 controller-reference axis values:
 
@@ -35,6 +35,29 @@ Recorded replay's optional `--arm-rate` ranges from 1 to 5 and defaults to 1. It
 ```
 
 `/cod_grasp/obstacle_stop` is a separate transient-local `std_msgs/msg/Bool` input. Replay starts clear when no publisher is present. A `true` stops refreshing the finite trajectory windows, allowing the buffered brake to settle and the controllers to hold. An explicit `false` allows replay to continue after measured standstill. It discards stale commands and revalidates the correction or remaining path from live joints. When enabled separately, the profile-based perception process sends this topic when it confirms a hand inside the work area and clears it after a valid clear result. The profile-based `together` mode uses the hand-clear lease described below.
+
+### Empty-gripper replay on the New NUC
+
+The workstation runs recorded motion and private MoveIt by default. `--payload empty` follows the archived route, verifies an empty pinch, opens the gripper at the shelf and returns. Adding `--on-nuc` runs the feedback loop with the existing JTCs in `openarm-dev-lab`, ROS domain 4, namespace `/openarm_dev_lab`. MoveIt runs there on localhost domain 191. The workstation stages the checked archive and sends an SSH heartbeat every 150 ms. This mode requires base speed (0.035 rad/s), a cleared route and an attending operator. The camera-free replay has no live A–F hand protection. [Data flow](#data-flow-and-stop-behavior).
+
+**Prepare the archive and DDS profiles.** On the workstation, the first command checks the archive offline. For a direct SSH connection, the client and server fields of `SSH_CONNECTION` provide the workstation and NUC addresses for that session. Keep the paired profiles private and regenerate them if an address changes.
+
+```bash
+./hardware/retail_grasp/fixed-test motion --isaac-recording /path/to/validation.zip --payload empty --on-nuc --check
+read -r station_ipv4 station_port nuc_ipv4 nuc_port < <(
+  ssh -T -x -o BatchMode=yes tidybot_openarm_new 'printf "%s\n" "$SSH_CONNECTION"'
+)
+dds_dir="$(mktemp -d)/peers"
+python3 hardware/retail_grasp/fixed_dds.py --station "$station_ipv4" --nuc "$nuc_ipv4" --output "$dds_dir"
+```
+
+**Match the driver environment.** For workstation domain-4 DDS clients, export `FASTRTPS_DEFAULT_PROFILES_FILE="$dds_dir/direct-station.xml"`. Place `direct-nuc.xml` at a private absolute path inside the NUC container. The private `direct-launch.sh` receipt records the driver's `FASTRTPS_DEFAULT_PROFILES_FILE` pointing to that NUC file, `RMW_IMPLEMENTATION=rmw_fastrtps_cpp`, `RMW_FASTRTPS_PUBLICATION_MODE=ASYNCHRONOUS`, `ROS_DOMAIN_ID=4` and `ROS_LOCALHOST_ONLY=0`. Its checksums and CAN counters belong to that capture. At the next authorized, supported bringup, verify the current driver, profile, controller owner and advancing replies from all 16 motors on right `can1` and left `can2`. The launcher requires an already verified, running driver. On the workstation export `OPENARM_NUC_DDS_PROFILE` with the absolute path of the NUC copy. If the NUC needs a CAN reader, export `OPENARM_CANDUMP` with the path of a trusted NUC-compatible executable on the workstation. [Profile generator](fixed_dds.py) · [NUC launcher](fixed_nuc.py).
+
+**Physical result, December 15.** With gravity scale 0.6 and left/right caps of 2.0/0.0 Nm, the empty trial stopped at `supported_home` before `left_observe`. Left J4's +0.005 rad target produced a −0.008202 rad reading on all 45 samples in the final two seconds. Both arms shut down cleanly at 12:06:05 Taipei time. After power cycling, all 16 drives reported disabled on three checks. Each returned J4 encoder code `0x7FE9` (−0.008583 rad). The driver stayed stopped. Independently check J4's mechanical zero, angle and available travel with the arm supported and de-energized. Preserve the encoder zero during the check and stop at the first resistance. An authorized attended run uses the archive command above with `--check` removed, after J4's starting state and the live driver have been verified. [Physical receipts and pending acceptance](../../results/shelf_restock/take13-empty-20261215.json).
+
+In a 23-second NUC sample the greatest joint-state age was 4.21 ms. An earlier window reached 608.8 ms. During an empty cycle, feedback older than 250 ms pauses command refresh while replay waits for a fresh sample. The original sample's age sets the 500 ms deadline. The empty cycle also uses 500 ms for an encoder sequence that stops advancing. Other modes retain the 240 ms sequence check. CAN feedback, controller ownership and tracking protections still apply.
+
+The physical attempt checked CAN availability and ran with a 500 ms joint feedback deadline. No stale-frame wait was needed in the NUC run. After shutdown, the matching 500 ms sequence watchdog, the empty-cycle J2 tolerance, and two startup checks passed offline tests. The NUC launcher compares all 16 stationary ROS positions with CAN after MoveIt starts. A supported startup correction now requires 300 ms of stationary readings inside the limits. The workstation and NUC each passed 18 offline MoveIt checks over 13,888 states using gripper openings derived from the recording and a simulated gripper. The physical trial ended before any gripper motion. The software suite passed 641 tests with two existing warnings, excluding `sim3d` and `shoulder_view`. The 13 offline comparisons in the run evidence used the December 13 shoulder trace and a virtual actuator. At scale 0.6 and a 2.0 Nm left cap, the absolute J2 error was 0.00677 rad with either endpoint tolerance. Raising the scale to 0.7 or 0.8 gave the same J2 error and increased the largest residual on the other left joints. The measured J4 pose in the December 15 trial gives an estimated gravity term of −0.04289 Nm at scale 0.6, opposing the positive correction. No motor gain or encoder zero was changed. [Run evidence](../../results/shelf_restock/take13-empty-20261215.json).
 
 ### Left shoulder hold at the observation waypoint
 
@@ -165,6 +188,15 @@ flowchart LR
         subgraph Control["openarm-dev-lab / existing operator-started control / Humble domain 4"]
             Driver["OpenArm V10 controllers / openarm_dev_lab"]
             Readback["Read-only cod_fixed_controller_readback"]
+            NucReplay["fixed_nuc.py / optional base-speed empty replay"]
+            NucWire["Passive candump / right can1 and left can2"]
+            NucWorker["active/worker.py / localhost domain 191"]
+            NucMoveIt["move_group / localhost domain 191"]
+            NucWire -->|"16 fresh enabled motor replies"| NucReplay
+            Driver -->|"/openarm_dev_lab/joint_states and /openarm_dev_lab/{left,right}_joint_trajectory_controller/controller_state"| NucReplay
+            NucReplay -->|"/openarm_dev_lab/{left,right}_joint_trajectory_controller/joint_trajectory and /openarm_dev_lab/right_gripper_controller/commands"| Driver
+            NucReplay <-->|"stdin/stdout recorded_validate"| NucWorker
+            NucWorker <-->|"/apply_planning_scene and /check_state_validity"| NucMoveIt
         end
         Cameras -->|"Camera prefix with /color/image_raw/compressed and /color/camera_info"| Relay
         Relay <-->|"Camera node get_parameters for serial_no"| Cameras
@@ -188,11 +220,12 @@ flowchart LR
         PickupHold["After resumed approach / hold at pickup / review pouch alignment before grip"]
         Abort["Fault, timeout, owner change, drift, gripper or loaded phase / no automatic resume"]
         Archive["Take13 validation ZIP / joint references, static fixture and pouch fits"]
-        Replay["fixed_isaac_motion.py / full recorded route or selected left observation waypoint"]
+        Replay["Default workstation replay / full recorded route or selected left observation waypoint"]
+        NucLaunch["fixed-test motion --payload empty --on-nuc / attended terminal"]
         Correction["EndpointCorrection / fresh stationary feedback and up to three attempts"]
         Archive -->|"Recorded controller references"| Replay
-        Replay -->|"Measured waypoint error exceeds 0.015 rad"| Correction
-        Correction -->|"Left observer trim from verified holding reference / measured endpoint within 0.015 rad for 250 ms"| Replay
+        Replay -->|"Measured waypoint error exceeds the joint tolerance"| Correction
+        Correction -->|"From the verified hold / 250 ms at target / empty left observer J2 0.018 rad, others 0.015 rad"| Replay
         Terminal -->|"HOME checks right park, then left home, then final hold"| Motion
         Pair -->|"Fresh RGB hand evidence"| Viewer
         Pair -->|"Complete fresh no-hand evidence from both views"| NoHand
@@ -224,6 +257,7 @@ flowchart LR
     Relay -->|"SSH streams RGB and CameraInfo to /cod_grasp/input/{camera1,fixed_left} and child /camera_info"| Pair
     Driver -->|"Guarded profile mode / DDS domain 4 joint_states"| Pair
     Driver -->|"Read-only DDS domain 4 joint_states"| JointBridge
+    NucLaunch -->|"SSH / verified bundle and 150 ms operator heartbeat"| NucReplay
     Readback -->|"SSH confirms source DDS participant"| JointBridge
     Relay -->|"SSH physical RGB and exact CameraInfo / either-eye hand blocks reach refresh"| Reach
     Readback -->|"SSH controller claims, live URDF and publisher identity"| Reach

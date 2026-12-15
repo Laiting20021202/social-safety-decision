@@ -2,6 +2,7 @@
 
 import argparse
 from contextlib import ExitStack, contextmanager
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -27,14 +28,60 @@ from fixed_stop import STOP_AGE_NS, StopLease, fresh_pair
 from motion import FINGER_TOL, PERIOD, Player, TrackingLag, errors
 from trajectory_profile import ARM_SPEED, BRAKE, FINGER_SPEED, HORIZON
 from native import BROADCAST, CLAIMS, TYPE, Native, report
-from route import JOINTS, LEFT_FINGER, PINCH, REST_ENCODER_BAND, SHELF
+from route import ARM, FINGER, JOINTS, LEFT_FINGER, PINCH, REST_ENCODER_BAND, SHELF
 from single.planner import dense
 from tracking import EndpointCorrection, MAX_LEAD, TrackingProgress
 from trajectory_profile import Profile as Trajectory, arm_window
+from wire import checked, decode
 
 HERE = Path(__file__).resolve().parent
 PARK_TOL = .015
 SPEED_TOL = .03
+
+
+def motor_names(buses):
+    return {buses["right"]: (*ARM["right"], FINGER), buses["left"]: (*ARM["left"], LEFT_FINGER)}
+
+
+def verify_motor_replies(buses, capture, now):
+    """Require advancing enabled replies on the selected arm buses, including both grippers."""
+    names = motor_names(buses)
+    first, latest = {}, {}
+    for line in capture:
+        reading = decode(line, buses=names)
+        if reading:
+            name, sample = reading
+            first.setdefault(name, sample[0])
+            latest[name] = sample
+    missing = [f"{bus}/0x{i:02X} {name}" for bus, joints in names.items()
+               for i, name in enumerate(joints, 0x11) if name not in latest or latest[name][0] <= first[name]]
+    if missing:
+        raise RuntimeError("Missing or non-advancing motor replies: " + ", ".join(missing))
+    checked(latest, now, enabled=True)
+
+
+def motor_preflight(profile, folder):
+    # Kernel timestamps and the end of the capture use the same NUC clock.
+    remote = f'set -eu\ntest "$(hostname)" = {HOSTNAME}\nreader=candump\n'
+    binary = b""
+    if source := os.getenv("OPENARM_CANDUMP"):
+        binary = Path(source).read_bytes()
+        remote += f"""cd "$(mktemp -d /tmp/openarm-receive.XXXXXXXX)"
+trap 'rm -f ./candump && rmdir "$PWD"' EXIT
+cat > candump
+test "$(sha256sum candump | cut -d ' ' -f 1)" = {hashlib.sha256(binary).hexdigest()}
+chmod 700 candump
+reader=./candump
+"""
+    remote += 'timeout 2 "$reader" -L -n 320 can1,010:7F0 can2,010:7F0\ndate +%s.%N\n'
+    proc = subprocess.run(["ssh", "-T", "-x", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", NUC, remote],
+                          input=binary, stdout=subprocess.PIPE, timeout=10)
+    receipt = folder / "new-nuc-motor-replies.log"
+    receipt.write_bytes(proc.stdout)
+    lines = proc.stdout.splitlines()
+    if proc.returncode or not lines:
+        raise RuntimeError(f"Cannot verify motor replies. Check candump on the NUC or OPENARM_CANDUMP. See {receipt}")
+    verify_motor_replies(profile.buses, lines[:-1], float(lines[-1]))
 
 
 def preflight(profile, folder):
@@ -67,6 +114,7 @@ exit "$status"
     if not all(packets(evidence["after"], bus, way) > packets(evidence["before"], bus, way)
                for bus in profile.buses.values() for way in ("rx", "tx")):
         raise RuntimeError(f"No advancing CAN request and reply counters on both New NUC interfaces. See {receipt}")
+    motor_preflight(profile, folder)
 
 
 class CheckedPublisher:
@@ -239,6 +287,7 @@ def straight_waypoints(start, targets):
 
 class Drive:
     resume_approach = False
+    at_endpoint = staticmethod(stationary)
 
     def __init__(self, node, config, planner, interlock, q, *, right_only=False, arm_sides=("left", "right")):
         self.node, self.config, self.planner, self.interlock = node, config, planner, interlock
@@ -284,7 +333,7 @@ class Drive:
             q, v = self.poll()
             if epoch != self.player.scene_resumes:
                 raise LiftHold("Recheck the endpoint from the measured hold")
-            if stationary(q, v, target) and (not finger or abs(q[-1]-target[-1]) <= FINGER_TOL):
+            if self.at_endpoint(q, v, target) and (not finger or abs(q[-1]-target[-1]) <= FINGER_TOL):
                 stamp = self.player.feedback_stamp
                 if first is None:
                     first = stamp
@@ -571,15 +620,27 @@ def live_session(config, interlock_factory):
     folder = Path(tempfile.mkdtemp(prefix="openarm-fixed-", dir=Path.home() / ".local/state"))
     print(f"New NUC run evidence at {folder}", flush=True)
     preflight(config, folder)
+    with controller_session(config, interlock_factory, folder) as session:
+        yield session
+
+
+@contextmanager
+def controller_session(config, interlock_factory, folder, *, operator=None):
+    on_nuc = operator is not None
+    if on_nuc:
+        from fixed_controller_readback import inspect
+        operator()
+        controller = inspect(config.control_namespace)
     rclpy.init(domain_id=config.control_domain, signal_handler_options=SignalHandlerOptions.NO)
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     try:
         with ExitStack() as stack:
-            node = Native(False, ros_only=True, control_namespace=config.control_namespace)
+            node = Native(False, check_driver=operator, ros_only=True, control_namespace=config.control_namespace)
             stack.callback(node.destroy_node)
             stop = interlock_factory(node)
             node.wait_direct_ready()
-            controller = readback(NUC, config.container, config.control_domain, config.control_namespace)
+            if not on_nuc:
+                controller = readback(NUC, config.container, config.control_domain, config.control_namespace)
             xml = verify_controllers(node, controller)
             config.verify_robot(xml)
             node.xml = xml
@@ -592,7 +653,9 @@ def live_session(config, interlock_factory):
             (folder / "request.json").write_text(json.dumps(request, allow_nan=False))
             (folder / "native.urdf").write_text(node.xml)
             (folder / "robot.srdf").write_bytes(config.srdf)
-            planner = stack.enter_context(planning(folder, lambda: node.pump(.015), container=True))
+            planner = stack.enter_context(planning(folder, lambda: node.pump(.015), container=not on_nuc))
+            if on_nuc:
+                operator()
             yield node, planner, stop, q
     finally:
         rclpy.try_shutdown()

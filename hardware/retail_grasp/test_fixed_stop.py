@@ -751,3 +751,176 @@ def test_fast_replay_revalidates_from_measured_hold_at_the_base_rate():
     drive.wait_buffered_hold = hold
     drive.move("left", [(.20,) + (0.,) * 6], "left_observe")
     assert attempts == [(5., initial), (1., held)]
+
+
+@pytest.mark.parametrize("fault", ["none", "missing", "disabled", "stale", "bad_id", "frozen"])
+def test_nuc_requires_advancing_enabled_feedback_per_motor(fault):
+    from fixed_motion import verify_motor_replies
+
+    lines = []
+    for t in (9.98, 9.99):
+        for bus in ("can1", "can2"):
+            for slot in range(1, 9):
+                left_grip = bus == "can2" and slot == 8
+                if left_grip and fault == "missing":
+                    continue
+                stamp = 9.98 if left_grip and fault == "frozen" else t
+                status = 0 if left_grip and fault == "disabled" else 1
+                motor = 7 if left_grip and fault == "bad_id" else slot
+                lines.append(f"({stamp:.6f}) {bus} 01{slot}##5{status}{motor}80007FF8001E1C".encode())
+    args = {"right": "can1", "left": "can2"}, lines, 10.3 if fault == "stale" else 10.
+    if fault == "none":
+        verify_motor_replies(*args)
+    else:
+        with pytest.raises(RuntimeError, match="drive state|can2/0x18|missing current"):
+            verify_motor_replies(*args)
+
+
+@pytest.mark.parametrize("payload,stalled", [("empty", False), ("empty", True), ("package", False)])
+def test_take13_checks_pinch_and_only_places_an_actual_pouch(monkeypatch, payload, stalled):
+    from types import SimpleNamespace as NS
+    from unittest.mock import Mock
+    import numpy as np
+    from fixed_isaac_motion import PHASES, RecordedDrive
+    from fixed_motion import Drive, FixedWaypointLag
+    from route import PINCH, SHELF
+
+    pose = (0.,)*14 + (.025,)
+    arm = pose[:7]
+    drive = RecordedDrive.__new__(RecordedDrive)
+    drive.config = NS(phases={name: (side, [arm]) for name, side in PHASES}, right_park=arm,
+                      left={"home": arm}, home_left="home", open_m=.04, release_m=.032,
+                      limits=[(0., .044)]*15, placed_pouch=None, release_pouch=np.eye(4))
+    drive.node = NS(stage="startup", finger_sample=(1., PINCH, 0.))
+    drive.player = NS(grip=None, close_at_pickup=Mock())
+    drive.interlock = NS(revision=0)
+    drive.poll = lambda: (pose, (0.,)*15)
+    drive.left_finger = .02
+    drive.model = NS(frames=lambda joints: {"openarm_body_link0": np.eye(4), SHELF["tip_link"]: np.eye(4)})
+    drive.placed = False
+    drive.move, drive.correct_start, drive.validate, drive.mark_grip = Mock(), Mock(), Mock(), Mock()
+    drive.endpoint = Mock(side_effect=FixedWaypointLag("no closure") if stalled else None)
+    monkeypatch.setattr(Drive, "opening", Mock())
+    if stalled:
+        with pytest.raises(FixedWaypointLag):
+            drive.execute(payload)
+        assert "lift" not in [c.args[2] for c in drive.move.call_args_list]
+        drive.mark_grip.assert_not_called()
+        return
+    drive.execute(payload) if payload == "empty" else drive.execute()
+    drive.player.close_at_pickup.assert_called_once_with(payload)
+    if payload == "empty":
+        drive.endpoint.assert_called_once_with((*pose[:-1], PINCH), finger=True)
+    assert drive.placed == (payload == "package")
+    assert (drive.config.placed_pouch is None) == (payload == "empty")
+    assert drive.mark_grip.call_count == (2 if drive.placed else 0)
+    checked = {c.args[1]: c.kwargs for c in drive.validate.call_args_list}
+    assert checked["release"]["loaded"] == drive.placed
+    assert checked["return_after_release"]["placed"] == drive.placed
+    assert drive.move.call_args_list[-1].args[2] == "natural_rest"
+
+
+def test_empty_observer_only_relaxes_the_settled_left_shoulder():
+    from types import SimpleNamespace as NS
+    from fixed_isaac_motion import RecordedDrive
+
+    drive = RecordedDrive.__new__(RecordedDrive)
+    drive.node = NS(stage="left_observe", empty_cycle=True)
+    drive.config = NS(limits=[(-1., 1.)] * 14)
+    zero = (0.,) * 15
+    shoulder = (0., .017) + zero[2:]
+    assert drive.at_endpoint(shoulder, zero, zero)
+    assert not drive.at_endpoint((0., .0181) + zero[2:], zero, zero)
+    assert not drive.at_endpoint(shoulder, (.031,) + zero[1:], zero)
+    assert not drive.at_endpoint((.016,) + shoulder[1:], zero, zero)
+    assert not drive.at_endpoint(zero[:8] + (.017,) + zero[9:], zero, zero)
+    assert not drive.at_endpoint((0., 1.001) + zero[2:], zero, (0., 1.) + zero[2:])
+    drive.node.stage = "supported_home"
+    assert not drive.at_endpoint(shoulder, zero, zero)
+    drive.node.stage, drive.node.empty_cycle = "left_observe", False
+    assert not drive.at_endpoint(shoulder, zero, zero)
+
+
+@pytest.mark.parametrize("case", ["frozen", "brief", "same_stamp", "in_range"])
+def test_supported_home_requires_measured_in_range_dwell_after_one_command(monkeypatch, case):
+    from types import SimpleNamespace as NS
+    from unittest.mock import Mock
+    from fixed_isaac_motion import RecordedDrive
+
+    now = [0.]
+    drive = RecordedDrive.__new__(RecordedDrive)
+    drive.node = NS(stage="startup", empty_cycle=True, pump=lambda dt: now.__setitem__(0, now[0] + dt))
+    drive.config = NS(limits=[(-1., 1.)] * 15)
+    drive.config.limits[3] = (0., 2.44)
+    drive.interlock, drive.player = NS(revision=0), NS()
+    drive.validate, drive.span = Mock(), Mock()
+    zero = (0.,) * 15
+
+    def read():
+        moved = drive.span.called and (case in ("in_range", "same_stamp") or case == "brief" and now[0] < .2)
+        drive.player.feedback_stamp = int(now[0] * 1e9) if case != "same_stamp" else 123
+        return (*zero[:3], .001 if moved else -.008202, *zero[4:]), zero
+
+    drive.poll = read
+    monkeypatch.setattr(time, "monotonic", lambda: now[0])
+    if case == "in_range":
+        drive.correct_start()
+        assert now[0] >= .35
+    else:
+        with pytest.raises(RuntimeError, match=r"300 ms.*openarm_left_joint4.*target \+0.005"):
+            drive.correct_start()
+    drive.span.assert_called_once()
+    drive.validate.assert_called_once()
+    assert drive.span.call_args.args[0] == "left"
+    assert drive.span.call_args.args[2][3] == pytest.approx(.005)
+
+
+def test_nuc_bundle_carries_the_live_guard_and_resolves_links(tmp_path, monkeypatch):
+    import io
+    import tarfile
+    from fixed_nuc import bundle
+
+    reader = tmp_path / "reader"
+    reader.write_bytes(b"test binary")
+    link = tmp_path / "link"
+    link.symlink_to(reader)
+    monkeypatch.setenv("OPENARM_CANDUMP", str(link))
+    archive = tmp_path / "empty.zip"
+    archive.write_bytes(b"archive")
+    stream = io.BytesIO()
+    bundle(stream, archive)
+    stream.seek(0)
+    with tarfile.open(fileobj=stream) as files:
+        prefix = "hardware/retail_grasp/"
+        assert files.extractfile("validation.zip").read() == b"archive"
+        assert files.getmember(prefix + "candump").isreg()
+        assert files.extractfile(prefix + "candump").read() == b"test binary"
+        for name in ("fixed_nuc.py", "active/worker.py", "can_preflight.py", "ros-domain-id", "shelf-route.json"):
+            assert files.getmember(prefix + name).isreg()
+        assert all("/test_" not in name for name in files.getnames())
+
+
+def test_fixed_dds_limits_discovery_to_selected_addresses():
+    from xml.etree import ElementTree
+    from fixed_dds import profile
+
+    local, remote = "192.0.2.121", "192.0.2.122"
+    xml = ElementTree.fromstring(profile(local, remote))
+    assert [v.text for v in xml.findall(".//{*}interfaceWhiteList/{*}address")] == [local]
+    assert [v.text for v in xml.findall(".//{*}initialPeersList//{*}address")] == [local, remote]
+    assert xml.findtext(".//{*}useBuiltinTransports") == "false"
+    for invalid in (local, "127.0.0.1", "0.0.0.0", "239.0.0.1", "malformed"):
+        with pytest.raises(ValueError):
+            profile(local, invalid)
+
+
+def test_nuc_checks_held_angles_and_both_fingers_against_raw_feedback():
+    from fixed_nuc import verify_hold
+    from route import JOINTS, LEFT_FINGER
+
+    ros = dict.fromkeys((*JOINTS, LEFT_FINGER), 0.)
+    raw = {name: (123., .0003815, 1, None) for name in ros}
+    verify_hold(ros, raw)
+    for name in (JOINTS[3], JOINTS[-1], LEFT_FINGER):
+        with pytest.raises(RuntimeError, match=name):
+            verify_hold(ros, raw | {name: (123., -.00858, 1, None)})

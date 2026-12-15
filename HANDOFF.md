@@ -4,6 +4,10 @@
 
 ## Active Work
 
+### December 15 — take13 空夾停在左 J4 起始限位
+
+- [ ] 新 NUC 已停用雙臂。下次先在斷電且有支撐時，獨立量測左 J4 的物理零位、角度及可動範圍。這輪在 `supported_home` 要求 +0.005 rad，最後兩秒的 45 筆均為 −0.008202 rad。重上電後三次查詢皆為 16/16 未使能，J4 仍在負側。先釐清偏差，再於獲授權且淨空的 bringup 驗證能在界內靜止 300 ms，才接續左肩測試。空夾實機尚未走到 `left_observe`。[啟動條件及核對方式](hardware/retail_grasp/FIXED_NEW_NUC.md#empty-gripper-replay-on-the-new-nuc) · [本輪實機、離線及測試證據](results/shelf_restock/take13-empty-20261215.json)
+
 ### December 14 — take13 左肩 J2 靜態到位
 
 - [ ] 新 NUC 空出且獲當輪現場授權後，先保存唯讀 CAN、控制器與 live URDF。在支撐與淨空下，以 `fixed-test motion --isaac-recording … --observer-waypoint 3` 比較同一空手姿態的基線與左臂補償，核對實測關節力矩、角度及獨立姿態。此模式只向左臂送軌跡，在 take13 的 `left_observe` 第 3/5 點停住並結束。驗收為各軸誤差 ≤0.015 rad、速度 ≤0.03 rad/s，連續 250 ms。離線重播前三個路點共微調四次，到原停點時 J2 誤差 0.00677 rad，七軸最大 0.01023 rad。本項尚待實機驗收。[重跑入口及現場條件](hardware/retail_grasp/FIXED_NEW_NUC.md#left-shoulder-hold-at-the-observation-waypoint) · [離線證據](results/shelf_restock/left-observer-gravity-20261214.json)

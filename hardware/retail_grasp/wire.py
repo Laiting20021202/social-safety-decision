@@ -9,19 +9,19 @@ from pathlib import Path
 from route import ARM, FINGER, LEFT_FINGER
 
 BUS = {'can0': (*ARM['right'], FINGER), 'can1': (*ARM['left'], LEFT_FINGER)}
-FRAME = re.compile(rb'^\(([\d.]+)\) (can[01]) (01[1-8])##[0-9A-F]([0-9A-F]{16})$')
+FRAME = re.compile(rb'^\((\d+\.\d+)\) (can[012]) (01[1-8])##[0-9A-F]([0-9A-F]{16})$')
 
 
-def decode(line):
+def decode(line, *, buses=BUS):
     match = FRAME.fullmatch(line.strip())
     if not match:
         return None
     stamp, bus, ident, data = match.groups()
-    return decode_payload(bus.decode(), int(ident, 16), bytes.fromhex(data.decode()), float(stamp))
+    return decode_payload(bus.decode(), int(ident, 16), bytes.fromhex(data.decode()), float(stamp), buses=buses)
 
 
-def decode_payload(bus, ident, raw, stamp):
-    if not 0x11 <= ident <= 0x18 or len(raw) != 8:
+def decode_payload(bus, ident, raw, stamp, *, buses=BUS):
+    if bus not in buses or not 0x11 <= ident <= 0x18 or len(raw) != 8:
         return None
     slot = ident - 0x11
     if raw[0] & 15 != slot + 1:
@@ -34,7 +34,7 @@ def decode_payload(bus, ident, raw, stamp):
         q *= .044 / -1.0472
     # Only slot 8 is the DM4310 gripper with the ±10 Nm MIT encoding.
     torque = (((raw[4] & 15) << 8 | raw[5]) * 20. / 4095 - 10.) if slot == 7 else None
-    return BUS[bus][slot], (stamp, q, raw[0] >> 4, torque)
+    return buses[bus][slot], (stamp, q, raw[0] >> 4, torque)
 
 
 def checked(samples, now, enabled=None):
@@ -49,9 +49,10 @@ def checked(samples, now, enabled=None):
 
 
 class Wire:
-    def __init__(self):
+    def __init__(self, *, buses=BUS):
+        self.buses = buses
         binary = shutil.which('candump') or str(Path(__file__).with_name('candump'))
-        self.process = subprocess.Popen(['stdbuf', '-oL', binary, '-L', 'can0,010:7F0', 'can1,010:7F0'],
+        self.process = subprocess.Popen(['stdbuf', '-oL', binary, '-L', *(f'{b},010:7F0' for b in buses)],
                                         stdout=subprocess.PIPE)
         self.lock = threading.Lock()
         self.samples = {}
@@ -60,7 +61,7 @@ class Wire:
 
     def collect(self):
         for line in self.process.stdout:
-            reading = decode(line)
+            reading = decode(line, buses=self.buses)
             if reading:
                 with self.lock:
                     name, state = reading

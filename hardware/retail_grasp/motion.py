@@ -13,7 +13,7 @@ from builtin_interfaces.msg import Duration
 from std_msgs.msg import Float64MultiArray
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
-from native import TOPICS, control_topic, report
+from native import EMPTY_FEEDBACK_TIMEOUT, TOPICS, control_topic, report
 from route import FEEDBACK_GUARD, REST_ENCODER_BAND, REST_LIMIT_MARGIN, supported_arm_command
 from trajectory_profile import arm_window, Profile, ARM_SPEED, FINGER_SPEED, BRAKE, HORIZON, taught_arm_rate
 from tracking import ToolProgress, tool_tolerance, TransitLag, TrackingProgress, ARM_TOL, MAX_LEAD, PAUSE_LEAD, TRANSIT_RATE, TRIM_STEP, EndpointCorrection
@@ -229,7 +229,10 @@ class Player:
             self.last_stamp_change = now
             self.last_stamp = stamp
             self.arm_samples.append((stamp, tuple(actual[:-1])))
-        if self.startup_deadline is None and now - self.last_stamp_change > .24:
+        # Native.state still withholds frames older than 250 ms. Do not race
+        # the empty-cycle freshness gate with the ordinary 240 ms watchdog.
+        sequence_timeout = EMPTY_FEEDBACK_TIMEOUT if vars(self.node).get('empty_cycle') is True else .24
+        if self.startup_deadline is None and now - self.last_stamp_change >= sequence_timeout:
             raise RuntimeError('encoder sequence stopped')
         for name, q, (lo, hi) in zip((*ARM['left'], *ARM['right']), actual, self.node.limits):
             if q < lo - FEEDBACK_GUARD or q > hi + FEEDBACK_GUARD:

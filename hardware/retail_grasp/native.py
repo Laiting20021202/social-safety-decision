@@ -44,6 +44,7 @@ TOPICS = {s: '/' + CONTROLLER[s] + '/joint_trajectory' for s in SIDES}
 TOPICS['gripper'] = '/' + GRIPPER + '/commands'
 # Keep buffered feedback inside the 80 ms history of an outgoing trajectory window.
 MAX_BUFFERED_LEAD_NS = 80_000_000
+EMPTY_FEEDBACK_TIMEOUT = .500
 
 
 def control_topic(node, name):
@@ -56,6 +57,10 @@ def report(event, **detail):
 
 class StaleJointFeedback(RuntimeError):
     """The joint-state cache is empty or its source or delivery timestamp is too old."""
+
+    def __init__(self, message, *, age=None):
+        super().__init__(message)
+        self.age = age
 
 
 class MissingDirectEndpoint(RuntimeError):
@@ -110,7 +115,8 @@ def feedback_sample(samples, now_ns, source, *, remote):
         raise RuntimeError(f'{source} timestamp is in the future ({age:.3f} s)')
     received_age = time.monotonic() - arrived if arrived is not None else 0.
     if age > .25 or received_age > .25:
-        raise StaleJointFeedback(f'stale {source} (source {age:.3f} s, received {received_age:.3f} s)')
+        raise StaleJointFeedback(f'stale {source} (source {age:.3f} s, received {received_age:.3f} s)',
+                                 age=max(age, received_age))
     return stamp, msg
 
 
@@ -392,7 +398,29 @@ class Native(Node):
             sample = self._read_state()
         except StaleJointFeedback as initial:
             if self.stage != 'startup':
-                raise
+                if vars(self).get('empty_cycle') is not True or initial.age is None:
+                    raise
+                # Never drive from a stale sample. Only wait out the unused part of
+                # the 500 ms empty-cycle deadline, even if delayed frames keep arriving.
+                deadline = time.monotonic() + EMPTY_FEEDBACK_TIMEOUT - initial.age
+                report('empty_feedback_wait', age_s=initial.age, stage=self.stage)
+                while (remaining := deadline - time.monotonic()) > 0:
+                    self.pump(min(.005, remaining))
+                    if time.monotonic() >= deadline:
+                        break
+                    try:
+                        fresh = self._read_state()
+                    except StaleJointFeedback as stale:
+                        if stale.age is None:
+                            raise
+                        if stale.age >= EMPTY_FEEDBACK_TIMEOUT:
+                            break
+                        deadline = min(deadline, time.monotonic() + EMPTY_FEEDBACK_TIMEOUT - stale.age)
+                        continue
+                    if time.monotonic() < deadline:
+                        report('empty_feedback_recovered', stamp_ns=fresh[0], stage=self.stage)
+                        return fresh
+                raise StaleJointFeedback(f'500 ms empty-cycle feedback timeout: {initial}') from initial
             report('awaiting_startup_feedback', reason=str(initial))
             previous = wire_before = None
         else:

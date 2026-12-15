@@ -243,3 +243,47 @@ class StartupFeedbackTests(unittest.TestCase):
         with self.assertRaisesRegex(StaleJointFeedback, 'received 0.900'):
             self.read()
         self.node.pump.assert_not_called()
+
+
+def test_empty_timeout_waits_for_fresh_feedback_without_extending_half_a_second():
+    for delay, recover in [(0.04, True), (0.30, False)]:
+        now = [0.]
+        msg = object()
+        def poll():
+            if now[0] < delay:
+                raise StaleJointFeedback('stale', age=.254)
+            return 123, msg, 0.
+        node = SimpleNamespace(stage='supported_home', empty_cycle=True, _read_state=poll,
+                               pump=lambda dt: now.__setitem__(0, now[0] + dt))
+        with patch('native.time.monotonic', side_effect=lambda: now[0]), patch('native.report'):
+            if recover:
+                assert Native.state(node)[1] is msg
+                assert now[0] >= delay
+            else:
+                with unittest.TestCase().assertRaisesRegex(StaleJointFeedback, '500 ms'):
+                    Native.state(node)
+                assert .245 <= now[0] <= .247
+            node.empty_cycle = False
+            now[0] = 0.
+            with unittest.TestCase().assertRaisesRegex(StaleJointFeedback, 'stale'):
+                Native.state(node)
+            assert now[0] == 0.
+
+
+def test_empty_sequence_watchdog_does_not_race_feedback_wait():
+    from motion import Player
+    pose = (0.,) * 15
+    node = SimpleNamespace(empty_cycle=True, state=lambda: (100, pose, pose),
+                           limits=[(-1., 1.)] * 15)
+    player = Player.__new__(Player)
+    player.node, player.last_stamp, player.last_stamp_change = node, 100, 0.
+    player.check_control, player.startup_deadline, player.command = Mock(), None, pose
+    with patch('motion.time.monotonic', return_value=.245):
+        assert player.feedback(observe=False) == (pose, pose)
+        node.empty_cycle = False
+        with unittest.TestCase().assertRaisesRegex(RuntimeError, 'sequence stopped'):
+            player.feedback(observe=False)
+    node.empty_cycle = True
+    with patch('motion.time.monotonic', return_value=.5):
+        with unittest.TestCase().assertRaisesRegex(RuntimeError, 'sequence stopped'):
+            player.feedback(observe=False)
