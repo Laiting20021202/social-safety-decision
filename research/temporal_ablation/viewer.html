@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OpenArm | Temporal memory replay</title>
+<style>
+*{box-sizing:border-box}body{background:#f3f6f6;color:#162f3e;font:16px/1.46 system-ui,sans-serif;margin:0}
+main{width:min(1150px,96%);margin:24px auto 36px}h1{font:600 clamp(25px,3.1vw,38px)/1.2 Georgia,serif;letter-spacing:-.7px;margin:9px 0}
+small,.muted{color:#516270}small{font-size:13px}p{margin:6px 0 16px}.brand{font-size:12px;font-weight:740;color:#006453;letter-spacing:1.7px}
+section{background:white;padding:20px 26px;border:1px solid #d4dfe1;border-radius:10px}
+header,.flex,.label,.buttons{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:space-between}
+.buttons{justify-content:start;gap:6px}button{font:600 14px system-ui;cursor:pointer;padding:8px 14px;border:1px solid #b6c7ce;background:white;color:#315264;border-radius:6px}
+button[aria-pressed=true]{background:#123c46;color:white;border-color:#123c46}button:hover{border-color:#007866}
+button:disabled{opacity:.45}button:focus-visible,input:focus-visible{outline:3px solid #d6863c}
+.views{display:grid;grid-template-columns:2.2fr 1fr 1fr;gap:14px;margin-top:16px}
+.pane{min-width:0}.label{font-size:14px;font-weight:600;min-height:40px}.value{font-size:22px;font-variant-numeric:tabular-nums}
+.off{color:#944b17}.on{color:#007866}
+#rgb{width:100%;display:block;aspect-ratio:16/9;background:#eef3f5;object-fit:contain}
+.mesh{display:grid;place-items:center;background:#f4f7f8;aspect-ratio:16/19.8}
+canvas{width:78%;height:auto;display:block}
+.status{border-top:1px solid #d8e3e6;margin:16px 0 0;padding-top:14px;font-size:14px}.status strong{font-weight:680}
+.bar{position:relative;margin:10px 0 0;cursor:crosshair}#plot{width:100%;display:block}
+#line{position:absolute;top:3%;bottom:26%;border-left:2px solid #223c4c;pointer-events:none}
+.slider{width:91.6%;margin-left:6.4%;display:block;accent-color:#006c60;cursor:pointer}
+#frame,#time{font-variant-numeric:tabular-nums}.key{font-weight:650;font-size:14px}
+footer{margin:17px 3px 0;color:#425869;font-size:14px}footer b{color:#162f3e}footer p{margin:7px 0}
+@media(max-width:760px){main{margin-top:14px}section{padding:14px}.views{grid-template-columns:1fr 1fr;gap:9px}.pane:first-child{grid-column:span 2}.value{font-size:17px}.mesh{aspect-ratio:1.15}canvas{width:59%}.label{font-size:13px}small{font-size:12px}#plot{min-height:108px}.status{align-items:start}}
+</style>
+<main>
+<div class="brand">OPENARM &nbsp; / &nbsp; PAIRED ROSBAG REPLAY</div>
+<h1>What remains when the pouch is hidden?</h1>
+<p class="muted">Compare the same recorded exposure with memory reset at each update and with memory carried forward.</p>
+<section>
+<header>
+<div class="buttons"><button id="outside">Outside path</button><button id="inside">Inside path</button></div>
+<div class="buttons"><button id="chest">Chest RGB</button><button id="wrist">Wrist RGB</button></div>
+</header>
+<div class="views">
+<div class="pane"><div class="label"><span id="camera"></span><small id="frame"></small></div><img id="rgb" alt="Unedited recorded camera exposure"></div>
+<div class="pane"><div class="label off">Memory OFF <span class="value" id="off"></span></div><div class="mesh"><canvas id="offMask" width="330" height="450" aria-label="Single-update support on the fixed pouch"></canvas></div></div>
+<div class="pane"><div class="label on">Memory ON <span class="value" id="on"></span></div><div class="mesh"><canvas id="onMask" width="330" height="450" aria-label="Temporal support on the same fixed pouch"></canvas></div></div>
+</div>
+<div class="flex status"><span id="block"></span><span id="difference"></span><span id="time"></span></div>
+<div class="bar" id="bar"><picture><source media="(max-width:760px)" id="compact"><img id="plot" alt="Front coverage against seconds from visitor entry"></picture><div id="line"></div></div>
+<input type="range" id="range" class="slider" min="0" value="0" step="1" aria-label="Exposure index">
+<div class="flex" style="margin-top:10px"><div class="buttons"><button id="prev" aria-label="Previous frame">←</button><button id="next" aria-label="Next frame">→</button><button id="heavy">Heavy blockage</button></div><small>Seconds since visitor entry</small><div class="key"><span class="off">■ – – OFF</span> &nbsp; <span class="on">● ─ ON</span></div></div>
+</section>
+<footer>
+<p><b>Reading the two maps.</b> Each dot represents one of 1,485 reference samples on the front of the stationary shelf pouch. A colored dot has supporting evidence within 12.5 mm. Gray means no support. These are front views of model evidence, independent of the camera selected above.</p>
+<p><b>Why RViz can still look sparse.</b> The displayed surface uses the current observation. The ON map shows geometric evidence used inside the decoder. Retained samples may be outdated. They do not establish grasp or stopping safety.</p>
+<p><b>Two separate examples.</b> The viewer opens at the middle recorded update with at least 50% projected chest blockage. The plot includes every eligible update in each demo visit. These two visits are excluded from the 80 formal trials.</p>
+<small id="stamp"></small>
+</footer>
+</main>
+<script>
+const cases=__EXAMPLES__;
+const el=id=>document.getElementById(id);
+let scene=0, camera=0, index=0;
+function paint(id,mask,color){
+ const bits=atob(mask), ctx=el(id).getContext('2d');
+ ctx.clearRect(0,0,330,450);
+ for(let n=0;n<1485;n++){
+  const supported=bits.charCodeAt(n>>3)&(128>>(n%8));
+  ctx.fillStyle=supported?color:'#c7d4d9';ctx.beginPath();
+  ctx.arc(n%33*10+5,Math.floor(n/33)*10+5,supported?4.4:3.0,0,2*Math.PI);ctx.fill();
+ }
+}
+const pct=x=>(x*100).toFixed(1)+'%';
+function show(n){
+ const trial=cases[scene], data=trial.frames;
+ index=Math.max(0,Math.min(data.length-1,Number(n))); const row=data[index];
+ el('rgb').src='data:image/jpeg;base64,'+row.rgb[camera];
+ el('camera').textContent=camera?'Left wrist':'Chest';
+ for(const [i,k] of ['chest','wrist'].entries())el(k).setAttribute('aria-pressed',i===camera);
+ el('frame').textContent='Frame '+(index+1)+' of '+data.length;
+ el('range').value=index;el('prev').disabled=index===0;el('next').disabled=index===data.length-1;
+ el('time').textContent='T + '+row.time.toFixed(2)+' s';
+ el('line').style.left=(6.4+91.6*row.time/36)+'%';
+ el('stamp').textContent='ROS exposure timestamp  '+row.stamp+' ns';
+ el('off').textContent=pct(row.off);el('on').textContent=pct(row.on);
+ el('block').textContent='Projected chest blockage  '+(row.block===null?'unavailable':pct(row.block));
+ const gain=100*(row.on-row.off);
+ el('difference').textContent='Coverage change  '+(gain>0?'+':'')+gain.toFixed(1)+' percentage points';
+ paint('offMask',row.offMask,'#944b17');paint('onMask',row.onMask,'#007866');
+}
+function select(k){
+ scene=k;el('compact').srcset='data:image/png;base64,'+cases[k].compact;el('plot').src='data:image/png;base64,'+cases[k].plot;
+ el('range').max=cases[k].frames.length-1;
+ for(const [i,id] of ['outside','inside'].entries())el(id).setAttribute('aria-pressed',i===k);
+ show(cases[k].initial);
+}
+el('outside').onclick=()=>select(0);el('inside').onclick=()=>select(1);
+el('chest').onclick=()=>{camera=0;show(index)};el('wrist').onclick=()=>{camera=1;show(index)};
+el('prev').onclick=()=>show(index-1);el('next').onclick=()=>show(index+1);
+el('heavy').onclick=()=>show(cases[scene].initial);
+el('range').oninput=e=>show(e.target.value);
+el('bar').onclick=e=>{
+ const rect=el('bar').getBoundingClientRect(),t=((e.clientX-rect.left)/rect.width-.064)*36/.916;
+ const rows=cases[scene].frames;
+ show(rows.reduce((a,r,i)=>Math.abs(r.time-t)<Math.abs(rows[a].time-t)?i:a,0));
+};
+select(0);
+</script>
+</html>

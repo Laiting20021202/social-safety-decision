@@ -1,0 +1,93 @@
+{
+  "assets": {
+    "MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth": "e28f91b488554653e2b46ddae9c78c1143e0bcb2e27d3e26cdb0b717f1568eb2",
+    "mast3r_joint_rgb.pt": "5cd7d82fd3ae0bc7058c99d88e7f47119803eee22cf3b75305e87ad1f01f5670",
+    "openarm-samples.npz": "daf5e16c840aa93472d7bd57bbde5bdc2f15230ca0abbaadbd97c794569fbb80",
+    "camera-calibration.json": "2c3684e4229ba74df5d17de99e05e34bbfcd7166fe7ea9e87478b798b2da2d04",
+    "hand-rgb-runtime.pt": "d90a218cabf525dab8f2e1efc09fed42b06d79af3a4a74e2887d866e42076ff9",
+    "joint.py": "a8e1c389020f8213ee790a33948c75e0719b12f423428d84b0ada259de63b6d4",
+    "live.py": "ff0adaceb0fdbfa686467ade1f307db1d282cbd1e144c8d1fc589a08ec8ca124",
+    "network.py": "15da87e62e14d5504e1b7d45ff1bafca4819b81e0c7069e902b5d5ddf104f918",
+    "packed_cad.py": "da931c1a17fc860e3ee1690b91d899b993b807216934812a574694c0b1641f68",
+    "rectify.py": "656e4b947c80afadc06e843a0288c226832fb89ff9e6e514185f4519f9134d5d",
+    "volume.py": "2a651cf0427726070946524ebab59720d06abdd85090772cee62a263e8228e47"
+  },
+  "torch": "2.9.0+cu128",
+  "gpu": "NVIDIA GeForce RTX 4060 Ti",
+  "numpy": "1.23.5",
+  "runtime": {
+    "hand_head_sha256": "d90a218cabf525dab8f2e1efc09fed42b06d79af3a4a74e2887d866e42076ff9",
+    "attention": "torch_sdpa_eval",
+    "hand_readout_sha256": {
+      "hand_voxels.py": "1da334d3ecd6dbdaf934607edcfc4a2f24c12fb1618e084d8469c30172a7a980",
+      "hand_rays.py": "33f10af66241ece3bf2977e209bb8a29a857bc6cbf5bf561fa2bff36c0c961d8",
+      "hand_presence.py": "f9c2815a4b3aafd7ca8f9464518d053c54f47e64ee10cda5c870635807feb81f",
+      "hand_extent.py": "6522c76068e05ac1b325c64aa5b50a3f44f7f90b94c10b3049674208a4af0b88"
+    },
+    "head_sha256": "5cd7d82fd3ae0bc7058c99d88e7f47119803eee22cf3b75305e87ad1f01f5670",
+    "backbone_sha256": "e28f91b488554653e2b46ddae9c78c1143e0bcb2e27d3e26cdb0b717f1568eb2",
+    "runtime_sha256": "29bbb5a754371c34837d1228128a9a36a8ff02a86323070cc90fe94b4c63290d",
+    "runtime_source_sha256": {
+      "joint.py": "a8e1c389020f8213ee790a33948c75e0719b12f423428d84b0ada259de63b6d4",
+      "live.py": "ff0adaceb0fdbfa686467ade1f307db1d282cbd1e144c8d1fc589a08ec8ca124",
+      "network.py": "15da87e62e14d5504e1b7d45ff1bafca4819b81e0c7069e902b5d5ddf104f918",
+      "packed_cad.py": "da931c1a17fc860e3ee1690b91d899b993b807216934812a574694c0b1641f68",
+      "rectify.py": "656e4b947c80afadc06e843a0288c226832fb89ff9e6e514185f4519f9134d5d",
+      "volume.py": "2a651cf0427726070946524ebab59720d06abdd85090772cee62a263e8228e47"
+    },
+    "runtime_effective_sha256": {
+      "joint.py": "a8e1c389020f8213ee790a33948c75e0719b12f423428d84b0ada259de63b6d4",
+      "live.py": "066b93487737ba944a895f2b20b0d8228adfd97688cf51555ebc9a05933ab46e",
+      "network.py": "15da87e62e14d5504e1b7d45ff1bafca4819b81e0c7069e902b5d5ddf104f918",
+      "packed_cad.py": "da931c1a17fc860e3ee1690b91d899b993b807216934812a574694c0b1641f68",
+      "rectify.py": "656e4b947c80afadc06e843a0288c226832fb89ff9e6e514185f4519f9134d5d",
+      "volume.py": "2a651cf0427726070946524ebab59720d06abdd85090772cee62a263e8228e47"
+    },
+    "runtime_patch": "live.rgb_features true_shape metadata device=cuda -> cpu only",
+    "rig_sha256": "2c3684e4229ba74df5d17de99e05e34bbfcd7166fe7ea9e87478b798b2da2d04",
+    "robot_link_samples_sha256": "daf5e16c840aa93472d7bd57bbde5bdc2f15230ca0abbaadbd97c794569fbb80",
+    "module_sha256": "d84299ac4e4a2d54929c899c4c708649ae3f93be69f514f0064fab65b48517e3",
+    "transport_sha256": {
+      "semantic.py": "e3aea5cbc4ef823ab0ee49fe3addcef609fc651f393ee96aa5e1a5953057dc7e",
+      "stereo.py": "2abb93a5104c903d5b0f70166504b3287572157eaa292f6da05527f53a1c4ec4"
+    },
+    "mode": "rgb",
+    "class_names": [
+      "empty",
+      "static",
+      "target"
+    ],
+    "shape": [
+      48,
+      64,
+      32
+    ],
+    "origin_m": [
+      0.1,
+      -0.44,
+      0.08
+    ],
+    "voxel_m": 0.0125,
+    "joint_names": [
+      "openarm_left_joint1",
+      "openarm_left_joint2",
+      "openarm_left_joint3",
+      "openarm_left_joint4",
+      "openarm_left_joint5",
+      "openarm_left_joint6",
+      "openarm_left_joint7",
+      "openarm_right_joint1",
+      "openarm_right_joint2",
+      "openarm_right_joint3",
+      "openarm_right_joint4",
+      "openarm_right_joint5",
+      "openarm_right_joint6",
+      "openarm_right_joint7",
+      "openarm_right_finger_joint1",
+      "openarm_left_finger_joint1"
+    ],
+    "geometry_source": "learned_rgb_pointmaps_with_calibrated_baseline_scale",
+    "optional_feature_source": "24 DPT channels and fixed 48-D projection of shared encoder tokens",
+    "clearance_claim": false
+  }
+}
