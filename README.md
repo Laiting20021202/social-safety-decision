@@ -145,7 +145,9 @@ The diagram highlights two contributions. **Teal (1)** marks reconstruction with
 
 [![A–F data flow with temporal reconstruction in teal and 3D hand and pouch box estimation from 2D detections in orange](results/motion_architecture/details/dual-view-perception.png)](results/motion_architecture/details/dual-view-perception.png?raw=true)
 
-Page 2 shows the five main functions. Page 3 lists the models and tools. The physical photo and interface capture show separate hand entries on December 13. RGB detection triggered the recorded stop, so these images do not establish that the swept-volume check ran on hardware.
+Page 2 shows the five main functions and two separate hand entries. Page 3 lists the models and tools.
+
+Panel F shows the 3D view from the December 13 hardware test in RViz, with a red hand box and a blue pouch box (full screenshot on page 3). RGB detection triggered the recorded stop, so the screenshot does not verify the swept-volume check.
 
 Use the [architecture review checklist](.agents/skills/system-architecture-review/SKILL.md) for every new or revised system diagram. [Hardware test data flow](#hardware-test-data-flow) · [Earlier diagram](results/motion_architecture/details/temporal-mast3r-perception.png)
 
