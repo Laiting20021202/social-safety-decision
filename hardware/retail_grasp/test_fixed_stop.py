@@ -677,6 +677,54 @@ def test_observer_corrects_the_supported_december_13_endpoint(monkeypatch, scale
         assert drive.validate_arm_path.call_count >= len(origins)
 
 
+@pytest.mark.parametrize("fault", [None, "frozen_stamp", "moved", "obstacle", "reference", "outside", "loaded"])
+def test_adjacent_observer_knot_preserves_verified_support_only(monkeypatch, fault):
+    from types import SimpleNamespace as NS
+    from unittest.mock import Mock
+    from fixed_isaac_motion import RecordedDrive
+    from fixed_motion import Drive, FixedWaypointLag, LiftHold
+
+    # New NUC, take13, consecutive left_observe knots 3 and 4.
+    pose = (.548, -.61284, .22526, .79557, .26303, -.36374, -.28172) + (0.,) * 8
+    held = (.57423, -.67553, .23105, .81181, .26923, -.38124, -.32324) + pose[7:]
+    goal = (.555832, -.618319, .230727, .797465, .268844, -.362676, -.28656) + pose[7:]
+    if fault == "outside":
+        pose = (pose[0], -.59033, *pose[2:])
+    drive = RecordedDrive.__new__(RecordedDrive)
+    clock = [0.]
+    drive.node = NS(stage="left_observe", empty_cycle=fault != "loaded",
+                    pump=lambda dt: clock.__setitem__(0, clock[0] + dt))
+    drive.interlock = NS(revision=0)
+    drive.player = NS(command=pose, scene_resumes=0)
+    drive.config = NS(limits=[(-2., 2.)] * 14)
+    drive.observer_start = Mock(return_value=held)
+    drive.observer_reference = Mock(return_value=pose if fault == "reference" else held)
+    send = Mock()
+    monkeypatch.setattr(Drive, "span", send)
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+
+    def poll():
+        drive.player.feedback_stamp = 0 if fault == "frozen_stamp" else round(clock[0] * 1e9)
+        if fault == "obstacle" and clock[0] >= .1:
+            drive.interlock.revision = 1
+        q = (*pose[:8], .04, *pose[9:]) if fault == "moved" and clock[0] >= .1 else pose
+        return q, (0.,) * 15
+
+    drive.poll = poll
+    if fault in ("outside", "loaded"):
+        assert not drive.span("left", pose, goal)
+        send.assert_called_once()
+        return
+    if fault:
+        with pytest.raises(LiftHold if fault == "obstacle" else FixedWaypointLag):
+            drive.span("left", pose, goal)
+    else:
+        assert drive.span("left", pose, goal)
+        assert clock[0] >= .25 and drive.player.command == held
+    drive.observer_start.assert_called_once_with(pose, goal)
+    send.assert_not_called()
+
+
 def test_observer_only_runs_the_left_phase_and_monitors_the_stationary_devices(monkeypatch):
     from types import SimpleNamespace as NS
     from unittest.mock import Mock
@@ -873,6 +921,40 @@ def test_supported_home_requires_measured_in_range_dwell_after_one_command(monke
     drive.validate.assert_called_once()
     assert drive.span.call_args.args[0] == "left"
     assert drive.span.call_args.args[2][3] == pytest.approx(.005)
+
+
+@pytest.mark.parametrize("fault", [None, "missing", "disabled", "stale", "exited"])
+def test_nuc_waits_only_for_initial_can_capture(monkeypatch, fault):
+    import threading
+    from types import SimpleNamespace as NS
+    from fixed_motion import motor_names
+    from wire import Wire
+
+    wire = Wire.__new__(Wire)
+    wire.buses = motor_names({"left": "can2", "right": "can1"})
+    wire.lock, wire.samples = threading.Lock(), {}
+    wire.process = NS(poll=lambda: 1 if fault == "exited" else None)
+    now = [0.]
+    def receive(dt):
+        now[0] += dt
+        if now[0] >= .008 and fault != "missing":
+            for group in wire.buses.values():
+                for joint in group:
+                    wire.samples[joint] = (0. if fault == "stale" else time.time(), 0., int(fault != "disabled"), None)
+
+    monkeypatch.setattr(time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(time, "sleep", receive)
+    if fault:
+        with pytest.raises(RuntimeError):
+            wire.wait_initial(enabled=True)
+        assert now[0] <= .253
+    else:
+        assert len(wire.wait_initial(enabled=True)) == 16
+        assert now[0] == pytest.approx(.008)
+        wire.samples.clear()
+        with pytest.raises(RuntimeError, match="missing current"):
+            wire.current(enabled=True)
+        assert now[0] == pytest.approx(.008)
 
 
 def test_nuc_bundle_carries_the_live_guard_and_resolves_links(tmp_path, monkeypatch):

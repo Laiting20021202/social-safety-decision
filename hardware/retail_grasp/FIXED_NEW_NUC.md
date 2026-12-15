@@ -53,11 +53,44 @@ python3 hardware/retail_grasp/fixed_dds.py --station "$station_ipv4" --nuc "$nuc
 
 **Match the driver environment.** For workstation domain-4 DDS clients, export `FASTRTPS_DEFAULT_PROFILES_FILE="$dds_dir/direct-station.xml"`. Place `direct-nuc.xml` at a private absolute path inside the NUC container. The private `direct-launch.sh` receipt records the driver's `FASTRTPS_DEFAULT_PROFILES_FILE` pointing to that NUC file, `RMW_IMPLEMENTATION=rmw_fastrtps_cpp`, `RMW_FASTRTPS_PUBLICATION_MODE=ASYNCHRONOUS`, `ROS_DOMAIN_ID=4` and `ROS_LOCALHOST_ONLY=0`. Its checksums and CAN counters belong to that capture. At the next authorized, supported bringup, verify the current driver, profile, controller owner and advancing replies from all 16 motors on right `can1` and left `can2`. The launcher requires an already verified, running driver. On the workstation export `OPENARM_NUC_DDS_PROFILE` with the absolute path of the NUC copy. If the NUC needs a CAN reader, export `OPENARM_CANDUMP` with the path of a trusted NUC-compatible executable on the workstation. [Profile generator](fixed_dds.py) · [NUC launcher](fixed_nuc.py).
 
-**Physical result, December 15.** With gravity scale 0.6 and left/right caps of 2.0/0.0 Nm, the empty trial stopped at `supported_home` before `left_observe`. Left J4's +0.005 rad target produced a −0.008202 rad reading on all 45 samples in the final two seconds. Both arms shut down cleanly at 12:06:05 Taipei time. After power cycling, all 16 drives reported disabled on three checks. Each returned J4 encoder code `0x7FE9` (−0.008583 rad). The driver stayed stopped. Independently check J4's mechanical zero, angle and available travel with the arm supported and de-energized. Preserve the encoder zero during the check and stop at the first resistance. An authorized attended run uses the archive command above with `--check` removed, after J4's starting state and the live driver have been verified. [Physical receipts and pending acceptance](../../results/shelf_restock/take13-empty-20261215.json).
+**First physical attempt, December 15.** With gravity scale 0.6 and left/right caps of 2.0/0.0 Nm, the empty trial stopped at `supported_home` before `left_observe`. Left J4's +0.005 rad target produced a −0.008202 rad reading on all 45 samples in the final two seconds. Both arms shut down cleanly at 12:06:05 Taipei time. After power cycling, all 16 drives reported disabled on three checks. Each returned J4 encoder code `0x7FE9` (−0.008583 rad). A later attended test checked the elbow's mechanical zero and feedback. [First trial receipts](../../results/shelf_restock/take13-empty-20261215.json) · [Calibration and follow-up](#j4-calibration-and-left-observation-replay).
 
 In a 23-second NUC sample the greatest joint-state age was 4.21 ms. An earlier window reached 608.8 ms. During an empty cycle, feedback older than 250 ms pauses command refresh while replay waits for a fresh sample. The original sample's age sets the 500 ms deadline. The empty cycle also uses 500 ms for an encoder sequence that stops advancing. Other modes retain the 240 ms sequence check. CAN feedback, controller ownership and tracking protections still apply.
 
-The physical attempt checked CAN availability and ran with a 500 ms joint feedback deadline. No stale-frame wait was needed in the NUC run. After shutdown, the matching 500 ms sequence watchdog, the empty-cycle J2 tolerance, and two startup checks passed offline tests. The NUC launcher compares all 16 stationary ROS positions with CAN after MoveIt starts. A supported startup correction now requires 300 ms of stationary readings inside the limits. The workstation and NUC each passed 18 offline MoveIt checks over 13,888 states using gripper openings derived from the recording and a simulated gripper. The physical trial ended before any gripper motion. The software suite passed 641 tests with two existing warnings, excluding `sim3d` and `shoulder_view`. The 13 offline comparisons in the run evidence used the December 13 shoulder trace and a virtual actuator. At scale 0.6 and a 2.0 Nm left cap, the absolute J2 error was 0.00677 rad with either endpoint tolerance. Raising the scale to 0.7 or 0.8 gave the same J2 error and increased the largest residual on the other left joints. The measured J4 pose in the December 15 trial gives an estimated gravity term of −0.04289 Nm at scale 0.6, opposing the positive correction. No motor gain or encoder zero was changed. [Run evidence](../../results/shelf_restock/take13-empty-20261215.json).
+The physical attempt checked CAN availability and ran with a 500 ms joint feedback deadline. No stale-frame wait was needed in the NUC run. After shutdown, the matching 500 ms sequence watchdog, the empty-cycle J2 tolerance, and two startup checks passed offline tests. The NUC launcher compares all 16 stationary ROS positions with CAN after MoveIt starts. A supported startup correction now requires 300 ms of stationary readings inside the limits. The workstation and NUC each passed 18 offline MoveIt checks over 13,888 states using gripper openings derived from the recording and a simulated gripper. The physical trial ended before any gripper motion. The software suite passed 641 tests with two existing warnings, excluding `sim3d` and `shoulder_view`. The 13 offline comparisons in the run evidence used the December 13 shoulder trace and a virtual actuator. At scale 0.6 and a 2.0 Nm left cap, the absolute J2 error was 0.00677 rad with either endpoint tolerance. Raising the scale to 0.7 or 0.8 gave the same J2 error and increased the largest residual on the other left joints. The measured J4 pose in the December 15 trial gives an estimated gravity term of −0.04289 Nm at scale 0.6, opposing the positive correction. That first attempt used the existing motor gains and encoder zeros. [Run evidence](../../results/shelf_restock/take13-empty-20261215.json).
+
+### J4 calibration and left observation replay
+
+At the operator-confirmed physical zero, Enactic's `openarm-can-set-zero` wrote left J4 once. Its encoder changed from `0x7FE7` (−0.00935 rad) to `0x7FFF` (−0.00019 rad). The other 15 position codes stayed the same. From this exact pose, a +0.005 rad command registered zero encoder ticks and the 300 ms in-range check stopped the trial. At a separately supported 1–2° bend, J4 read +0.03147 rad before enabling and +0.00248 rad after the driver's return to zero. All 16 drives then provided 300 enabled samples each. Retention of the new zero through a subsequent power cycle remains unverified. [Enactic V1 reference pose](https://docs.openarm.dev/1.0/software/setup/motor-config/#step-2-zero-position-calibration) · [Calibration receipts](../../results/shelf_restock/take13-j4-observer-20261215.json).
+
+| Physical step | Recorded result |
+|---|---|
+| Empty `left_observe`, waypoints 3 → 4 | J2 targets were −0.619119 and −0.618319 rad. With the supporting controller reference at −0.675529 rad, J2 measured −0.612840 rad, 0.00548 rad from waypoint 4. After the controller was commanded toward the nominal waypoint again, J2 settled at −0.590333 rad. The 0.02799 rad error exceeded the 0.018 rad empty-shoulder tolerance. The run ended before pickup. |
+| Left-only return | The immediate endpoint check reported 0.01564 rad of left J5 error against the 0.015 rad limit. A later read-only check covered 300 advancing packets over 2.99 s. J5 was 0.00916 rad from its park target and the largest left-arm error was 0.01127 rad. Neither arm had a trajectory publisher during that readback. |
+
+When an empty observation waypoint is already inside tolerance, replay now validates the path from both the encoders and the supporting JTC reference. It verifies 250 ms of advancing, stationary feedback and the same supporting reference before advancing the waypoint without sending another trajectory. The NUC reproduced the recorded waypoint 3 → 4 transition with that reference intact. The first CAN capture now allows up to 250 ms for all 16 fresh enabled replies before creating command publishers. The NUC received the complete set in 4.26 ms. Subsequent CAN checks retain their existing timing. The retail regression suite passed 653 tests with two existing warnings. [Trace replay and test evidence](../../results/shelf_restock/take13-j4-observer-20261215.json).
+
+The static gravity calculation covered 4,683 unloaded reference samples on the original route. With the trial's gravity settings, estimated tracking error exceeded the 0.105 rad hard limit at 198 samples. The highest estimate was 0.16997 rad at right J2 during `return_wrist`. A second offline calculation with 0.6 scale and 2.0 Nm caps on both arms still reached 0.12997 rad. This calculation used the URDF and position gains and excluded friction, inertia and contact. The full physical route and the revised adjacent-waypoint hold still need separate verification. [Load estimates and reproduction inputs](../../results/shelf_restock/take13-j4-observer-20261215.json).
+
+### Modified right-arm empty cycle
+
+One attended trial followed a modified take13 route through pickup, shelf and return. Private NUC runners resumed from checked holds using the right JTC and right gripper. Both arms used gravity scale 0.6 with 2.0 Nm caps. The greatest recorded left-joint displacement from its initial pose was 0.00076 rad. There was no package, camera input or live A–F hand check. The standard `--on-nuc` command runs the archived route. The lab's Unity bridge is a separate teleoperation setup. [Unity comparison](#left-shoulder-hold-at-the-observation-waypoint) · [Route and scope records](../../results/shelf_restock/take13-right-empty-20261215.json).
+
+| Physical stage | Measured result |
+|---|---|
+| Pickup and empty pinch | Maximum joint error at pickup was 0.01157 rad. The right single-finger reading opened to 21.23 mm and closed to 1.96 mm, where the original pinch check stopped. After unloading, 43 samples confirmed a 2.00 mm hold with peak absolute shaft torque of 0.0122 Nm. |
+| Carry and shelf | Right J2 tracking lag reached 0.06660 rad during carry. The remaining path used a shoulder angle with a lower modeled gravity load. A left-arm hold check paused that approach. After revalidation the right arm reached the shelf press with 0.01403 rad maximum joint error. The original 28 mm opening settled at 25.64 mm. After unloading, 42 samples confirmed a 25.59 mm open hold. |
+| Withdrawal and park | At the 3× return cap (0.105 rad/s), the highest recorded JTC reference speed was 0.10184 rad/s. A missed refresh ended that segment. The remaining 70.44 s transit ran at a 1.5× cap (0.0525 rad/s), followed by one right J2 endpoint correction. Park settled at 13:32:40 Taipei time with 0.01251 rad maximum joint error. Before shutdown, all 16 ROS position channels held constant for 301 samples each and all 16 drives returned 300 enabled CAN replies each. |
+
+At the operator handover, both hardware interfaces deactivated and the controller exited cleanly at 13:34:24. The last CAN replies from all 16 drives reported disabled. At 13:35:10 Docker stopped `openarm-dev-lab` with restart policy `no`. Only the idle sleep process and ROS CLI daemon remained when Docker's timeout ended in SIGKILL (exit 137, OOM false). Other containers remained in place. Hardware testing paused at handover. [Shutdown and final readback](../../results/shelf_restock/take13-right-empty-20261215.json).
+
+The reusable trajectory code checks a spline between measured stops and the finite braking path that each 20 ms command window can leave behind. On an empty right-arm stream, J2 may continue below 0.078 rad of lag while 120 ms checks confirm at least 0.002 rad of forward progress with less than 0.012 rad of additional lag. The 0.105 rad hard limit still applies. The private runner selected the physical route and its continuations. The full retail suite passed 666 tests with two existing warnings. The 13 focused tests exercise interpolation, joint and braking limits, missed windows, right-shoulder tracking and left-arm hold detection. Run it from the checkout root on ROS 2 Humble. [Trajectory code](fixed_stream.py) · [Offline tests](test_fixed_stream.py) · [Measured trace and test results](../../results/shelf_restock/take13-right-empty-20261215.json).
+
+```bash
+source /opt/ros/humble/setup.bash
+export PYTHONPATH="$PWD/hardware/retail_grasp:$PWD/hardware/retail_grasp/single:$PWD/hardware/hand_guided:$PWD/.agents/skills/openarm-can-diagnostics/scripts:${PYTHONPATH:-}"
+python3 -m pytest -q hardware/retail_grasp/test_fixed_stream.py
+```
 
 ### Left shoulder hold at the observation waypoint
 
@@ -189,14 +222,22 @@ flowchart LR
             Driver["OpenArm V10 controllers / openarm_dev_lab"]
             Readback["Read-only cod_fixed_controller_readback"]
             NucReplay["fixed_nuc.py / optional base-speed empty replay"]
+            RightTrial["Private right-only empty trial / fixed_stream.RightTransit"]
             NucWire["Passive candump / right can1 and left can2"]
+            NucHold["RecordedDrive / already reached left observation waypoint"]
             NucWorker["active/worker.py / localhost domain 191"]
             NucMoveIt["move_group / localhost domain 191"]
-            NucWire -->|"16 fresh enabled motor replies"| NucReplay
+            NucWire -->|"Startup before command publishers / 16 fresh enabled replies within 250 ms"| NucReplay
+            NucReplay -->|"MoveIt-checked measured pose and supporting JTC reference"| NucHold
+            NucHold -->|"250 ms measured dwell and same reference / advance waypoint"| NucReplay
             Driver -->|"/openarm_dev_lab/joint_states and /openarm_dev_lab/{left,right}_joint_trajectory_controller/controller_state"| NucReplay
             NucReplay -->|"/openarm_dev_lab/{left,right}_joint_trajectory_controller/joint_trajectory and /openarm_dev_lab/right_gripper_controller/commands"| Driver
             NucReplay <-->|"stdin/stdout recorded_validate"| NucWorker
             NucWorker <-->|"/apply_planning_scene and /check_state_validity"| NucMoveIt
+            NucWire -->|"Fresh motor feedback on can1 and can2"| RightTrial
+            Driver -->|"/openarm_dev_lab/joint_states and /openarm_dev_lab/{left,right}_joint_trajectory_controller/controller_state"| RightTrial
+            RightTrial -->|"/openarm_dev_lab/right_joint_trajectory_controller/joint_trajectory and /openarm_dev_lab/right_gripper_controller/commands"| Driver
+            RightTrial <-->|"stdin/stdout recorded_validate / remaining route and brake tails"| NucWorker
         end
         Cameras -->|"Camera prefix with /color/image_raw/compressed and /color/camera_info"| Relay
         Relay <-->|"Camera node get_parameters for serial_no"| Cameras
@@ -222,6 +263,7 @@ flowchart LR
         Archive["Take13 validation ZIP / joint references, static fixture and pouch fits"]
         Replay["Default workstation replay / full recorded route or selected left observation waypoint"]
         NucLaunch["fixed-test motion --payload empty --on-nuc / attended terminal"]
+        RightTerminal["Attended private right-only launcher"]
         Correction["EndpointCorrection / fresh stationary feedback and up to three attempts"]
         Archive -->|"Recorded controller references"| Replay
         Replay -->|"Measured waypoint error exceeds the joint tolerance"| Correction
@@ -258,6 +300,7 @@ flowchart LR
     Driver -->|"Guarded profile mode / DDS domain 4 joint_states"| Pair
     Driver -->|"Read-only DDS domain 4 joint_states"| JointBridge
     NucLaunch -->|"SSH / verified bundle and 150 ms operator heartbeat"| NucReplay
+    RightTerminal -->|"SSH / scoped trial and operator heartbeat"| RightTrial
     Readback -->|"SSH confirms source DDS participant"| JointBridge
     Relay -->|"SSH physical RGB and exact CameraInfo / either-eye hand blocks reach refresh"| Reach
     Readback -->|"SSH controller claims, live URDF and publisher identity"| Reach

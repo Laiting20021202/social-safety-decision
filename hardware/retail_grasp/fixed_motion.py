@@ -428,13 +428,18 @@ class Drive:
     def span(self, side, start, goal, *, settle_at=None, arm_speed=ARM_SPEED):
         # Keep the brake tail within a single checked straight joint span.
         path = Trajectory(start, [goal], arm_speed=arm_speed, stop_at_knots=True)
+        self.follow_profile(side, path, goal, settle_at=settle_at)
+
+    def follow_profile(self, side, path, goal, *, settle_at=None, period=PERIOD, grid=False):
         epoch = self.player.scene_resumes
         origin = self.node.get_clock().now().nanoseconds
         next_send = 0.
         covered = None
-        response = TrackingProgress()
+        response = TrackingProgress(following_shoulder=(
+            grid and side == "right" and getattr(self.node, "empty_cycle", False) is True
+        ))
         while True:
-            self.node.pump(.015)
+            self.node.pump(min(.015, period / 4))
             actual, _ = self.poll()
             if epoch != self.player.scene_resumes:
                 raise LiftHold("Continue the fixed span from the measured hold")
@@ -452,11 +457,12 @@ class Drive:
             if covered is not None and covered < path.duration and elapsed >= covered:
                 raise FixedSpanLag("Trajectory refresh missed. Holding last finite trajectory")
             if elapsed >= next_send and covered != path.duration:
-                window, covered = path.window(elapsed)
+                scheduled = int(elapsed / period) * period if grid else elapsed
+                window, covered = path.window(scheduled)
                 if covered <= elapsed:
                     raise FixedSpanLag("Next trajectory window expired before publication")
                 self.player.arm[side].publish(arm_window(window, origin, side))
-                next_send = elapsed + PERIOD
+                next_send = scheduled + period
             if elapsed >= path.duration:
                 break
         self.player.command = goal

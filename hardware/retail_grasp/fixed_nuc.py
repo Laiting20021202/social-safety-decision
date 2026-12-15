@@ -102,6 +102,7 @@ def run():
     if os.getenv("ROS_DOMAIN_ID") != str(config.control_domain) or os.getenv("ROS_LOCALHOST_ONLY") != "0":
         raise RuntimeError("Wrong New NUC ROS graph")
     with closing(Wire(buses=motor_names(config.buses))) as wire:
+        wire.wait_initial(enabled=True)
         require_heartbeat()
         heartbeat = Heartbeat(False)
         heartbeat.in_motion = True

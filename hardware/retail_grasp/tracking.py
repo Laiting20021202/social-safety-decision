@@ -11,7 +11,8 @@ TRANSIT_RATE = .75
 
 class TrackingProgress:
     """Check whether a joint with a moderate tracking error still follows its reference."""
-    def __init__(self, pause_lead=PAUSE_LEAD):
+    def __init__(self, pause_lead=PAUSE_LEAD, *, following_shoulder=False):
+        self.following_shoulder = following_shoulder
         self.pause_lead = pause_lead
         self.start = None
 
@@ -32,8 +33,15 @@ class TrackingProgress:
         # Give responsive motion a short interval to catch up. A static offset
         # still enters the ordinary bounded correction after half a second.
         progress = direction * (measured[index] - origin)
-        return (elapsed >= .12 and (progress < MIN_RESPONSE or error - first_error >= .012)
-                or elapsed >= .50 and error >= first_error - .004)
+        if elapsed >= .12 and (progress < MIN_RESPONSE or error - first_error >= .012):
+            return True
+        # On an empty right-arm stream, allow a steady shoulder offset only
+        # while fresh measurements show the joint is still following. Restart
+        # the response check frequently so old progress cannot hide a stall.
+        if self.following_shoulder and index == 8 and elapsed >= .12 and error < .078:
+            self.start = stamp, index, direction, measured[index], error
+            return False
+        return elapsed >= .50 and error >= first_error - .004
 
 
 class TransitLag:

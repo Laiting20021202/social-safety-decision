@@ -73,6 +73,17 @@ class Wire:
         with self.lock:
             return checked(self.samples.copy(), time.time(), enabled)
 
+    def wait_initial(self, *, enabled):
+        """Wait only for the first complete capture before creating ROS publishers."""
+        deadline = time.monotonic() + .25
+        expected = {name for names in self.buses.values() for name in names}
+        while self.process.poll() is None and time.monotonic() < deadline:
+            with self.lock:
+                if expected.issubset(self.samples) or any(s[2] != int(enabled) for s in self.samples.values()):
+                    return checked(self.samples.copy(), time.time(), enabled)
+            time.sleep(.002)
+        return self.current(enabled=enabled)
+
     def disabled_after(self, names, since):
         deadline = time.monotonic() + .7
         while time.monotonic() < deadline:

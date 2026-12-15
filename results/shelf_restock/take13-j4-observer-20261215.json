@@ -1,0 +1,152 @@
+{
+  "scope": "December 15, 2026, Taipei. Single-joint zero, empty take13 attempt through the left observation stop, left-only return and subsequent park readback.",
+  "physical_setup": {
+    "code_base": "8ca0c2310ebae2a68f1a7aa3f26e9f575670ca4a",
+    "container": "openarm-dev-lab",
+    "domain": 4,
+    "namespace": "/openarm_dev_lab",
+    "arm_buses": {
+      "left": "can2",
+      "right": "can1"
+    },
+    "gravity": {
+      "scale": 0.6,
+      "left_cap_nm": 2.0,
+      "right_cap_nm": 0.0
+    },
+    "arm_rate": 1,
+    "take13_archive_sha256": "1895ae88078ad293d320aec8dfcb17b4ad708ea02deff627272ab1f064e3df14",
+    "protection": "Attended camera-free diagnostic with CAN, joint feedback, finite trajectories and MoveIt. Live A–F hand protection was unavailable."
+  },
+  "left_j4": {
+    "tool": "Enactic openarm-can-set-zero",
+    "operator_confirmed_supported_mechanical_zero": true,
+    "single_zero_writes": 1,
+    "motor": "can2/0x004",
+    "reply": "can2/0x014",
+    "raw_code_before_after": [
+      "0x7FE7",
+      "0x7FFF"
+    ],
+    "encoder_rad_before_after": [
+      -0.009346150911726525,
+      -0.0001907377737087046
+    ],
+    "other_unchanged_position_codes": 15,
+    "retention_after_power_cycle": "unverified",
+    "first_attempt_at_zero": {
+      "target_rad": 0.005,
+      "encoder_travel_ticks": 0.0,
+      "result": "No measured in-range hold for 300 ms"
+    },
+    "positive_start": {
+      "operator_estimate_deg": [
+        1,
+        2
+      ],
+      "before_enable_rad": 0.03147173266193626,
+      "after_activation_home_rad": 0.0024795910582131597,
+      "enabled_channels": 16,
+      "post_home_samples_per_channel": 300
+    }
+  },
+  "physical_left_observe": {
+    "tracking_pause_j2_gap_rad": 0.06661835589848508,
+    "recovery_arm_rate": 0.75,
+    "j2_nominal_waypoints_3_and_4_rad": [
+      -0.619119,
+      -0.6183191389689551
+    ],
+    "j2_supported_reference_rad": -0.6755285552803834,
+    "j2_supported_encoder_rad": -0.6128404669260714,
+    "j2_nominal_error_before_waypoint_4_rad": 0.005478672042883659,
+    "waypoint_4_stop": {
+      "time": "2026-12-15T12:37:43.241+08:00",
+      "nominal_target_rad": -0.6183191389689551,
+      "measured_rad": -0.5903334096284443,
+      "absolute_nominal_error_rad": 0.0279857293405108,
+      "tolerance_rad": 0.018,
+      "controller_reference_rad": -0.6383191389689551,
+      "stationary_duration_s": 3.2598655223846436,
+      "samples": 75,
+      "measured_effort_nm": -4.496703296703302,
+      "model_gravity_nm": -4.234332593000545,
+      "configured_feedforward_nm": -2.0
+    },
+    "completed_empty_cycles": 0
+  },
+  "physical_left_only_return": {
+    "initial_result": "Fixed waypoint was not reached and held in measured feedback. openarm_left_joint5 measured 0.00668 rad, target -0.00897 rad, error -0.01564 rad, max speed 0.011 rad/s",
+    "later_passive_dwell": {
+      "seconds": 2.989958912,
+      "advancing_packets": 300,
+      "left_j5_measured_rad": 0.000191,
+      "left_j5_target_rad": -0.008968571615667881,
+      "left_j5_absolute_error_rad": 0.009159,
+      "peak_left_park_error_rad": 0.011267944474348139,
+      "right_logged_park_deviation_rad": 0.0,
+      "trajectory_publishers": {
+        "left": 0,
+        "right": 0
+      }
+    }
+  },
+  "software_verification": {
+    "recorded_transition": "NUC trace replay kept the measured, settled waypoint on its verified supporting reference after MoveIt checks, without publishing a new trajectory. A fresh 250 ms dwell, finger hold and same controller reference are required.",
+    "physical_stop_retested_after_code_change": false,
+    "startup_can": "Before creating ROS command publishers, allow up to 250 ms for the first set of 16 fresh enabled CAN replies. Subsequent CAN checks retain their immediate freshness and drive-state rules.",
+    "first_all_16_replies_ms": 4.26,
+    "startup_regression_tests_passed": 29,
+    "retail_tests_passed": 653,
+    "existing_warnings": 2
+  },
+  "static_route_check": {
+    "basis": "Unloaded static KDL-equivalent gravity at take13 reference positions. No contact, inertia or friction. Extra profiles are offline comparisons only.",
+    "estimate": "(gravity torque - limited feedforward torque) / Kp",
+    "phases": 11,
+    "samples": 4683,
+    "pause_rad": 0.066,
+    "hard_limit_rad": 0.105,
+    "as_configured": {
+      "max_axis_rad": 0.1699705,
+      "over_hard": 198,
+      "over_pause": 2442
+    },
+    "worst": {
+      "phase": "return_wrist",
+      "side": "right",
+      "joint": 2,
+      "gravity_nm": 8.498525
+    },
+    "both_arms_scale_0_6_cap_2_nm_offline_only": {
+      "max_axis_rad": 0.1299705,
+      "over_hard": 144,
+      "over_pause": 621
+    }
+  },
+  "reproduce": {
+    "trace": "python3 research/field_reliability/audit_gravity_hold.py \"$take13_run/trace-3\" --side left --stage left_observe",
+    "tests": "python3 -m pytest -q hardware/retail_grasp/test_fixed_stop.py -k 'adjacent_observer_knot or waits_only_for_initial_can_capture'",
+    "take13_run_sha256": {
+      "local-motion-3.log": "a908a9fd4695da7bbf5310e8a318e1f1a9af0c0122193c2fdd5b5abdf5125acf",
+      "trace-3/tracking.jsonl": "d84a961d945435263a61b5ee84bf5c51f2d0adbc6d000b46f6cb3bd512e6f49a",
+      "trace-3/native.urdf": "cf60a4fab004b4fa89a3d7fb3047e2a16459753f1f86513d413abc826b3d58a8",
+      "trace-3/request.json": "e7428cb043ed474d00dae2fe24e3483b5afa78a7c2552dc9ca820434db7822c6",
+      "trace-3/planning.log": "398051b75b4e693ab800a6dbac8817177d2922608e6eb019ce7176685334c28d",
+      "verified-park-dwell.txt": "90749850f0e347d3cfd315ef978857e8d5add88e8019800b5e567330579dc883",
+      "verify-rest-check-phase.txt": "178503d2594ab552438a0e550c84435dae99fb595da9d58fd56bffc39b40541b"
+    },
+    "j4_calibration_subdirectory_sha256": {
+      "scope-flex.json": "4698c01f840c7c38429803ebbfbedefa154e9e0a4fde36ae1c91eed97d3bb0d2",
+      "once.log": "cc376d9679fe080fd6036e12185b93bafb596882a44e253f1b57ebd8d0f8cb5a",
+      "j4-verification.json": "9516b7f1eaee08f37510c88c0100c52c86dfa9a8a299f595dbd36ff29ba32414",
+      "flex-activation.log": "0f512cb0f426fe533f4be7746e270ea199603d380e85e9a0a871812ebde59f8e",
+      "left-return-ready.log": "db2a9671d710687c291dcba6d8ca1d900925f69c9538354e79cef4138d054997",
+      "nuc-j4-regression.log": "e897b109e0fa1e58c47c6ef4a0add1b19349ad360a6ed58d43cccb6ad1b38600",
+      "nuc-startup-ready.log": "cd1900d09de7df317773e88eb51228ec4cdfcaf741f945bf0e0f74481bb0f00e",
+      "retail-tests.log": "6da3657cc771c0d5750f91782e2ebd2aad707ed2e5ece5d1e25631f6e5e41371",
+      "load-screen.json": "74c59ce9eb32e518a23f931bf5c40992b55c88bf14ba7431e91e80ed9fa267a5",
+      "route-load.py": "e1a6f026d1e005281f8919d6d75e244c3fcd4daf453faa645d189bab0ca6f57b"
+    }
+  }
+}

@@ -281,6 +281,22 @@ class RecordedDrive(Drive):
             if not self.at_endpoint(pose, speed, start) or abs(pose[-1] - start[-1]) > FINGER_TOL:
                 raise RuntimeError("Left observer span has no measured stationary start")
             start = self.observer_start(pose, goal)
+            # A buffered stop or the preceding trim can already hold this knot.
+            # Publishing its untrimmed reference would unload the shoulder.
+            if self.empty_observer() and self.at_endpoint(pose, speed, goal):
+                revision = self.interlock.revision
+                self.endpoint(goal, finger=True)
+                held, velocity = self.poll()
+                if revision != self.interlock.revision:
+                    raise LiftHold("Recheck the held observer waypoint after the obstacle hold")
+                if not self.at_endpoint(held, velocity, goal) or abs(held[-1] - goal[-1]) > FINGER_TOL:
+                    raise FixedWaypointLag("Left observer moved after the measured hold")
+                if errors(self.observer_reference(held), start)[0] > REST_ENCODER_BAND:
+                    raise FixedWaypointLag("Left observer reference changed during the measured hold")
+                self.player.command = start
+                report("recorded_observer_held", measured_rad=held[1], target_rad=goal[1],
+                       reference_rad=start[1], feedback_stamp_ns=self.player.feedback_stamp)
+                return True
         try:
             super().span(side, start, goal, arm_speed=cap)
             return False
@@ -289,6 +305,10 @@ class RecordedDrive(Drive):
                 raise
             lag = exc
 
+        return self.correct_endpoint(side, goal, phase, lag)
+
+    def correct_endpoint(self, side, goal, phase, lag):
+        observer = side == "left" and phase == "left_observe"
         active = range(7) if side == "left" else range(7, 14)
         offsets = [0.] * 14
         correction = EndpointCorrection()
