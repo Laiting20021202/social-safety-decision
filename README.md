@@ -140,7 +140,11 @@ The diagram summarizes the research pipeline. Taught motion and IK provide candi
 
 ### Dual-view perception and motion checks
 
-On page 1 of the [editable draw.io file](results/motion_architecture/details/dual-view-perception.drawio), A sends the same paired chest and left-wrist RGB images to B for cross-view feature extraction and to E for 2D hand detection and pouch print matching. E combines the recognition results with 3D points from C. F checks the 3D hand box against the remaining swept volume of the arm, gripper and carried pouch.
+**Defense slide (16:9)** · [Editable draw.io](results/motion_architecture/details/dual-view-defense.drawio) · [4K PNG](results/motion_architecture/details/dual-view-defense.png) · [PDF](results/motion_architecture/details/dual-view-defense.pdf)
+
+The slide keeps A–C above D–F, preserving the direct RGB feed from A to E, temporal voxel memory in D and the tracking and motion checks in F. B combines repeated cross-view decoding and token grouping into one block, while E summarizes the voxel network as 3D feature encoding, 3D feature decoding and scene classification.
+
+On page 1 of the [four-page draw.io diagram](results/motion_architecture/details/dual-view-perception.drawio), A sends the same paired chest and left-wrist RGB images to B for cross-view feature extraction and to E for 2D hand detection and pouch print matching. E combines the recognition results with 3D points from C. F checks the 3D hand box against the remaining swept volume of the arm, gripper and carried pouch.
 
 The diagram highlights two contributions. **Teal (1)** marks reconstruction with temporal voxel memory, including the memory update in D and the 3D encoder and decoder that use it in E. **Orange (2)** marks the steps that combine 2D detections with 3D geometry to estimate hand and pouch bounding boxes. The underlying 2D detectors and the motion check remain gray.
 
