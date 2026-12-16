@@ -1,0 +1,10 @@
+attempt,trial,schedule,speed,trigger_m,dual,messages,status,cause,enter,raw,raw_masked,raw_dual,known_dual,positive_dual,first_dual,last_dual,hidden_windows,dual_wall_s,dual_sim_s,stop_count,first_command,first_settle,first_sweep_stop,first_contact,arm_contact,clear_while_hidden,first_motion_after_clear,moving_feedback_hidden,max_speed_hidden
+1,dual_late,late,1.0,0.14,1,65341,aborted,Measured finger width no longer supports the grasp,1797392174875984668,95,0,0,0,0,,,0,0.0,0,0,,,,1797392180374169170,1797392181907067760,,,0,
+2,late2,late,2.0,0.1,1,1850,No visitor event,Window capture failed before hand entry,,,,,,,,,,,,,,,,,,,,,
+3,late_2x,late,2.0,0.1,1,58823,No visitor event,Hold before hand entry,,,,,,,,,,,,,,,,,,,,,
+4,screen_late,late,2.0,0.1,1,62570,aborted,Measured finger width no longer supports the grasp,1797392705598091962,190,69,50,50,0,1797392714192908447,1797392718352601525,1,4.159693078,0.575,2,1797392713067702316,1797392713076181694,1797392713068249471,1797392708696874489,1797392721183426522,1797392717362436473,1797392717606128343,75,0.41519972681999207
+5,screen_early,early,2.0,0.1,1,72331,No visitor event,Hold before hand entry,,,,,,,,,,,,,,,,,,,,,
+6,screen_early_r2,early,2.0,0.1,1,63046,aborted,Measured finger width no longer supports the grasp,1797393168820270324,138,105,44,44,0,1797393172273093987,1797393180182987011,3,3.653229726,0.45833333333333315,0,,,,1797393172332095683,1797393175567777903,,,366,3.7465970516204834
+7,screen_partial,partial,2.0,0.1,1,107473,complete,,1797393362413716138,543,55,0,0,0,,,0,0.0,0,1,1797393366871754055,1797393369081490516,1797393366872445260,1797393366080215794,,,,0,
+8,screen_clear,clear,2.0,0.1,1,74320,No visitor event,Hold before hand entry,,,,,,,,,,,,,,,,,,,,,
+9,screen_clear_r2,clear,2.0,0.1,1,108848,complete,,1797393973249239013,541,0,0,0,0,,,0,0.0,0,1,1797393977518740960,1797393979252005729,1797393977519275937,1797393976492725509,,,,0,

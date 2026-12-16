@@ -1,0 +1,29 @@
+{
+  "archived_messages": 614602,
+  "raw_splits": 41,
+  "recompressed": [
+    "screen_late/bag_3.db3.zstd",
+    "screen_clear/bag_3.db3.zstd"
+  ],
+  "main_raw": 1412,
+  "main_updates": 243,
+  "main_worker_proposals": 93,
+  "exact_match": 46,
+  "output_present_agrees": 90,
+  "runtime": "f3c23bd570709c15016b4837bfc93eb8e12fc86f",
+  "sources": {
+    "grasp_device.py": "df9d3896baee7c2cbf977f66046f8a8ec54b34987636a08ac142ee02251a68a2",
+    "x9_visitor.py": "4606ba83308a7544dc1d230047a7ccf981bdb5d46716d990916231cccdcbdf8b",
+    "occlusion_device.py": "028b5fe23dce2563901d62d77e66222f6ff4c87a06267923f94183a1b9f5d9c3",
+    "temporal_pair.py": "d84299ac4e4a2d54929c899c4c708649ae3f93be69f514f0064fab65b48517e3",
+    "hand_voxels.py": "1da334d3ecd6dbdaf934607edcfc4a2f24c12fb1618e084d8469c30172a7a980",
+    "hand_rays.py": "33f10af66241ece3bf2977e209bb8a29a857bc6cbf5bf561fa2bff36c0c961d8",
+    "grasp_test.py": "9cf5fd01ce90f9a436162311953d338457dc5284b5fec2b9fbaff05d01cf5111",
+    "grasp_cloud.py": "0aae16830f9c4e8608c411236d4b9559c633d3585df59711263a1aecaa814cf0",
+    "sweep.py": "8adc954eeb9976cec5b3334b27bc3e3722e7e136da2d1ea623d8dfd728eb2046",
+    "hand_voxel_gate.py": "c4a115bf45d063c6891d1258ee90ddadd7fdba9cd740a76281a22e0a068bfa65",
+    "temporal-mast3r-runtime-reference.png": "3f30c551dfaaec4b61a5973e14ec304a57ff244841cb2ce782798f1f4c62b2c1"
+  },
+  "progress_helper_sha256": "fa83ef6778bf0106fd9274f7469fe5e4734e5301f750a30f08900d66fb9b49e6",
+  "protocol_sha256": "c414b54fa8f42e58d63a6de49cf42333ab42d1d9de61f763c2a7b689e4b1e8f4"
+}
