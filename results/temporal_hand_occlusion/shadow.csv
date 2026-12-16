@@ -1,0 +1,8 @@
+off,hit,miss,no_box,no_proposal,stale_hit,unconfirmed_progress,unresolved
+hit,40,0,0,0,0,0,1
+miss,0,5,0,0,0,0,0
+no_box,0,3,26,0,0,0,0
+no_proposal,0,0,0,150,0,0,0
+stale_hit,0,0,0,0,2,0,0
+unconfirmed_progress,0,0,0,0,0,4,0
+unresolved,1,0,0,0,0,0,11

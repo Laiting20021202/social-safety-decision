@@ -134,6 +134,7 @@ The diagram summarizes the research pipeline. Taught motion and IK provide candi
 |---|---|
 | Research index and next acceptance checks | [Experiments, data, and rerun instructions](research/README.md) · [Handoff](HANDOFF.md) |
 | Temporal MASt3R memory under occlusion | [Replay the same shelf recordings with and without memory](research/temporal_ablation/README.md) · [Pouch coverage, hand localization and sensitivity checks](results/temporal_ablation/README.md) |
+| Two hands behind an opaque panel | [Isaac visibility test and paired replay](research/temporal_ablation/hand_occlusion/README.md) · [Shelf evidence, missed hands and observed stops](results/temporal_hand_occlusion/README.md). Only memory ON controlled the simulated arm. |
 | Stocking simulation and obstacle perception | [Isaac shelf simulation](hardware/retail_grasp/sim3d/README.md) · [Object fusion and stereo experiments](research/object_scene_fusion/README.md) · [RGB-only stocking research plan](research/rgb_only_restock/README.md) |
 | Demonstrations, weights, and camera setup | [Dual RGB-D demonstrations](hardware/hand_guided/README.md) · [Three-pouch model and deformable-pouch scene](results/three_bag_imitation/README.md) · [Camera extrinsics study](research/camera_extrinsics/README.md) |
 | Literature | [PDF versions, checksums, and BibTeX](參考資料/README.md) |

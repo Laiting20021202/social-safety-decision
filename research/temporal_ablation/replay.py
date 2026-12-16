@@ -170,7 +170,12 @@ def trial(source, dest, models, limit=None):
                     )
                 else:
                     obs, occ = {"boxes_m": []}, np.empty((0, 3), dtype=int)
-                row[name] = dict(boxes=obs["boxes_m"], count=len(occ), cells=occ.tolist())
+                row[name] = dict(
+                    boxes=obs["boxes_m"],
+                    count=len(occ),
+                    cells=occ.tolist(),
+                    unresolved=obs.get("unresolved", [[], []]),
+                )
                 if use_geo or use_features:
                     memory[name] = protect(gm, state, prev, occ)
             if not index:

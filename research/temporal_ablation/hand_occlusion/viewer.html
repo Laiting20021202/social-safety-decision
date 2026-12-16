@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OpenArm｜物品擋住手時，記憶能留下什麼？</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f6f3;color:#142e34;font:15px/1.5 system-ui,"Noto Sans TC",sans-serif}main{max-width:1140px;margin:auto;padding:21px 26px 36px}header,.bar,.controls,.metrics,footer{display:flex;gap:12px;align-items:center;flex-wrap:wrap}header{justify-content:space-between;border-top:4px solid #116957;padding-top:10px}h1{font-size:25px;margin:5px 0}small,footer,.muted{color:#51666d;font-size:13px}button,select{border:1px solid #afc3bf;background:#fff;border-radius:5px;color:#16383f;padding:6px 12px;font:inherit}button:hover,button:focus-visible{background:#e4f5ee}button:disabled{opacity:.45}button,select,input{cursor:pointer}select{min-width:190px}.bar{margin:9px 0 6px}.bar b{color:#116957}#stamp{margin-left:auto;font:12px monospace}.pair{display:grid;gap:12px;grid-template-columns:1fr 1fr}figure{margin:0}img{width:100%;height:auto;display:block;background:#d2dee1;aspect-ratio:16/9}figcaption{padding:4px 0;font-size:14px;font-weight:bold}.controls{margin:12px 0}.controls button{font-size:14px}input{flex:1;min-width:110px;accent-color:#086d59}#pos{font-variant-numeric:tabular-nums;min-width:63px}#state{padding:8px 12px;background:#e5eceb;border-left:4px solid #206555;margin:10px 0}#state.warn{background:#fff0d7;border-color:#a0481f}section{background:white;padding:13px 17px 10px;display:flex;align-items:center;gap:16px;border:1px solid #d7dfdf}section h2{font-size:16px;margin:0}section output{display:block;font:bold 30px/1.28 system-ui;margin-bottom:2px;color:#166e5c}#off output{color:#405f78}canvas{width:104px;height:119px;background:#f7f9f9;flex-shrink:0}.metrics{border-bottom:1px solid #bbcdca;padding:0 0 9px;justify-content:space-between}.metrics strong{font-variant-numeric:tabular-nums}.heading{font-size:16px;margin:9px 0 6px}.note{font-size:14px;margin:10px 0}.muted{margin-top:5px}footer{border-top:1px solid #c9d4d5;margin-top:12px;padding-top:8px;justify-content:space-between}#jump{font-weight:600;color:#096452}#cause{color:#923a15;font-weight:600}
+@media(max-width:700px){main{padding:12px}.pair.cards{grid-template-columns:1fr}header h1{font-size:21px}.bar{gap:6px}#stamp{margin:0}.metrics{gap:5px}section{gap:12px}canvas{width:88px;height:101px}button,select{padding:6px 8px}.controls{gap:6px}.controls input{order:5;flex-basis:100%}.pair{gap:6px}}
+#scene{display:block;max-width:min(88vw,960px);margin:auto;border:none;padding:0}#scene:not([open]){display:none}#scene::backdrop{background:#112128bd}#scene div{display:flex;justify-content:space-between;padding:8px 13px;align-items:center;gap:14px}#side{margin-left:auto;font-size:13px;padding:3px 9px}
+</style>
+<main>
+<header><div><small>OPENARM　/　ISAAC SIM 4.5　·　2026.12.16</small><h1>物品擋住手時，記憶能留下什麼？</h1></div><select id="trial" aria-label="場景"></select></header>
+<div class="bar"><b id="clock"></b><span id="wall"></span><span id="stamp"></span></div>
+<div class="pair"><figure><img id="chest" alt="胸前相機的原始影像"><figcaption>胸前相機　<span id="p0"></span></figcaption></figure><figure><img id="wrist" alt="左腕相機的原始影像"><figcaption>左腕相機　<span id="p1"></span></figcaption></figure></div>
+<div class="controls"><button id="prev">← 上一幀</button><button id="next">下一幀 →</button><input id="seek" type="range" min="0" value="0" step="1" aria-label="同步更新序號"><span id="pos"></span><button id="before">遮擋前</button><button id="jump">遮擋中</button><button id="resume">遮擋中恢復移動</button><button id="after">再出現</button></div>
+<div class="bar"><span id="stage"></span><button id="side">查看同幀肩鏡</button></div>
+<dialog id="scene"><div><strong>左肩視角　<span id="sideStamp"></span></strong><button id="close">關閉</button></div><img id="sidePhoto" alt="同一瞬間的模擬肩鏡，可對照遮擋板與兩手的位置"><div>此視角僅供核對，未輸入模型。遮擋板只參與渲染，未設定碰撞。</div></dialog>
+<div id="state"></div>
+<div class="metrics"><span>實際手部停令　<strong id="stop"></strong></span><span>最大關節速度　<strong id="speed"></strong></span><span id="cause"></span></div>
+<h2 class="heading">同一組影像，僅切換時間記憶</h2>
+<div class="pair cards"><section id="off"><canvas width="222" height="254"></canvas><div><h2>記憶關閉　OFF</h2><div class="muted">固定包裝正面覆蓋率</div><output></output><div class="match"></div></div></section><section id="on"><canvas width="222" height="254"></canvas><div><h2>記憶開啟　ON</h2><div class="muted">固定包裝正面覆蓋率</div><output></output><div class="match"></div></div></section></div>
+<p class="note">每個彩色點代表貨架上第一包固定商品的一個表面頂點，12.5 mm 內有體素支持。灰點代表缺少支持。手框比對採同幀模擬手部外接框，IoU 至少 0.25 才算命中，每個預測框只能配對一隻手。</p>
+<p class="muted">上方是原始 RGB，每一幀對應一次可重播的更新，間隔不固定。停令、速度與接觸只來自當時開啟記憶的實際模擬。關閉記憶的結果為離線重播。畫面顯示兩位訪客各伸一隻手，單手對照除外。</p>
+<footer><span>以渲染深度核對遮擋。兩鏡皆被擋代表每鏡至少 95% 投影頂點被板遮住，且沒有可見手部像素。</span><span>← → 逐幀切換</span></footer>
+</main>
+<script>
+const runs=/*PACK*/, el=id=>document.getElementById(id);
+const labels={late:'先看到手，再遮擋',early:'提早遮擋',partial:'偏移遮擋板',chest:'窄板對照',clear:'無遮擋板'};
+const category={both_blocked:'兩鏡皆被擋',one_blocked_other_visible:'單鏡被擋，另一鏡可見',partial:'局部被擋',masked_uncertain:'遮擋程度不確定',visible:'可見',unobserved:'缺少可見證據'};
+let run,idx,pre,mid,post,resume;
+runs.forEach((r,i)=>el('trial').add(new Option((r.dual?'雙手':'單手')+' · '+labels[r.schedule],i)));
+function render(j){
+ idx=Math.min(run.frames.length-1,Math.max(0,j));const f=run.frames[idx];
+ el('seek').value=idx;el('pos').textContent=(idx+1)+' / '+run.frames.length;
+ el('prev').disabled=!idx;el('next').disabled=idx===run.frames.length-1;
+ el('clock').textContent='伸手後 '+f.sim.toFixed(3)+' 秒（模擬）';el('wall').textContent='錄製經過 '+f.time.toFixed(2)+' 秒';el('stamp').textContent=f.stamp+' ns';
+ ['chest','wrist'].forEach((k,i)=>{el(k).src='data:image/jpeg;base64,'+f.rgb[i];el('p'+i).textContent=f.proposal?'2D 手框 × '+f.proposal[i]:'無同步判定'});
+ el('stage').textContent=f.masked?'深度確認遮擋板擋住手部投影':'這一幀未達板面遮擋門檻';
+ el('side').disabled=!f.shoulder;el('side').textContent=f.shoulder?'查看同幀肩鏡':'此幀無同步肩鏡';
+ el('sidePhoto').src='data:image/jpeg;base64,'+(f.shoulder||f.rgb[0]);
+ el('sideStamp').textContent=f.stamp+' ns';
+ el('state').textContent=f.states.filter(Boolean).map((k,i)=>(i?'左側伸手　':'主要伸手　')+category[k]).join('　　 /　　 ');
+ el('state').className=f.both?'warn':'';
+ el('stop').textContent=f.stop?'已發出，維持中':'未啟用';el('speed').textContent=f.speed===null?'無同步資料':f.speed.toFixed(3)+' rad/s';
+ el('cause').textContent=f.contact?'手已碰到包裝或手臂':'尚未記錄物理接觸';
+ for(const m of ['off','on']){
+ const card=el(m),x=f[m],ctx=card.querySelector('canvas').getContext('2d');ctx.clearRect(0,0,222,254);
+ run.points.forEach(([u,v],i)=>{ctx.fillStyle=x.hit[i]==='1'?(m==='on'?'#16806a':'#4d708d'):'#d8dfdf';ctx.beginPath();ctx.arc(11+200*u,10+234*v,2.2,0,2*Math.PI);ctx.fill()});
+ card.querySelector('output').textContent=x.cover.toFixed(1)+'%';card.querySelector('.match').textContent=x.n===null?'無同步判定':'3D 手框命中 '+x.n+' / '+(run.dual?2:1)+'　共輸出 '+x.total+' 框';
+ }}
+function selectRun(){
+ run=runs[Number(el('trial').value)];const a=run.frames;
+ el('seek').max=a.length-1;let scope=a.map((f,i)=>f.both?i:-1).filter(i=>i>=0);
+ if(!scope.length)scope=a.map((f,i)=>f.masked?i:-1).filter(i=>i>=0);
+ const seen=f=>f.states.filter(Boolean).every(x=>x==='visible');
+ const preList=a.map((f,i)=>i<scope[0]&&seen(f)?i:-1).filter(i=>i>=0);
+ pre=preList.at(-1);mid=scope[Math.floor(scope.length/2)];post=a.findIndex((f,i)=>i>scope.at(-1)&&seen(f));
+ resume=a.findIndex((f,i)=>f.both&&!f.stop&&f.speed>.03&&a.slice(0,i).some(p=>p.both&&p.stop));
+ if(resume>=0&&!a[resume].shoulder){const j=a.findIndex((f,i)=>i>=resume&&f.both&&!f.stop&&f.speed>.03&&f.shoulder);if(j>=0)resume=j}
+ if(mid!==undefined&&!a[mid].shoulder){const j=scope.filter(i=>a[i].shoulder).sort((x,y)=>Math.abs(x-mid)-Math.abs(y-mid));if(j.length)mid=j[0]}
+ el('resume').hidden=resume<0;
+ el('before').disabled=pre===undefined;el('jump').disabled=mid===undefined;el('after').disabled=post<0;
+ render(mid??Math.max(0,a.findIndex(seen)))}
+el('side').onclick=()=>el('scene').showModal();el('close').onclick=()=>el('scene').close();
+el('resume').onclick=()=>render(resume);el('before').onclick=()=>render(pre);el('jump').onclick=()=>render(mid);el('after').onclick=()=>render(post);
+el('prev').onclick=()=>render(idx-1);el('next').onclick=()=>render(idx+1);el('seek').oninput=e=>render(+e.target.value);
+el('trial').onchange=selectRun;document.addEventListener('keydown',e=>{if(['INPUT','SELECT'].includes(e.target.tagName))return;if(e.key==='ArrowRight')render(idx+1);if(e.key==='ArrowLeft')render(idx-1)});selectRun();
+</script></html>

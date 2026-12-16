@@ -1,0 +1,5 @@
+trial,pairs,detector_known,blocked,dual_hidden,positive_updates,both_visible_before,both_localized_before,first_box_after_ms
+screen_clear_r2,88,88,0,0,35,,,
+screen_early_r2,30,30,22,11,4,0.0,0.0,
+screen_late,33,33,15,12,14,6.0,5.0,1091.643131
+screen_partial,92,92,6,0,40,,,
