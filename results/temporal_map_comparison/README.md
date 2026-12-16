@@ -75,5 +75,50 @@ This comparison uses an existing cohort and a grid implementation of BGK.
 It establishes neither a general method ranking nor an improvement in
 grasping, stopping, live point-cloud visibility or physical safety. The
 independent rerun matched all 80 packed map archives, all ten analysis
-tables, the example pixels and support masks byte for byte. All ten unit
+tables, the example pixels and support masks byte for byte. The initial ten unit
 tests passed, including independent convolution and log-odds checks.
+
+## What the shelf-placement system gains
+
+[Same-update results](joint_summary.csv) · [Paired intervals](joint_paired.csv) · [Example from attempt 55](joint_example.csv)
+
+OpenArm needs to compare the pouch it carries with stock already on the
+shelf. We therefore joined the two coverage measurements on the **same**
+4,195 updates from the 74 motion visits. Both targets met the half-surface
+criterion more often with Temporal than with the per-update map. This is a
+post hoc measure of the geometry available for such a comparison.
+All table entries are means of within-visit rates with equal visit weights.
+
+| Same-update criterion (%) | Per update | OctoMap | BGK | Temporal |
+|---|---:|---:|---:|---:|
+| New-position coverage | 65.91 | 58.60 | 3.52 | **68.62** |
+| Fixed-front coverage on this subset | 40.61 | 99.29 | **99.94** | 76.79 |
+| Both targets reach 25% | 36.20 | 70.71 | 5.40 | **75.73** |
+| Both targets reach 50% | 18.95 | **60.67** | 2.65 | 54.59 |
+| Both targets reach 75% | 5.21 | **48.68** | 0.52 | 30.07 |
+| Mean of the lower coverage per update | 23.01 | **58.25** | 3.52 | 51.50 |
+
+At 50%, Temporal gained **35.64 percentage points** [31.54, 39.79] over one
+update, with 70 improving visits and four ties. It trailed OctoMap by 6.08
+points [0.11, 12.20]. The ranking changes with the coverage threshold.
+The heavy subset contained 3,042 eligible updates from 70 visits. There,
+Temporal covered 82.37% of the new position. Its mean within-visit
+two-target rate was 64.13%. Pooling frames instead gives 1,713/3,042
+(56.31%) in this subset and 2,196/4,195 (52.35%) in all motion pairs. The thresholds describe sample coverage, not safe clearance.
+
+## Why the fixed surface can disappear
+
+[Offline retention diagnostic](retention.csv)
+
+Every missing front sample during heavy blockage had previously been within
+12.5 mm of a measured point in that visit, including warm-up. This does not
+mean the previous point was a correct semantic detection. In an exploratory
+replay on quantized inputs, keeping earlier hits without decay increased heavy
+coverage from 70.08% to 88.85% but raised old-location support from 11.05%
+to 16.14%. Removing both decay and free-space erasure gave 100% shelf
+coverage and 26.10% old-location support. High coverage alone cannot show
+that the map reflects the current scene. No deployment parameters changed.
+
+The same-update analysis and the retention diagnostic also reproduced
+exactly from an independent run. The expanded suite has eleven passing
+tests, including shuffled timestamps, missing rows and duplicates.

@@ -21,14 +21,16 @@ styles = {
 for key, path in styles.items():
     pdfmetrics.registerFont(TTFont(key, str(path)))
 stat = pd.read_csv(root / "analysis/summary.csv").set_index(["stratum", "method"])
-dyn = pd.read_csv(root / "analysis/motion_summary.csv").set_index(
-    ["threshold_mm", "metric", "method"]
+dyn = (
+    pd.read_csv(root / "analysis/motion_summary.csv")
+    .set_index(["threshold_mm", "metric", "method"])
+    .sort_index()
 )
 cases = json.loads((root / "panels/examples.json").read_text())
 methods = ["single", "octomap", "bgk", "temporal"]
 names = ["Per update", "OctoMap", "BGK", "Ours"]
 W, H = 1600, 900
-c = canvas.Canvas(str(root / "OpenArm_Method_Comparison.pdf"), pagesize=(W, H), pageCompression=1)
+c = canvas.Canvas(str(root / "OpenArm_Method_Detail.pdf"), pagesize=(W, H), pageCompression=1)
 c.setTitle("OpenArm | Mapping fixed and moving pouches with MASt3R")
 c.setAuthor("OpenArm shelf study")
 ink = "#14273C"
@@ -63,6 +65,31 @@ def marker(x, y, r, color):
 
 def pct(value):
     return ">99.9%" if 0.9995 <= value < 1 else f"{100 * value:.1f}%"
+
+
+def panel(case, info, key, x, y, width):
+    height = width * 360 / 640
+    c.drawImage(
+        str(root / "panels" / (case["example"] + "-0.jpg")), x, H - y - height, width, height
+    )
+    if key is None:
+        return
+    sparse = len(info[key]) < 100
+    c.saveState()
+    for flag, color in ((0, miss), (1, hit)):
+        path = c.beginPath()
+        for (u, v), value in zip(info["uv"][0], info[key]):
+            if value == flag and u >= 0:
+                path.circle(
+                    x + u * width / 640,
+                    H - y - v * height / 360,
+                    width * (0.015 if sparse else 0.0046),
+                )
+        c.setFillColor(HexColor(color))
+        c.setStrokeColor(HexColor("#122F37"))
+        c.setLineWidth(0.7 if sparse else 0)
+        c.drawPath(path, stroke=int(sparse), fill=1, fillMode=1)
+    c.restoreState()
 
 
 label(44, 64, "Mapping fixed and moving pouches with MASt3R", 48, "B")
@@ -156,23 +183,9 @@ for r, (case, desc) in enumerate(
 ):
     y = 237 + r * 111
     info = case["sets"][0]
-    coords = info["uv"][0]
     for j, key in enumerate([None, *methods]):
         x = left + j * (wid + gap)
-        c.drawImage(str(root / "panels" / (case["example"] + "-0.jpg")), x, H - y - ht, wid, ht)
-        if j:
-            c.saveState()
-            for flag, color in ((0, miss), (1, hit)):
-                path = c.beginPath()
-                rad = 0.73 if r != 4 else 2.35
-                for (u, v), value in zip(coords, info[key]):
-                    if value == flag and u >= 0:
-                        path.circle(x + u * wid / 640, H - y - v * ht / 360, rad)
-                c.setFillColor(HexColor(color))
-                c.setStrokeColor(HexColor("#122F37"))
-                c.setLineWidth(0.0 if r != 4 else 0.68)
-                c.drawPath(path, stroke=int(r == 4), fill=1, fillMode=1)
-            c.restoreState()
+        panel(case, info, key, x, y, wid)
         label(
             x + wid / 2,
             y + ht + 17,
@@ -213,5 +226,180 @@ label(
 )
 c.linkURL("https://doi.org/10.1007/s10514-012-9321-0", (398, 21, 715, 43), relative=0, thickness=0)
 c.linkURL("https://doi.org/10.1109/ICRA.2017.7989356", (720, 21, 1094, 43), relative=0, thickness=0)
+c.showPage()
+c.save()
+
+# A second, self-contained plate uses only the common movement cohort.
+joint = pd.read_csv(root / "analysis/joint_summary.csv").set_index(["stratum", "method"])
+effects = pd.read_csv(root / "analysis/joint_paired.csv").set_index(
+    ["stratum", "metric", "baseline"]
+)
+all_moves = joint.loc["all"].loc[methods]
+assert all_moves.updates.eq(4195).all() and all_moves.visits.eq(74).all()
+assert all_moves.new_support.idxmax() == "temporal" and all_moves.both50.idxmax() == "octomap"
+gain = effects.loc[("all", "both50", "single")]
+case = next(v for v in cases if v["example"] == "joint")
+c = canvas.Canvas(str(root / "OpenArm_Method_Comparison.pdf"), pagesize=(W, H), pageCompression=1)
+c.setTitle("OpenArm | Coverage of the carried pouch and the shelf stock")
+c.setAuthor("OpenArm shelf study")
+label(44, 61, "Temporal MASt3R covers more of the pouch in transit", 46, "B")
+label(1556, 58, "OpenArm  /  Isaac Sim 4.5", 20, "H", teal, "right")
+label(
+    45,
+    99,
+    "After a move of at least 75 mm, our map covered 68.62% of the pouch’s new position, 2.71 percentage points above the next best method.",
+    22,
+    "S",
+    muted,
+    limit=1511,
+)
+rule(44, 121, 1556, ink, 1.5)
+
+label(44, 161, "Where Temporal MASt3R leads", 29, "B")
+label(44, 196, "Measure", 18, "H")
+centers = [376, 518, 637, 759]
+for x, name in zip(centers, names):
+    label(x, 196, name, 18, "H", teal if name == "Ours" else ink, "center")
+rule(44, 208, 821, ink, 1.1)
+for i, (title, values) in enumerate(
+    [
+        ("Carried pouch at new position", all_moves.new_support),
+        ("Fixed pouch on shelf", all_moves.coverage),
+        ("Both pouches at ≥50% coverage", all_moves.both50),
+        ("Old position (lower is better)", dyn.loc[(75, "old_support")].loc[methods, "mean"]),
+    ]
+):
+    y = 238 + 35 * i
+    label(44, y, title, 19.5, "T", limit=275)
+    winner = values.idxmin() if i == 3 else values.idxmax()
+    for x, key in zip(centers, methods):
+        label(
+            x,
+            y,
+            f"{values[key]:.2%}",
+            21,
+            "B" if key == winner else "T",
+            teal if key == "temporal" and i == 0 else ink,
+            "center",
+        )
+rule(44, 358, 821, ink, 1.1)
+label(
+    44,
+    383,
+    "All four maps use the same 4,195 updates from 74 visits. Each visit has equal weight.",
+    17.5,
+    "S",
+    muted,
+    limit=780,
+)
+
+label(877, 161, "What OpenArm gains during placement", 29, "B")
+label(
+    877,
+    216,
+    f"{all_moves.both50['single']:.2%} to {all_moves.both50['temporal']:.2%}",
+    45,
+    "B",
+    teal,
+)
+label(
+    877,
+    247,
+    "of updates supported at least half the samples on both targets.",
+    20.5,
+    "H",
+    ink,
+    limit=685,
+)
+for j, sentence in enumerate(
+    [
+        "Compared with using only the current image pair, temporal memory",
+        "more often preserves a 3D reference for comparing the carried pouch",
+        "with the stock behind it. OctoMap led this two-pouch test at 60.67%.",
+    ]
+):
+    label(877, 281 + 27 * j, sentence, 20, "S", muted, limit=678)
+label(
+    877,
+    379,
+    f"Gain over the per-update map    +{gain.delta * 100:.2f} percentage points    (95% CI  {gain.lower * 100:.2f} to {gain.upper * 100:.2f})",
+    16.8,
+    "H",
+    teal,
+    limit=680,
+)
+rule(44, 401, 1556, soft, 1.1)
+
+label(44, 438, "Both targets in the same chest-camera frame", 27, "B")
+label(696, 437, f"Attempt {case['attempt']}   /   One example", 17, "S", muted)
+marker(1152, 431, 7, hit)
+label(1167, 437, "Supported in 3D", 17.5, "S", muted)
+marker(1355, 431, 7, miss)
+label(1370, 437, "Missing support", 17.5, "S", muted)
+left, gap = 220, 9
+width = (1556 - left - 4 * gap) / 5
+for j, name in enumerate(["Input RGB", *names]):
+    label(
+        left + j * (width + gap) + width / 2,
+        472,
+        name,
+        18.5,
+        "H",
+        teal if name == "Ours" else ink,
+        "center",
+    )
+for i, (head, desc) in enumerate(
+    [("Carried pouch", "New position"), ("Shelf pouch", "Behind the bag")]
+):
+    y = 483 + i * 164
+    info = case["sets"][i]
+    assert all(u >= 0 for u, v in info["uv"][0])
+    label(44, y + 51, head, 22, "B")
+    label(44, y + 78, desc, 17.5, "S", muted)
+    label(44, y + 101, f"{len(info['single']):,} samples", 17.5, "S", muted)
+    for j, key in enumerate([None, *methods]):
+        x = left + j * (width + gap)
+        panel(case, info, key, x, y, width)
+        if key:
+            # The dark backing keeps the in-frame measurement legible.
+            c.setFillColor(HexColor("#102739"))
+            c.rect(x, H - y - 27, 77, 27, fill=1, stroke=0)
+            label(
+                x + 38.5,
+                y + 20,
+                f"{sum(info[key]) / len(info[key]):.1%}",
+                16.5,
+                "H",
+                "#FFFFFF",
+                "center",
+            )
+rule(44, 805, 1556, ink, 1.3)
+label(
+    44,
+    832,
+    "A sample has 3D support if a mapped point lies within 12.5 mm. The markers project simulated reference points, including points hidden by the carried pouch.",
+    16.7,
+    "S",
+    muted,
+    limit=1512,
+)
+label(
+    44,
+    858,
+    "This exploratory replay measures geometry available for placement. It does not measure grasp success or collision avoidance. The 95% interval uses paired visit resampling.",
+    16.7,
+    "S",
+    muted,
+    limit=1512,
+)
+label(
+    44,
+    884,
+    "OpenArm shelf recordings   /   16 December 2026     •     OctoMap 1.9.7 (Hornung et al., 2013)     •     Grid implementation of BGK (Doherty et al., 2017)",
+    15.2,
+    "S",
+    muted,
+    limit=1512,
+)
 c.showPage()
 c.save()

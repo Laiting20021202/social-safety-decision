@@ -1,6 +1,6 @@
 # Four map updates on the same MASt3R observations
 
-[Results](../../../results/temporal_map_comparison/README.md) · [Static design](protocol.md) · [Motion extension](motion_protocol.md) · [Source replay](../README.md)
+[Results](../../../results/temporal_map_comparison/README.md) · [Static design](protocol.md) · [Motion extension](motion_protocol.md) · [Same-update test](joint_protocol.md) · [Forgetting check](retention_protocol.md) · [Source replay](../README.md)
 
 We compare how a robot remembers a shelf when a moving pouch blocks the
 chest camera. Each method uses the same two-camera MASt3R evidence. The
@@ -60,11 +60,13 @@ python3 -m unittest -v test_maps test_ablation
 python3 predict.py "$OUT/dense" "$COMPARISON"
 python3 evaluate.py "$OUT" "$DATA" "$COMPARISON"
 python3 motion.py "$DATA" "$COMPARISON"
+python3 joint_support.py "$COMPARISON"
+python3 retention.py "$OUT" "$DATA" "$COMPARISON"
 python3 panels.py "$OUT" "$DATA" "$COMPARISON"
 python3 report.py "$THESIS/fonts/english" "$COMPARISON"
 ```
 
-The PDF step uses ReportLab, the thesis's Times New Roman fonts and system
+The PDF step creates OpenArm_Method_Comparison.pdf on the 4,195 common updates and OpenArm_Method_Detail.pdf with the broader shelf cohort and failure case. It uses ReportLab, the thesis's Times New Roman fonts and system
 Liberation Sans. Other steps use the existing replay environment. The
 validated run used NumPy 1.23.5, SciPy 1.15.3, pandas 2.3.1 and trimesh 4.7.4.
 The raw replay requires the original private bags and frozen model assets.
@@ -93,3 +95,22 @@ temporal_bytes replays the temporal update from the archived bytes. Their
 scores remain separate. Only primary branches share the equal-count budget.
 In paired CSVs, delta is temporal minus comparator in the original units.
 Higher and lower_count count signs, regardless of which direction is preferred.
+
+
+## Additional checks after the initial comparison
+
+For [joint support](joint_protocol.md), each observation must match by
+visit, current nanosecond timestamp and method. Exactly one row for each
+method must exist at each time. Use the 75 mm motion cohort for both
+targets. The fixed-stock rate on this subset differs from the standalone
+9,620-update static study. An example chosen by the eight marginal coverage
+means shows both arrays of evaluation points over the same chest image.
+
+For the [forgetting check](retention_protocol.md), keep the saved current
+evidence fixed and vary only per-update decay and explicit erasure in
+offline copies of the 8-bit geometric update. The default must reproduce
+every packed byte-control map including warm-up. The original production
+maps remain unchanged. The diagnostic directory contains per-sample,
+per-visit and summary files. The column named lost_after_seen is the share
+of all shelf-front samples with prior support but no present support.
+None of these geometric thresholds is a deployment setting.

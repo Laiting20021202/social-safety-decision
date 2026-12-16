@@ -68,6 +68,14 @@ def main():
     images.mkdir(exist_ok=True)
     examples = pd.read_csv(folder / "analysis/examples.csv").to_dict("records")
     examples.append(select_motion(folder / "analysis"))
+    pair = pd.read_csv(folder / "analysis/joint_example.csv").to_dict("records")[0]
+    examples.append(
+        {
+            "example": "joint",
+            **{k: pair[k] for k in ("attempt", "time_ns", "past_ns")},
+            **{method: pair["new_support_" + method] for method in PRIMARY},
+        }
+    )
     ref = np.load(folder / "reference.npz")
     bags = {n: bag for n, bag, _, _ in visits(args.root)}
     for row in examples:
@@ -84,6 +92,8 @@ def main():
             if "past_ns" not in row
             else motion_points(bags[n], t, row["past_ns"], ref["sizes"])
         )
+        if row["example"] == "joint":
+            targets = [targets[0], ref["front"]]
         row["sets"] = []
         with np.load(folder / "maps" / f"{n:03d}.npz") as maps:
             (i,) = np.flatnonzero(maps["t"] == t)
@@ -94,6 +104,8 @@ def main():
                     mask = supported(np.unpackbits(maps[method][i]), lookup)
                     if j == 0:
                         assert abs(mask.mean() - row[method]) < 1e-9
+                    elif row["example"] == "joint":
+                        assert abs(mask.mean() - pair["coverage_" + method]) < 1e-9
                     sets[method] = mask.astype(int).tolist()
                 row["sets"].append(sets)
         print(n, t, row["example"], len(points), [round(row[m], 4) for m in PRIMARY])

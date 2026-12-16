@@ -15,6 +15,28 @@ from predict import SHAPE, START, fuse, protected
 
 
 class MapTest(unittest.TestCase):
+    def test_simultaneous_requires_same_time_and_two_targets(self):
+        import pandas as pd
+
+        from joint_support import match
+        from predict import PRIMARY
+
+        samples = [(1, t, k) for t in (12, 14, 18) for k in PRIMARY]
+        fixed = pd.DataFrame(samples, columns=["attempt", "time_ns", "method"])
+        moving = fixed.copy()
+        fixed["coverage"] = np.repeat([0.6, 0.4, 0.5], 4)
+        fixed["block"] = "strong"
+        moving["new_support"] = np.repeat([0.4, 0.6, 0.5], 4)
+        moving["threshold_mm"] = 75
+        result = match(fixed, moving.iloc[::-1]).sort_values("time_ns")
+        self.assertEqual(result.both50.tolist(), [0] * 8 + [1] * 4)
+        self.assertEqual(result.both25.sum(), 12)
+        self.assertEqual(result.both75.sum(), 0)
+        with self.assertRaises(AssertionError):
+            match(fixed.iloc[1:], moving)
+        with self.assertRaises(pd.errors.MergeError):
+            match(pd.concat([fixed, fixed.iloc[:1]]), moving)
+
     def maps(self, s, f, m):
         return dict(fuse(Path(os.environ["MAP_LIB"]), s, f, m))
 
