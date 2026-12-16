@@ -2,6 +2,8 @@
 
 [Paired results](../../results/temporal_ablation/README.md) · [Protocol and amendments](protocol.md)
 
+The [four-method map comparison](map_comparison/README.md) reuses these recorded observations to measure fixed and moving pouch coverage. See the [paired geometric results](../../results/temporal_map_comparison/README.md).
+
 This offline experiment asks what the system remembers about the **fixed shelf stock**
 when the carried pouch passes in front of it. It also checks the moving hand.
 Nothing publishes to ROS, moves an arm, or modifies the live A–F pipeline.

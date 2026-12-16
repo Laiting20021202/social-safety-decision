@@ -1,0 +1,2 @@
+attempt,time_ns,past_ns,coverage_bgk,coverage_octomap,coverage_single,coverage_temporal,new_support_bgk,new_support_octomap,new_support_single,new_support_temporal
+55,1797288696956947803,1797288690517117804,1,1,0.420875420875,0.89898989899,0,0.578947368421,0.578947368421,0.684210526316
