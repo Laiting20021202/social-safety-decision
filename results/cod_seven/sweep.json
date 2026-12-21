@@ -1,0 +1,434 @@
+{
+  "scope": "Offline Route.evaluate only. Synthetic E, synthetic encoder positions and time. No server, controller, replan or hardware test.",
+  "motion_authority": false,
+  "input_sha256": "5be8522c9cb10e4daddb2504dc95660d0bb3e59bb4387cc1ed994e7366cb50e0",
+  "guard_sha256": "5c9bf5bc0965256b43958034de93186ce9e24466c2650e5024c0f237a1096325",
+  "sweep_sha256": "95b5bdee0f44fd94d0c7969301f47f77305ef2ba0386d0ba8fb7eebccf02c7f6",
+  "urdf_sha256": "c1d0357d89df5bda9d7e03b9a158ec18b60aac2a89b90298a0db6ebf4159d9e9",
+  "mount_sha256": "d56b2cdf21100f8ff69a8bb5b7232d004592747de50408af22e62b2e6327ee96",
+  "tcp_from_envelope": [
+    [
+      0.0,
+      0.0,
+      1.0,
+      0.0
+    ],
+    [
+      0.573576436351046,
+      -0.819152044288992,
+      0.0,
+      -0.049231547877815
+    ],
+    [
+      0.819152044288992,
+      0.573576436351046,
+      0.0,
+      0.054809977175494
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "phases": {
+    "OPEN": {
+      "version": 1,
+      "samples": 46,
+      "payload_extent_m": null,
+      "no_hand_clear": true,
+      "off_path_clear": true,
+      "blocked": {
+        "missing": "HAND / 3D UNKNOWN",
+        "stale": "HAND / EXPOSURE MISMATCH",
+        "expired_pair": "RGB STALE"
+      },
+      "progress_s": 0.0,
+      "probe_center_m": [
+        0.00348,
+        -0.09814,
+        0.11323
+      ],
+      "probe_to_current_tcp_mm": 67.71,
+      "reason": "HAND / RIGHT_RIGHT_FINGER",
+      "box_hit": {
+        "component": "openarm_right_link7",
+        "box": 0,
+        "measured": false
+      },
+      "voxel_hit": {
+        "component": "openarm_right_right_finger",
+        "box": 0,
+        "measured": false,
+        "route_sample": 8,
+        "voxel_center_m": [
+          0.0034764797656332835,
+          -0.09813941266640627,
+          0.11322848362202477
+        ]
+      },
+      "work_zone_veto": false,
+      "clear_after_ms": 1859.0,
+      "side_seam": null,
+      "passed_volume": null
+    },
+    "APPROACH": {
+      "version": 2,
+      "samples": 519,
+      "payload_extent_m": null,
+      "no_hand_clear": true,
+      "off_path_clear": true,
+      "blocked": {
+        "missing": "HAND / 3D UNKNOWN",
+        "stale": "HAND / EXPOSURE MISMATCH",
+        "expired_pair": "RGB STALE"
+      },
+      "progress_s": 1.3667,
+      "probe_center_m": [
+        0.22017,
+        -0.13456,
+        0.40002
+      ],
+      "probe_to_current_tcp_mm": 349.37,
+      "reason": "HAND / WORK ZONE",
+      "box_hit": {
+        "component": "openarm_right_right_finger",
+        "box": 0,
+        "measured": false
+      },
+      "voxel_hit": {
+        "component": "openarm_right_right_finger",
+        "box": 0,
+        "measured": false,
+        "route_sample": 388,
+        "voxel_center_m": [
+          0.22017499294229712,
+          -0.1345573922546899,
+          0.4000179615745467
+        ]
+      },
+      "work_zone_veto": true,
+      "clear_after_ms": 1859.0,
+      "side_seam": null,
+      "passed_volume": null
+    },
+    "CLOSE": {
+      "version": 3,
+      "samples": 46,
+      "payload_extent_m": [
+        0.08,
+        0.17,
+        0.26
+      ],
+      "no_hand_clear": true,
+      "off_path_clear": true,
+      "blocked": {
+        "missing": "HAND / 3D UNKNOWN",
+        "stale": "HAND / EXPOSURE MISMATCH",
+        "expired_pair": "RGB STALE"
+      },
+      "progress_s": 0.0,
+      "probe_center_m": [
+        0.31,
+        -0.025,
+        0.29
+      ],
+      "probe_to_current_tcp_mm": 178.35,
+      "reason": "HAND / WORK ZONE",
+      "box_hit": {
+        "component": "carried_pouch",
+        "box": 0,
+        "measured": false
+      },
+      "voxel_hit": null,
+      "work_zone_veto": true,
+      "clear_after_ms": 1859.0,
+      "side_seam": null,
+      "passed_volume": null
+    },
+    "TEST_LIFT": {
+      "version": 4,
+      "samples": 50,
+      "payload_extent_m": [
+        0.08,
+        0.17,
+        0.26
+      ],
+      "no_hand_clear": true,
+      "off_path_clear": true,
+      "blocked": {
+        "missing": "HAND / 3D UNKNOWN",
+        "stale": "HAND / EXPOSURE MISMATCH",
+        "expired_pair": "RGB STALE"
+      },
+      "progress_s": 0.2747,
+      "probe_center_m": [
+        0.31,
+        -0.025,
+        0.31
+      ],
+      "probe_to_current_tcp_mm": 167.88,
+      "reason": "HAND / WORK ZONE",
+      "box_hit": {
+        "component": "carried_pouch",
+        "box": 0,
+        "measured": false
+      },
+      "voxel_hit": {
+        "component": "carried_pouch",
+        "box": 0,
+        "measured": false,
+        "route_sample": 0,
+        "voxel_center_m": [
+          0.31000002422960954,
+          -0.024999992941842783,
+          0.3099999843146055
+        ]
+      },
+      "work_zone_veto": true,
+      "clear_after_ms": 1859.0,
+      "side_seam": null,
+      "passed_volume": null
+    },
+    "RISE": {
+      "version": 5,
+      "samples": 154,
+      "payload_extent_m": [
+        0.08,
+        0.17,
+        0.26
+      ],
+      "no_hand_clear": true,
+      "off_path_clear": true,
+      "blocked": {
+        "missing": "HAND / 3D UNKNOWN",
+        "stale": "HAND / EXPOSURE MISMATCH",
+        "expired_pair": "RGB STALE"
+      },
+      "progress_s": 0.6695,
+      "probe_center_m": [
+        0.31,
+        -0.025,
+        0.614
+      ],
+      "probe_to_current_tcp_mm": 232.39,
+      "reason": "HAND / CARRIED_POUCH",
+      "box_hit": {
+        "component": "carried_pouch",
+        "box": 0,
+        "measured": false
+      },
+      "voxel_hit": {
+        "component": "carried_pouch",
+        "box": 0,
+        "measured": false,
+        "route_sample": 89,
+        "voxel_center_m": [
+          0.309999940952786,
+          -0.02500001367773594,
+          0.613999970341495
+        ]
+      },
+      "work_zone_veto": false,
+      "clear_after_ms": 1859.0,
+      "side_seam": null,
+      "passed_volume": null
+    },
+    "OUT": {
+      "version": 6,
+      "samples": 291,
+      "payload_extent_m": [
+        0.08,
+        0.17,
+        0.26
+      ],
+      "no_hand_clear": true,
+      "off_path_clear": true,
+      "blocked": {
+        "missing": "HAND / 3D UNKNOWN",
+        "stale": "HAND / EXPOSURE MISMATCH",
+        "expired_pair": "RGB STALE"
+      },
+      "progress_s": 1.2532,
+      "probe_center_m": [
+        0.48,
+        -0.025,
+        0.614
+      ],
+      "probe_to_current_tcp_mm": 254.7,
+      "reason": "HAND / CARRIED_POUCH",
+      "box_hit": {
+        "component": "carried_pouch",
+        "box": 0,
+        "measured": false
+      },
+      "voxel_hit": {
+        "component": "carried_pouch",
+        "box": 0,
+        "measured": false,
+        "route_sample": 199,
+        "voxel_center_m": [
+          0.4800000149151553,
+          -0.024999972098955853,
+          0.6140000307461766
+        ]
+      },
+      "work_zone_veto": false,
+      "clear_after_ms": 1859.0,
+      "side_seam": {
+        "center_m": [
+          0.45407,
+          -0.15775,
+          0.614
+        ],
+        "box_hit": {
+          "component": "carried_pouch",
+          "box": 0,
+          "measured": false
+        },
+        "voxel_hit": {
+          "component": "carried_pouch",
+          "box": 0,
+          "measured": false,
+          "route_sample": 159,
+          "voxel_center_m": [
+            0.45407435995986384,
+            -0.15775075780671888,
+            0.6140000598981734
+          ]
+        },
+        "work_zone_veto": false
+      },
+      "passed_volume": {
+        "center_m": [
+          0.26,
+          -0.012,
+          0.381
+        ],
+        "box_half_m": 0.008,
+        "full_path_hit": "carried_pouch",
+        "remaining": "SEPARATED",
+        "veto": "HAND / WORK ZONE"
+      }
+    },
+    "SEAT": {
+      "version": 7,
+      "samples": 56,
+      "payload_extent_m": [
+        0.08,
+        0.17,
+        0.26
+      ],
+      "no_hand_clear": true,
+      "off_path_clear": true,
+      "blocked": {
+        "missing": "HAND / 3D UNKNOWN",
+        "stale": "HAND / EXPOSURE MISMATCH",
+        "expired_pair": "RGB STALE"
+      },
+      "progress_s": 0.3347,
+      "probe_center_m": [
+        0.48,
+        -0.025,
+        0.364
+      ],
+      "probe_to_current_tcp_mm": 192.03,
+      "reason": "HAND / WORK ZONE",
+      "box_hit": {
+        "component": "carried_pouch",
+        "box": 0,
+        "measured": false
+      },
+      "voxel_hit": {
+        "component": "carried_pouch",
+        "box": 0,
+        "measured": false,
+        "route_sample": 0,
+        "voxel_center_m": [
+          0.4799999461332723,
+          -0.025000002973276342,
+          0.3640000245514454
+        ]
+      },
+      "work_zone_veto": true,
+      "clear_after_ms": 1859.0,
+      "side_seam": null,
+      "passed_volume": null
+    },
+    "RELEASE": {
+      "version": 8,
+      "samples": 46,
+      "payload_extent_m": [
+        0.08,
+        0.17,
+        0.26
+      ],
+      "no_hand_clear": true,
+      "off_path_clear": true,
+      "blocked": {
+        "missing": "HAND / 3D UNKNOWN",
+        "stale": "HAND / EXPOSURE MISMATCH",
+        "expired_pair": "RGB STALE"
+      },
+      "progress_s": 0.0,
+      "probe_center_m": [
+        0.48,
+        -0.025,
+        0.364
+      ],
+      "probe_to_current_tcp_mm": 178.35,
+      "reason": "HAND / WORK ZONE",
+      "box_hit": {
+        "component": "carried_pouch",
+        "box": 0,
+        "measured": false
+      },
+      "voxel_hit": null,
+      "work_zone_veto": true,
+      "clear_after_ms": 1859.0,
+      "side_seam": null,
+      "passed_volume": null
+    },
+    "RETURN": {
+      "version": 9,
+      "samples": 776,
+      "payload_extent_m": null,
+      "no_hand_clear": true,
+      "off_path_clear": true,
+      "blocked": {
+        "missing": "HAND / 3D UNKNOWN",
+        "stale": "HAND / EXPOSURE MISMATCH",
+        "expired_pair": "RGB STALE"
+      },
+      "progress_s": 2.5235,
+      "probe_center_m": [
+        0.00352,
+        -0.10214,
+        0.11328
+      ],
+      "probe_to_current_tcp_mm": 538.34,
+      "reason": "HAND / RIGHT_RIGHT_FINGER",
+      "box_hit": {
+        "component": "openarm_right_hand",
+        "box": 0,
+        "measured": false
+      },
+      "voxel_hit": {
+        "component": "openarm_right_right_finger",
+        "box": 0,
+        "measured": false,
+        "route_sample": 720,
+        "voxel_center_m": [
+          0.0035158365477532816,
+          -0.10213889475163071,
+          0.11327941586789869
+        ]
+      },
+      "work_zone_veto": false,
+      "clear_after_ms": 1859.0,
+      "side_seam": null,
+      "passed_volume": null
+    }
+  }
+}

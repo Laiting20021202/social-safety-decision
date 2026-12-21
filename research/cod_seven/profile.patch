@@ -1,0 +1,308 @@
+--- a/hardware/retail_grasp/active/sweep.py
++++ b/hardware/retail_grasp/active/sweep.py
+@@ -80,5 +80,5 @@
+         links = list(project.links)  # Includes the wrist camera hull.
+         self.payload_corners = None
+-        payload_half = np.array([0.020, 0.075, 0.100])
++        payload_half = np.array([0.040, 0.075, 0.100])
+         if face_cm is not None:
+             # A product estimate can only enlarge the existing sweep envelope.
+--- a/guard.py
++++ b/guard.py
+@@ -103,4 +103,9 @@
+         if name.startswith("openarm_left_") and "finger" in name:
+             project.links[i] = (name, np.vstack((pts + [0, 0.046, 0], pts - [0, 0.046, 0])))
++    # Enclose body and right seam together in the current TCP frame.
++    project.bag = np.array([[0., 0., 1., 0.],
++                            [.573576436351046, -.819152044288992, 0., -.049231547877815],
++                            [.819152044288992, .573576436351046, 0., .054809977175494],
++                            [0., 0., 0., 1.]])
+     return project
+
+@@ -120,5 +125,5 @@
+         project.lf = float(measured[15])
+         # Reserve the full pouch envelope for pickup and dry runs alike.
+-        carrying = self.label in ("OUT", "RELEASE", "CLOSE")
++        carrying = self.label in ("TEST_LIFT", "RISE", "OUT", "SEAT", "RELEASE", "CLOSE")
+         self.sweep = RouteSweep(project, chest, points, carrying, face_cm=POUCH_FACE_CM)
+         self.sweep.times = times
+@@ -603,4 +608,5 @@
+                     raise ValueError("RGB-D survey allows only left-arm calibration and stow")
+                 expected = {"RAISE": "left", "LOWER": "left", "HOME": "left", "RIGHT_HOME": "right",
++                            "APPROACH": "right", "TEST_LIFT": "right", "RISE": "right", "SEAT": "right",
+                             "OPEN": "grip", "CLOSE": "grip", "RELEASE": "grip", "OUT": "right", "RETURN": "right"}
+                 if self.experiment and expected.get(phase) != msg["plan"]["kind"]:
+@@ -613,5 +619,6 @@
+                 if self.mode == "hardware":
+                     self.source.profile.register_after = None
+-                if phase in ("OPEN", "CLOSE", "OUT", "RELEASE", "RETURN") and not registered:
++                if phase in ("OPEN", "APPROACH", "CLOSE", "TEST_LIFT", "RISE", "OUT",
++                             "SEAT", "RELEASE", "RETURN") and not registered:
+                     raise ValueError("Transfer requires post-lift registration")
+                 workspace = self.source.profile.workspace if self.mode == "hardware" else None
+@@ -679,4 +686,13 @@
+                     if result["saved"] and self.experiment:
+                         last_sample = index
++            if self.mode == "hardware" and route.label == "RISE" and not getattr(route, "witness", False):
++                # Operator approval cannot override any hand check. Bind it to this route.
++                token = STATE / ("cod-lift-" + route.id)
++                if token.is_file() and token.read_text() == route.id and now < route.created_ns + 45_000_000_000:
++                    token.unlink()
++                    route.witness = True
++                    print(json.dumps(dict(event="cod_lift_witness", route=route.id, ns=now)), flush=True)
++                if result["clear"] and not getattr(route, "witness", False):
++                    result.update(clear=False, reason="WAIT / LIFT WITNESS")
+             route.current = q.copy()
+             remaining = max(0, result["expires_ns"] - time.time_ns())
+--- a/robot/permit.py
++++ b/robot/permit.py
+@@ -242,4 +242,6 @@
+         original = node.joints[0].copy()
+         self.read(node, plan)
++        if phase == "RISE" and self.mode == "hardware":
++            print("COD_LIFT_WITNESS", self.route, flush=True)
+         self.wait_clear(node, original, check)
+
+@@ -271,5 +273,7 @@
+
+     def wait_clear(self, node, origin, check):
++        deadline = time.monotonic() + 45.
+         while True:
++            require(self.phase != "RISE" or time.monotonic() < deadline, "No witnessed lift and clearance")
+             node.spin(0.01)
+             check()
+--- a/bridge.py
++++ b/bridge.py
+@@ -8,5 +8,5 @@
+ from contextlib import contextmanager
+
+-from common import HERE, SSH, NUC, remote
++from common import HERE, SSH, NUC, STATE, remote
+
+
+@@ -15,4 +15,20 @@
+
+ def print_task_line(line):
++    if re.fullmatch(rb"COD_LIFT_WITNESS [0-9a-f]{18}\s*", line):
++        import sys
++        import termios
++        route = line.split()[1].decode()
++        if sys.stdin.isatty():
++            import select
++            import threading
++
++            def confirm():
++                termios.tcflush(sys.stdin, termios.TCIFLUSH)
++                print("確認袋底離台、側封未滑、路徑淨空後，40 秒內輸入 LIFT。看不清楚請勿確認。", flush=True)
++                if select.select([sys.stdin], [], [], 40.)[0] and sys.stdin.readline().strip() == "LIFT":
++                    (STATE / ("cod-lift-" + route)).write_text(route)
++
++            threading.Thread(target=confirm, daemon=True).start()
++        return
+     # Preserve raw diagnostics in the run log. Surface the batch result and failures.
+     if line.startswith((b'{"event": "motor_feedback"', b"can1 right RX in 1 s, J1..J7 and gripper: [",
+@@ -33,5 +49,5 @@
+     if not re.fullmatch(r"/tmp/laiting-guard\.[A-Za-z0-9]{8}", path):
+         raise RuntimeError("Unexpected staging path")
+-    files = [HERE / "robot" / item for item in ("control.py", "permit.py", "launch.py")]
++    files = [HERE / "robot" / item for item in ("control.py", "permit.py", "launch.py", "cod_motion.py", "cod_segments.json")]
+     if rehearse:
+         files.append(HERE / "robot/seed.py")
+@@ -72,5 +88,5 @@
+     with (
+         open(log, "wb") as out,
+-        subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as proc,
++        subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as proc,
+     ):
+         for line in proc.stdout:
+--- a/robot/launch.py
++++ b/robot/launch.py
+@@ -399,4 +399,8 @@
+         "-v",
+         f"{HERE}/permit.py:/opt/retail-task/permit.py:ro",
++        "-v",
++        f"{HERE}/cod_motion.py:/opt/retail-task/cod_motion.py:ro",
++        "-v",
++        f"{HERE}/cod_segments.json:/opt/retail-task/cod_segments.json:ro",
+         "-v",
+         f"{HERE}/guard.sock:/run/seven.sock:ro",
+--- a/seven_step.py
++++ b/seven_step.py
+@@ -367,5 +367,5 @@
+     parser = argparse.ArgumentParser(
+         allow_abbrev=False,
+-        description="新 NUC 雙臂七步，預設空夾。操作前固定底座、支撐雙臂、隔離工作區並安排急停監看。"
++        description="正面香絲單次試驗。操作前固定底座、支撐雙臂、隔離工作區並安排急停監看。"
+     )
+     parser.add_argument("mode", choices=("home", "once", "experiment", "check", "motors", "standby", "calibrate", "observe", "rehearse"))
+@@ -375,5 +375,5 @@
+     parser.add_argument(
+         "--pickup", action="store_true",
+-        help="只限 experiment --hardware 實夾。須有治具和可承接 60 mm、9° 偏差的固定卸放區，禁止手遞。"
++        help="只限 experiment --hardware 實夾。須有治具、固定接收區和獨立防墜支撐，禁止手遞。"
+     )
+     parser.add_argument(
+@@ -381,5 +381,19 @@
+         help="只限雙臂已安全斷電復電、原位空載且有獨立承重支撐後的 standby --hardware。"
+     )
++    parser.add_argument("--cod-site", action="store_true",
++                        help="確認右側封邊、治具、層板和接收區已實測符合本版。")
+     args = parser.parse_args()
++    if args.mode in ("once", "experiment") and not (SITE / "mount.json").is_file():
++        raise RuntimeError("缺少已驗收的 mount.json，停止。")
++    if not (args.mode == "experiment" and args.pickup and args.hardware and args.cod_site
++            and sys.stdin.isatty()):
++        parser.error("香絲單次候選僅限現場量測、支撐、淨空、急停與隔離均確認後操作。")
++    for rel, expected in json.loads((HERE / "cod_manifest.json").read_text()).items():
++        if digest(HERE / rel) != expected:
++            raise RuntimeError("七步側夾已變更，需重驗 " + rel)
++    print("右爪斜向夾住原袋右側 34 mm，正面朝外。取料台 270、層面 339、袋高 260 mm。")
++    print("升高 20 mm 後須親眼確認離台再輸入 LIFT。中止會持位，切勿進入。")
++    if input("現場確認尺寸與淨空並授權單次實機，輸入 COD ONCE 才啟動。 ") != "COD ONCE":
++        return 2
+     if args.after_power_cycle and not (args.mode == "standby" and args.hardware):
+         parser.error("--after-power-cycle 僅限 standby --hardware。")
+@@ -389,5 +403,5 @@
+         parser.error("home、once、experiment、observe、calibrate、motors、standby 需要 --hardware。check、rehearse 不可搭配 --hardware。")
+     if args.pickup:
+-        print("實夾模式。雙臂起始空載，物品須有治具支撐，固定卸放區須可承接 60 mm、9° 偏差，禁止手遞。", flush=True)
++        print("實夾模式。雙臂起始空載，物品須有治具支撐，須符合香絲定位尺寸並備妥獨立防墜支撐，禁止手遞。", flush=True)
+     os.umask(0o077)
+     validate_assets()
+@@ -433,5 +447,5 @@
+                         str(p.relative_to(HERE)): digest(p)
+                         for p in [
+-                            *HERE.glob("*.py"),
++                            *HERE.glob("*.py"), HERE / "robot/cod_segments.json",
+                             *(HERE / "robot").glob("*.py"),
+                             *(HERE / "hardware/retail_grasp" / name for name in FEEDBACK_FILES),
+--- a/robot/control.py
++++ b/robot/control.py
+@@ -217,5 +217,15 @@
+             "Unexpected placement offsets",
+         )
+-        if simulated:
++        cod = pickup and experiment and not simulated
++        if cod:
++            import cod_motion
++            parts = cod_motion.load_segments()
++            require(abs(node.speed_fraction - 1.) < 1e-9, "Changed speed profile, recheck timing")
++            node.ready()
++            check_hardware(node)
++            node.check_cycle_start(node.start[:7])
++            cycle.passive_check(node, node.station.check_can)
++            node.check_start(node.still())
++        elif simulated:
+             node.ready()
+             check_hardware(node)
+@@ -239,9 +249,9 @@
+             "Right trajectory topic already in use",
+         )
+-        samples = len(path.states)
+-        seconds = float(path.t[-1] * path.scale)
+-        require(0 < seconds <= 90 and np.isfinite(path.states).all(), "Invalid plan")
++        samples = sum(len(k) for _, k in parts) if cod else len(path.states)
++        seconds = sum(k[-1,0]-k[0,0] for _, k in parts) if cod else float(path.t[-1] * path.scale)
++        require(0 < seconds <= 90 and (all(np.isfinite(k).all() for _, k in parts) if cod else np.isfinite(path.states).all()), "Invalid plan")
+         print(
+-            f"Transfer plan: {samples} checks, {seconds:.2f} s each way. Left held at "
++            f"Transfer plan: {samples} checks, {seconds:.2f} s planned. Left held at "
+             f"{start[7:14].round(4)}, right finger {1000 * start[finger]:.2f} mm.",
+             flush=True,
+@@ -272,4 +282,6 @@
+             if grip is not None:
+                 cycle.check_carried(state, grip)
++                if cod and grip != cycle.OPEN:
++                    require(abs(state[finger] - grip) < .0008, "Side grip drift")
+             # Independent stationary-stand mode is incompatible with an active mobile platform.
+             if not simulated:
+@@ -279,5 +291,5 @@
+                 )
+
+-        def dispatch(client, goal, action, timeout, *, phase, grip=None, hold=None):
++        def dispatch(client, goal, action, timeout, *, phase, grip=None, hold=None, cod_target=None):
+             require(
+                 node.station.execute
+@@ -320,5 +332,15 @@
+             # Preserve the measured width up to dispatch, including the wait to open.
+             guard.prepare(node, phase, goal, lambda: watch(grip=grip, hold=hold))
+-            if phase == "RELEASE" and pickup:
++            if cod:
++                if cod_target is not None:
++                    cod_motion.endpoint(node, phase, node.joints[0][:7].copy(), cod_target)
++                if arm:
++                    if phase in ("OUT", "SEAT"):
++                        cod_motion.endpoint(node, "RISE" if phase == "OUT" else "OUT",
++                                            node.joints[0][:7].copy(),
++                                            np.array(goal.trajectory.points[0].positions))
++                    require(np.max(abs(node.joints[0][:7] - goal.trajectory.points[0].positions)) < .005,
++                            "Start drift during clearance")
++            elif phase == "RELEASE" and pickup:
+                 # A hand stop can delay the opening. Recheck the actual pose after
+                 # clearance, before the first open command and any resumed opening.
+@@ -344,8 +366,12 @@
+                 trace.report(not ok, goal)
+                 require(trace.rows and last and time.monotonic() - last < 0.4, "No recent arm feedback")
++            elif cod and phase == "CLOSE":
++                ok = (reply.status == cycle.GoalStatus.STATUS_ABORTED and reply.result.stalled
++                      and not reply.result.reached_goal)
+             else:
+                 ok = ok and reply.result.reached_goal and not reply.result.stalled
+             require(ok, f"Action failed {reply.status}: {reply.result}")
+             guard.read(node, idle=True)
++            return reply
+
+         def resume_segment(path, reverse, grip, paused=None):
+@@ -454,5 +480,9 @@
+             return measured[:7].copy()
+
+-        node.check_collisions((q, max(0.0, start[finger])) for q in path.states)
++        if cod:
++            for _, k in parts:
++                node.check_collisions((row[1:8], w) for row in k for w in (0., .040, .044))
++        else:
++            node.check_collisions((q, max(0.0, start[finger])) for q in path.states)
+         node.check_start(node.still())
+         watch(grip=carried)
+@@ -472,4 +502,13 @@
+             if not simulated:
+                 node.station.enable()
++            if cod:
++                cod_motion.execute(cycle, node, parts, dispatch, watch)
++                node.station.release()
++                final = node.still()
++                watch(grip=cycle.OPEN)
++                check_endpoint(cycle, node.pose, final[:7], start[:7],
++                               phase="PARK", pickup=pickup, carried=cycle.OPEN)
++                node.planning_left = None
++                return
+             top = leg(False, carried)
+             node.planning_left = node.joints[0][7:14].copy()
+@@ -611,5 +650,8 @@
+         stationary()
+         print(f"Right finger {initial[finger] * 1000:.2f} mm. MoveIt checked the full opening.", flush=True)
+-        for name, target in (("OPEN", cycle.OPEN), ("CLOSE", cycle.CLOSED)):
++        initial_grip = [("OPEN", cycle.OPEN)]
++        if not (pickup and experiment and not simulated):
++            initial_grip.append(("CLOSE", cycle.CLOSED))
++        for name, target in initial_grip:
+             stationary()
+             require(
+@@ -654,5 +696,5 @@
+             width = settled_grip(cycle, name, target, reply, before, measured, pickup=pickup)
+             guard.read(node, idle=True)
+-        if pickup:
++        if pickup and initial_grip[-1][0] == "CLOSE":
+             print(f"GRIP SETTLED. Single finger {1000*before:.2f} -> {1000*width:.2f} mm. "
+                   "Contact and grip force are not independently verified.", flush=True)
+--- a/test_guard.py
++++ b/test_guard.py
+@@ -678,6 +678,6 @@
+
+     def test_payload_envelope_uses_upright_face_only_while_carrying(self):
+-        self.assertEqual(self.route.trace["payload_extent_m"], [.040, .170, .260])
+-        np.testing.assert_allclose(self.route.sweep.voxel_half[-1], [.020, .085, .130])
++        self.assertEqual(self.route.trace["payload_extent_m"], [.080, .170, .260])
++        np.testing.assert_allclose(self.route.sweep.voxel_half[-1], [.040, .085, .130])
+         empty = Route(self.project, self.chest, dict(self.plan, phase="RETURN"), self.q)
+         self.assertIsNone(empty.trace["payload_extent_m"])
