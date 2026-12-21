@@ -1,20 +1,25 @@
-// Offline MoveIt scene check. No ROS node, controller, network or hardware plugin.
-#include <fstream>
+// Offline MoveIt/FCL scene. Does not create an rclcpp context, node or controller.
+#include <cmath>
 #include <iostream>
 #include <moveit/planning_scene/planning_scene.h>
+#include <set>
 #include <srdfdom/model.h>
+#include <string>
 #include <urdf_parser/urdf_parser.h>
+#include <vector>
 
 using Pose = Eigen::Isometry3d;
 using Box = shapes::Box;
 
-Pose position(double x, double y, double z) {
+static Pose pose(const double *row) {
   Pose p = Pose::Identity();
-  p.translation() = Eigen::Vector3d(x, y, z);
+  p.translation() = Eigen::Map<const Eigen::Vector3d>(row);
+  p.linear() = Eigen::Map<const Eigen::Matrix<double, 3, 3, Eigen::RowMajor>>(row + 3);
   return p;
 }
 
 int main(int argc, char **argv) {
+  std::ios::sync_with_stdio(false);
   if (argc != 3)
     return 2;
   auto urdf = urdf::parseURDFFile(argv[1]);
@@ -26,93 +31,83 @@ int main(int argc, char **argv) {
   auto &q = scene.getCurrentStateNonConst();
   q.setToDefaultValues();
   auto world = scene.getWorldNonConst();
-  std::string name;
-  int n;
-  double x, y, z, a, b, c;
-  if (!(std::cin >> n) || n < 8 || model->getLinkModelsWithCollisionGeometry().size() < 23)
+  auto &acm = scene.getAllowedCollisionMatrixNonConst();
+  int count, frames, bands;
+  if (!(std::cin >> count >> frames >> bands) || count < 1 || frames < 1 ||
+      (bands != 0 && bands != 7) || model->getLinkModelsWithCollisionGeometry().size() < 23)
     return 2;
-  for (int i = 0; i < n; ++i) {
-    if (!(std::cin >> name >> x >> y >> z >> a >> b >> c))
+  for (int i = 0; i < count; ++i) {
+    std::string name;
+    double x, y, z, row[12];
+    if (!(std::cin >> name >> x >> y >> z))
       return 2;
-    world->addToObject(name, std::make_shared<Box>(a, b, c), position(x, y, z));
+    for (double &a : row)
+      if (!(std::cin >> a))
+        return 2;
+    world->addToObject(name, std::make_shared<Box>(x, y, z), pose(row));
   }
-  // Same conservative wrist camera hull as the seven-step hand sweep.
-  q.attachBody("camera", position(0, 0, .035), {std::make_shared<Box>(.2, .2, .16)}, {Pose::Identity()},
+  if (std::cin.get() != '\n')
+    return 2;
+  Pose wrist = Pose::Identity();
+  wrist.translation().z() = .035;
+  q.attachBody("camera", wrist, {std::make_shared<Box>(.2, .2, .16)}, {Pose::Identity()},
                std::set<std::string>{"openarm_left_hand", "openarm_left_link7",
                                      "openarm_left_right_finger", "openarm_left_left_finger"},
                "openarm_left_hand");
-  int count = 0;
-  double width;
-  double sx, sy, sz, length, thickness, height, yaw;
-  if (!(std::cin >> width >> sx >> sy >> sz >> length >> thickness >> height >> yaw))
-    return 2;
-  Pose seam = position(sx, sy, sz);
-  seam.linear() = Eigen::AngleAxisd(yaw * M_PI / 180., Eigen::Vector3d::UnitZ()).toRotationMatrix();
-  Pose body = Pose::Identity();
-  Eigen::Matrix3d base;
-  base << 0, 0, 1, 0, -1, 0, 1, 0, 0;
-  body.linear() = (seam.linear() * base).transpose();
-  body.translation() = Eigen::Vector3d(0, 0, .007) - body.linear() * seam.translation();
-  auto packet = std::make_shared<Box>(width, .136, height);
-  auto side_edge = std::make_shared<Box>(length, thickness, height);
-  std::string previous;
-  double t;
-  while (std::cin >> name >> t) {
-    for (const std::string side : {"left", "right"})
-      for (int j = 1; j <= 8; ++j) {
-        double angle;
-        if (!(std::cin >> angle) || !std::isfinite(angle))
-          return 2;
-        q.setVariablePosition(
-            "openarm_" + side + (j == 8 ? "_finger_joint1" : "_joint" + std::to_string(j)), angle);
-      }
-    if (name != previous) {
-      world->removeObject("pouch");
-      world->removeObject("seal");
-      if (q.hasAttachedBody("seal"))
-        q.clearAttachedBody("seal");
-      if (q.hasAttachedBody("pouch"))
-        q.clearAttachedBody("pouch");
-      if (!(std::cin >> x >> y >> z))
-        return 2;
-      if (name == "OUT" || name == "LIFT") {
-        q.attachBody("pouch", body, {packet}, {Pose::Identity()}, std::set<std::string>{},
-                     "openarm_right_hand_tcp");
-        q.attachBody("seal", body * seam, {side_edge}, {Pose::Identity()},
-                     std::set<std::string>{"openarm_right_right_finger", "openarm_right_left_finger"},
-                     "openarm_right_hand_tcp");
-      } else {
-        world->addToObject("pouch", packet, position(x, y, z));
-        world->addToObject("seal", side_edge, position(x, y, z) * seam);
-      }
-      auto &acm = scene.getAllowedCollisionMatrixNonConst();
-      acm.setEntry("pouch", "feed", name == "LIFT");
-      acm.setEntry("seal", "feed", name == "LIFT");
-      acm.setEntry("pouch", "seal", true);
-      for (const std::string finger : {"openarm_right_right_finger", "openarm_right_left_finger"})
-        acm.setEntry("seal", finger,
-                     name == "CLOSE" || name == "RELEASE" || name == "LIFT" || name == "OUT");
-      previous = name;
-    }
-    q.update();
-    collision_detection::CollisionRequest req;
-    collision_detection::CollisionResult res;
-    req.contacts = true;
-    req.max_contacts = 8;
-    scene.checkCollision(req, res, q);
-    if (!q.satisfiesBounds(1e-6) || res.collision) {
-      std::cerr << "Rejected " << name << " at " << t << " s, bounds=" << q.satisfiesBounds(1e-6)
-                << "\n";
-      std::cerr << q.getGlobalLinkTransform("openarm_right_hand_tcp").matrix() << "\n"
-                << q.getGlobalLinkTransform("openarm_right_left_finger").matrix() << "\n";
-      std::cerr << "width " << width << " xyz " << x << " " << y << " " << z << "\n";
-      for (const auto &item : res.contacts)
-        std::cerr << item.first.first << " / " << item.first.second << "\n";
-      return 1;
-    }
-    ++count;
+  // The seven free band poses come from PhysX, not a tool attachment.
+  // Check robot-world and self contacts. World-world contacts are outside MoveIt.
+  std::vector<std::string> ids;
+  for (int i = 0; i < bands; ++i) {
+    const std::string name = "packet_band" + std::to_string(i);
+    ids.push_back(name);
+    world->addToObject(name, std::make_shared<Box>(.014, .118, .024), Pose::Identity());
+    for (const std::string finger : {"openarm_right_right_finger", "openarm_right_left_finger"})
+      acm.setEntry(name, finger, true);
   }
-  if (!std::cin.eof() || previous != "LOWER")
+  std::vector<int> joints;
+  for (const std::string side : {"left", "right"}) {
+    for (int j = 1; j <= 7; ++j)
+      joints.push_back(model->getVariableIndex("openarm_" + side + "_joint" + std::to_string(j)));
+  }
+  joints.push_back(model->getVariableIndex("openarm_right_finger_joint1"));
+  auto lf = model->getVariableIndex("openarm_left_finger_joint1");
+  collision_detection::CollisionRequest req;
+  req.contacts = true;
+  req.max_contacts = 1024;
+  req.max_contacts_per_pair = 1;
+  // Each native float64 row has L7, R7, one right finger, and a world
+  // translation plus row-major 3x3 rotation for each packet band.
+  static_assert(sizeof(double) == 8);
+  std::vector<double> row(15 + 12 * bands);
+  for (int frame = 0; frame < frames; ++frame) {
+    if (!std::cin.read(reinterpret_cast<char *>(row.data()), sizeof(double) * row.size()))
+      return 2;
+    for (double a : row)
+      if (!std::isfinite(a))
+        return 2;
+    for (int i = 0; i < bands; ++i)
+      if (!world->setObjectPose(ids[i], pose(&row[15 + i * 12])))
+        return 2;
+    for (size_t i = 0; i < joints.size(); ++i)
+      q.setVariablePosition(joints[i], row[i]);
+    for (int grip : {0, 44}) {
+      q.setVariablePosition(lf, .001 * grip);
+      q.update();
+      if (!q.satisfiesBounds(1e-6)) {
+        for (auto j : model->getActiveJointModels())
+          if (!q.satisfiesBounds(j, 1e-6))
+            std::cout << "BOUND " << frame << ' ' << grip << ' ' << j->getName() << " bounds\n";
+      }
+      collision_detection::CollisionResult res;
+      scene.checkCollision(req, res, q);
+      if (res.collision && res.contacts.empty())
+        return 3;
+      for (const auto &item : res.contacts)
+        std::cout << "HIT " << frame << ' ' << grip << ' ' << item.first.first << ' '
+                  << item.first.second << '\n';
+    }
+  }
+  if (std::cin.peek() != EOF)
     return 2;
-  std::cout << "checked " << count << "\n";
+  std::cout << "CHECKED " << frames * 2 << '\n';
 }

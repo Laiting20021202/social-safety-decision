@@ -2,7 +2,7 @@
 
 | 研究問題 | 可重用的基線與證據 | 取得位置 |
 |---|---|---|
-| 如何沿用水瓶七步，讓鱈魚香絲正面朝外直立上架？ | 左腕沿用原觀測動作，右爪夾原袋右側封邊，試提 20 mm 後再進架。已離線檢查雙臂軌跡、剛體接觸和合成手框，實袋仍待驗證。 | [七段動作與定位圖](cod_seven/FIELD.md) · [重跑方法](cod_seven/README.md) · [離線結果與失敗案例](../results/cod_seven/README.md) |
+| 如何沿用水瓶七步，讓鱈魚香絲正面朝外直立上架？ | 左臂保持原觀測姿勢。右爪從側邊夾住有餡袋身，不預折原袋。Isaac 沿用舊軟袋模型，四組材料最後都站住，僅第 230 組通過全部檢查。已撤下舊版實機入口。 | [七段動作與擋板位置](cod_seven/FIELD.md) · [模擬與影片重播](cod_seven/README.md) · [離線結果與失敗案例](../results/cod_seven/README.md) |
 | 示教、IK、Temporal MASt3R 與 MoveIt 如何組成目前運動流程？ | 以開發中研究版本整理共用感知、動作與規劃，最後分成 PhysX／JTC 執行端。包含可編輯曲線與專案影像；原生 Temporal 端到端驗收尚未完成。 | [固定程式版本與圖稿重生](motion_architecture/README.md) · [架構圖、素材來源與驗證](../results/motion_architecture/README.md) |
 | 初始化一次深度後，如何只用 RGB 上架並在干擾下停留或重規劃？ | 接續既有上架、時間記憶與 MoveIt；先驗證 RGB 度量幾何，再比較可中斷動作與 diffusion。這是研究計畫，尚無新的 RGB-only 成功率或部署結果。 | [階段、資料流、配對基線與通過條件](rgb_only_restock/README.md) · [原文與版本索引](../參考資料/README.md) |
 | 如何用胸口與左腕相機在新工位主動觀測，且不要求使用者放標靶或校正？ | 胸口固定機身、腕鏡依關節回授計算位姿，規劃移動左腕補看工作區；安裝幾何與實機啟動流程仍待驗證。 | [胸口與左腕主動感知規劃](camera_extrinsics/README.md) |

@@ -1,81 +1,61 @@
-# 原袋側夾上架
+# 鱈魚香絲側夾上架｜舊軟袋重播
 
-[現場七段操作與停點](FIELD.md) · [兩頁等比例定位圖](field.html) · [驗證結果與反例](../../results/cod_seven/README.md)
+[影片七段與擋板配置](FIELD.md) · [接觸、動作與失敗案例](../../results/cod_seven/README.md)
 
-右手從右前側夾住原袋，正面全程朝走道。直接以垂直於袋面的方向合爪，會使手腕在這個架深超出可達範圍。因此將右側 34 mm 朝外偏 55°，讓手掌沿相對機身 +X 的 35° 方向伸入。這是待確認的擺料條件。無夾片、無頂封改裝，沒有自動抓取任意擺法的能力。取料台和擋板尚待製作與量測。
+本版取消預折側封邊，撤下舊香絲方案的實機啟動入口。水瓶七步程式保留原樣。水瓶移走，機器人與層板固定。右爪從袋子右側進入，兩指夾住有填充物的部分。取料位置可以在原相機視野外。影片以左腕到達原觀測位置為起點，另以水瓶那輪的左右臂紀錄檢查抬腕與最後放下的路徑。右臂軌跡共 30.87 秒，連同開合、等待與收手後觀察為 35.22 秒。影片以原速重播，共 1,057 幀，30 fps 下片長 35.23 秒。
 
-採用單次水瓶紀錄 `20261219-134859-164007` 的左右臂起姿、左手觀測位置、原有抬腕保持與回零程序。左手的離線掃掠重播紀錄中的 RAISE 和 LOWER。右手按同一正肘方向另算關節曲線，將空手抬起和轉腕合併。右手原發出的 OUT 17.438 秒及 RETURN 17.861 秒合計 35.30 秒，側夾的名義曲線為 30.56 秒。兩者路程和持物不同。數字不含臨場重檢、夾爪動作、操作員確認或中斷時間。
+## 工作站離線資料流
 
-## 這次驗了什麼
-
-- `deck.py` 從既有九張胸前深度影像的逐像素中位數反投影至機身，取袋身底面範圍估算 Z。舊腕鏡調查 `survey-1797596737898957734` 第一姿勢的前唇約 X 427 mm。上層底 Z 650 mm 是假設。定位圖需現場核對。先清除原水瓶及附近商品。
-- `plan.py` 使用七步原生 URDF、Pinocchio FK、關節受限 IK 和三次 Hermite 樣條。J1–6 上限 0.40 rad/s，J7 為 0.32 rad/s，加速度 0.65 rad/s²。工具平移 0.30 m/s，轉動 0.45 rad/s。`verify.py` / `clearance.cpp` 以 100 Hz 檢查名義雙臂和治具，另查開合爪、左爪兩個極限與腕鏡外包盒。MoveIt 用附著幾何做掃掠。起提允許袋底接觸取料台。只有夾取、持袋與放袋允許手指接觸側邊。模型載入有左右末端群組與左腕標記無碰撞幾何的提示。
-- Isaac Sim 4.5 以相同 TCP 時序驅動兩塊有限尺寸指墊，側邊與袋身共用一個自由剛體，沒有將袋子綁到手上。這項測試無關節伺服、軟袋形變、真實摩擦或延遲模型。模擬夾力不是實機命令。故障反例會讓模擬繼續播放以量測滑落。現場副本在試提後必須另外核准。
-- 使用者指定的 A–F 原圖和原指令保留在原七步 `site/temporal-mast3r-runtime-reference.{png,json}`，PNG SHA-256 為 `3f30c551dfaaec4b61a5973e14ec304a57ff244841cb2ce782798f1f4c62b2c1`。A 僅重播已保存的校正、曝光與 FK。B–D 沒有執行 Thor、模型或記憶更新。E 為合成手部框、體素和曝光，袋形依 FK，沒有實袋影像證據。F 使用原工作站 Route 對剩餘手臂、手爪及載袋包絡做相交檢查，另保留既有區域否決。新鮮成對 RGB 無手可通過，陽性手缺少 3D、過期或曝光不符須停止。測試未啟動 RViz、監看服務、SSH、控制器或 CAN，尚無完整 A–F、真實急停、人工確認鏈路與復動驗收。
-
-## 單次副本的試提確認
-
-以下是新增流程的接線細節。原工作站、Thor 與 NUC 的相機、重力支撐、動作伺服器和監看程序沿用原七步。副本與原程式共用任務鎖。右臂搬運中斷後轉交現場處理，僅在試提確認前的靜止等待允許這個確認流程。灰階框為實作元件。
+此處只列本輪實作細節。灰色方塊都是工作站本機處理，沒有遠端容器、網路、ROS topic 或馬達命令。圖下是 Isaac 的側夾、進架及鬆爪畫面。
 
 ```mermaid
 flowchart TB
-    subgraph WS["Workstation"]
-        A["Confirm test lift<br/>bridge.py + operator"]
-        B["Check remaining sweep<br/>guard.py"]
+    subgraph WS["Workstation · offline processes"]
+      A["Load recorded poses"] -->|"session.json · monitor.log · native.urdf"| B["Plan joint motion"]
+      B -->|"plan.json · TCP poses and fixture dimensions"| C["Simulate compliant contact"]
+      B -->|"plan.json · joint curves and timing"| D["Check motion and placement"]
+      C -->|"trace.npz · band poses, pad poses and contacts"| D
+      D -->|"validated plan and trace files"| E["Render trajectory replay"]
     end
-    subgraph NUC["New NUC · fixed stand · ROS domain 44"]
-        C["Plan and monitor movement<br/>laiting-empty-carry"]
-        D["Follow arm and gripper goals<br/>laiting-seven-step-openarm-1"]
-    end
-    C -->|"SSH stdout · COD_LIFT_WITNESS + route ID"| A
-    A -->|"LIFT · local cod-lift-ID file"| B
-    C -->|"/run/seven.sock · joints, knots, progress"| B
-    B -->|"Reverse SSH socket · route ID, clearance, expiry"| C
-    C -->|"FollowJointTrajectory + GripperCommand"| D
-    D -->|"/joint_states + action feedback"| C
-    classDef component fill:#fff,stroke:#555,color:#000
-    class A,B,C,D component
-    style WS fill:#f5f5f5,stroke:#666,color:#000
-    style NUC fill:#f5f5f5,stroke:#666,color:#000
-    linkStyle default stroke:#666,color:#000
+    classDef offline fill:#f1f1f1,color:#000,stroke:#555
+    class A,B,C,D,E offline
+    style WS fill:#fff,stroke:#888,color:#000
+    linkStyle default stroke:#555,color:#000
 ```
 
-[先前實機觀測畫面](../../results/motion_architecture/assets/physical-openarm.jpg) 供辨識設備，攝於 12 月 1 日。此次側夾的擺位請看定位圖。目前沒有本次實機畫面。
+![Isaac Sim replay of the side grip, transfer and release](../../results/cod_seven/replay.jpg)
 
-任務使用原本的 `/right_joint_trajectory_controller/follow_joint_trajectory` 及 `/right_gripper_controller/gripper_cmd`。左腕保持期間只送右臂與右爪目標。裝置 profile 為右 can1、左 can2，原單次程式的 domain 44。每段使用當次姿態銜接，重新查 MoveIt，檢查左臂保持、跟隨及手爪漂移，依即時關節 FK 確認終點。離線治具模型不會自動加入現場 MoveIt。工作站的 `LIFT` 回覆僅對本次 RISE 路徑有效，無法覆蓋否決，逾時不繼續。
+## 重跑單一軌跡
 
-## 離線重跑
-
-需本機既有單次七步副本、同一回合記錄、指定 SRDF、ROS Humble MoveIt 開發套件、Pinocchio、SciPy、pytest、GNU patch 及 Isaac Sim 4.5。來源清單見 [sources.json](sources.json)。原始記錄、工作站校正、網路權重和 NUC 映像留在現場，單獨 checkout 不足以重跑。從本目錄執行下列命令，七步程式及模型路徑按工作站配置。所有輸出都在新的暫存目錄。
+在儲存庫根目錄執行。要有本機水瓶七步原始副本、`~/.local/state/laiting-seven/20261219-134859-164007` 和同層 `monitor.log`。原生 URDF、碰撞網格、相機標定、SRDF 和實驗紀錄是工作站資產。主機使用 Pinocchio、SciPy、MoveIt Humble。物理與 RTX 使用本機 Isaac Sim 4.5.0。影片另外需 trimesh、pycollada、Pillow、Noto CJK、Lato 和 FFmpeg。
 
 ```bash
-set -eo pipefail
-source /opt/ros/humble/setup.bash
-export OPENBLAS_NUM_THREADS=1 ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=198
-S="$HOME/Desktop/laiting/seven_step"
-SRDF="$HOME/Desktop/laiting/碩論/outputs/new-nuc-right-reach-IueCIuge/plan/robot.srdf"
-W=$(mktemp -d)
-python3 deck.py "$W/deck.json"
-python3 plan.py "$S" "$W/plan.json"
-cmake -S . -B "$W/build"
-cmake --build "$W/build"
-python3 verify.py "$S" "$SRDF" "$W/build/clearance" "$W/plan.json" "$W/motion.json"
-python3 prepare.py "$S" "$W/plan.json" "$W/profile"
-COD_PROFILE="$W/profile" python3 -m pytest -q test_cod_seven.py
-bash "$W/profile/env.sh" -m pytest -q -p no:cacheprovider test_guard.py test_pickup_contact.py
-bash "$W/profile/env.sh" "$PWD/sweep_check.py" "$W/plan.json" "$W/sweep.json"
+set -e
+code="$PWD/research/cod_seven"
+out="$(mktemp -d)"
+seven="$HOME/Desktop/laiting/seven_step"
+srdf="$HOME/Desktop/laiting/碩論/outputs/new-nuc-right-reach-IueCIuge/plan/robot.srdf"
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
+python3 "$code/plan.py" "$seven" "$out/plan.json"
+"$HOME/isaacsim/python.sh" "$code/isaac_contact.py" "$out/plan.json" "$out/trace.npz" 230
+python3 "$code/evaluate.py" "$out/plan.json" "$out/trace.npz" "$out/contact.json"
+(
+  source /opt/ros/humble/setup.bash
+  cmake -S "$code" -B "$out/build" -DCMAKE_BUILD_TYPE=Release
+  cmake --build "$out/build" --target clearance -j2
+)
+LD_LIBRARY_PATH="/opt/ros/humble/lib:$LD_LIBRARY_PATH" python3 "$code/verify.py" \
+  "$seven" "$out/plan.json" "$out/trace.npz" "$srdf" "$out/build/clearance" "$out/motion.json"
+SEVEN="$seven" SOFT_TRACE="$out/trace.npz" python3 -m unittest discover -s "$code" -p 'test_*.py'
+python3 "$code/replay/run.py" "$seven" "$out/plan.json" "$out/trace.npz" "$out"
+echo "$out/OpenArm_cod_soft_Isaac.mp4"
 ```
 
-在未載入 ROS 的終端執行物理測試，沿用上面的 W 路徑。兩個反例應回傳 1 並在輸出記錄 `first_failure=lift`。Isaac 啟動失敗也可能回傳 1，必須核對 JSON。
+`replay/run.py` 只重播這次固定的軌跡與第 230 組材料。中間 RGB 需要約 4 GB。另測材料時更換 `isaac_contact.py` 的最後一項為 231、232 或 839110，並分開保存軌跡與報告。`evaluate.py` 有一項失敗就傳回非零狀態。架高敏感度測試只將 JSON 中 `shelf`、`front_stop`、`rear_stop` 的 `center[2]` 各加 0.008，以相同的 `json.dumps` 輸出並重跑接觸與碰撞檢查。
 
-```bash
-I="$HOME/isaacsim/python.sh"
-"$I" "$PWD/isaac_contact.py" "$W/plan.json" "$W/nominal.json" --headless
-"$I" "$PWD/isaac_contact.py" "$W/plan.json" "$W/wait.json" --headless --wait-s 45
-"$I" "$PWD/isaac_contact.py" "$W/plan.json" "$W/seam2.json" --headless --seam-mm 2
-"$I" "$PWD/rail_test.py" "$W/plan.json" "$W/rails.json" --headless --angular-speed 2
-"$I" "$PWD/isaac_contact.py" "$W/plan.json" "$W/seam1.json" --headless --seam-mm 1 || test "$?" = 1
-"$I" "$PWD/isaac_contact.py" "$W/plan.json" "$W/weak.json" --headless --force .15 || test "$?" = 1
-```
+## 驗證範圍
 
-`prepare.py` 只接受已驗證的路徑雜湊及既有七步檔案版本，只建立新目錄。改變高度、袋厚或治具時需重新驗證。原程式與實機未部署變更。回復時保留原始七步目錄，停用獨立副本並確認現場治具已恢復。
+- `plan.py` 以關節 3 固定為 −1.505 rad 的分支解右手作業區 IK。空手抬臂、回位使用同一條繞開架緣的曲線。關節 1–6 限 0.40 rad/s，第 7 軸限 0.32 rad/s，加速度限 0.65 rad/s²。工具速度限制為 0.30 m/s 和 0.45 rad/s。不是馬達設定值。
+- `isaac_contact.py` 沿用 [Packet](../three_bag_imitation/soft_packet.py) 和 [Laminate](../three_bag_imitation/thin_pouch/laminate_body.py) 原檔。七段自由動態複合凸包由六個扭簧連接，保留舊包裝等效內襯抗彎剛性。只初始化一次，不吸附或重設袋子。以每秒 480 步驅動兩個 28 × 9 × 38 mm 有限指墊，單墊伺服力上限 7 N，另補償指墊重力。其他連桿依軌跡作運動學重播，沒有模擬整臂馬達負載或閉迴路跟隨。
+- `verify.py` 核對軌跡 SHA、時間、FK、左右手及指寬。MoveIt/FCL 在物理記錄各幀以七個隨袋姿態更新的盒子檢查機械臂，原紀錄左臂抬放以 100 Hz 抽樣，另外檢查左右臂自碰、治具、左腕相機包絡和兩個左爪極限。只有右手指能碰袋。袋與層板、擋板、指墊的接觸由 PhysX 判定。這是離散檢查，沒有驗證真人入侵或持物停止再啟動。
+- 保留原七步指定 A–F 圖與同名 JSON，PNG SHA-256 為 `3f30c551dfaaec4b61a5973e14ec304a57ff244841cb2ce782798f1f4c62b2c1`。A 僅用歷史深度、標定與 FK。B–D 未執行模型或因果記憶。E 無本輪曝光、手部體素、3D 框或真袋證據。F 僅有離線幾何，未驗證手框與剩餘掃掠的即時停臂及復動。未啟動 Thor、NUC、RViz、CAN、控制器或實機。
