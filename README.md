@@ -141,6 +141,8 @@ The diagram summarizes the research pipeline. Taught motion and IK provide candi
 | Demonstrations, weights, and camera setup | [Dual RGB-D demonstrations](hardware/hand_guided/README.md) · [Three-pouch model and deformable-pouch scene](results/three_bag_imitation/README.md) · [Camera extrinsics study](research/camera_extrinsics/README.md) |
 | Literature | [PDF versions, checksums, and BibTeX](參考資料/README.md) |
 
+Keep the original slide theme and match section titles to the outline from **Introduction** onward. Use black Times New Roman at 20 pt or larger in new figures and write one spoken sentence per line.
+
 ### Dual-view perception and motion checks
 
 **Defense slide (16:9)** · [Editable draw.io](results/motion_architecture/details/dual-view-defense.drawio) · [4K PNG](results/motion_architecture/details/dual-view-defense.png) · [PDF](results/motion_architecture/details/dual-view-defense.pdf)
