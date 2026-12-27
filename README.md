@@ -133,6 +133,7 @@ The diagram summarizes the research pipeline. Taught motion and IK provide candi
 | Research area | Where to start |
 |---|---|
 | Research index and next acceptance checks | [Experiments, data, and rerun instructions](research/README.md) · [Handoff](HANDOFF.md) |
+| Thesis and defense review | [Advisor review at the start of each project conversation](.agents/skills/openarm-advisor-review/SKILL.md) · [Slides and speaker notes](.agents/skills/openarm-advisor-review/references/slides.md) · [Thesis chapters](.agents/skills/openarm-advisor-review/references/thesis.md) · [Evidence and limits of the December 2026 trials](.agents/skills/openarm-advisor-review/references/evidence.md) |
 | Temporal MASt3R memory under occlusion | [Replay the same shelf recordings with and without memory](research/temporal_ablation/README.md) · [Pouch coverage, hand localization and sensitivity checks](results/temporal_ablation/README.md) |
 | Fixed and moving pouches in the same recordings | [Compare per-update MASt3R, OctoMap, grid-based BGK and Temporal MASt3R](research/temporal_ablation/map_comparison/README.md) · [Offline map results](results/temporal_map_comparison/README.md) · [Coverage of both pouches at the same update](results/temporal_map_comparison/joint_summary.csv) |
 | Two hands behind an opaque panel | [Isaac visibility test and paired replay](research/temporal_ablation/hand_occlusion/README.md) · [Shelf evidence, missed hands and observed stops](results/temporal_hand_occlusion/README.md). Only memory ON controlled the simulated arm. |
