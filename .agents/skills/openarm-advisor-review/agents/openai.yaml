@@ -1,0 +1,4 @@
+interface:
+  display_name: "OpenArm 論文與預口試審查"
+  short_description: "對照指導老師逐頁建議，查核論文、簡報、講稿與實驗證據是否一致"
+  default_prompt: "使用 $openarm-advisor-review 檢查這次的 OpenArm 修改，分開列出能完成的修訂及仍缺的證據。"
