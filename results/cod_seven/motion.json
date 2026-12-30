@@ -1,0 +1,116 @@
+{
+  "passed": true,
+  "clear": true,
+  "within_limits": true,
+  "motion_authorized": false,
+  "input_sha256": "f39a8a7e4f8b2ea5edb8335a2ca7ec7a5f2f217e08d889dc7ea24a0805e8d1ec",
+  "trace_sha256": "2e22bc324ef73074b31890079ad8aceaf21dbd17d2f402d56e64b56757059322",
+  "srdf_sha256": "dba73d593eb3e8fd0f2a6eb3ffac360000e61fa38a8b6edb63fffef9e6755816",
+  "urdf_sha256": "c1d0357d89df5bda9d7e03b9a158ec18b60aac2a89b90298a0db6ebf4159d9e9",
+  "source": "20261219-134859-164007",
+  "routes": {
+    "RAISE": "e950898c2031bafcd1",
+    "OUT": "3e7bba1cb800bb8c73",
+    "LOWER": "93ab035f62468b9704"
+  },
+  "frame": "openarm_body_link0",
+  "packet_bands": 7,
+  "band_box_m": [
+    0.014,
+    0.118,
+    0.024
+  ],
+  "obstacles": 8,
+  "camera_size_m": [
+    0.2,
+    0.2,
+    0.16
+  ],
+  "left_finger_limits_m": [
+    0.0,
+    0.044
+  ],
+  "right_finger_trace_range_m": [
+    0.009709634164558457,
+    0.033775822345046454
+  ],
+  "time_origin": "APPROACH start",
+  "prepost_hz": 100,
+  "trace_hz": 480,
+  "main_frames": 16905,
+  "frames": 19523,
+  "checked_states": 39046,
+  "stages": {
+    "RAISE": 1287,
+    "OPEN": 45,
+    "APPROACH": 4044,
+    "CLOSE": 476,
+    "LIFT": 411,
+    "HOLD": 223,
+    "RISE": 1149,
+    "CARRY": 2738,
+    "LOWER": 723,
+    "RELEASE": 451,
+    "RETURN": 6690,
+    "LOWER_LEFT": 1286
+  },
+  "stats": {
+    "APPROACH": {
+      "duration_s": 8.22489376050402,
+      "rad_s": [
+        0.23616930622736956,
+        0.22851120378935058,
+        0.27244550557497826,
+        0.2679610679662336,
+        0.13420152868134536,
+        0.09565345583127972,
+        0.3106796116504816
+      ],
+      "rad_s2": 0.5656571915808588,
+      "m_s": 0.17668666914693193,
+      "rotation_rad_s": 0.4271668594545594,
+      "tcp_error_m": 1.909031117732945e-06,
+      "tcp_error_rad": 4.430875511542323e-06,
+      "within_limits": true
+    },
+    "OUT": {
+      "duration_s": 10.705969060253603,
+      "rad_s": [
+        0.33724445514019546,
+        0.32074513495188534,
+        0.0,
+        0.3883495145631105,
+        0.38834951456311084,
+        0.11432942901950258,
+        0.25651135120605595
+      ],
+      "rad_s2": 0.6126873409372157,
+      "m_s": 0.09593037723975077,
+      "rotation_rad_s": 2.4536777671357343e-06,
+      "tcp_error_m": 1.3969064888360289e-06,
+      "tcp_error_rad": 2.6023608470649965e-09,
+      "within_limits": true
+    },
+    "RETURN": {
+      "duration_s": 11.93562372698333,
+      "rad_s": [
+        0.23616930622734875,
+        0.30723251780067795,
+        0.27244550557497116,
+        0.2679610679662424,
+        0.1561639904870695,
+        0.09565345583128276,
+        0.15356384350992222
+      ],
+      "rad_s2": 0.6126873409369376,
+      "m_s": 0.17668758355075456,
+      "rotation_rad_s": 0.427164566782247,
+      "tcp_error_m": 1.9089744346946632e-06,
+      "tcp_error_rad": 4.4402896703802116e-06,
+      "within_limits": true
+    }
+  },
+  "collision": null,
+  "bounds": null,
+  "pairs": []
+}

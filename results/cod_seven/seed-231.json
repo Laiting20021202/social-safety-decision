@@ -1,0 +1,184 @@
+{
+  "passed": false,
+  "checks": {
+    "plan_sha256": true,
+    "packet_model": true,
+    "tcp_replay": true,
+    "pinch": true,
+    "test_lift_20mm": true,
+    "held": true,
+    "limited_bend": false,
+    "stop_clearance": true,
+    "pads_clear": true,
+    "released": true,
+    "shelf": true,
+    "slot": true,
+    "facing": true,
+    "stable": false
+  },
+  "first_failure": "limited_bend",
+  "motion_authorized": false,
+  "scope": "Isaac 4.5 free laminate and force-driven pads only",
+  "input_sha256": "f39a8a7e4f8b2ea5edb8335a2ca7ec7a5f2f217e08d889dc7ea24a0805e8d1ec",
+  "model": {
+    "seed": 231,
+    "hz": 480,
+    "max_force_N": 7.0,
+    "gap_mm": 30.0,
+    "material": {
+      "seed": 231,
+      "mass_kg": 0.05321651968012661,
+      "fill_modulus_pa": 42151.08114680197,
+      "insert_rigidity_Nm": 0.0162957959568281,
+      "insert_width_m": 0.088,
+      "insert_length_m": 0.132,
+      "friction": 0.47074080602295243,
+      "fill_poisson": 0.32,
+      "filled_thickness_m": 0.014205021023815788,
+      "seal_width_m": 0.0052756673085015944,
+      "sealed_thickness_m": 0.0007022940755723869
+    },
+    "pad_static_friction": 0.8655010440473636,
+    "pad_dynamic_friction": 0.7155010440473636,
+    "input_sha256": "f39a8a7e4f8b2ea5edb8335a2ca7ec7a5f2f217e08d889dc7ea24a0805e8d1ec",
+    "simulation_sha256": "a57371ccb596dd361207b4959d0be9af5aa021873bfb7430c53efa056a5fe78d",
+    "sources": {
+      "soft_packet.py": "244a501e59c87ba44efed3bc49a5481955f9abbac4c55e2f68d7491c813afda8",
+      "thin_pouch/fish_display.py": "2b1a560778c8ec54b86d778de27dd587249dbb2021c2eea30f8e5174e5ab64d4",
+      "thin_pouch/fish_geometry.py": "5c1672c00a78d048ae50a3dc22cd5f8f1d0681c360b095e8fb1e6f5e71d007bc",
+      "thin_pouch/laminate_body.py": "6066bb50f526520b6efb5d9fe161369614fd7d13ce2dfa0bfc8f946214d04fc3",
+      "thin_pouch/semirigid_pouch.py": "950bb8ee8d7ed6330a9cf7f39f0c54660f4f3ea99d8611c90f74e04045c26d66"
+    }
+  },
+  "phase": {
+    "approach": {
+      "samples": 4044,
+      "min_bottom_m": 0.2699985250055328,
+      "max_adjacent_bend_deg": 2.183570078710216,
+      "bilateral_fraction": 0.0,
+      "pouch_contacts": {
+        "feed": 4034,
+        "feed_front": 4035,
+        "feed_back": 4021
+      },
+      "pad_contacts": {}
+    },
+    "close": {
+      "samples": 476,
+      "min_bottom_m": 0.2699790534525238,
+      "max_adjacent_bend_deg": 2.0021561497140037,
+      "bilateral_fraction": 0.5021008403361344,
+      "pouch_contacts": {
+        "feed": 422,
+        "feed_front": 212,
+        "feed_back": 431
+      },
+      "pad_contacts": {}
+    },
+    "lift": {
+      "samples": 411,
+      "min_bottom_m": 0.2699804184095677,
+      "max_adjacent_bend_deg": 4.390491375826338,
+      "bilateral_fraction": 1.0,
+      "pouch_contacts": {
+        "feed": 28,
+        "feed_front": 3,
+        "feed_back": 90
+      },
+      "pad_contacts": {}
+    },
+    "hold": {
+      "samples": 223,
+      "min_bottom_m": 0.28522276550237907,
+      "max_adjacent_bend_deg": 4.478338892636848,
+      "bilateral_fraction": 1.0,
+      "pouch_contacts": {
+        "feed_front": 7
+      },
+      "pad_contacts": {}
+    },
+    "rise": {
+      "samples": 1149,
+      "min_bottom_m": 0.2851903475073205,
+      "max_adjacent_bend_deg": 6.181719633226122,
+      "bilateral_fraction": 1.0,
+      "pouch_contacts": {
+        "feed_front": 5
+      },
+      "pad_contacts": {}
+    },
+    "carry": {
+      "samples": 2738,
+      "min_bottom_m": 0.408485659395455,
+      "max_adjacent_bend_deg": 3.4237028124959794,
+      "bilateral_fraction": 1.0,
+      "pouch_contacts": {},
+      "pad_contacts": {}
+    },
+    "lower": {
+      "samples": 723,
+      "min_bottom_m": 0.3659357847018138,
+      "max_adjacent_bend_deg": 3.1152466180386287,
+      "bilateral_fraction": 1.0,
+      "pouch_contacts": {
+        "front_stop": 3,
+        "rear_stop": 22
+      },
+      "pad_contacts": {}
+    },
+    "release": {
+      "samples": 451,
+      "min_bottom_m": 0.3389971283313559,
+      "max_adjacent_bend_deg": 4.481264884289768,
+      "bilateral_fraction": 0.15521064301552107,
+      "pouch_contacts": {
+        "shelf": 193,
+        "front_stop": 97,
+        "rear_stop": 81
+      },
+      "pad_contacts": {}
+    },
+    "retreat": {
+      "samples": 6690,
+      "min_bottom_m": 0.3389935402887371,
+      "max_adjacent_bend_deg": 0.7468652582145423,
+      "bilateral_fraction": 0.0,
+      "pouch_contacts": {
+        "shelf": 6671,
+        "front_stop": 6650,
+        "rear_stop": 6642
+      },
+      "pad_contacts": {}
+    }
+  },
+  "tcp_test_lift_m": 0.019999999883488828,
+  "min_test_lift_m": 0.01522253589036865,
+  "min_test_feed_clearance_m": 0.015222765502379054,
+  "test_guide_contact_fraction": 0.03139013452914798,
+  "bilateral_fraction": 1.0,
+  "max_relative_shift_m": 0.009726968334445687,
+  "max_adjacent_bend_deg": 6.181719633226122,
+  "max_end_to_end_bend_deg": 12.105136850781204,
+  "peak_bend_time_s": 11.366666666666667,
+  "min_stop_clearance_m": 0.012485659395454984,
+  "min_shelf_clearance_m": 0.06948565939545498,
+  "pad_fixture_contact_ticks": 0,
+  "pre_release_bottom_gap_m": 0.02801848829926168,
+  "min_open_gap_m": 0.05999781369133627,
+  "fully_open_to_end_s": 14.225803845909047,
+  "shelf_contact_fraction": 0.9972177478400938,
+  "max_shelf_error_m": 2.5988828034284595e-05,
+  "max_open_drift_m": 0.004457706933934366,
+  "max_retreat_drift_m": 0.002207923981283453,
+  "max_open_absolute_yaw_deg": 0.5946812090113531,
+  "max_open_tilt_deg": 12.507701935433136,
+  "final_center_yaw_deg": 0.38219958294308115,
+  "final_center_tilt_deg": 11.791084592829822,
+  "final_foot_m": [
+    0.46178307514843886,
+    0.1177848629401681,
+    0.3389999585213528
+  ],
+  "final_bottom_m": 0.33899994528647337,
+  "trace_sha256": "7f5fba5f53bf0add13fdc1d112a1cd0118d9fdb2090850f27ae70fe6f0e28966"
+}

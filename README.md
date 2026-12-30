@@ -2,6 +2,10 @@
 
 OpenArm ROS 2 workspace for the thesis **Active Visual Perception and Dynamic Risk Assessment for Autonomous Robotic Manipulation**. Hardware testing uses ROS 2 Humble and MoveIt. The simulation environment uses Isaac Sim 4.5.0.
 
+## Seven-step cod snack placement · offline soft-pouch replay
+
+The [seven-stage plan](research/cod_seven/FIELD.md) keeps the bottle routine’s left-arm observation pose. The right gripper enters from the side and pinches the filled part of the unfolded pouch. Two stops hold it upright on the original shelf, facing the aisle. All four simulated pouches ended upright. Only seed 230, shown in the [Isaac Sim 4.5 replay](research/cod_seven/README.md), [passed every check](results/cod_seven/README.md). The other samples failed checks for bending, drift or release. The previous cod-pouch hardware launcher has been withdrawn. No motors ran.
+
 ## Lab environment archive and new NUC migration
 
 The December 13 comparison confirmed that the old lab `openarm-dev` and the new
